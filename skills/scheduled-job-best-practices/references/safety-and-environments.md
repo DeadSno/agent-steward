@@ -86,3 +86,31 @@ the first step of any task that runs in a worktree (the W-1 class of tasks).
 
 Reproduced once more on 23.11.2026 in this repository: an explicit `explore` sub-agent refused to start with the exact `Free usage limit reached` error, while the main agent completed the same SCOPE and the Quality Gate was unchanged. Treat sub-agents as optional on Free tiers and record the attempt in `reports/steward-b2.md` (PL-108).
 
+### 4.3 Delegation output budget and validation (ST-65.3/65.4/65.5)
+
+A sub-agent report is evidence only when it has bounded output and verifiable content.
+These rules come from repeated live probes in this repository (ST-42/59/60/61/62/65):
+
+1. **Bound the output, pass the absolute path (ST-65.3).** Ask for at most ~400 words for
+   reconnaissance and never more than ~2500 words for a report. Put the absolute repository
+   path into the prompt (ST-57.2): a delegated agent starts in the session directory and
+   does **not** inherit the task's `workingDirectory`. Repeated failures with
+   `Response still truncated after two output token limit continuations` came from broad,
+   open-ended requests; they are not proof that the work was done.
+2. **A completion without content is not a delegation (ST-65.4).** If a sub-agent finishes
+   with `state:"completed"` but no final text, treat the delegation as incomplete and mark
+   the run `partial` in the report. Require a final message where every finding is one line
+   in the form `path:line — P0|P1|P2. Действие: …`; re-derive findings in the main agent if
+   that message is missing. Do not copy findings from a sub-agent's internal reasoning.
+3. **Verify every path from a local model or a sub-agent (ST-65.5).** The local model
+   `ollama/qwen3-light:latest` twice truncated a detailed request and, on a short request,
+   invented file names (`test-compileRunArtifactPrompt.mjs`,
+   `test-verifyRunArtifactReuse.mjs`, `test-compileMemoryContext.mjs`) instead of the real
+   `test-run-artifact.mjs` / `test-cross-run-memory.mjs`. An `explore` sub-agent likewise
+   returned `state:"completed"` with a non-existent path and no findings (ST-65, 30.11.2026).
+   Keep reports under ~2500 words and check every file name/path with `glob`/`read` in the
+   main agent before using it. Never delegate file discovery without that verification.
+4. **Record the outcome honestly.** A truncated, empty or invented report means the main
+   agent redid the work; the report must say so, name the sub-agent session id, the exact
+   failure text and that the Quality Gate was still run unchanged.
+
