@@ -164,9 +164,20 @@ if ($AnswerExpectB64) {
 
 # P-3.2: запечённый дефолт харнесса (env AGENT_* всё равно имеет приоритет).
 $HarnessCommandPath = ""
-$HarnessArgsBaked = ""
+# ST-63.11: аргументы приходят JSON-массивом в base64, чтобы пути с пробелами
+# (например, мост runner-run в catalogn с пробелом) не разбивались на слова.
+$HarnessArgsBaked = @()
 if ($HarnessCommandB64) { $HarnessCommandPath = ConvertFrom-B64Text $HarnessCommandB64 }
-if ($HarnessArgsB64) { $HarnessArgsBaked = ConvertFrom-B64Text $HarnessArgsB64 }
+if ($HarnessArgsB64) {
+    try {
+        $decodedArgs = ConvertFrom-B64Text $HarnessArgsB64 | ConvertFrom-Json
+        if ($null -ne $decodedArgs) { $HarnessArgsBaked = @($decodedArgs | ForEach-Object { [string]$_ }) }
+    } catch {
+        # Легаси-обёртки: раньше здесь был base64 строки с аргументами через пробел.
+        $legacyArgs = ConvertFrom-B64Text $HarnessArgsB64
+        if ($legacyArgs) { $HarnessArgsBaked = @($legacyArgs -split '\s+') }
+    }
+}
 
 function Write-Log {
     param([string]$Message)
@@ -1785,7 +1796,7 @@ try {
     $AgentCommandPath = $env:AGENT_COMMAND_PATH
     $AgentArgs = $env:AGENT_ARGS
     if (-not $AgentCommandPath) { $AgentCommandPath = $HarnessCommandPath }
-    if (-not $AgentArgs) { $AgentArgs = $HarnessArgsBaked }
+    # ST-63.11: запечённый массив аргументов не склеиваем в строку.
     if ($AgentCommandPath) {
         $opencodeCmd = $AgentCommandPath
     } else {
@@ -1797,7 +1808,11 @@ try {
     # Спринт 29.2: --auto автоодобряет не запрещённые права, а ограничения
     # берутся из сгенерированного opencode.jsonc в Workdir.
     if ($AgentArgs) {
+        # Легаси-путь: пользовательский AGENT_ARGS — строка, разбиваем по пробелам.
         $opencodeArgs = @($AgentArgs -split '\s+')
+    } elseif ($HarnessArgsBaked.Count -gt 0) {
+        # ST-63.11: каждый элемент — отдельный argv, пробелы внутри сохранены.
+        $opencodeArgs = @($HarnessArgsBaked)
     } else {
         $opencodeArgs = @("run", "--auto")
     }
@@ -2766,7 +2781,12 @@ export async function writeWrapperCmd(
     const commandB64 = Buffer.from(harnessDefaults.commandPath, "utf8").toString("base64");
     psArgs.push(`-HarnessCommandB64 "${commandB64}"`);
     if (harnessDefaults.args.length > 0) {
-      const argsB64 = Buffer.from(harnessDefaults.args.join(" "), "utf8").toString("base64");
+      // ST-63.11: JSON-массив, а не joined-строка — аргументы с пробелами
+      // (путь к runner-run.js в каталоге с пробелом) остаются одним argv.
+      const argsB64 = Buffer.from(
+        JSON.stringify(harnessDefaults.args.map((arg) => String(arg))),
+        "utf8",
+      ).toString("base64");
       psArgs.push(`-HarnessArgsB64 "${argsB64}"`);
     }
   }

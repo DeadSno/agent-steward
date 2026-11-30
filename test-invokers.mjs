@@ -15,6 +15,7 @@ import { parseUsageFromText } from "./dist/invokers/usage-parser.js";
 import { ToolPolicy } from "./dist/invokers/tool-policy.js";
 import { scheduleTaskSchema, updateTaskSchema } from "./dist/index.js";
 import { buildBashWrapperScript } from "./dist/core/wrappers/bash.js";
+import { encodeRunnerAgentDefaults, RUNNER_BRIDGE_PATH } from "./dist/core/runner.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
@@ -59,7 +60,8 @@ check("P-3.2: оба wrapper'а параметризованы, дефолт с�
   assert.match(ps, /AGENT_COMMAND_PATH/);
   assert.match(ps, /@\("run", "--auto"\)/);
   assert.match(bash, /AGENT_COMMAND_PATH=/);
-  assert.match(bash, /AGENT_ARGS=\$\{AGENT_ARGS-'run --auto'\}/);
+  assert.match(bash, /read -r -a ARG_ARRAY/);
+  assert.match(bash, /ARG_ARRAY=\( "\$\{HARNESS_ARGS\[@\]\}" \)/);
   assert.ok(!bash.includes("exec opencode run --auto"));
 });
 
@@ -161,16 +163,49 @@ check("P-3.3: смена харнесса меняет обёртку без п�
   const cursor = scriptFor("cursor-cli");
   // Исходный харнесс остаётся буквально прежним.
   assert.match(opencode, /HARNESS_COMMAND_PATH=''/);
-  assert.match(opencode, /HARNESS_ARGS=''/);
+  // ST-63.11: запечённые дефолты — массив argv, а не joined-строка.
+  assert.match(opencode, /HARNESS_ARGS=\('run' '--auto'\)/);
   assert.match(opencode, /AGENT_COMMAND_PATH="\$\{AGENT_COMMAND_PATH:-opencode\}"/);
-  assert.match(opencode, /AGENT_ARGS=\$\{AGENT_ARGS-'run --auto'\}/);
+  assert.match(opencode, /read -r -a ARG_ARRAY/);
   // Другой харнесс подставляется только через публичный контракт инвокера.
   assert.match(dsh, /HARNESS_COMMAND_PATH='dsh'/);
-  assert.match(dsh, /HARNESS_ARGS='--headless run'/);
+  assert.match(dsh, /HARNESS_ARGS=\('--headless' 'run'\)/);
   assert.match(cursor, /HARNESS_COMMAND_PATH='cursor'/);
-  assert.match(cursor, /HARNESS_ARGS='agent --print'/);
+  assert.match(cursor, /HARNESS_ARGS=\('agent' '--print'\)/);
   assert.ok(!dsh.includes("HARNESS_COMMAND_PATH='opencode'"));
   assert.ok(!dsh.includes("--model") || !dsh.includes("HARNESS_ARGS='--model"));
+});
+
+check("ST-63.11: аргументы с пробелами не разбиваются обёртками", () => {
+  const spaced = "/opt/My Agent/runners/runner-run.js";
+  const token = "eyJydW5uZXIiOnsia2luZCI6ImRvY2tlciJ9fQ==";
+  const defaults = { commandPath: "/usr/local/bin/node", args: [spaced, token] };
+  const bash = buildBashWrapperScript({
+    sanitizedName: "st63-args",
+    taskName: "ST63R args",
+    promptFile: "/tmp/st63-args.prompt",
+    timeoutSeconds: 60,
+    lockFile: "/tmp/st63-args.lock",
+    harnessDefaults: defaults,
+  });
+  // Массив argv: путь с пробелом остаётся одним элементом.
+  assert.ok(bash.includes(`HARNESS_ARGS=('${spaced}' '${token}')`), "bash HARNESS_ARGS должен быть массивом");
+  assert.ok(bash.includes('"${ARG_ARRAY[@]}"'), "exec должен передавать массив как argv");
+  assert.ok(!bash.includes("$AGENT_ARGS --"), "нельзя оставлять unquoted $AGENT_ARGS в exec");
+  const ps = read("src/core/ps-wrapper.ts");
+  assert.ok(
+    ps.includes("JSON.stringify(harnessDefaults.args.map((arg) => String(arg)))"),
+    "PowerShell-генератор должен кодировать JSON-массив",
+  );
+  assert.ok(ps.includes("$decodedArgs = ConvertFrom-B64Text $HarnessArgsB64 | ConvertFrom-Json"));
+  assert.ok(ps.includes("$opencodeArgs = @($HarnessArgsBaked)"));
+  // Реальный encodeRunnerAgentDefaults тоже даёт путь с пробелом в этом чек-ауте.
+  const encoded = encodeRunnerAgentDefaults({
+    runner: { kind: "docker", image: "node:20" },
+    harness: { commandPath: "opencode", args: ["run", "--auto"] },
+  });
+  assert.equal(encoded.args[0], RUNNER_BRIDGE_PATH);
+  assert.match(encoded.args[1], /^[A-Za-z0-9+/=]+$/, "токен не содержит пробелов");
 });
 
 await checkAsync("P-3.2: invoke_execution через local runner", async () => {
