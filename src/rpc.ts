@@ -1861,10 +1861,14 @@ const EmitEventInput = {
   properties: {
     /** Имя события, например github.pr.opened. */
     eventName: { type: "string" },
+    /** ST-63.12: алиас eventName, совместимый с mcpEvent в schedule_task. */
+    event: { type: "string" },
     /** Произвольный payload события (используется фильтрами задач). */
     payload: { type: ["object", "null", "string", "number", "boolean", "array"] },
   },
-  required: ["eventName"],
+  // ST-63.12: имя может прийти в любом из двух полей; пустой вызов разбирается
+  // в emitEventCore и возвращает no_subscribers, а не ошибку валидации RPC.
+  required: [],
 } as const;
 
 const EmitEventOutput = {

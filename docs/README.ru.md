@@ -156,7 +156,7 @@ npm run build && npm run build:gui
 | `cleanup_history` | `retentionDays?`, `maxRecords?` | Удаление старой истории по возрасту и/или лимиту записей |
 | `manage_secrets` | `action`, `name?`, `value?` | Создание, список и удаление секретов AES-256-GCM для `env` задач |
 | `get_audit_log` | `action?`, `target?`, `actor?`, `since?`, `until?`, `limit?` | Журнал мутаций: кто, что и когда изменил и через какой интерфейс |
-| `emit_event` | `eventName`, `payload?` | Запуск задач, подписанных на MCP-событие |
+| `emit_event` | `eventName` или `event` (алиас), `payload?`, `server?` | Запуск задач, подписанных на MCP-событие |
 | `pipeline_validate` | `path?`, `source?` | Проверяет `opencode.pipeline.yaml`, не меняя задачи |
 | `pipeline_apply` | `path?`, `source?`, `dryRun?` | Идемпотентно создаёт и обновляет задачи конвейера; `dryRun` только показывает diff |
 | `pipeline_export` | `pipeline` | Выгружает задачи конвейера обратно в YAML |

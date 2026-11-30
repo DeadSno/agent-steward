@@ -167,7 +167,7 @@ agent 可获得完整功能 —— 34 个工具，覆盖调度、流水线、运
 | `cleanup_history` | `retentionDays?`、`maxRecords?` | 按时间或记录上限删除旧历史 |
 | `manage_secrets` | `action`、`name?`、`value?` | 创建、列出或删除用于任务 `env` 的 AES-256-GCM 加密密钥 |
 | `get_audit_log` | `action?`、`target?`、`actor?`、`since?`、`until?`、`limit?` | 变更审计日志：谁、何时、通过哪个界面改了什么 |
-| `emit_event` | `eventName`、`payload?` | 启动订阅该 MCP 事件的任务 |
+| `emit_event` | `eventName` 或 `event`（别名）、`payload?`、`server?` | 启动订阅该 MCP 事件的任务 |
 | `pipeline_validate` | `path?`、`source?` | 校验 `opencode.pipeline.yaml`，不修改任务 |
 | `pipeline_apply` | `path?`、`source?`、`dryRun?` | 幂等地创建/更新流水线任务；`dryRun` 只报告差异 |
 | `pipeline_export` | `pipeline` | 将流水线任务导出回 YAML |

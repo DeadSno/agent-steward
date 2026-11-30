@@ -1805,7 +1805,15 @@ export const cleanupHistorySchema = z.object({
 
 /** emit_event — запуск задач по MCP-событию. */
 export const emitEventSchema = z.object({
-  eventName: z.string().min(1).describe("Event name, for example 'deploy.finished'."),
+  // ST-63.12: `event` — алиас `eventName`, как в mcpEvent у schedule_task.
+  // Оба поля необязательны на уровне схемы: пустое имя разбирается в
+  // emitEventCore и даёт внятный no_subscribers вместо ошибки валидатора.
+  eventName: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Event name, for example 'deploy.finished'. Alias: event."),
+  event: z.string().min(1).optional().describe("Alias for eventName (like mcpEvent.event)."),
   payload: z.any().optional().describe("Event payload passed to trigger filters."),
   server: z
     .string()
@@ -5040,6 +5048,17 @@ export function matchesMcpEventSubscription(
   return matchesEventFilter(subscription.filter, payload);
 }
 
+/**
+ * ST-63.12: единая нормализация имени события для MCP-инструмента, RPC и
+ * аудита. `eventName` — каноническое поле, `event` — алиас из mcpEvent.
+ */
+export function resolveEventName(input: {
+  eventName?: string | null;
+  event?: string | null;
+}): string | undefined {
+  return input.eventName?.trim() || input.event?.trim() || undefined;
+}
+
 export async function emitEventCore(
   rawEventName: string | undefined,
   payload: unknown,
@@ -5159,13 +5178,14 @@ export async function emitEventCore(
     skipped,
     failed,
     runs,
+    deferred,
     message,
   };
 }
 
 /** emit_event — запуск задач, подписанных на MCP-событие. */
 const emitEventExecute = wrapExecute<EmitEventArgs>(async (args) => {
-  const result = await emitEventCore(args.eventName, args.payload ?? {}, args.server);
+  const result = await emitEventCore(resolveEventName(args), args.payload ?? {}, args.server);
   if (!result.success) {
     return { content: JSON.stringify({ ...result, error: result.message }) };
   }
@@ -5336,7 +5356,12 @@ const RPC_AUDIT_RULES: Record<
     targetType: "run",
     target: (i) => i.runId ?? "",
   },
-  emit_event: { action: "event.emit", targetType: "event", target: (i) => i.eventName ?? "" },
+  emit_event: {
+    action: "event.emit",
+    targetType: "event",
+    // ST-63.12: аудит видит и каноническое имя, и алиас.
+    target: (i) => resolveEventName(i) ?? "",
+  },
   add_workspace: {
     action: "workspace.add",
     targetType: "workspace",
@@ -6579,12 +6604,13 @@ const v2Plugin = Plugin.define({
         }
       },
       emit_event: async (input: unknown) => {
-        const { eventName, payload, server } = input as {
+        const { eventName, event, payload, server } = input as {
           eventName?: string;
+          event?: string;
           payload?: unknown;
           server?: string;
         };
-        return await emitEventCore(eventName, payload, server);
+        return await emitEventCore(resolveEventName({ eventName, event }), payload, server);
       },
       pause_task: async (input: unknown) => {
         const { name, until } = input as { name: string; until?: string };

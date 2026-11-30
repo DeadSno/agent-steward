@@ -25,6 +25,7 @@ const {
   transferTasksSchema,
   emitEventSchema,
   emitEventCore,
+  resolveEventName,
   skippedRunSince,
   findNewSkipSince,
   findNewRunSince,
@@ -828,6 +829,20 @@ check(
   "QV-3: emitEventSchema принимает server",
   emitEventSchema.safeParse({ eventName: "deploy.done", server: "github" }).success &&
     emitEventSchema.safeParse({ eventName: "deploy.done" }).success
+);
+// ST-63.12: Code Mode / MCP получают те же поля, что и mcpEvent в schedule_task.
+check(
+  "ST-63.12: emitEventSchema принимает алиас event вместо eventName",
+  emitEventSchema.safeParse({ event: "deploy.done" }).success &&
+    emitEventSchema.safeParse({ event: "deploy.done", eventName: "ignored.done" }).success &&
+    !emitEventSchema.safeParse({ event: "" }).success
+);
+check(
+  "ST-63.12: resolveEventName нормализует алиас и приоритет полей",
+  resolveEventName({ event: " deploy.done " }) === "deploy.done" &&
+    resolveEventName({ eventName: " canonical.done ", event: "alias.done" }) === "canonical.done" &&
+    resolveEventName({ eventName: "  ", event: "" }) === undefined &&
+    resolveEventName({}) === undefined
 );
 check(
   "QV-3: сервер учитывается при сопоставлении подписки",
