@@ -178,7 +178,12 @@ not cause repeated runs.
 }
 ```
 
-Events are emitted through the `emit_event` RPC method.
+Events are emitted through the `emit_event` RPC method. A subscriber blocked by
+a checkout lock (`PL-121`) or a stale-task guard (`PL-99`) is reported in the
+`skipped` array with `code:"skipped"` instead of `triggered`: the lock is checked
+synchronously before the run, and the direct skip verdict takes precedence over
+history snapshots (PL-147). This also covers reversed `startedAt`/`finishedAt`
+timestamps in the history record.
 
 ### Manual runs and pause
 

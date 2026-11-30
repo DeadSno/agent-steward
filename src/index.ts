@@ -58,6 +58,7 @@ import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
 import { getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
 import {
+  activeCheckoutLock,
   extractScopePaths,
   planParallelExecution,
   planRuntimeIsolation,
@@ -4818,11 +4819,66 @@ export function skippedRunSince(
   after: HistoryRecord | undefined,
 ): { reason: string } | null {
   if (after?.status !== "skipped") return null;
-  if (before?.startedAt === after.startedAt) return null;
+  if (
+    before &&
+    (before.startedAt === after.startedAt ||
+      historyRecordFingerprint(before) === historyRecordFingerprint(after))
+  ) {
+    return null;
+  }
   return { reason: after.skipReason || "Запуск пропущен." };
 }
 
+/**
+ * PL-147: у записи истории нет отдельного run-id, поэтому идентичность
+ * запуска собираем из набора его полей. `startedAt` вычисляется из `durationMs`
+ * и может опережать/отставать от `finishedAt` на миллисекунды, поэтому
+ * сравнение только по одной метке времени пропускает новые skipped-записи.
+ */
+export function historyRecordFingerprint(record: HistoryRecord): string {
+  return [
+    record.taskName,
+    record.status,
+    record.startedAt,
+    record.finishedAt,
+    record.error ?? "",
+    record.skipReason ?? "",
+  ].join("\u001f");
+}
+
+/**
+ * PL-147: находит новую skipped-запись в срезах истории до и после запуска
+ * по счётчикам fingerprint — работает и при обратном порядке меток, и при
+ * рассинхроне часов между wrapper и планировщиком.
+ */
+export function findNewSkipSince(
+  before: readonly HistoryRecord[],
+  after: readonly HistoryRecord[],
+): { reason: string } | null {
+  const seenBefore = new Map<string, number>();
+  for (const record of before) {
+    const fingerprint = historyRecordFingerprint(record);
+    seenBefore.set(fingerprint, (seenBefore.get(fingerprint) ?? 0) + 1);
+  }
+  for (const record of after) {
+    if (record.status !== "skipped") continue;
+    const fingerprint = historyRecordFingerprint(record);
+    const seen = seenBefore.get(fingerprint) ?? 0;
+    if (seen > 0) {
+      seenBefore.set(fingerprint, seen - 1);
+      continue;
+    }
+    return { reason: record.skipReason || record.error || "Запуск пропущен." };
+  }
+  return null;
+}
+
 const DEFAULT_EVENT_PRIORITY = 5;
+/** PL-147: окно истории для поиска новой skipped-записи после emit_event. */
+const EVENT_HISTORY_SNAPSHOT_LIMIT = 10;
+/** PL-147: schtasks /run возвращается до того, как wrapper допишет историю. */
+const EVENT_SKIP_POLL_INTERVAL_MS = 75;
+const EVENT_SKIP_POLL_ATTEMPTS = 10;
 
 /**
  * QV-3: проверка, что задача подписана на MCP-событие. Источник `server`
@@ -4882,13 +4938,40 @@ export async function emitEventCore(
   const skipped: { name: string; reason: string }[] = [];
   const failed: { name: string; error: string }[] = [];
   for (const def of matched) {
-    // ST40-PLUGIN-2: история — единственный источник, по которому видно,
-    // что запуск был пропущен внутри wrapper (PL-121) без исключения.
-    const before = await loadHistory(def.name, 1).catch(() => []);
+    // ST40-PLUGIN-2 / PL-147: история — запасной источник, если бэкенд не
+    // вернул флаг пропуска. Снимок берём шире одной записи: при обратном
+    // порядке меток новая skipped-запись может не стать первой.
+    const before = await loadHistory(def.name, EVENT_HISTORY_SNAPSHOT_LIMIT).catch(() => []);
+    // PL-147: checkout-lock детектируется синхронно, до старта wrapper —
+    // история о пропуске пишется позже и не годится как единственный
+    // источник правдивого ответа emit_event.
+    const checkoutRoot = def.workingDirectory?.trim() || process.cwd();
+    const activeLock = await activeCheckoutLock(checkoutRoot).catch(() => null);
+    if (activeLock) {
+      skipped.push({ name: def.name, reason: activeLock.reason });
+      console.warn(`[agent-steward] emit_event: запуск ${def.name} пропущен: ${activeLock.reason}`);
+      continue;
+    }
     try {
-      await runTaskEntry(def.name);
-      const after = await loadHistory(def.name, 1).catch(() => []);
-      const skippedRun = skippedRunSince(before[0], after[0]);
+      const run = await runTaskEntry(def.name);
+      // PL-147: run_task_now уже сообщает skipped/reason на уровне Node —
+      // полагаться на историю с её сортировкой по startedAt больше нельзя.
+      const directSkip =
+        run.skipped === true ? { reason: run.reason?.trim() || "Запуск пропущен." } : null;
+      let skippedRun = directSkip;
+      if (!skippedRun) {
+        // Планировщик ОС возвращается сразу после /run, а wrapper пишет
+        // skipped-запись позже — ждём её коротким окном вместо мгновенного
+        // «triggered», чтобы не повторить PL-147.
+        for (let attempt = 0; attempt < EVENT_SKIP_POLL_ATTEMPTS; attempt++) {
+          const after = await loadHistory(def.name, EVENT_HISTORY_SNAPSHOT_LIMIT).catch(() => []);
+          skippedRun = findNewSkipSince(before, after);
+          if (skippedRun) break;
+          if (attempt + 1 < EVENT_SKIP_POLL_ATTEMPTS) {
+            await new Promise((resolve) => setTimeout(resolve, EVENT_SKIP_POLL_INTERVAL_MS));
+          }
+        }
+      }
       if (skippedRun) {
         skipped.push({ name: def.name, reason: skippedRun.reason });
         console.warn(

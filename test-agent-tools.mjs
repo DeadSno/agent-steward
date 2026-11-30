@@ -26,6 +26,7 @@ const {
   emitEventSchema,
   emitEventCore,
   skippedRunSince,
+  findNewSkipSince,
   matchesMcpEventSubscription,
   normalizeMcpEventTrigger,
   getTaskLogsSchema,
@@ -650,10 +651,43 @@ check(
     skippedRunSince(skippedRunBase, { ...skippedRunNext, status: "success" }) === null &&
     skippedRunSince(skippedRunBase, undefined) === null
 );
+// PL-147: новая skipped-запись может иметь startedAt раньше, чем у предыдущей
+// записи (finishedAt на 11 мс раньше границы старта). Позиция в истории и
+// сравнение только по startedAt больше не должны давать ложный "triggered".
+const pl147Earlier = {
+  taskName: "probe",
+  status: "skipped",
+  startedAt: "2026-11-30T09:16:39.315Z",
+  finishedAt: "2026-11-30T09:16:39.326Z",
+  skipReason: "PL-121: в чек-ауте уже идёт другая задача",
+};
+const pl147Before = [
+  {
+    taskName: "probe",
+    status: "success",
+    startedAt: "2026-11-30T09:16:39.337Z",
+    finishedAt: "2026-11-30T09:16:40.100Z",
+  },
+];
+check(
+  "PL-147: пропуск находится по fingerprint при обратном порядке меток",
+  findNewSkipSince(pl147Before, [pl147Earlier, ...pl147Before])?.reason ===
+    "PL-121: в чек-ауте уже идёт другая задача" &&
+    skippedRunSince(undefined, pl147Earlier)?.reason ===
+      "PL-121: в чек-ауте уже идёт другая задача"
+);
+check(
+  "PL-147: уже учтённая skipped-запись не считается новой",
+  findNewSkipSince([pl147Earlier], [pl147Earlier]) === null &&
+    findNewSkipSince(pl147Before, pl147Before) === null
+);
 const emitSource = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
 check(
   "ST40-PLUGIN-2: emit_event различает triggered/skipped и код skipped",
-  emitSource.includes("skippedRunSince(before[0], after[0])") &&
+  emitSource.includes("activeCheckoutLock(checkoutRoot)") &&
+    emitSource.includes("findNewSkipSince(before, after)") &&
+    emitSource.includes("skipped.push({ name: def.name, reason: activeLock.reason })") &&
+    emitSource.includes("run.skipped === true") &&
     emitSource.includes('? "skipped"') &&
     emitSource.includes('tool.event.skipped')
 );
