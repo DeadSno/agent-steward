@@ -1615,6 +1615,19 @@ check(
     staleRunnerWording(strategy + "\nвыбор runner пока доступен только программно"),
   );
 
+  const staleStage2Wording = (text) =>
+    /без пользовательской конфигурации|agents\*\.ts остаются реэкспортом/.test(text);
+  check(
+    "DOCS-CLEAN: стратегия не называет слой исполнения без пользовательской конфигурации",
+    !staleStage2Wording(strategy) &&
+      /agents\*\.ts.*совместимым реэкспортом/.test(strategy) &&
+      /EX-1\.2/.test(strategy),
+  );
+  check(
+    "DOCS-CLEAN: негатив — возврат «без пользовательской конфигурации» детектируется",
+    staleStage2Wording(strategy + "\nно без пользовательской конфигурации"),
+  );
+
   const diagrams = read("docs/ARCHITECTURE-DIAGRAMS.md");
   const staleWiringWording = (text) =>
     /не подключён к execution-пути|вызовов из `src\/index\.ts`\/`execution\.ts` нет/.test(

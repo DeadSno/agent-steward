@@ -145,7 +145,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 
 Ручное подтверждение перед деплоем, dev / staging / prod, отчёты и coverage как артефакты запуска, docs-сайт и 4 локали (en/ru/zh/tr).
 
-Статус по факту (DS-3.3): approvals ✅ (A-1, включая RPC/GUI и автоперезапуск PL-103), окружения ✅ (A-2), артефакты ✅ (A-3), docs-сайт ✅ runbook (A-4, сам деплой — внешнее действие), 4-я локаль `tr` ✅ (A-5, 916 ключей). Остаток Этапа 2 — универсальный слой исполнения: `runner*.ts` подключены к execution-пути через `AgentInvoker`, но без пользовательской конфигурации; `agents*.ts` остаются реэкспортом с opt-in политиками. Это честно описано в `docs/ARCHITECTURE.md` и `ARCHITECTURE-DIAGRAMS.md`.
+Статус по факту (DS-3.3): approvals ✅ (A-1, включая RPC/GUI и автоперезапуск PL-103), окружения ✅ (A-2), артефакты ✅ (A-3), docs-сайт ✅ runbook (A-4, сам деплой — внешнее действие), 4-я локаль `tr` ✅ (A-5, 916 ключей). Остаток Этапа 2 — универсальный слой исполнения: `runner*.ts` подключены к execution-пути через `AgentInvoker`, а с EX-1.1 выбор runner декларативен (поле `runner` в схеме задачи, RPC `create_task`/`update_task`/`run_mission`, CLI `steward add --runner local|docker|ssh`, для зарегистрированных задач — `runner-run.js`); `agents*.ts` остаются совместимым реэкспортом, а EX-1.2 подключает роли worker→reviewer+postmortem+retry к execution-пути. Это честно описано в `docs/ARCHITECTURE.md` и `ARCHITECTURE-DIAGRAMS.md`.
 
 Это начало Этапа 2 стратегии (CONCEPT §13.2 — мультиагентная оркестрация с ролями и артефактами).
 
