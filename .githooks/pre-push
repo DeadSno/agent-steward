@@ -1,0 +1,7 @@
+#!/bin/sh
+# ST-63.14: обязательный гейт сборки перед push (устанавливается через
+# `npm run hooks:install` → `git config core.hooksPath .githooks`).
+# Передаёт решение в scripts/prepush-gate.mjs: при падении `npm run build`
+# exit code 1 останавливает push, как это уже делает CI на push в dev/main.
+node scripts/prepush-gate.mjs
+exit $?

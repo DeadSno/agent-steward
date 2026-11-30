@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parse } from "yaml";
+import { decidePrePushGate, runPrePushGate } from "./scripts/prepush-gate.mjs";
 
 const workflowsDir = path.join(process.cwd(), ".github", "workflows");
 if (!fs.existsSync(workflowsDir)) {
@@ -272,6 +273,72 @@ if (fs.existsSync(dependabotPath)) {
       /Allow auto-merge/.test(raw),
     "X-4.2: зависимость от workflow и настройки Allow auto-merge задокументирована",
   );
+}
+
+// ST-63.14: локальный pre-push гейт сборки. CI уже собирает каждый job, но
+// origin/dev однажды получил коммит с TS18004 — локальный push не был гейтом.
+const hookPath = path.join(process.cwd(), ".githooks", "pre-push");
+check(fs.existsSync(hookPath), "ST-63.14: .githooks/pre-push существует");
+const gateScriptPath = path.join(process.cwd(), "scripts", "prepush-gate.mjs");
+check(fs.existsSync(gateScriptPath), "ST-63.14: scripts/prepush-gate.mjs существует");
+if (fs.existsSync(gateScriptPath)) {
+  const gateSource = fs.readFileSync(gateScriptPath, "utf8");
+  check(
+    /npm\s*,\s*\[\s*["']run["']\s*,\s*["']build["']\s*\]/.test(gateSource) ||
+      /npm run build/.test(gateSource),
+    "ST-63.14: гейт реально вызывает npm run build",
+  );
+  check(/spawnSync\(/.test(gateSource), "ST-63.14: гейт дожидается кода возврата сборки");
+}
+if (fs.existsSync(hookPath)) {
+  const hookSource = fs.readFileSync(hookPath, "utf8");
+  check(
+    /prepush-gate\.mjs/.test(hookSource) && /exit\s+\$\?/.test(hookSource),
+    "ST-63.14: pre-push передаёт код возврата гейта git",
+  );
+}
+check(decidePrePushGate(0).allowed === true, "ST-63.14: код 0 разрешает push");
+check(decidePrePushGate(2).allowed === false, "ST-63.14: ненулевой код отклоняет push");
+check(
+  /push отклонён/.test(decidePrePushGate(2).message),
+  "ST-63.14: причина отказа внятная",
+);
+check(runPrePushGate(() => 0).allowed === true, "ST-63.14: успешная сборка пропускается");
+check(
+  runPrePushGate(() => 1).allowed === false && runPrePushGate(() => 1).code === 1,
+  "ST-63.14: упавшая сборка блокируется с кодом 1",
+);
+const hooksInstaller = path.join(process.cwd(), "scripts", "install-git-hooks.mjs");
+const installerSource = fs.existsSync(hooksInstaller)
+  ? fs.readFileSync(hooksInstaller, "utf8")
+  : "";
+check(
+  /core\.hooksPath/.test(installerSource),
+  "ST-63.14: установщик включает core.hooksPath=.githooks",
+);
+check(
+  !/shell:\s*process\.platform\s*===\s*["']win32["']/.test(installerSource),
+  "ST-63.14: установщик не включает shell без крайней необходимости (DEP0190)",
+);
+const pkgForHooks = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
+check(
+  typeof pkgForHooks.scripts?.["hooks:install"] === "string",
+  "ST-63.14: npm run hooks:install доступен",
+);
+// CI-гейт сборки обязан остаться в каждой job, где гоняются тесты.
+const ciPath = path.join(workflowsDir, "ci.yml");
+const ciDoc = fs.existsSync(ciPath) ? parse(fs.readFileSync(ciPath, "utf8")) : null;
+check(Boolean(ciDoc), "ST-63.14: ci.yml читается для проверки гейта сборки");
+for (const [id, job] of Object.entries(ciDoc?.jobs ?? {})) {
+  const runs = Array.isArray(job?.steps)
+    ? job.steps.map((step) => String(step?.run ?? ""))
+    : [];
+  if (runs.some((run) => /\bnpm test\b|test:parallel/.test(run))) {
+    check(
+      runs.some((run) => /npm run build/.test(run)),
+      `ST-63.14: CI job "${id}" с тестами обязательно собирается`,
+    );
+  }
 }
 
 if (failed > 0) {
