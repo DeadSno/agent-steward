@@ -165,7 +165,9 @@ const tableColumns = (db, table) =>
 }
 
 closeDb();
-fs.rmSync(tempRoot, { recursive: true, force: true });
+// ST-65.18: на Windows SQLite-хендл может держать каталог ещё несколько мс после
+// closeDb(); maxRetries/retryDelay гасят transient EPERM при cleanup temp-каталога.
+fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 
 console.log(
   process.exitCode ? "\nЕсть падения теста." : "\nВсе проверки версии схемы пройдены.",

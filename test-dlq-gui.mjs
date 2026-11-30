@@ -216,5 +216,6 @@ assert(
 );
 
 closeDb();
-fs.rmSync(tempRoot, { recursive: true, force: true });
+// ST-65.18: transient EPERM при удалении temp-каталога на Windows (Node/SQLite).
+fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 console.log("DLQ GUI: проверки завершены.");
