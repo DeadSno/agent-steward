@@ -291,6 +291,10 @@ async function runScorecard(args: string[]): Promise<number> {
     `Score: ${card.score === null ? "n/a (мало объективных гейтов)" : `${card.score}/100`} ` +
       `[${card.confidence}; выборка ${card.sampleSize.gates} гейтов / ${card.sampleSize.runs} запусков]`,
   );
+  console.log(
+    `Эскалации: ${(card.escalationRate * 100).toFixed(1)}% объективных гейтов; ` +
+      `проверки $${card.verificationCostUsd.toFixed(4)}, net $${card.netEconomyUsd.toFixed(4)}`,
+  );
   console.log(`Методика: ${card.methodologyUrl}`);
   return 0;
 }

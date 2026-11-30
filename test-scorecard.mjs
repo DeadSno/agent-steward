@@ -53,7 +53,7 @@ const runs = [
 ];
 const gates = [
   { taskName: "build", passed: true, objective: true, attempts: 1, source: "test-build.mjs" },
-  { taskName: "build", passed: true, objective: true, attempts: 2 },
+  { taskName: "build", passed: true, objective: true, attempts: 2, escalated: true },
   { taskName: "test", passed: true, objective: true, attempts: 1 },
   { taskName: "test", passed: false, objective: true, attempts: 3 },
   { taskName: "test", passed: true, objective: false, attempts: 1 },
@@ -81,11 +81,28 @@ assert("savings — оценка с методикой", card.savings.kind === "
 assert("score = 53.51 (0.7×0.75 + 0.3×0.0338)", card.score === 53.51);
 assert("confidence medium при 4 гейтах и 3 запусках", card.confidence === "medium");
 assert("sampleSize публикует объём выборки", card.sampleSize.gates === 4 && card.sampleSize.runs === 3 && card.sampleSize.tokens === 103500);
+assert("ST-60.2: escalationRate = 1/4 объективных гейтов", card.escalationRate === 0.25);
+assert("ST-60.2: verificationCostUsd и netEconomyUsd не пересчитываются заново", card.verificationCostUsd === card.savings.verificationCostUsd && card.netEconomyUsd === card.savings.netEconomyUsd);
+
+const withChecks = buildReliabilityScorecard(
+  { runs, gates },
+  {
+    verificationChecks: [
+      { gate: "build", prompt: "p1", inputs: 1 },
+      { gate: "build", prompt: "p2", inputs: 2 },
+      { gate: "test", prompt: "p3", inputs: 3 },
+      { gate: "build", prompt: "p1", inputs: 1 },
+    ],
+  },
+);
+assert("ST-60.2: уникальные проверки дают стоимость верификации", withChecks.verificationCostUsd === 0.006 && withChecks.savings.verificationCostUsd === 0.006);
+assert("ST-60.2: net-экономия вычитает стоимость проверок", withChecks.netEconomyUsd === -1.971 && withChecks.netEconomyUsd === Math.round((withChecks.savings.savedUsd - withChecks.savings.totalCostUsd - withChecks.verificationCostUsd) * 10000) / 10000);
 
 const empty = buildReliabilityScorecard({});
 assert("пустой ввод: score=null, confidence low", empty.score === null && empty.confidence === "low");
 assert("пустой ввод: нули вместо NaN/Infinity", empty.gates.passRate === 0 && empty.tokens.savedShare === 0 && empty.sampleSize.tokens === 0 && empty.savings.savedUsd === 0);
 assert("пустой ввод: methodologyUrl на месте", empty.methodologyUrl === RELIABILITY_SCORECARD_METHODOLOGY_URL);
+assert("пустой ввод: escalationRate=0, verificationCostUsd=0, netEconomyUsd=0", empty.escalationRate === 0 && empty.verificationCostUsd === 0 && empty.netEconomyUsd === 0);
 
 const small = buildReliabilityScorecard({
   runs,
@@ -111,6 +128,7 @@ const throws = [
   ["passed не boolean", () => buildReliabilityScorecard({ gates: [{ taskName: "t", passed: "true", objective: true }] })],
   ["objective не boolean", () => buildReliabilityScorecard({ gates: [{ taskName: "t", passed: true, objective: "true" }] })],
   ["attempts = 0", () => buildReliabilityScorecard({ gates: [{ taskName: "t", passed: true, objective: true, attempts: 0 }] })],
+  ["escalated не boolean", () => buildReliabilityScorecard({ gates: [{ taskName: "t", passed: true, objective: true, escalated: "yes" }] })],
 ];
 for (const [label, fn] of throws) {
   let threw = false;
@@ -129,11 +147,13 @@ try {
   assert("CLI scorecard --json exit 0", json.status === 0, `(${json.stderr.slice(0, 200)})`);
   const fromCli = JSON.parse(json.stdout);
   assert("CLI вернул тот же scorecard", fromCli.score === 53.51 && fromCli.gates.objective === 4 && fromCli.tokens.counted === 103500);
+  assert("CLI вернул метрики ST-60.2", fromCli.escalationRate === 0.25 && fromCli.verificationCostUsd === 0 && fromCli.netEconomyUsd === -1.965);
   const human = spawnSync(process.execPath, [path.join(root, "dist/cli.js"), "scorecard", jsonPath], {
     encoding: "utf8",
     cwd: root,
   });
   assert("CLI scorecard печатает сводку", human.status === 0 && human.stdout.includes("Score: 53.51/100") && human.stdout.includes("Гейты: 4 объективных"));
+  assert("CLI scorecard печатает эскалации и проверки", human.status === 0 && human.stdout.includes("Эскалации: 25.0%") && human.stdout.includes("проверки $0.0000, net $-1.9650"));
   const missing = spawnSync(process.execPath, [path.join(root, "dist/cli.js"), "scorecard", path.join(tempRoot, "missing.json")], {
     encoding: "utf8",
     cwd: root,

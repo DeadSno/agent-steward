@@ -21,6 +21,7 @@ Input JSON is one object:
   ],
   "gates": [
     { "taskName": "build", "passed": true, "objective": true, "attempts": 1, "source": "test-build.mjs" },
+    { "taskName": "review", "passed": true, "objective": true, "escalated": true },
     { "taskName": "review", "passed": true, "objective": false }
   ]
 }
@@ -31,6 +32,9 @@ Input JSON is one object:
   test or source check). Omit it or set `false` for self-reports: they are
   counted in `gates.total` / `gates.subjective` but excluded from the score.
 - `attempts` is optional; `1` (or absence) means success on the first pass.
+- `escalated` is optional (ST-60.2). It marks an objective gate that required an
+  escalation (`executor: "cloud"` or `escalated-to:` in `routeReason`), matching
+  `src/core/self-analysis.ts`. It affects `escalationRate` only, never `score`.
 
 ## Output
 
@@ -43,6 +47,9 @@ Input JSON is one object:
 | `tokens.counted` / `tokens.saved` / `tokens.paid` | Completed runs with tokens / counterfactual tokens / paid tokens |
 | `tokens.savedShare` | `saved / counted` |
 | `savings` | The full estimate from [SAVINGS.md](SAVINGS.md) (`kind: "estimate"`) |
+| `escalationRate` | Escalated objective gates / objective gates (`0` with no gates); not part of `score` |
+| `verificationCostUsd` | Cost of unique gate/eval checks, taken from `savings` (dedup by input) |
+| `netEconomyUsd` | `savedUsd - totalCostUsd - verificationCostUsd`, taken from `savings` (no second formula) |
 | `score` | `0..100` or `null` when there are fewer than 3 objective gates |
 | `confidence` | `low` / `medium` / `high` by sample size |
 | `sampleSize` | Number of objective gates, savings runs and counted tokens |
@@ -71,9 +78,17 @@ score = round(100 × (0.7 × gatePassRate + 0.3 × savedTokenShare))
 5. **Deterministic and pure.** The function does not read a database, the
    clock, the OS or the network, does not mutate its inputs and produces stable
    JSON suitable for diffs and CI artifacts.
+6. **Economy stays in one place (ST-60.2).** `verificationCostUsd` and
+   `netEconomyUsd` are copied from `computeSavings()`; the scorecard never
+   re-derives the net formula. Pass `verificationChecks`,
+   `verificationCostPerCheckUsd` and `verificationCacheMaxEntries` in options to
+   price unique checks exactly as [SAVINGS.md](SAVINGS.md) does.
+7. **Escalation is reported, not scored (ST-60.2).** `escalationRate` is the
+   share of objective gates marked `escalated`; it is published next to the
+   score but does not change it.
 
-The formula is verified on fixed data by `test-scorecard.mjs` (43 checks),
-including the empty input, the sample-size threshold and the CLI contract.
+The formula is verified on fixed data by `test-scorecard.mjs`, including the
+empty input, the sample-size threshold and the CLI contract.
 
 ## Why this is not a model self-rating
 

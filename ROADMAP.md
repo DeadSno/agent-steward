@@ -147,7 +147,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-60 — Экономика на уровне гейта (Qwen 3.34, ЧАСТИЧНО)
 
-- [ ] ST-60.2 ⬜ — [Qwen 3.34.3, ЧАСТИЧНО] `cost of verification` уже считается в `src/core/savings.ts:238-244`; `escalation rate` в `reliability-scorecard.ts` отсутствует — добавить обе метрики в scorecard.
 - [ ] ST-60.3 ⬜ — [Qwen 3.34.2, FALSE] Не дублировать формулу: net-экономия `savedUsd - totalCostUsd - verificationCostUsd` уже реализована (`savings.ts:244/:398`, SC-1.1). Задача — проверить её на реальном корпусе 25.11, а не «добавить контрфактик».
 
 ### Деталь 3.35 — Синхронизация документации (Qwen §4 — 5/5 TRUE)

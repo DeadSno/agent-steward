@@ -9,7 +9,12 @@
  * выборки. Модуль чистый: без БД, HTTP, ОС и `@opencode-*`.
  */
 
-import { computeSavings, type SavingsRecord, type SavingsReport } from "./savings.js";
+import {
+  computeSavings,
+  type SavingsRecord,
+  type SavingsReport,
+  type VerificationCheck,
+} from "./savings.js";
 
 /** Версия формата — меняется при изменении формулы или semantics полей. */
 export const RELIABILITY_SCORECARD_VERSION = "1.0";
@@ -42,6 +47,11 @@ export interface ReliabilityGateOutcome {
   attempts?: number;
   /** Произвольная метка источника для отладки (не влияет на score). */
   source?: string;
+  /**
+   * ST-60.2: гейт потребовал эскалации (cloud / escalated-to в routeReason).
+   * Флаг влияет только на `escalationRate`, не на `score`.
+   */
+  escalated?: boolean;
 }
 
 /** Входные данные.scorecards: история запусков и исходы гейтов. */
@@ -57,6 +67,12 @@ export interface ReliabilityScorecardOptions {
   topLimit?: number;
   /** Порог выборки для publication score. */
   minObjectiveGates?: number;
+  /** ST-60.2: уникальные проверки для стоимости верификации (как в savings.ts). */
+  verificationChecks?: readonly VerificationCheck[];
+  /** ST-60.2: цена одной уникальной проверки, USD. */
+  verificationCostPerCheckUsd?: number;
+  /** ST-60.2: лимит записей кэша проверок. */
+  verificationCacheMaxEntries?: number;
 }
 
 export interface GateTaskRow {
@@ -101,6 +117,15 @@ export interface ReliabilityScorecard {
   tokens: TokenScorecard;
   /** Контрфактическая оценка экономии из savings.ts (kind: "estimate"). */
   savings: SavingsReport;
+  /**
+   * ST-60.2: доля объективных гейтов, потребовавших эскалации.
+   * 0, если объективных гейтов нет. Не входит в `score`.
+   */
+  escalationRate: number;
+  /** ST-60.2: стоимость уникальных проверок из savings.ts (без пересчёта). */
+  verificationCostUsd: number;
+  /** ST-60.2: net-экономия из savings.ts — savedUsd - totalCostUsd - verificationCostUsd. */
+  netEconomyUsd: number;
   /** 0..100 или null, если объективных гейтов меньше порога. */
   score: number | null;
   confidence: "low" | "medium" | "high";
@@ -137,6 +162,9 @@ function validateGate(gate: ReliabilityGateOutcome, index: number): void {
   if (gate.objective !== undefined && typeof gate.objective !== "boolean") {
     throw new Error(`S-3: у гейта #${index} objective должен быть boolean.`);
   }
+  if (gate.escalated !== undefined && typeof gate.escalated !== "boolean") {
+    throw new Error(`S-3: у гейта #${index} escalated должен быть boolean.`);
+  }
   if (
     gate.attempts !== undefined &&
     (!Number.isInteger(gate.attempts) || gate.attempts < 1)
@@ -172,6 +200,9 @@ export function buildReliabilityScorecard(
   const savings = computeSavings(runs, {
     referenceCostPer1kTokensUsd: options.referenceCostPer1kTokensUsd,
     topLimit,
+    verificationChecks: options.verificationChecks,
+    verificationCostPerCheckUsd: options.verificationCostPerCheckUsd,
+    verificationCacheMaxEntries: options.verificationCacheMaxEntries,
   });
 
   let counted = 0;
@@ -199,6 +230,9 @@ export function buildReliabilityScorecard(
   ).length;
   const passRate = objective.length > 0 ? passed / objective.length : 0;
   const firstPassRate = objective.length > 0 ? firstPass / objective.length : 0;
+  // ST-60.2: эскалации считаем по тем же объективным гейтам, что и passRate.
+  const escalated = objective.filter((gate) => gate.escalated === true).length;
+  const escalationRate = objective.length > 0 ? roundRate(escalated / objective.length) : 0;
   const byTask = new Map<string, GateTaskRow>();
   for (const gate of objective) {
     const key = gate.taskName.trim();
@@ -263,6 +297,9 @@ export function buildReliabilityScorecard(
     gates: gatesScorecard,
     tokens,
     savings,
+    escalationRate,
+    verificationCostUsd: savings.verificationCostUsd,
+    netEconomyUsd: savings.netEconomyUsd,
     score,
     confidence,
     sampleSize: { gates: objective.length, runs: savings.runs, tokens: counted },
