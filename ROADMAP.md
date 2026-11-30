@@ -67,9 +67,12 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-46 — Cross-run memory (0.2.6)
 
-- [ ] ST-46.1 ⬜ — Спроектировать схему cross-run памяти с TTL и затуханием, без хранения секретов и промптов пользователя.
 - [ ] ST-46.2 ⬜ — Реализовать чтение/запись памяти через публичный facade и RPC.
 - [ ] ST-46.3 ⬜ — Проверить, что данные памяти не становятся каналом prompt injection (только структурированные поля).
+
+### Находки по факту проверки плагина (ST-46)
+
+- [ ] PL-146 — `schedule_task` из Code Mode возвращает `installationWarning` с `reason:"identity-mismatch"` и `workspaceVersion:null`, хотя плагин загружен из текущего чек-аута `dist/version.js`: `src/version.ts:getPluginDiagnostics()` сравнивает загруженный модуль с `process.cwd()` харнесса (`C:\Users\TshK`), а не с `workingDirectory` задачи (`...\tp-audit-dev`), а `src/shared/installation-warning.ts:buildInstallationWarning()` при отсутствии манифеста в cwd печатает «workspace has unknown — restart OpenCode». Проверка: живой вызов `schedule_task` при создании маркеров ST46-1/2/3 — P2. Действие: различать fail-open без манифеста и реальное расхождение версий, учитывать `workingDirectory` задачи; в сообщении прямо говорить, что cwd не является чек-аутом, а не советовать перезапуск.
 
 ### Деталь 3.23 — Роли и самокоррекция
 

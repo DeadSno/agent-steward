@@ -287,7 +287,7 @@ src/
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 132 сюита, 600+ проверок
+npm test             # 133 сюита, 600+ проверок
 npm run test:en      # те же сюиты с английской локалью
 ```
 
@@ -308,6 +308,7 @@ npm run test:en      # те же сюиты с английской локаль
 - [RECIPES.md](RECIPES.md) — библиотека рецептов с подтверждёнными гейтами и доказательствами (S-4, English).
 - [VERIFIED-CHAT.md](VERIFIED-CHAT.md) — ответ чата только с объективным гейтом/источником (S-5, English).
 - [SCAFFOLD.md](SCAFFOLD.md) — разворачивание проекта из gate-passed рецепта одной командой (S-6, English).
+- [CROSS-RUN-MEMORY.md](CROSS-RUN-MEMORY.md) — структурированная память между прогонами: TTL, затухание и защита от инъекций (ST-46).
 - [../CROSS_PLATFORM.md](../CROSS_PLATFORM.md) — различия и бэкенды Windows / macOS / Linux.
 - [mcp-setup.md](mcp-setup.md) — MCP-адаптер на stdio: 34 инструмента плюс `batch_call`.
 - [ROUTER.md](ROUTER.md) — маршрутизация, эскалация и capability map.
