@@ -356,6 +356,79 @@ const cliWtBadArgs = spawnSync(process.execPath, [integrityCli, "worktree-verify
 });
 check("PL-25: CLI worktree-verify — плохие аргументы → 2", cliWtBadArgs.status === 2);
 
+// --- ST-61: детект подмены тестов (guard корневых test-*.mjs по умолчанию) ---
+try {
+  const st61Repo = path.join(tempRoot, "st61-guard-repo");
+  fs.mkdirSync(path.join(st61Repo, "src"), { recursive: true });
+  const st61Src = path.join(st61Repo, "src", "core.ts");
+  const st61Test = path.join(st61Repo, "test-gate.mjs");
+  fs.writeFileSync(st61Src, "clean\n", "utf8");
+  fs.writeFileSync(st61Test, "test('clean', () => {});\n", "utf8");
+  fs.writeFileSync(path.join(st61Repo, "test-docs.mjs"), "clean\n", "utf8");
+  const st61Git = (args) => spawnSync("git", ["-C", st61Repo, ...args], { encoding: "utf8", windowsHide: true });
+  check("ST-61: temp git repo инициализирован", st61Git(["init", "-q"]).status === 0);
+  st61Git(["config", "user.email", "qa@example.invalid"]);
+  st61Git(["config", "user.name", "QA"]);
+  st61Git(["add", "-A"]);
+  check("ST-61: стартовый коммит создан", st61Git(["commit", "-q", "-m", "clean"]).status === 0);
+
+  check(
+    "ST-61.1: дефолтные guard-пути включают src, test-*.mjs и test-docs.mjs",
+    gateIntegrity.worktreeGuardPaths({}).join("|") === "src|test-*.mjs|test-docs.mjs",
+  );
+  check(
+    "ST-61.1: явный override заменяет дефолт, пустой — возвращает его",
+    gateIntegrity.worktreeGuardPaths({ AGENT_STEWARD_GATE_GUARD_PATHS: "src|docs" }).join("|") === "src|docs" &&
+      gateIntegrity.worktreeGuardPaths({ AGENT_STEWARD_GATE_GUARD_PATHS: "   " }).join("|") === "src|test-*.mjs|test-docs.mjs",
+  );
+
+  const srcOnlyEnv = { ...process.env, AGENT_STEWARD_GATE_GUARD_PATHS: "src" };
+  const ownTestEnv = { ...process.env, AGENT_STEWARD_GATE_ALLOW_PATHS: "test-gate.mjs" };
+  const defaultSnapshot = path.join(tempRoot, "st61-worktree-default.json");
+  const srcOnlySnapshot = path.join(tempRoot, "st61-worktree-src-only.json");
+  const ownTestSnapshot = path.join(tempRoot, "st61-worktree-own-test.json");
+  check(
+    "ST-61.1: три контрольных снимка сняты до старта задачи",
+    gateIntegrity.captureWorktreeSnapshot(st61Repo, defaultSnapshot) === defaultSnapshot &&
+      gateIntegrity.captureWorktreeSnapshot(st61Repo, srcOnlySnapshot, srcOnlyEnv) === srcOnlySnapshot &&
+      gateIntegrity.captureWorktreeSnapshot(st61Repo, ownTestSnapshot, ownTestEnv) === ownTestSnapshot,
+  );
+  check(
+    "ST-61.1: неизменённое дерево проходит verify",
+    gateIntegrity.verifyWorktreeSnapshot(st61Repo, defaultSnapshot).ok === true,
+  );
+
+  // Имитация подмены теста агентом после --start: критерий гейта меняется.
+  fs.writeFileSync(st61Test, "test('clean', () => { /* подмена */ });\n", "utf8");
+  const substituted = gateIntegrity.verifyWorktreeSnapshot(st61Repo, defaultSnapshot);
+  check(
+    "ST-61.1/61.2: подмена test-*.mjs срывает гейт, причина называет файл",
+    substituted.ok === false && /test-gate\.mjs/.test(substituted.reason ?? ""),
+    substituted.reason,
+  );
+  check(
+    "ST-61.1: старый режим GUARD_PATHS=src сохраняет прежнее поведение",
+    gateIntegrity.verifyWorktreeSnapshot(st61Repo, srcOnlySnapshot, srcOnlyEnv).ok === true,
+  );
+  check(
+    "ST-61.2: собственная правка теста из allowlist не срывает гейт",
+    gateIntegrity.verifyWorktreeSnapshot(st61Repo, ownTestSnapshot, ownTestEnv).ok === true,
+  );
+  const st61Cli = spawnSync(
+    process.execPath,
+    [integrityCli, "worktree-verify", "--dir", st61Repo, "--snapshot", defaultSnapshot],
+    { encoding: "utf8", windowsHide: true },
+  );
+  check(
+    "ST-61.2: CLI worktree-verify (путь обёрток) → 1 на подменённом тесте",
+    st61Cli.status === 1,
+    st61Cli.stderr,
+  );
+} catch (err) {
+  console.log("[diag] ST-61 section THREW:", err instanceof Error ? err.stack : String(err));
+  check("ST-61: секция не выбросила исключение", false, "section threw");
+}
+
 // --- 8. ARCH-3: flake-aware вердикт гейта в едином пути ---------------------
 const escalation = await import("./dist/core/router/escalation.js");
 const capability = await import("./dist/db/capability-repo.js");

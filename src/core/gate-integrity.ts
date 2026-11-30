@@ -144,12 +144,27 @@ export interface WorktreeSnapshot {
 
 export const WORKTREE_SNAPSHOT_VERSION = 1;
 
-/** Пути, за которыми следит гейт; по умолчанию только исходники плагина. */
+/**
+ * ST-61.1: пути, за которыми следит гейт по умолчанию.
+ *
+ * `src` — исходники плагина; `test-*.mjs` и `test-docs.mjs` — корневые тесты,
+ * то есть само определение проверки. Правка теста после старта задачи меняет
+ * критерий зелёного гейта, поэтому приравнивается к подмене гейта (G-1.2)
+ * и тоже приводит к fail-closed. Паттерн `test-*.mjs` — git-pathspec: он
+ * совпадает с корневыми тестами и не заходит во вложенные каталоги.
+ * Явное значение `AGENT_STEWARD_GATE_GUARD_PATHS` полностью заменяет список.
+ */
+export const DEFAULT_GATE_GUARD_PATHS: readonly string[] = [
+  "src",
+  "test-*.mjs",
+  "test-docs.mjs",
+];
+
 export function worktreeGuardPaths(env: NodeJS.ProcessEnv = process.env): string[] {
   const raw = env.AGENT_STEWARD_GATE_GUARD_PATHS?.trim();
-  if (!raw) return ["src"];
+  if (!raw) return [...DEFAULT_GATE_GUARD_PATHS];
   const parts = raw.split(/[|;]/).map((item) => item.trim()).filter(Boolean);
-  return parts.length ? parts : ["src"];
+  return parts.length ? parts : [...DEFAULT_GATE_GUARD_PATHS];
 }
 
 /**
@@ -243,6 +258,17 @@ export function readWorktreeSnapshot(file: string): WorktreeSnapshot | null {
   }
 }
 
+/** Извлекает относительные пути из строк `git status --porcelain`. */
+function statusPaths(status: string): Set<string> {
+  const result = new Set<string>();
+  for (const line of status.split("\n")) {
+    if (line.length < 4) continue;
+    const relative = line.slice(3).split(" -> ").pop()?.trim() ?? "";
+    if (relative) result.add(relative.replace(/\\/g, "/"));
+  }
+  return result;
+}
+
 /** Сверяет дерево со snapshot'ом, снятым на старте задачи. */
 export function verifyWorktreeSnapshot(
   dir: string,
@@ -260,7 +286,12 @@ export function verifyWorktreeSnapshot(
     return { ok: false, reason: "HEAD изменился с момента старта задачи" };
   }
   if (actual.status !== snapshot.status) {
-    const paths = worktreeGuardPaths(env).join(", ");
+    // ST-61.2: в причине указываем реально изменившиеся пути, чтобы подмена
+    // теста была видна в логе/истории, а не только факт «какие-то правки».
+    const before = statusPaths(snapshot.status);
+    const after = statusPaths(actual.status);
+    const changed = [...new Set([...before, ...after].filter((p) => before.has(p) !== after.has(p)))].slice(0, 20);
+    const paths = changed.length ? changed.join(", ") : worktreeGuardPaths(env).join(", ");
     return { ok: false, reason: `защищённые пути (${paths}) изменились с момента старта задачи` };
   }
   return { ok: true };

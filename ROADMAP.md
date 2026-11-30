@@ -155,8 +155,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-61 — Детект подмены тестов
 
-- [ ] ST-61.1 ⬜ — [Qwen 3.35.1, TRUE] `worktreeGuardPaths()` по умолчанию следит только за `src` (`src/core/gate-integrity.ts:148-153`), а тесты `test-*.mjs` лежат в корне (144 файла). Добавить guard на тесты и `test-docs.mjs`, fail-closed при их изменении после `--start`.
-- [ ] ST-61.2 ⬜ — Регрессия: правка теста агентом после старта задачи срывает гейт, а не даёт зелёный результат на изменённом дереве.
 - [ ] ST-61.3 ⬜ — [Qwen 3.35.2/3.35.3, FALSE] Не создавать дубли: PL-103 уже даёт авто-перезапуск после approve (`src/core/approval-api.ts:64-114`), ARCH-4.1/4.2 — effect intents с irreversible-tолько-после-pass (`src/core/gate-integrity.ts:270-278`, `execution.ts:1900-1910`). Ручной рестарт оставить только для планов с внешними эффектами.
 - [ ] ST-61.4 ⬜ — [Qwen §3г, ЧАСТИЧНО] Egress-политика есть (`ARCH-6.1`: `checkEgress`/`runEgressGuarded`/аудит попыток), но `docs/EXECUTION-LOOP.md:27` честно называет полный контроль планом — сейчас только аудит решений. Сформулировать-grained контракт блокировки, не выдавая аудит за enforcement.
 
