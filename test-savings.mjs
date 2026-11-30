@@ -4,6 +4,8 @@
  * Чистые функции — БД, сервер и модель не нужны.
  */
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   CLOUD_REFERENCE_COST_PER_1K_TOKENS_USD,
   SAVINGS_METHODOLOGY_URL,
@@ -13,7 +15,12 @@ import {
   recomputeSavingsFromReceipts,
   verificationCheckKey,
 } from "./dist/core/savings.js";
-import { computeAcceptanceMetrics } from "./dist/core/self-analysis.js";
+import {
+  buildRealEvalCorpus,
+  computeAcceptanceMetrics,
+  computeWeeklyEvalMetrics,
+  evaluateWeeklyEvalGate,
+} from "./dist/core/self-analysis.js";
 import {
   buildAnalytics,
   GRAFANA_METRIC_NAMES,
@@ -321,11 +328,124 @@ check(
     honest.netEconomyUsd === 2.3389
 );
 check(
-  "ST-60.3: acceptance-gate видит тот же net; расхождение со снимком = стоимости проверок",
-  gateReport.current.netEconomyUsd === honest.netEconomyUsd &&
-    round4(
-      corpus.metrics.criteria.honestEconomy.netEconomyUsd - honest.netEconomyUsd
-    ) === honest.verificationCostUsd
+  "ST-60.4: метрики снимка пересобраны текущим кодом, расхождения с replay нет",
+  corpus.metrics.criteria.honestEconomy.netEconomyUsd === honest.netEconomyUsd &&
+    corpus.metrics.criteria.honestEconomy.verificationCostUsd === honest.verificationCostUsd &&
+    JSON.stringify(corpus.metrics.criteria.honestEconomy.verificationCache) ===
+      JSON.stringify(honest.verificationCache) &&
+    round4(corpus.metrics.criteria.honestEconomy.netEconomyUsd - honest.netEconomyUsd) === 0 &&
+    gateReport.current.netEconomyUsd === honest.netEconomyUsd
+);
+check(
+  "ST-60.4: --recompute идемпотентен (не перезаписывает снимок и не трогает БД)",
+  (() => {
+    const before = fs.readFileSync(new URL("./reports/acceptance-baseline.json", import.meta.url));
+    const run = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("./scripts/acceptance-gate.mjs", import.meta.url)), "--recompute"],
+      { encoding: "utf8" },
+    );
+    const after = fs.readFileSync(new URL("./reports/acceptance-baseline.json", import.meta.url));
+    return run.status === 0 && run.stdout.includes("без изменений") && before.equals(after);
+  })()
+);
+
+// --- 9. ST-64.1: реальный eval-корпус и еженедельная миссия ------------------
+const realCorpusFile = JSON.parse(
+  fs.readFileSync(new URL("./reports/eval-corpus-real.json", import.meta.url), "utf8"),
+);
+const weeklyReport = JSON.parse(
+  fs.readFileSync(new URL("./reports/weekly-eval.json", import.meta.url), "utf8"),
+);
+const corpusMoment = new Date(corpus.generatedAt);
+const rebuiltCorpus = buildRealEvalCorpus(corpus, { now: corpusMoment });
+const rebuiltWeekly = computeWeeklyEvalMetrics(rebuiltCorpus, corpus, { now: corpusMoment });
+
+check(
+  "ST-64.1: корпус содержит 27 стабильных задач (7 pass / 20 fail) из снимка ledger",
+  realCorpusFile.format === "agent-steward.eval-corpus.real" &&
+    realCorpusFile.synthetic === false &&
+    realCorpusFile.evidence === "measured" &&
+    realCorpusFile.cases.length === 27 &&
+    realCorpusFile.cases.filter((item) => item.label === "stable_pass").length === 7 &&
+    realCorpusFile.cases.filter((item) => item.label === "stable_fail").length === 20
+);
+check(
+  "ST-64.1: закоммиченный корпус детерминированно пересобирается из снимка",
+  rebuiltCorpus.hash === realCorpusFile.hash &&
+    /^[0-9a-f]{16}$/.test(realCorpusFile.hash) &&
+    JSON.stringify(rebuiltCorpus.cases) === JSON.stringify(realCorpusFile.cases)
+);
+check(
+  "ST-64.1: синтетика ST-40 не попала в реальный корпус",
+  !JSON.stringify(realCorpusFile).includes("ST-40.3") &&
+    realCorpusFile.cases.every((item) => item.label !== "unstable")
+);
+check(
+  "ST-64.1: еженедельные метрики воспроизводятся и равны 0.2237 / $2.5289",
+  weeklyReport.ok &&
+    weeklyReport.checks.every((item) => item.ok) &&
+    rebuiltWeekly.firstPassRate === 0.2237 &&
+    rebuiltWeekly.netEconomyUsd === 2.5289 &&
+    weeklyReport.metrics.firstPassRate === rebuiltWeekly.firstPassRate &&
+    weeklyReport.metrics.netEconomyUsd === rebuiltWeekly.netEconomyUsd
+);
+check(
+  "ST-64.1: 76 объективных гейтов корпуса дают 27 уникальных проверок за $0.054",
+  rebuiltWeekly.objectiveGates === 76 &&
+    rebuiltWeekly.verification.checks === 76 &&
+    rebuiltWeekly.verification.unique === 27 &&
+    rebuiltWeekly.verification.hits === 49 &&
+    rebuiltWeekly.verification.costUsd === 0.054 &&
+    rebuiltWeekly.verificationCostUsd === 0.054 &&
+    rebuiltWeekly.historyRecords === 822
+);
+check(
+  "ST-64.1: корпус fail-closed, если стабильных кейсов меньше 20",
+  (() => {
+    try {
+      buildRealEvalCorpus(corpus, { minCases: 28 });
+      return false;
+    } catch (err) {
+      return /ST-64\.1/.test(String(err));
+    }
+  })()
+);
+check(
+  "ST-64.1: гейт отвергает синтетический отчёт с подменённым признаком",
+  (() => {
+    const fake = evaluateWeeklyEvalGate({ ...rebuiltWeekly, synthetic: true }, null);
+    return (
+      !fake.ok &&
+      fake.checks.some((item) => item.id === "corpus_real_not_synthetic" && !item.ok)
+    );
+  })()
+);
+check(
+  "ST-64.1: гейт ловит недельную деградацию first_pass_rate и net-экономии",
+  (() => {
+    const degraded = evaluateWeeklyEvalGate(rebuiltWeekly, {
+      firstPassRate: 0.3,
+      netEconomyUsd: 3,
+      corpusHash: rebuiltWeekly.corpusHash,
+    });
+    return (
+      !degraded.ok &&
+      degraded.checks.some((item) => item.id === "first_pass_not_degraded" && !item.ok) &&
+      degraded.checks.some((item) => item.id === "net_economy_not_degraded" && !item.ok)
+    );
+  })()
+);
+check(
+  "ST-64.1: гейт ловит подмену хэша корпуса между неделями",
+  (() => {
+    const swapped = evaluateWeeklyEvalGate(rebuiltWeekly, {
+      firstPassRate: rebuiltWeekly.firstPassRate,
+      netEconomyUsd: rebuiltWeekly.netEconomyUsd,
+      corpusHash: "0000000000000000",
+    });
+    return !swapped.ok && swapped.checks.some((item) => item.id === "same_corpus" && !item.ok);
+  })()
 );
 
 console.log(`\n${passed}/${results.length} проверок счётчика экономии пройдены.`);

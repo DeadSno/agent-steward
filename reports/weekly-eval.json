@@ -1,0 +1,86 @@
+{
+  "ok": true,
+  "format": "agent-steward.eval.weekly",
+  "version": "1.0",
+  "metrics": {
+    "kind": "weekly-eval",
+    "format": "agent-steward.eval.weekly",
+    "version": "1.0",
+    "generatedAt": "2026-11-30T13:00:10.082Z",
+    "schedule": "0 9 * * 1",
+    "timezone": "Europe/Moscow",
+    "windowDays": 7,
+    "source": "gate_outcomes.ledger",
+    "snapshotGeneratedAt": "2026-11-25T10:37:56.608Z",
+    "corpusHash": "741b987eb3b7394d",
+    "corpusCases": 27,
+    "evidence": "measured",
+    "synthetic": false,
+    "note": "Замер на реальном фиксированном корпусе; first_pass_rate по строкам корпуса, net-экономия по истории снимка с вычетом стоимости уникальных проверок корпуса.",
+    "objectiveGates": 76,
+    "firstPass": 17,
+    "firstPassRate": 0.2237,
+    "savedUsd": 2.5833,
+    "paidCostUsd": 0.0004,
+    "verificationCostUsd": 0.054,
+    "netEconomyUsd": 2.5289,
+    "verification": {
+      "checks": 76,
+      "unique": 27,
+      "hits": 49,
+      "costUsd": 0.054
+    },
+    "historyRecords": 822
+  },
+  "checks": [
+    {
+      "id": "corpus_real_not_synthetic",
+      "ok": true,
+      "detail": "format=agent-steward.eval.weekly, evidence=measured, synthetic=false"
+    },
+    {
+      "id": "corpus_size",
+      "ok": true,
+      "detail": "cases=27, min=20, max=50"
+    },
+    {
+      "id": "corpus_hash",
+      "ok": true,
+      "detail": "hash=741b987eb3b7394d"
+    },
+    {
+      "id": "first_pass_floor",
+      "ok": true,
+      "detail": "first_pass_rate=0.2237, min=0.2, gates=76"
+    },
+    {
+      "id": "net_economy_positive",
+      "ok": true,
+      "detail": "net=2.5289, saved=2.5833, checks=0.054"
+    },
+    {
+      "id": "verification_cost",
+      "ok": true,
+      "detail": "unique=27, cost=0.054"
+    },
+    {
+      "id": "same_corpus",
+      "ok": true,
+      "detail": "baseline=741b987eb3b7394d, current=741b987eb3b7394d"
+    },
+    {
+      "id": "first_pass_not_degraded",
+      "ok": true,
+      "detail": "baseline=0.2237, current=0.2237, maxDrop=0.02"
+    },
+    {
+      "id": "net_economy_not_degraded",
+      "ok": true,
+      "detail": "baseline=2.5289, current=2.5289, maxDrop=0.1"
+    }
+  ],
+  "rollback": "git checkout HEAD -- reports/eval-corpus-real.json reports/weekly-eval.json && npm run build && node scripts/acceptance-gate.mjs --weekly",
+  "previousGeneratedAt": "2026-11-30T12:59:59.794Z",
+  "corpusFile": "reports\\eval-corpus-real.json",
+  "baselineFile": "reports\\acceptance-baseline.json"
+}

@@ -14,7 +14,9 @@ import { createHash } from "node:crypto";
 import type { GateLedgerVerification } from "./audit.js";
 import type { GateOutcomeContent, GateOutcomeRecord } from "../db/runs-repo.js";
 import {
+  VERIFICATION_COST_PER_CHECK_USD,
   computeSavings,
+  computeVerificationBudget,
   type SavingsRecord,
   type VerificationCacheStats,
   type VerificationCheck,
@@ -957,7 +959,7 @@ export function maskAcceptanceSecrets(value: string | null | undefined): string 
 }
 
 /** Стабильный ключ группировки: только хэши и нейтральные тип/название гейта. */
-function acceptanceGroupKey(row: AcceptanceGateRow): string {
+export function acceptanceGroupKey(row: AcceptanceGateRow): string {
   return [
     row.gateHash ?? "",
     row.policyHash ?? "",
@@ -1319,6 +1321,318 @@ export function evaluateAcceptanceGate(
       cases: fixed.cases,
     },
     rollback: "git checkout HEAD -- reports/acceptance-baseline.json && npm run build && node scripts/acceptance-gate.mjs",
+  };
+}
+
+// --- ST-64.1: реальный eval-корпус и еженедельная миссия ---------------------
+
+/** Формат закоммиченного корпуса, собранного из реального ledger-снимка. */
+export const REAL_EVAL_CORPUS_FORMAT = "agent-steward.eval-corpus.real";
+export const REAL_EVAL_CORPUS_VERSION = "1.0";
+/** Формат отчёта еженедельной миссии. */
+export const WEEKLY_EVAL_FORMAT = "agent-steward.eval.weekly";
+export const WEEKLY_EVAL_VERSION = "1.0";
+/** Границы размера корпуса из ST-64.1: 20–50 задач. */
+export const REAL_EVAL_MIN_CASES = 20;
+export const REAL_EVAL_MAX_CASES = 50;
+/** Расписание миссии: понедельник 09:00 Europe/Moscow. */
+export const WEEKLY_EVAL_SCHEDULE = "0 9 * * 1";
+export const WEEKLY_EVAL_TIMEZONE = "Europe/Moscow";
+/** Пол first_pass_rate и допустимая недельная деградация. */
+export const WEEKLY_EVAL_FIRST_PASS_FLOOR = 0.2;
+export const WEEKLY_EVAL_MAX_RATE_DROP = 0.02;
+export const WEEKLY_EVAL_MAX_ECONOMY_DROP_USD = 0.1;
+
+/** Замороженный снимок ledger, из которого строится реальный корпус. */
+export interface RealEvalSnapshotInput {
+  rows: readonly AcceptanceGateRow[];
+  history?: readonly SavingsRecord[];
+  generatedAt: string;
+  horizonDays?: number;
+}
+
+/**
+ * Реальный eval-корпус: только стабильные кейсы замороженного снимка ledger.
+ * Синтетическая выборка ST-40 сюда НЕ входит (`synthetic:false`).
+ */
+export interface RealEvalCorpus {
+  kind: "eval-corpus";
+  format: typeof REAL_EVAL_CORPUS_FORMAT;
+  version: typeof REAL_EVAL_CORPUS_VERSION;
+  source: "gate_outcomes.ledger";
+  snapshotGeneratedAt: string;
+  generatedAt: string;
+  horizonDays: number;
+  evidence: "measured";
+  synthetic: false;
+  note: string;
+  cases: AcceptanceCase[];
+  /** SHA-256 (16 hex) по формату/версии/снимку/составу кейсов. */
+  hash: string;
+}
+
+export interface RealEvalCorpusOptions {
+  minCases?: number;
+  maxCases?: number;
+  now?: Date;
+}
+
+/** Метрики одного еженедельного прогона на том же реальном корпусе. */
+export interface WeeklyEvalMetrics {
+  kind: "weekly-eval";
+  format: typeof WEEKLY_EVAL_FORMAT;
+  version: typeof WEEKLY_EVAL_VERSION;
+  generatedAt: string;
+  schedule: typeof WEEKLY_EVAL_SCHEDULE;
+  timezone: typeof WEEKLY_EVAL_TIMEZONE;
+  /** Каденция миссии (7 дней), а не окно выборки: corpus фиксирован. */
+  windowDays: 7;
+  source: "gate_outcomes.ledger";
+  snapshotGeneratedAt: string;
+  corpusHash: string;
+  corpusCases: number;
+  evidence: "measured";
+  synthetic: false;
+  note: string;
+  objectiveGates: number;
+  firstPass: number;
+  firstPassRate: number;
+  savedUsd: number;
+  paidCostUsd: number;
+  verificationCostUsd: number;
+  netEconomyUsd: number;
+  verification: {
+    checks: number;
+    unique: number;
+    hits: number;
+    costUsd: number;
+  };
+  historyRecords: number;
+}
+
+export interface WeeklyEvalGateResult {
+  ok: boolean;
+  checks: { id: string; ok: boolean; detail: string }[];
+  current: { firstPassRate: number; netEconomyUsd: number; corpusHash: string };
+  rollback: string;
+}
+
+/**
+ * Собирает реальный корпус из стабильных кейсов снимка 25.11.
+ * Fail-closed: при менее 20 кейсов corpus не собирается.
+ */
+export function buildRealEvalCorpus(
+  snapshot: RealEvalSnapshotInput,
+  options: RealEvalCorpusOptions = {},
+): RealEvalCorpus {
+  const minCases = Math.max(1, Math.floor(options.minCases ?? REAL_EVAL_MIN_CASES));
+  const maxCases = Math.max(
+    minCases,
+    Math.min(REAL_EVAL_MAX_CASES, Math.floor(options.maxCases ?? REAL_EVAL_MAX_CASES)),
+  );
+  const snapshotTime = Date.parse(snapshot.generatedAt);
+  if (!Number.isFinite(snapshotTime)) {
+    throw new Error("ST-64.1: невалидное время замороженного снимка");
+  }
+  const dataset = buildAcceptanceDataset(snapshot.rows, {
+    now: new Date(snapshotTime),
+    maxCases: 10000,
+  });
+  const cases = dataset.cases
+    .filter((item) => item.label === "stable_pass" || item.label === "stable_fail")
+    .slice(0, maxCases);
+  if (cases.length < minCases) {
+    throw new Error(
+      `ST-64.1: реальный корпус содержит ${cases.length} стабильных кейсов, минимум ${minCases}`,
+    );
+  }
+  const horizonDays = Math.min(365, Math.max(1, Math.floor(snapshot.horizonDays ?? ACCEPTANCE_HORIZON_DAYS)));
+  const payload = {
+    format: REAL_EVAL_CORPUS_FORMAT,
+    version: REAL_EVAL_CORPUS_VERSION,
+    snapshotGeneratedAt: snapshot.generatedAt,
+    horizonDays,
+    cases: cases.map((item) => ({
+      caseId: item.caseId,
+      gateHash: item.gateHash,
+      promptHash: item.promptHash,
+      label: item.label,
+      samples: item.samples,
+      passes: item.passes,
+      fails: item.fails,
+      firstPass: item.firstPass,
+    })),
+  };
+  return {
+    kind: "eval-corpus",
+    format: REAL_EVAL_CORPUS_FORMAT,
+    version: REAL_EVAL_CORPUS_VERSION,
+    source: "gate_outcomes.ledger",
+    snapshotGeneratedAt: snapshot.generatedAt,
+    generatedAt: (options.now ?? new Date()).toISOString(),
+    horizonDays,
+    evidence: "measured",
+    synthetic: false,
+    note:
+      "Только стабильные кейсы замороженного снимка gate_outcomes (25.11). " +
+      "Синтетическая выборка ST-40 (12 объективных гейтов) в корпус не входит.",
+    cases,
+    hash: createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16),
+  };
+}
+
+/** Повторно считает caseId строки по тому же правилу, что и аксептанс-датасет. */
+function realEvalCaseId(row: AcceptanceGateRow): string {
+  return `case-${createHash("sha256").update(acceptanceGroupKey(row)).digest("hex").slice(0, 12)}`;
+}
+
+/**
+ * Еженедельные метрики на фиксированном корпусе: first_pass_rate — по строкам
+ * корпуса, net-экономия — по всей истории снимка минус проверки корпуса.
+ */
+export function computeWeeklyEvalMetrics(
+  corpus: RealEvalCorpus,
+  snapshot: RealEvalSnapshotInput,
+  options: { now?: Date } = {},
+): WeeklyEvalMetrics {
+  if (corpus.format !== REAL_EVAL_CORPUS_FORMAT || corpus.version !== REAL_EVAL_CORPUS_VERSION) {
+    throw new Error("ST-64.1: несовместимый формат реального eval-корпуса");
+  }
+  const wanted = new Set(corpus.cases.map((item) => item.caseId));
+  const rows = snapshot.rows.filter(
+    (row) => isObjectiveGateOutcome(row) && wanted.has(realEvalCaseId(row)),
+  );
+  const checks: VerificationCheck[] = rows.map((row) => ({
+    gate: row.gateHash ?? "",
+    prompt: row.promptHash ?? "",
+    inputs: { taskType: row.taskType ?? "", executor: row.executor ?? "" },
+  }));
+  const budget = computeVerificationBudget(checks);
+  const savings = computeSavings([...(snapshot.history ?? [])], {
+    topLimit: 1,
+    verificationChecks: checks,
+  });
+  const firstPass = rows.filter((row) => Number(row.firstPass) === 1).length;
+  return {
+    kind: "weekly-eval",
+    format: WEEKLY_EVAL_FORMAT,
+    version: WEEKLY_EVAL_VERSION,
+    generatedAt: (options.now ?? new Date()).toISOString(),
+    schedule: WEEKLY_EVAL_SCHEDULE,
+    timezone: WEEKLY_EVAL_TIMEZONE,
+    windowDays: 7,
+    source: "gate_outcomes.ledger",
+    snapshotGeneratedAt: corpus.snapshotGeneratedAt,
+    corpusHash: corpus.hash,
+    corpusCases: corpus.cases.length,
+    evidence: "measured",
+    synthetic: false,
+    note:
+      "Замер на реальном фиксированном корпусе; first_pass_rate по строкам корпуса, " +
+      "net-экономия по истории снимка с вычетом стоимости уникальных проверок корпуса.",
+    objectiveGates: rows.length,
+    firstPass,
+    firstPassRate: acceptanceRate(firstPass, rows.length),
+    savedUsd: roundAcceptance(savings.savedUsd),
+    paidCostUsd: roundAcceptance(savings.totalCostUsd),
+    verificationCostUsd: roundAcceptance(savings.verificationCostUsd),
+    netEconomyUsd: roundAcceptance(
+      savings.savedUsd - savings.totalCostUsd - savings.verificationCostUsd,
+    ),
+    verification: {
+      checks: budget.checks,
+      unique: budget.unique,
+      hits: budget.hits,
+      costUsd: budget.costUsd,
+    },
+    historyRecords: (snapshot.history ?? []).length,
+  };
+}
+
+/** Сверяет еженедельный замер с порогами и предыдущим отчётом. */
+export function evaluateWeeklyEvalGate(
+  current: WeeklyEvalMetrics,
+  previous: Pick<WeeklyEvalMetrics, "firstPassRate" | "netEconomyUsd" | "corpusHash"> | null,
+  thresholds: {
+    minFirstPassRate?: number;
+    maxRateDrop?: number;
+    maxEconomyDropUsd?: number;
+  } = {},
+): WeeklyEvalGateResult {
+  const minRate = thresholds.minFirstPassRate ?? WEEKLY_EVAL_FIRST_PASS_FLOOR;
+  const maxDrop = thresholds.maxRateDrop ?? WEEKLY_EVAL_MAX_RATE_DROP;
+  const maxEconomyDrop = thresholds.maxEconomyDropUsd ?? WEEKLY_EVAL_MAX_ECONOMY_DROP_USD;
+  const checks: WeeklyEvalGateResult["checks"] = [];
+  const add = (id: string, ok: boolean, detail: string): void => {
+    checks.push({ id, ok, detail });
+  };
+  add(
+    "corpus_real_not_synthetic",
+    current.evidence === "measured" &&
+      current.synthetic === false &&
+      current.format === WEEKLY_EVAL_FORMAT &&
+      current.version === WEEKLY_EVAL_VERSION,
+    `format=${current.format}, evidence=${current.evidence}, synthetic=${current.synthetic}`,
+  );
+  add(
+    "corpus_size",
+    current.corpusCases >= REAL_EVAL_MIN_CASES && current.corpusCases <= REAL_EVAL_MAX_CASES,
+    `cases=${current.corpusCases}, min=${REAL_EVAL_MIN_CASES}, max=${REAL_EVAL_MAX_CASES}`,
+  );
+  add(
+    "corpus_hash",
+    typeof current.corpusHash === "string" && /^[0-9a-f]{16}$/.test(current.corpusHash),
+    `hash=${current.corpusHash}`,
+  );
+  add(
+    "first_pass_floor",
+    current.firstPassRate >= minRate && current.objectiveGates > 0,
+    `first_pass_rate=${current.firstPassRate}, min=${minRate}, gates=${current.objectiveGates}`,
+  );
+  add(
+    "net_economy_positive",
+    current.netEconomyUsd > 0 &&
+      roundAcceptance(
+        current.savedUsd - current.paidCostUsd - current.verificationCostUsd,
+      ) === current.netEconomyUsd,
+    `net=${current.netEconomyUsd}, saved=${current.savedUsd}, checks=${current.verificationCostUsd}`,
+  );
+  add(
+    "verification_cost",
+    roundAcceptance(current.verification.unique * VERIFICATION_COST_PER_CHECK_USD) ===
+      current.verificationCostUsd,
+    `unique=${current.verification.unique}, cost=${current.verificationCostUsd}`,
+  );
+  if (previous) {
+    add(
+      "same_corpus",
+      previous.corpusHash === current.corpusHash,
+      `baseline=${previous.corpusHash}, current=${current.corpusHash}`,
+    );
+    add(
+      "first_pass_not_degraded",
+      current.firstPassRate >= previous.firstPassRate - maxDrop,
+      `baseline=${previous.firstPassRate}, current=${current.firstPassRate}, maxDrop=${maxDrop}`,
+    );
+    add(
+      "net_economy_not_degraded",
+      current.netEconomyUsd >= previous.netEconomyUsd - maxEconomyDrop,
+      `baseline=${previous.netEconomyUsd}, current=${current.netEconomyUsd}, maxDrop=${maxEconomyDrop}`,
+    );
+  } else {
+    add("baseline_created", true, "первый прогон: отчёт становится baseline для следующих недель");
+  }
+  return {
+    ok: checks.every((item) => item.ok),
+    checks,
+    current: {
+      firstPassRate: current.firstPassRate,
+      netEconomyUsd: current.netEconomyUsd,
+      corpusHash: current.corpusHash,
+    },
+    rollback:
+      "git checkout HEAD -- reports/eval-corpus-real.json reports/weekly-eval.json && " +
+      "npm run build && node scripts/acceptance-gate.mjs --weekly",
   };
 }
 
