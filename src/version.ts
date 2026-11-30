@@ -4,6 +4,37 @@ import { fileURLToPath } from "node:url";
 
 let cached: string | null = null;
 
+/** PL-150: идентификатор файла модуля на диске (mtime + размер). */
+export interface ModuleStamp {
+  mtimeMs: number;
+  size: number;
+}
+
+function readModuleStamp(file: string): ModuleStamp | null {
+  try {
+    const stat = fs.statSync(file);
+    return { mtimeMs: stat.mtimeMs, size: stat.size };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PL-150: метка загруженного модуля фиксируется в момент импорта. Если после
+ * `npm run build` файл на диске изменился, а процесс не перезапускался,
+ * загруженный код уже не совпадает с рабочим чек-аутом.
+ */
+const loadedModuleStamp = readModuleStamp(fileURLToPath(import.meta.url));
+
+/** PL-150: сравнение метки загруженного модуля с файлом на диске. */
+export function isDistStale(
+  loaded: ModuleStamp | null,
+  onDisk: ModuleStamp | null,
+): boolean {
+  if (!loaded || !onDisk) return false;
+  return loaded.mtimeMs !== onDisk.mtimeMs || loaded.size !== onDisk.size;
+}
+
 interface PackageIdentity {
   name?: string;
   version?: string;
@@ -61,6 +92,8 @@ export interface PluginDiagnostics {
   loadedFromWorkspace: boolean;
   /** PL-146: является ли рабочий каталог чек-аутом этого пакета (манифест найден). */
   workspaceIsCheckout: boolean;
+  /** PL-150: `dist/version.js` на диске отличается от уже загруженного модуля. */
+  distStale: boolean;
   /**
    * Признак рассинхрона установки: в рабочем каталоге лежит манифест того же
    * пакета, но с другой версией. Это ровно случай «OpenCode грузит старый
@@ -79,9 +112,15 @@ export interface PluginDiagnostics {
  * PL-146: `workspaceDir` — явной рабочий каталог задачи (workingDirectory).
  * По умолчанию берётся `process.cwd()` харнесса, который может не быть
  * чек-аутом плагина; без аргумента поведение не меняется.
+ *
+ * PL-150: `modulePathOverride` нужен только тестам, чтобы смоделировать
+ * пересобранный dist, не меняя файл загруженного модуля.
  */
-export function getPluginDiagnostics(workspaceDir?: string): PluginDiagnostics {
-  const modulePath = path.resolve(fileURLToPath(import.meta.url));
+export function getPluginDiagnostics(
+  workspaceDir?: string,
+  modulePathOverride?: string,
+): PluginDiagnostics {
+  const modulePath = path.resolve(modulePathOverride ?? fileURLToPath(import.meta.url));
   const packageRoot = path.dirname(path.dirname(modulePath));
   const workspaceRoot = path.resolve(workspaceDir ?? process.cwd());
   const loadedPkg = readPackage(packageRoot);
@@ -90,6 +129,9 @@ export function getPluginDiagnostics(workspaceDir?: string): PluginDiagnostics {
 
   const loadedFromWorkspace =
     isInside(packageRoot, workspaceRoot) || isInside(workspaceRoot, packageRoot);
+  // PL-150: отдельно от рассинхрона версий отслеживаем пересобранный dist —
+  // живой процесс Continue использует код, загруженный до npm run build.
+  const distStale = isDistStale(loadedModuleStamp, readModuleStamp(modulePath));
   // QA-DEEP4-1: fail-open. Плагин загружен из каталога вне рабочего (например,
   // старый чек-аут), а манифеста в workspace нет — раньше это выглядело как
   // "норма" (no-workspace-manifest) и предупреждение не показывалось вовсе.
@@ -115,6 +157,7 @@ export function getPluginDiagnostics(workspaceDir?: string): PluginDiagnostics {
     workspaceVersion: workspacePkg?.version ?? null,
     loadedFromWorkspace,
     workspaceIsCheckout,
+    distStale,
     staleInstallation: (workspacePkg !== null && !sameIdentity) || failOpenStale,
     reason:
       workspacePkg === null

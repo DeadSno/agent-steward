@@ -1386,7 +1386,7 @@ check(
 // QA-P1 (25.11): само-диагностика загруженной копии плагина в get_dashboard_info.
 // Без неё рассинхрон конфига OpenCode (v0.0.7 по старому пути) невидим агентам.
 {
-  const { getPluginDiagnostics } = await import("./dist/version.js");
+  const { getPluginDiagnostics, isDistStale } = await import("./dist/version.js");
   const diag = getPluginDiagnostics();
   check(
     "QA-PLUGIN-DIAG: диагностика содержит версию и абсолютные пути",
@@ -1402,7 +1402,9 @@ check(
     "QA-PLUGIN-DIAG: get_dashboard_info возвращает блок plugin",
     dash.plugin?.version === diag.version &&
       dash.plugin?.packageRoot === diag.packageRoot &&
-      dash.plugin?.staleInstallation === diag.staleInstallation
+      dash.plugin?.staleInstallation === diag.staleInstallation &&
+      typeof diag.distStale === "boolean" &&
+      dash.plugin?.distStale === diag.distStale
   );
   // Имитируем рабочий каталог с манифестом другой версии того же пакета.
   const staleRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ws-stale-plugin-"));
@@ -1515,6 +1517,46 @@ check(
   } finally {
     process.chdir(originalCwd);
     fs.rmSync(neutralRoot, { recursive: true, force: true });
+  }
+}
+
+// PL-150: живой OpenCode держит старый dist в памяти после npm run build.
+{
+  const { getPluginDiagnostics, isDistStale } = await import("./dist/version.js");
+  check(
+    "PL-150: сравнение меток модуля различает mtime/размер и отсутствие файла",
+    isDistStale(null, { mtimeMs: 1, size: 1 }) === false &&
+      isDistStale({ mtimeMs: 1, size: 1 }, null) === false &&
+      isDistStale({ mtimeMs: 1, size: 1 }, { mtimeMs: 1, size: 1 }) === false &&
+      isDistStale({ mtimeMs: 1, size: 1 }, { mtimeMs: 2, size: 1 }) === true &&
+      isDistStale({ mtimeMs: 1, size: 1 }, { mtimeMs: 1, size: 2 }) === true
+  );
+  const realModule = path.resolve(
+    fileURLToPath(new URL("./dist/version.js", import.meta.url))
+  );
+  const copyDir = fs.mkdtempSync(path.join(os.tmpdir(), "pl150-dist-"));
+  const copyPath = path.join(copyDir, "version.js");
+  try {
+    fs.copyFileSync(realModule, copyPath);
+    fs.utimesSync(copyPath, new Date(0), new Date(0));
+    const rebuilt = getPluginDiagnostics(undefined, copyPath);
+    const same = getPluginDiagnostics(undefined, realModule);
+    const liveDiag = getPluginDiagnostics();
+    const dash = JSON.parse((await handlers.get_dashboard_info({})).content);
+    check(
+      "PL-150: пересобранный dist помечается distStale в диагностике",
+      rebuilt.distStale === true &&
+        rebuilt.modulePath === path.resolve(copyPath) &&
+        same.distStale === false,
+      JSON.stringify({ rebuilt, same })
+    );
+    check(
+      "PL-150: get_dashboard_info отдаёт то же поле distStale",
+      dash.plugin?.distStale === liveDiag.distStale,
+      JSON.stringify({ plugin: dash.plugin, liveDiag })
+    );
+  } finally {
+    fs.rmSync(copyDir, { recursive: true, force: true });
   }
 }
 

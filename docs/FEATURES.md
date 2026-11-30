@@ -835,6 +835,17 @@ and `emit_event`, `schedule_advanced`, `get_analytics` or `get_metrics` may be
 unknown. This is stale in-process state, not a missing capability in the fresh
 build; verify with `list_tasks`/`get_dashboard_info` after restarting.
 
+**Detecting a rebuilt dist (PL-150).** The same limitation is now machine-readable:
+`getPluginDiagnostics()` records the `mtime` and size of `dist/version.js` when the
+module is first loaded and compares them with the file on disk on every call. The
+`distStale: true` field in `get_dashboard_info().plugin` (and in the `get_platform`
+RPC payload) means `npm run build` replaced the modules after this process started,
+so live checks through the current session still exercise the old code. Restart or
+reload OpenCode before treating an `emit_event`/`dry_run` result as verification of a
+fresh fix, or run a separate `node --input-type=module` process against the same
+workdir and database. `distStale` is independent of `workspaceVersion`/`reason`: a
+checkout with matching versions can still be stale in memory.
+
 **Installation warning before a run (DEEP-3).** When `getPluginDiagnostics()` reports
 `plugin.reason: "identity-mismatch"` or `plugin.staleInstallation`, the warning is
 surfaced before the next task starts: `self_analysis` returns an `installationWarning`
