@@ -3297,6 +3297,251 @@ try {
   check("M-1..M-4: секция не выбросила исключение", false, "section threw");
 }
 
+// --- ST-42: формализованный post-mortem и self-correcting retry ---
+try {
+  const {
+    CORRECTION_CONTEXT_FORMAT,
+    POST_MORTEM_FORMAT,
+    compileCorrectionContext,
+    formalizePostmortem,
+    parseFormalPostmortem,
+    planSelfCorrectingRetry,
+    postmortemKey,
+  } = await import("./dist/core/agents.js");
+  const executionExports = await import("./dist/core/execution.js");
+  const gateIntegrity = await import("./dist/core/gate-integrity.js");
+
+  const failedRun = {
+    runId: "run-st42-1",
+    taskName: "ST-42 тест",
+    stepName: "verify",
+    stepId: "step-st42-1",
+    attempt: 1,
+    result: { error: "ETIMEDOUT: step exceeded timeout", exitCode: 1 },
+    artifact: {
+      sha256: "abc123",
+      gate: { objective: true, passed: false, attempts: 1, stepId: "verify" },
+    },
+  };
+  const pm = formalizePostmortem(failedRun);
+  check(
+    "ST-42.1: постмортем формализован (причина, артефакт, правка)",
+    pm.kind === "post-mortem" &&
+      pm.format === POST_MORTEM_FORMAT &&
+      pm.cause.includes("ETIMEDOUT") &&
+      pm.proposedFix.length > 0 &&
+      pm.artifact.runId === "run-st42-1" &&
+      pm.artifact.gate?.passed === false &&
+      pm.sizeBytes > 0,
+    JSON.stringify(pm)
+  );
+  const secretPm = formalizePostmortem({
+    ...failedRun,
+    result: { error: "ETIMEDOUT: API_KEY=sk-abcdefgh12345678" },
+  });
+  check(
+    "ST-42.1: секрет вырезан из причины до попадания в формат",
+    !JSON.stringify(secretPm).includes("sk-abcdefgh12345678") &&
+      secretPm.cause.includes("[REDACTED]") &&
+      secretPm.correctable === false,
+    secretPm.cause
+  );
+  check(
+    "ST-42.1: постмортем детерминирован и проходит канонический roundtrip",
+    JSON.stringify(formalizePostmortem(failedRun)) === JSON.stringify(pm) &&
+      JSON.stringify(parseFormalPostmortem(JSON.stringify(pm))) === JSON.stringify(pm),
+    JSON.stringify(parseFormalPostmortem(JSON.stringify(pm)))
+  );
+  check(
+    "ST-42.1: повреждённый формат отклоняется fail-closed",
+    parseFormalPostmortem("{broken") === null &&
+      parseFormalPostmortem({ ...pm, sizeBytes: pm.sizeBytes + 1 }) === null &&
+      parseFormalPostmortem({ ...pm, cause: "API_KEY=sk-abcdefgh12345678" }) === null
+  );
+
+  const correction = compileCorrectionContext(pm);
+  check(
+    "ST-42.2: блок коррекции — данные JSON с причиной и правкой",
+    correction !== null &&
+      correction.format === CORRECTION_CONTEXT_FORMAT &&
+      JSON.parse(correction.prompt).postmortem.proposedFix === pm.proposedFix &&
+      correction.estimatedTokens > 0,
+    JSON.stringify(correction)
+  );
+  check(
+    "ST-42.2: ключ постмортема стабилен и не совпадает с intent-ключом",
+    postmortemKey(pm) === "run-st42-1:verify:postmortem:1" &&
+      postmortemKey(pm) !== gateIntegrity.effectIntentKey("run-st42-1", "verify", 1)
+  );
+  check(
+    "ST-42.2:малый бюджет коррекции даёт fail-open",
+    compileCorrectionContext(pm, { maxChars: 64 }) === null
+  );
+
+  const baseRetry = { attempt: 1, maxAttempts: 3 };
+  const allowed = planSelfCorrectingRetry(pm, baseRetry);
+  check(
+    "ST-42.2: повтор разрешён и несёт исправленный контекст",
+    allowed.retry === true &&
+      allowed.attempt === 2 &&
+      allowed.correctionContext !== null &&
+      allowed.blockReason === null,
+    JSON.stringify(allowed)
+  );
+  check(
+    "ST-42.2: исходный постмортем не мутируется",
+    pm.attempt === 1 && pm.cause.includes("ETIMEDOUT")
+  );
+  const budgetBlocked = planSelfCorrectingRetry(pm, {
+    ...baseRetry,
+    budgetAllowed: false,
+    budgetReason: "explore-token-budget-exhausted",
+  });
+  check(
+    "ST-42.3: бюджетный гейт блокирует повтор без контекста",
+    budgetBlocked.retry === false &&
+      budgetBlocked.blockReason === "budget" &&
+      budgetBlocked.correctionContext === null &&
+      budgetBlocked.reason.includes("explore-token-budget-exhausted"),
+    JSON.stringify(budgetBlocked)
+  );
+  const irreversibleBlocked = planSelfCorrectingRetry(pm, {
+    ...baseRetry,
+    irreversibleApplied: ["irr-effect-1"],
+  });
+  check(
+    "ST-42.3: применённый irreversible-эффект блокирует повтор",
+    irreversibleBlocked.retry === false &&
+      irreversibleBlocked.blockReason === "irreversible" &&
+      irreversibleBlocked.reason.includes("irr-effect-1"),
+    JSON.stringify(irreversibleBlocked)
+  );
+  check(
+    "ST-42.2: лимит попыток и некорректируемая ошибка блокируют повтор",
+    planSelfCorrectingRetry(pm, { attempt: 3, maxAttempts: 3 }).blockReason === "attempt-limit" &&
+      planSelfCorrectingRetry(
+        formalizePostmortem({
+          ...failedRun,
+          result: { error: "API_KEY=sk-abcdefgh12345678" },
+        }),
+        baseRetry,
+      ).blockReason === "not-correctable" &&
+      planSelfCorrectingRetry(pm, { ...baseRetry, enabled: false }).blockReason === "disabled"
+  );
+
+  const makeSt42Plan = async (tag) => {
+    const context = createAdHocRunContext(`ST-42 ${tag} миссия`, {
+      taskName: `st42-${tag}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      taskType: "mission",
+      riskClass: "R0",
+    });
+    return buildExecutionPlan(context);
+  };
+
+  // ST-42.3: бюджет перепроверяется перед повтором — повтора нет.
+  {
+    const calls = [];
+    let gateChecks = 0;
+    const result = await executeExecutionPlan(await makeSt42Plan("budget"), {
+      executors: [
+        {
+          id: "st42-budget",
+          supports: () => true,
+          execute: async () => {
+            calls.push(1);
+            return { error: "ETIMEDOUT: step exceeded timeout" };
+          },
+        },
+      ],
+      agentPolicies: { retry: { enabled: true, maxAttempts: 3 } },
+      retryBudgetGate: () => ({ allowed: gateChecks++ === 0, reason: "budget-exhausted" }),
+    });
+    check(
+      "ST-42.3: повтор не обходит budget gate в execution loop",
+      result.status === "failed" &&
+        calls.length === 1 &&
+        gateChecks >= 2 &&
+        result.steps[0]?.postMortemArtifact?.artifact?.stepName ===
+          result.steps[0]?.stepName,
+      JSON.stringify({ status: result.status, calls, gateChecks, step: result.steps[0] })
+    );
+  }
+
+  // ST-42.2: исправленный контекст реально доходит до второго вызова.
+  {
+    const prompts = [];
+    const result = await executeExecutionPlan(await makeSt42Plan("context"), {
+      executors: [
+        {
+          id: "st42-context",
+          supports: () => true,
+          execute: async (input) => {
+            if (input.correctionContext) prompts.push(input.correctionContext.prompt);
+            return prompts.length === 0
+              ? { error: "ETIMEDOUT: step exceeded timeout" }
+              : { output: "recovered" };
+          },
+        },
+      ],
+      agentPolicies: { retry: { enabled: true, maxAttempts: 2 } },
+    });
+    check(
+      "ST-42.2: повтор получает блок коррекции, а не сырую ошибку",
+      result.status === "passed" &&
+        prompts.length === 1 &&
+        JSON.parse(prompts[0]).format === CORRECTION_CONTEXT_FORMAT,
+      JSON.stringify({ status: result.status, prompts })
+    );
+  }
+
+  // ST-42.3: irreversible-эффект применяется один раз даже при повторе.
+  {
+    const applies = [];
+    const calls = [];
+    const result = await executeExecutionPlan(await makeSt42Plan("irreversible"), {
+      executors: [
+        {
+          id: "st42-irreversible",
+          supports: () => true,
+          execute: async () => {
+            calls.push(1);
+            return calls.length === 1
+              ? { error: "ETIMEDOUT: step exceeded timeout" }
+              : { output: "recovered" };
+          },
+        },
+      ],
+      agentPolicies: { retry: { enabled: true, maxAttempts: 2 } },
+      effects: [
+        {
+          id: "st42-irreversible-effect",
+          description: "необратимый эффект",
+          reversibility: "irreversible",
+          apply: () => applies.push("apply"),
+        },
+      ],
+    });
+    check(
+      "ST-42.3: повтор не дублирует irreversible-действие",
+      result.status === "passed" &&
+        applies.length === 1 &&
+        result.effects?.[0]?.irreversibleAppliedIds?.length === 1,
+      JSON.stringify({ status: result.status, calls: calls.length, applies, effects: result.effects })
+    );
+  }
+
+  check(
+    "ST-42: execution.ts реэкспортирует формализованный постмортем",
+    typeof executionExports.formalizePostmortem === "function" &&
+      typeof executionExports.parseFormalPostmortem === "function" &&
+      typeof executionExports.planSelfCorrectingRetry === "function" &&
+      typeof executionExports.compileCorrectionContext === "function"
+  );
+} catch (err) {
+  console.log("[diag] ST-42 section THREW:", err instanceof Error ? err.stack : String(err));
+  check("ST-42: секция не выбросила исключение", false, "section threw");
+}
+
 // --- EX-1.2: роли и post-mortem внутри execution loop ---
 try {
   const uniqueName = (tag) => `ex12-${tag}-${Date.now()}-${Math.random().toString(16).slice(2)}`;

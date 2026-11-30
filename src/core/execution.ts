@@ -48,6 +48,7 @@ import {
   applyDeferredEffects,
   EffectSagaError,
   gateSnapshotPath,
+  readEffectIntentLedger,
   recordEffectIntents,
   worktreeGuardPaths,
   type EffectIntent,
@@ -97,8 +98,12 @@ import {
 } from "./environment.js";
 import {
   assignRole,
+  formalizePostmortem,
+  planSelfCorrectingRetry,
   retryWithPostmortem,
   type AgentRole,
+  type CorrectionContext,
+  type FormalPostmortem,
   type Postmortem,
 } from "./agents.js";
 import {
@@ -698,6 +703,8 @@ export interface StepExecutionInput {
   attempt?: number;
   /** ST-41: проверенный артефакт handoff от предыдущего worker. */
   handoff?: CrewHandoffArtifact;
+  /** ST-42.2: безопасный блок правки от предыдущей неудачной попытки. */
+  correctionContext?: CorrectionContext;
 }
 
 /** Результат исполнителя шага. */
@@ -1220,6 +1227,8 @@ export interface ExecutedStep {
   agentAttempts?: number;
   /** EX-1.2: разбор причины последней ошибки, даже если повтор не производился. */
   postmortem?: Postmortem;
+  /** ST-42.1: формализованный постмортем со ссылкой на артефакт прогона. */
+  postMortemArtifact?: FormalPostmortem;
   /** ST-41: ключ принятого handoff, если шаг работал как reviewer. */
   handoffKey?: string;
 }
@@ -1312,6 +1321,11 @@ export interface ExecutePlanOptions {
   artifacts?: ArtifactEntries;
   /** EX-1.2: роли и self-correcting retry в самом execution loop. */
   agentPolicies?: AgentPolicies;
+  /**
+   * ST-42.3: бюджетный гейт, который перепроверяется перед КАЖДЫМ повтором.
+   * Если не задан, используется повторная проверка explore-бюджета шага.
+   */
+  retryBudgetGate?: () => { allowed: boolean; reason?: string };
 }
 
 function pickExecutor(step: PlannedStep, executors: StepExecutor[]): StepExecutor | undefined {
@@ -1773,10 +1787,11 @@ export async function executeExecutionPlan(
       typeof attemptsRaw === "number" && Number.isFinite(attemptsRaw)
         ? Math.max(1, Math.min(10, Math.trunc(attemptsRaw)))
         : 1;
-    const policyState: { postmortem: Postmortem | null; agentAttempts: number } = {
-      postmortem: null,
-      agentAttempts: 1,
-    };
+    const policyState: {
+      postmortem: Postmortem | null;
+      formalPostmortem: FormalPostmortem | null;
+      agentAttempts: number;
+    } = { postmortem: null, formalPostmortem: null, agentAttempts: 1 };
     // ST-41: reviewer получает только проверенный артефакт предыдущего worker.
     const handoffForStep =
       currentRole === "reviewer" && workerHandoff && workerHandoffExpected
@@ -1808,7 +1823,19 @@ export async function executeExecutionPlan(
         }
         consumeExploreBudgetForStep(step, step.compiledContext);
         let attempt = 1;
+        let correctionContext: CorrectionContext | null = null;
         for (;;) {
+          // ST-42.3: бюджет перепроверяется перед КАЖДОЙ попыткой, включая
+          // повторы. Повтор не может начаться после исчерпания бюджета.
+          const exploreBlock = exploreBudgetBlockReason(step.route);
+          const retryBudget = options.retryBudgetGate?.() ?? {
+            allowed: exploreBlock === null,
+            ...(exploreBlock ? { reason: exploreBlock } : {}),
+          };
+          if (!retryBudget.allowed) {
+            throw new Error(`ST-42: бюджетный гейт заблокировал попытку: ${retryBudget.reason ?? "бюджет исчерпан"}`);
+          }
+          if (attempt > 1) consumeExploreBudgetForStep(step, step.compiledContext);
           // EX-1.2: повтор — тот же StepExecutor, но с ролью следующего шага
           // и обновлённым номером попытки (agents.ts: retryWithPostmortem).
           const effectiveStep: PlannedStep = {
@@ -1824,6 +1851,7 @@ export async function executeExecutionPlan(
               step.compiledContext?.examples.map((example) => example.outcomeKey) ?? [],
             ...(currentRole ? { agentRole: currentRole } : {}),
             ...(handoffForStep ? { handoff: handoffForStep } : {}),
+            ...(correctionContext ? { correctionContext } : {}),
             attempt,
           });
           // ST-41.3: вывод агента не может нести вердикт гейта или Effect Intent.
@@ -1869,14 +1897,15 @@ export async function executeExecutionPlan(
             policyState.agentAttempts = attempt;
             return result.output;
           }
+          const failedStepResult = {
+            stepName: step.stepName,
+            status: "failed",
+            error: failure.message,
+            ...(typeof result.exitCode === "number" ? { exitCode: result.exitCode } : {}),
+            ...(gatePassed === false ? { verdict: "fail" } : {}),
+          };
           const retryDecision = retryWithPostmortem(
-            {
-              stepName: step.stepName,
-              status: "failed",
-              error: failure.message,
-              ...(typeof result.exitCode === "number" ? { exitCode: result.exitCode } : {}),
-              ...(gatePassed === false ? { verdict: "fail" } : {}),
-            },
+            failedStepResult,
             {
               stepName: step.stepName,
               taskType: step.route.taskType,
@@ -1886,8 +1915,44 @@ export async function executeExecutionPlan(
             { maxAttempts: maxAgentAttempts },
           );
           policyState.postmortem = retryDecision.postmortem;
-          if (!retryEnabled || !retryDecision.retry) throw failure;
-          attempt = retryDecision.spec.attempt!;
+          // ST-42.1: постмортем связывается с идентичностью проваленного
+          // прогона и вердиктом гейта; сырой вывод агента не сохраняется.
+          const formalPostmortem = formalizePostmortem({
+            runId: run.id,
+            taskName: plan.context.taskName,
+            stepName: step.stepName,
+            stepId: getStep(run.id, step.stepName)?.id ?? null,
+            attempt,
+            result: failedStepResult,
+            artifact: {
+              gate:
+                gatePassed === null
+                  ? null
+                  : { objective: true, passed: gatePassed, attempts: attempt, stepId: step.stepName },
+            },
+          });
+          // ST-42.3: уже применённые необратимые эффекты блокируют повтор —
+          // ledger имеет attempt-ключ, поэтому повтор не применит их второй раз.
+          const ledger = intentKey ? readEffectIntentLedger(intentKey) : null;
+          const irreversibleApplied =
+            ledger?.intents
+              .filter(
+                (intent) =>
+                  intent.reversibility === "irreversible" && intent.status === "applied",
+              )
+              .map((intent) => intent.id) ?? [];
+          const selfCorrecting = planSelfCorrectingRetry(formalPostmortem, {
+            attempt,
+            maxAttempts: maxAgentAttempts,
+            enabled: retryEnabled,
+            budgetAllowed: retryBudget.allowed,
+            budgetReason: retryBudget.reason ?? null,
+            irreversibleApplied,
+          });
+          policyState.formalPostmortem = formalPostmortem;
+          if (!selfCorrecting.retry) throw failure;
+          correctionContext = selfCorrecting.correctionContext;
+          attempt = selfCorrecting.attempt;
           policyState.agentAttempts = attempt;
           if (rolesEnabled) {
             // Явный `role: worker` на шаге — запрос на первую попытку; повтор
@@ -2001,6 +2066,9 @@ export async function executeExecutionPlan(
         ...(currentRole ? { role: currentRole } : {}),
         agentAttempts: policyState.agentAttempts,
         ...(policyState.postmortem ? { postmortem: policyState.postmortem } : {}),
+        ...(policyState.formalPostmortem
+          ? { postMortemArtifact: policyState.formalPostmortem }
+          : {}),
         ...(handoffForStep ? { handoffKey: handoffForStep.key } : {}),
       });
       if (stopOnError) break;
@@ -2039,19 +2107,31 @@ export {
   REDACTED,
   assignRole,
   buildContextArtifact,
+  compileCorrectionContext,
   fallbackModel,
+  formalizePostmortem,
+  parseFormalPostmortem,
+  planSelfCorrectingRetry,
   postmortem,
+  postmortemKey,
   redactSecrets,
   retryWithPostmortem,
 } from "./agents.js";
 export type {
   AgentRole,
   ContextStep,
+  CorrectionContext,
+  FormalPostmortem,
+  FormalPostmortemInput,
   Postmortem,
+  PostMortemArtifactRef,
   PostmortemKind,
+  RetryBlockReason,
   RetryDecision,
   RetrySpec,
   RoleStep,
+  SelfCorrectingRetryDecision,
+  SelfCorrectingRetryOptions,
   StepResultLike,
 } from "./agents.js";
 

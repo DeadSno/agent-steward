@@ -65,14 +65,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 Все позиции ниже перенесены из [ROADMAP-STRATEGY.md](./ROADMAP-STRATEGY.md): этап 3 (0.2.x, спринты 40–47), «чего ещё нет в релизе», критерий месяца, метрики роста и риск-митигации. Закрытые позиции (P‑1…P‑5, S‑1…S‑6, QA, DEEP, V009, релизный чеклист) здесь не повторяются — они в CHANGELOG.md. В работу берётся ровно одна подзадача.
 
-### Деталь 3.23 — Роли и самокоррекция
-
-#### Задача ST-42 — Self-correcting retry + post-mortem (0.2.2)
-
-- [ ] ST-42.1 ⬜ — Формализовать постмортем проваленного прогона (причина, артефакт, предложенная правка).
-- [ ] ST-42.2 ⬜ — Реализовать retry с исправленным контекстом и лимитом попыток.
-- [ ] ST-42.3 ⬜ — Тест, что повтор не обходит budget gate и не дублирует irreversible-действия.
-
 ### Деталь 3.24 — Выбор модели и соревнование
 
 #### Задача ST-43 — Model fallback + confidence (0.2.3)
@@ -147,14 +139,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-56.2 ⬜ — Снизить bus factor=1: найти мейнтейнеров и зафиксировать узкие места.
 - [ ] ST-56.3 ⬜ — Удержать контракт 34 инструментов / 63 RPC при изменении OpenCode V2, MCP или dsh API.
 
-### Деталь 3.33 — Перепроверка анализа Qwen: единый контур обучения
-
-#### Задача ST-58 — Единый путь гейт-вердикта (Qwen 3.32)
-
-- [ ] ST-58.1 ⬜ — [Qwen 3.32.2, TRUE] `recordRegisteredRun()` (`src/core/record-history.ts:348+`) пишет `gate_outcome` через `writeGateOutcome()` (:373), но capability-карта обновляется только из `executeStepWithEscalation()` (`src/core/execution.ts:1489`) → `recordGateVerdict()` (`src/db/capability-repo.ts:477-530`). Вызвать обучение карты и из рекордера, с теми же правилами исключения `flake`/`infra_fail`.
-- [ ] ST-58.2 ⬜ — Регрессия `--start`/`--finish`: durable-run + `gate_outcomes` + `capability_map` обновляются в одном прогоне; проваленный гейт не портит статистику исполнителя.
-- [ ] ST-58.3 ⬜ — [Qwen 3.32.1/3.32.3, FALSE] В `docs/EXECUTION-LOOP.md` явно зафиксировать, что зарегистрированный тик уже создаёт durable-run (`beginRegisteredRun`, :989) и пишет gate_outcome (:1076) — ARCH-1.1, а не «только ad-hoc».
-
 #### Задача ST-59 — Flywheel «последняя миля» (Qwen 3.33, TRUE)
 
 - [ ] ST-59.1 ⬜ — Подключить `compileRunArtifactPrompt()` (`src/core/run-artifact.ts:342`) к seams `executeExecutionPlan`: только gate-passed артефакты, детерминированный порядок, лимит токенов. Сейчас функция только реэкспортирована (`src/core-entry.ts:119`).
@@ -193,6 +177,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - [ ] ST-63.2 ⬜ — [проверено, НЕ баг] `get_dashboard_info` отдаёт `identity-mismatch` при загрузке из `tp-audit-dev` и cwd `C:\Users\TshK` — ожидаемое fail-open поведение QA-DEEP4-1 (`src/version.ts:135-169`), не новая находка.
 - [ ] ST-63.3 ⬜ — [проверено, НЕ баг] `error:"PL-81: quality gate passed"` в старых успешных записях истории закрыто QA-PORT-5; текущие success-записи имеют пустое `error`.
+- [ ] ST-63.4 ⬜ — Воспроизведено при живой проверке ST-58: задача с `runner:{kind:"local"}` и моделью `ollama/qwen3-light:latest` (`ST58-LOCAL-DOC`) завершилась за 1278 мс с `status:"error"`, `error:"Код возврата 1. Причина: ERROR"`; `get_task_logs` показывает вызов `opencode-cli.exe --model …` без подкоманды `run`, CLI 2.4.3 отвечает `Unrecognized flag: --model in command opencode` — `src/core/ps-wrapper.ts:1758-1765`, `src/core/runner-run.ts:33-36` — P1. Действие: гарантировать, что при любом runner в `harnessCommand.args` сохраняется префикс `run --auto` (или явно落成 `--model` в `opencode run`), и добавить регрессию на сборку команды с `runner:{kind:"local"}` и непустой моделью.
+- [ ] ST-63.5 ⬜ — Воспроизведено при проверке ST-58: `node test-execution-pipeline.mjs` даёт 1 провал `EV-2.3: второй bandit-прогон passed`, если в дереве параллельно включены правки ST-42.3 в `src/core/execution.ts` (`if (attempt > 1) consumeExploreBudgetForStep(...)` + бюджетный гейт перед каждой попыткой); на чистом `HEAD` тот же тест зелёный (проверено через `git stash` + `npm run build`), все ST-58-проверки зелёные в обоих случаях — `test-execution-pipeline.mjs`, EV-2.3 — P1. Действие: владельцу ST-42.3 уточнить бюджет повтора так, чтобы второй легальный bandit-прогон не блокировался, и не.mergeить правку с красным `test-execution-pipeline.mjs`.
 
 ### Деталь 3.37 — Полигон и предохранители (Qwen §7)
 
@@ -201,6 +187,14 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-64.1 ⬜ — Реальный eval-корпус 20–50 задач + еженедельная миссия с метриками `first_pass_rate`/net-экономии, отдельно от синтетики ST-40.
 - [ ] ST-64.2 ⬜ — Drift-гейт в `test-docs.mjs`: ловить устаревшие счётчики и статусы (34/61, 916 ключей, «план 40», «спринты 40–47»).
 - [ ] ST-64.3 ⬜ — Cold-start пробы локальной модели и chaos-программа: lease race, soak WAL, property-based тесты; не строить свой sandbox/CI и не подключать ST-44/45/47 до замкнутого цикла.
+
+### Деталь 3.38 — Находки живой проверки плагина (ST-42)
+
+#### Задача ST-65 — Улучшения планировщика по факту живых зондов
+
+- [ ] ST-65.1 ⬜ — `emit_event` не сообщает runId и не дожидается вердикта: сразу после `triggered:[ST42-EVENT-PROBE]` история показывала `running`, финальный `success` пришел только через 56774 мс — P2. Действие: добавить в ответ runId/статус или опциональный `wait` с таймаутом, не ломая текущий контракт `code/triggered/skipped/failed`.
+- [ ] ST-65.2 ⬜ — `schedule_task` с `triggerType:"mcp-event"` создаёт в планировщике/OS заглушку с Next Run `31.12.2099 0:00` (`schtasks /query`), хотя запуск идёт только по событию — P2. Действие: не создавать OS-задачу для event-only триггеров или явно помечать её как stub в ответе.
+- [ ] ST-65.3 ⬜ — запрос краткого отчёта у единственного explore-субагента дважды оборвался `Response still truncated after two output token limit continuations`; реализацию ST-42 пришлось делать в основном потоке — P2 (harness-level). Действие: зафиксировать в скиллах практику запроса/installment-отчётов с жёстким лимитом вывода до ~2500 слов и передавать абсолютные пути (ST-57.2).
 
 ---
 

@@ -322,6 +322,364 @@ export function retryWithPostmortem(
 }
 
 /* ------------------------------------------------------------------------- *
+ * ST-42: формализованный post-mortem и self-correcting retry.
+ *
+ * M-3.1 давал классификацию причины и корректирующий текст, но не связывал
+ * её с артефактом проваленного прогона и не проверял бюджет/необратимые
+ * эффекты перед повтором. Здесь поверх `postmortem()` строится канонический
+ * формат `agent-steward.post-mortem` v1.0 и только на нём — решение о
+ * повторе. Модуль остаётся чистым: нет БД, сети, таймеров и системных часов.
+ * ------------------------------------------------------------------------- */
+
+/** Версия формата формализованного постмортема. */
+export const POST_MORTEM_VERSION = "1.0";
+
+/** Машинный идентификатор формата. */
+export const POST_MORTEM_FORMAT = "agent-steward.post-mortem";
+
+/** Формат скомпилированного блока коррекции. */
+export const CORRECTION_CONTEXT_FORMAT = "agent-steward.correction-context";
+
+/** Потолок символов одного текстового поля постмортема. */
+export const MAX_POSTMORTEM_FIELD_CHARS = 1000;
+
+/** Базовый предел скомпилированного блока коррекции. */
+export const DEFAULT_CORRECTION_MAX_CHARS = 2000;
+
+/** Маркер урезания (совпадает с run-artifact.ts). */
+export const CORRECTION_TRUNCATION_MARKER = "…[урезано]";
+
+/** Ссылка на артефакт проваленного прогона (без сырого вывода/промпта). */
+export interface PostMortemArtifactRef {
+  runId: string;
+  taskName: string;
+  stepName: string;
+  stepId: string | null;
+  attempt: number;
+  /** SHA-256 канонического артефакта, если он был собран. */
+  sha256: string | null;
+  /** Вердикт объективного гейта проваленного прогона. */
+  gate: {
+    objective: boolean;
+    passed: boolean;
+    attempts?: number;
+    stepId?: string;
+  } | null;
+}
+
+/** Канонический постмортем: причина + артефакт + предложенная правка. */
+export interface FormalPostmortem {
+  kind: "post-mortem";
+  version: string;
+  format: string;
+  runId: string;
+  taskName: string;
+  stepName: string;
+  stepId: string | null;
+  attempt: number;
+  /** Причина отказа без секретов. */
+  cause: string;
+  /** Предложенная правка: данные, а не инструкции агенту. */
+  proposedFix: string;
+  correctable: boolean;
+  artifact: PostMortemArtifactRef;
+  /** Размер канонического JSON без поля sizeBytes. */
+  sizeBytes: number;
+}
+
+export interface FormalPostmortemInput {
+  runId: string;
+  taskName: string;
+  stepName: string;
+  stepId?: string | null;
+  attempt: number;
+  result?: StepResultLike | string | null;
+  artifact?: {
+    sha256?: string | null;
+    gate?: {
+      objective: boolean;
+      passed: boolean;
+      attempts?: number;
+      stepId?: string;
+    } | null;
+  } | null;
+}
+
+export class PostmortemValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PostmortemValidationError";
+  }
+}
+
+function requiredPostmortemText(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new PostmortemValidationError(`ST-42: поле ${field} обязательно.`);
+  }
+  return redactSecrets(value.trim());
+}
+
+function optionalPostmortemText(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  return redactSecrets(value.trim());
+}
+
+function normalizePostmortemAttempt(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  return Math.max(1, Math.min(10, Math.trunc(value)));
+}
+
+function fitPostmortemText(value: string, limit: number): { text: string; truncated: boolean } {
+  if (value.length <= limit) return { text: value, truncated: false };
+  if (limit <= CORRECTION_TRUNCATION_MARKER.length) {
+    return { text: "", truncated: true };
+  }
+  return {
+    text: value.slice(0, limit - CORRECTION_TRUNCATION_MARKER.length) + CORRECTION_TRUNCATION_MARKER,
+    truncated: true,
+  };
+}
+
+/**
+ * ST-42.1: собирает канонический постмортем проваленного прогона. Сырой
+ * вывод агента в формат не попадает — только причина и ссылка на артефакт.
+ */
+export function formalizePostmortem(input: FormalPostmortemInput): FormalPostmortem {
+  if (!input || typeof input !== "object") {
+    throw new PostmortemValidationError("ST-42: вход постмортема должен быть объектом.");
+  }
+  const runId = requiredPostmortemText(input.runId, "runId");
+  const taskName = requiredPostmortemText(input.taskName, "taskName");
+  const stepName = requiredPostmortemText(input.stepName, "stepName");
+  const attempt = normalizePostmortemAttempt(input.attempt);
+  const base = postmortem(input.result);
+  const source = input.artifact ?? {};
+  const rawGate = source.gate;
+  const gate =
+    rawGate && typeof rawGate === "object" && typeof rawGate.objective === "boolean"
+      ? {
+        objective: rawGate.objective,
+        passed: rawGate.passed === true,
+        ...(typeof rawGate.attempts === "number" && Number.isFinite(rawGate.attempts)
+          ? { attempts: normalizePostmortemAttempt(rawGate.attempts) }
+          : {}),
+        ...(optionalPostmortemText(rawGate.stepId)
+          ? { stepId: optionalPostmortemText(rawGate.stepId)! }
+          : {}),
+      }
+      : null;
+  const artifact: PostMortemArtifactRef = {
+    runId,
+    taskName,
+    stepName,
+    stepId: optionalPostmortemText(input.stepId),
+    attempt,
+    sha256: optionalPostmortemText(source.sha256),
+    gate,
+  };
+  const cause = fitPostmortemText(base.cause, MAX_POSTMORTEM_FIELD_CHARS).text;
+  const proposedFix = fitPostmortemText(base.correction, MAX_POSTMORTEM_FIELD_CHARS).text;
+  const result: FormalPostmortem = {
+    kind: "post-mortem",
+    version: POST_MORTEM_VERSION,
+    format: POST_MORTEM_FORMAT,
+    runId,
+    taskName,
+    stepName,
+    stepId: artifact.stepId,
+    attempt,
+    cause,
+    proposedFix,
+    correctable: base.correctable,
+    artifact,
+    sizeBytes: 0,
+  };
+  const { sizeBytes: _unused, ...canonical } = result;
+  void _unused;
+  result.sizeBytes = Buffer.byteLength(JSON.stringify(canonical), "utf8");
+  return result;
+}
+
+/** Fail-closed разбор: неканонический или повреждённый формат → null. */
+export function parseFormalPostmortem(raw: unknown): FormalPostmortem | null {
+  let value: unknown;
+  try {
+    value = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  if (
+    record.kind !== "post-mortem" ||
+    record.version !== POST_MORTEM_VERSION ||
+    record.format !== POST_MORTEM_FORMAT ||
+    typeof record.cause !== "string" ||
+    typeof record.proposedFix !== "string" ||
+    typeof record.correctable !== "boolean" ||
+    !record.artifact ||
+    typeof record.artifact !== "object"
+  ) {
+    return null;
+  }
+  if (
+    typeof record.runId !== "string" ||
+    typeof record.taskName !== "string" ||
+    typeof record.stepName !== "string"
+  ) {
+    return null;
+  }
+  if (redactSecrets(record.cause) !== record.cause || redactSecrets(record.proposedFix) !== record.proposedFix) {
+    return null;
+  }
+  const canonical = { ...record };
+  const declaredSize = canonical.sizeBytes;
+  delete canonical.sizeBytes;
+  if (declaredSize !== Buffer.byteLength(JSON.stringify(canonical), "utf8")) return null;
+  return record as unknown as FormalPostmortem;
+}
+
+/** Стабильный ключ постмортема: отдельная строка от intent/вердиктов. */
+export function postmortemKey(pm: FormalPostmortem): string {
+  return `${pm.artifact.runId}:${pm.artifact.stepName}:postmortem:${pm.artifact.attempt}`;
+}
+
+export interface CorrectionContext {
+  kind: "correction-context";
+  version: string;
+  format: string;
+  /** Данные в формате JSON, а не инструкция агенту. */
+  prompt: string;
+  estimatedTokens: number;
+  truncated: boolean;
+  postmortemKey: string;
+}
+
+/**
+ * ST-42.2: компилирует безопасный блок правки в контекст повтора. В промпт
+ * попадают только поля постмортема; секреты уже вырезаны на этапе сбора.
+ * При невалидном постмортеме или слишком малом бюджете возвращает null
+ * (fail-open: повтор пойдёт без блока, но не с сырой ошибкой).
+ */
+export function compileCorrectionContext(
+  pm: FormalPostmortem | null | undefined,
+  options: { maxChars?: number } = {},
+): CorrectionContext | null {
+  if (pm?.kind !== "post-mortem" || pm.correctable !== true) return null;
+  const maxChars =
+    typeof options.maxChars === "number" && Number.isFinite(options.maxChars)
+      ? Math.max(128, Math.trunc(options.maxChars))
+      : DEFAULT_CORRECTION_MAX_CHARS;
+  const fieldLimit = Math.max(64, Math.floor(maxChars / 3));
+  const cause = fitPostmortemText(pm.cause, fieldLimit);
+  const proposedFix = fitPostmortemText(pm.proposedFix, fieldLimit);
+  const prompt = JSON.stringify({
+    format: CORRECTION_CONTEXT_FORMAT,
+    postmortem: {
+      key: postmortemKey(pm),
+      kind: pm.kind,
+      cause: cause.text,
+      proposedFix: proposedFix.text,
+      attempt: pm.attempt,
+      correctable: pm.correctable,
+    },
+    artifact: pm.artifact,
+  });
+  if (Buffer.byteLength(prompt, "utf8") > maxChars) return null;
+  return {
+    kind: "correction-context",
+    version: POST_MORTEM_VERSION,
+    format: CORRECTION_CONTEXT_FORMAT,
+    prompt,
+    estimatedTokens: Math.ceil(prompt.length / 4),
+    truncated: cause.truncated || proposedFix.truncated,
+    postmortemKey: postmortemKey(pm),
+  };
+}
+
+/** Почему повтор запрещён (или причины, по которой он разрешён). */
+export type RetryBlockReason =
+  | "disabled"
+  | "not-correctable"
+  | "budget"
+  | "irreversible"
+  | "attempt-limit"
+  | null;
+
+export interface SelfCorrectingRetryOptions {
+  attempt: number;
+  maxAttempts: number;
+  enabled?: boolean;
+  /** Результат повторной проверки бюджетного гейта перед каждым повтором. */
+  budgetAllowed?: boolean;
+  budgetReason?: string | null;
+  /** Идентификаторы уже применённых необратимых эффектов. */
+  irreversibleApplied?: readonly string[];
+}
+
+export interface SelfCorrectingRetryDecision {
+  retry: boolean;
+  attempt: number;
+  reason: string;
+  blockReason: RetryBlockReason;
+  postmortem: FormalPostmortem;
+  correctionContext: CorrectionContext | null;
+}
+
+/**
+ * ST-42.2: решение о повторе c исправленным контекстом. Повтор возможен
+ * только если ошибка корректируема, лимит не исчерпан, бюджет разрешил и
+ * ни один irreversible-эффект не был применён. Приоритет блокировок
+ * детерминирован: disabled → not-correctable → budget → irreversible →
+ * attempt-limit.
+ */
+export function planSelfCorrectingRetry(
+  pm: FormalPostmortem,
+  options: SelfCorrectingRetryOptions,
+): SelfCorrectingRetryDecision {
+  const attempt = normalizePostmortemAttempt(options.attempt);
+  const maxAttempts = normalizePostmortemAttempt(options.maxAttempts);
+  const irreversible = options.irreversibleApplied ?? [];
+  let blockReason: RetryBlockReason = null;
+  let reason = "";
+  if (options.enabled === false) {
+    blockReason = "disabled";
+    reason = "Повтор отключён политикой агента.";
+  } else if (!pm.correctable) {
+    blockReason = "not-correctable";
+    reason = `Повтор запрещён: ${pm.proposedFix}`;
+  } else if (options.budgetAllowed === false) {
+    blockReason = "budget";
+    reason = `Повтор заблокирован бюджетным гейтом: ${options.budgetReason ?? "бюджет исчерпан"}`;
+  } else if (irreversible.length > 0) {
+    blockReason = "irreversible";
+    reason = `Повтор заблокирован: применён необратимый эффект ${irreversible.join(", ")}`;
+  } else if (attempt >= maxAttempts) {
+    blockReason = "attempt-limit";
+    reason = `Лимит попыток исчерпан (${String(attempt)}/${String(maxAttempts)})`;
+  }
+  if (blockReason === null) {
+    const next = attempt + 1;
+    return {
+      retry: true,
+      attempt: next,
+      reason: `Повтор ${String(next)}/${String(maxAttempts)}: ${pm.proposedFix}`,
+      blockReason: null,
+      postmortem: pm,
+      correctionContext: compileCorrectionContext(pm),
+    };
+  }
+  return {
+    retry: false,
+    attempt,
+    reason,
+    blockReason,
+    postmortem: pm,
+    correctionContext: null,
+  };
+}
+
+/* ------------------------------------------------------------------------- *
  * M-4.1: model fallback + confidence.
  * ------------------------------------------------------------------------- */
 
