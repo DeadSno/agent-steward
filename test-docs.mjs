@@ -1702,6 +1702,89 @@ check(
   );
 }
 
+// ST-64.2: drift-гейт активных доков и golden внешнего контракта.
+// История (CHANGELOG.md, reports/) намеренно не проверяется: там старые
+// формулировки сохраняются как факт прошлых релизов.
+{
+  const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
+  const activeDocs = [
+    "README.md",
+    "ROADMAP.md",
+    "ROADMAP-STRATEGY.md",
+    "docs/ARCHITECTURE.md",
+    "docs/ARCHITECTURE-DIAGRAMS.md",
+    "docs/ARCHITECTURE-DIAGRAMS-SEQUENCES.md",
+    "docs/ANNOUNCEMENTS.md",
+    "docs/COMPATIBILITY.md",
+    "docs/RELEASE-RUNBOOK.md",
+  ];
+  const staleCounterWording = (text) => {
+    const reasons = [];
+    if (/\b34\s*\/\s*61\b|\b61\s+RPC-метод/i.test(text)) reasons.push("34/61 RPC");
+    if (/\b916\s*(ключ|keys?)/i.test(text)) reasons.push("916 ключей");
+    if (/план\s+40(?!\d)/i.test(text)) reasons.push("план 40");
+    return reasons;
+  };
+  const staleSprintWording = (text) => {
+    const re = /спринты\s+40\s*[–—-]\s*47/gi;
+    let match;
+    let bare = false;
+    while ((match = re.exec(text)) !== null) {
+      const tail = text.slice(match.index, match.index + 200);
+      if (!/закрыт|открыт/i.test(tail)) bare = true;
+    }
+    return bare || /планируемые\s+спринты:\s*40\s*[–—-]\s*47/i.test(text);
+  };
+  for (const rel of activeDocs) {
+    const text = read(rel);
+    const reasons = staleCounterWording(text);
+    check(`ST-64.2: ${rel} без устаревших счётчиков/статусов`, reasons.length === 0 && !staleSprintWording(text));
+  }
+  const sample = "34 / 61 RPC, 916 ключей, план 40, Планируемые спринты: 40–47";
+  check(
+    "ST-64.2: негатив — дрейф счётчиков и спринтов детектируется",
+    staleCounterWording(sample).length === 3 && staleSprintWording(sample),
+  );
+
+  const goldenPath = path.join(root, "test-external-contract-golden.json");
+  const golden = JSON.parse(fs.readFileSync(goldenPath, "utf8"));
+  const distContractPath = path.join(root, "dist/core/external-contract.js");
+  check("ST-64.2: dist/core/external-contract.js собран перед гейтом", fs.existsSync(distContractPath));
+  if (fs.existsSync(distContractPath)) {
+    const live = await import("./dist/core/external-contract.js");
+    const { SCHEMA_VERSION } = await import("./dist/db/schema.js");
+    const descriptor = live.externalContractDescriptor();
+    const canonical = live.externalContractCanonical();
+    const hash = live.externalContractHash();
+    const contractDrift = (fixture) => {
+      const reasons = [];
+      if (descriptor.ledger.schemaVersion !== SCHEMA_VERSION) reasons.push("код: SCHEMA_VERSION");
+      if (fixture.descriptor.ledger.schemaVersion !== SCHEMA_VERSION) reasons.push("golden: schemaVersion");
+      if (JSON.stringify(fixture.descriptor) !== JSON.stringify(descriptor)) reasons.push("golden: descriptor");
+      if (fixture.canonical !== canonical) reasons.push("golden: canonical");
+      if (fixture.hash !== hash) reasons.push("golden: hash");
+      if (fixture.id !== live.externalContractId()) reasons.push("golden: id");
+      return reasons;
+    };
+    check(
+      "ST-64.2: golden внешнего контракта выведен из кода (schemaVersion/descriptor/hash)",
+      contractDrift(golden).length === 0,
+    );
+    const bumped = {
+      ...golden,
+      descriptor: {
+        ...golden.descriptor,
+        ledger: { ...golden.descriptor.ledger, schemaVersion: SCHEMA_VERSION + 1 },
+      },
+    };
+    check(
+      "ST-64.2: негатив — bump SCHEMA_VERSION ловится без правки golden вручную",
+      contractDrift(bumped).includes("golden: schemaVersion") &&
+        contractDrift({ ...golden, hash: "старый хэш" }).includes("golden: hash"),
+    );
+  }
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDocs: ${results.length - failed.length}/${results.length} проверок пройдено.`);
 process.exit(failed.length > 0 ? 1 : 0);

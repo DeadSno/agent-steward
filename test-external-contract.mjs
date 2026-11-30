@@ -20,6 +20,7 @@ process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-s
 const contract = await import("./dist/core/external-contract.js");
 const execution = await import("./dist/core/execution.js");
 const facade = await import("./dist/core-entry.js");
+const { SCHEMA_VERSION } = await import("./dist/db/schema.js");
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const golden = JSON.parse(fs.readFileSync(path.join(root, "test-external-contract-golden.json"), "utf8"));
@@ -66,6 +67,13 @@ check("AD-1.2: pipeline и SQLite-ledger фиксируют реальные в�
   assert.equal(descriptor.ledger.database, "scheduler.db");
   assert.equal(descriptor.ledger.schemaVersion, golden.descriptor.ledger.schemaVersion);
   assert.deepEqual([...descriptor.ledger.tables], [...golden.descriptor.ledger.tables]);
+});
+
+check("AD-1.2: schemaVersion дескриптора и golden выведены из кода", () => {
+  const descriptor = contract.externalContractDescriptor();
+  assert.equal(descriptor.ledger.schemaVersion, SCHEMA_VERSION);
+  assert.equal(golden.descriptor.ledger.schemaVersion, SCHEMA_VERSION);
+  assert.equal(JSON.parse(golden.canonical).ledger.schemaVersion, SCHEMA_VERSION);
 });
 
 check("AD-1.2: все входы идут через один execution loop", () => {
