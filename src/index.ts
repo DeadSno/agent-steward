@@ -711,7 +711,7 @@ export const scheduleTaskSchema = z.object({
     ),
   mcpEvent: z
     .object({
-      server: z.string(),
+      server: z.string().optional().default(""),
       event: z
         .string()
         .optional()
@@ -728,7 +728,7 @@ export const scheduleTaskSchema = z.object({
     })
     .optional()
     .describe(
-      "MCP event trigger: server, event (or its alias eventName) and an optional filter (key=value or regex). At least one of event/eventName is required for triggerType=mcp-event.",
+      "MCP event trigger: optional server (empty means any source), event (or its alias eventName) and an optional filter (key=value or regex). At least one of event/eventName is required for triggerType=mcp-event.",
     ),
   watchPath: z
     .string()
@@ -1114,7 +1114,7 @@ export const updateTaskSchema = z.object({
     .describe("New trigger type."),
   mcpEvent: z
     .object({
-      server: z.string(),
+      server: z.string().optional().default(""),
       event: z
         .string()
         .optional()
@@ -1131,7 +1131,7 @@ export const updateTaskSchema = z.object({
     })
     .optional()
     .describe(
-      "New MCP event trigger: event (or its alias eventName); at least one of them is required for triggerType=mcp-event.",
+      "New MCP event trigger: optional server (empty means any source) and event (or its alias eventName); at least one of them is required for triggerType=mcp-event.",
     ),
   watchPath: z
     .string()
@@ -1709,7 +1709,7 @@ export const manageTemplatesSchema = z.object({
   triggerType: z.enum(["cron", "file", "mcp-event"]).optional(),
   mcpEvent: z
     .object({
-      server: z.string(),
+      server: z.string().optional().default(""),
       event: z
         .string()
         .optional()
@@ -1726,7 +1726,7 @@ export const manageTemplatesSchema = z.object({
     })
     .optional()
     .describe(
-      "MCP event trigger: event (or its alias eventName); at least one of them is required for triggerType=mcp-event.",
+      "MCP event trigger: optional server (empty means any source) and event (or its alias eventName); at least one of them is required for triggerType=mcp-event.",
     ),
   watchPath: z.string().optional(),
   workingDirectory: z.string().optional(),
@@ -1997,7 +1997,7 @@ function computeTaskNextRun(
 }
 
 /** schedule_task — создаёт задачу в schtasks через общий schedulerCreateTask. */
-const scheduleTaskExecute = wrapExecute<ScheduleArgs>(async (args) => {
+const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   // QA-P2.1: RPC-путь не проходит Zod — проверяем диапазоны явно.
   const rangeError = validateTaskInputRanges(args);
   if (rangeError) throw new Error(rangeError);
@@ -2223,6 +2223,29 @@ const scheduleTaskExecute = wrapExecute<ScheduleArgs>(async (args) => {
     }),
   };
 });
+
+/**
+ * ST-65.14: объявленная output-схема обязательна и на успешном пути — V2
+ * отклоняет результат только с `content` («Tool did not return its declared
+ * output») уже после создания задачи. Дублируем JSON-ответ в `output`,
+ * сохраняя `content` для V1-адаптера без изменений.
+ */
+const scheduleTaskExecute = async (
+  args: ScheduleArgs,
+  ctx: ToolExecuteContext,
+): Promise<Tool.Result> => {
+  const result = await scheduleTaskExecuteWrapped(args, ctx);
+  if (result.output !== undefined || typeof result.content !== "string") return result;
+  try {
+    const parsed: unknown = JSON.parse(result.content);
+    if (parsed && typeof parsed === "object") {
+      return { ...result, output: parsed as Record<string, unknown> };
+    }
+  } catch {
+    // Некорректный JSON — отдаём ошибку в той же структуре.
+  }
+  return { ...result, output: { success: false, error: result.content } };
+};
 
 /** list_tasks — список задач плагина (та же логика, что и у get_tasks). */
 const listTasksExecute = wrapExecute<ListArgs>(async () => {

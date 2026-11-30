@@ -36,7 +36,7 @@ export interface TaskTemplate {
   dependsOn?: string[];
   triggerType?: "cron" | "file" | "git" | "mcp-event";
   /** Параметры MCP-события (для triggerType === "mcp-event"). */
-  mcpEvent?: { server: string; event: string; filter?: string };
+  mcpEvent?: { server?: string; event: string; filter?: string };
   watchPath?: string;
   /** Рабочая директория задачи (если не задана — папка проекта). */
   workingDirectory?: string;

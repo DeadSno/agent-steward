@@ -912,6 +912,53 @@ check(
     /mcpEvent\.event/.test(pl42Missing.error) &&
     /mcpEvent\.eventName/.test(pl42Missing.error)
 );
+// ST-65.14: живой зонд показал «Tool did not return its declared output» —
+// V2 требует output и на success-пути, хотя V1 по-прежнему читает content.
+const st65RawResult = await handlers.schedule_task({
+  name: "st65-no-event",
+  schedule: "",
+  prompt: "probe",
+  triggerType: "mcp-event",
+  mcpEvent: { server: "github" },
+});
+check(
+  "ST-65.14: schedule_task дублирует content в output (объявленная схема)",
+  st65RawResult.output !== undefined &&
+    typeof st65RawResult.content === "string" &&
+    JSON.stringify(st65RawResult.output) === st65RawResult.content
+);
+
+// ST-65.10: источник события опционален по справке скилла и по матчеру
+// (matchesMcpEventSubscription сравнивает server только если он передан).
+const st65NoServer = {
+  name: "st65-no-server",
+  prompt: "probe",
+  triggerType: "mcp-event",
+  mcpEvent: { event: "st65.probe.done" },
+};
+const st65NoServerUpdate = {
+  name: "st65-no-server",
+  triggerType: "mcp-event",
+  mcpEvent: { event: "st65.probe.done" },
+};
+check(
+  "ST-65.10: schedule_task/coreScheduleTaskSchema принимают mcpEvent без server",
+  coreScheduleTaskSchema.safeParse(st65NoServer).success === true &&
+    scheduleTaskSchema.safeParse(st65NoServer).success === true &&
+    coreScheduleTaskSchema.parse(st65NoServer).mcpEvent?.server === ""
+);
+check(
+  "ST-65.10: update_task/coreUpdateTaskSchema принимают mcpEvent без server",
+  coreUpdateTaskSchema.safeParse(st65NoServerUpdate).success === true &&
+    updateTaskSchema.safeParse(st65NoServerUpdate).success === true &&
+    coreUpdateTaskSchema.parse(st65NoServerUpdate).mcpEvent?.server === ""
+);
+check(
+  "ST-65.10: нормализация и RPC сохраняют обратную совместимость",
+  normalizeMcpEventTrigger({ event: "st65.probe.done" })?.server === "" &&
+    fs.readFileSync(new URL("./dist/rpc.js", import.meta.url), "utf8").includes('required: ["event"]') &&
+    !fs.readFileSync(new URL("./dist/rpc.js", import.meta.url), "utf8").includes('required: ["server", "event"]')
+);
 check(
   "PL-42: path schedule_task использует общую нормализацию",
   /normalizeMcpEventTrigger\(mcpEvent\)/.test(rpcSource)

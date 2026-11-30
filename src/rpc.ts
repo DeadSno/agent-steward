@@ -19,7 +19,7 @@ const McpEventSchema = {
     event: { type: "string" },
     filter: { type: "string" },
   },
-  required: ["server", "event"],
+  required: ["event"],
 } as const;
 
 /** EX-1.1: транспорт исполнения задачи/миссии (fail-open на local). */
