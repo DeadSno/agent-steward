@@ -168,6 +168,16 @@ export {
   type MemorySkipReason,
   type MemoryWeightRow,
 } from "./core/cross-run-memory.js";
+// ST-46.2: постоянное хранилище памяти и публичный facade чтения/записи.
+export {
+  CROSS_RUN_MEMORY_FILE,
+  MemoryStoreError,
+  clearMemoryEntries,
+  getMemoryStoreFilePath,
+  observeMemory,
+  readMemoryEntries,
+  writeMemoryEntries,
+} from "./core/cross-run-memory-store.js";
 // AD-1.1: режим планировщика и capability хоста (без OpenCode-контекста).
 export {
   DEFAULT_NATIVE_SCHEDULER_SETTINGS,

@@ -265,6 +265,14 @@ import {
   setSecret,
 } from "./core/secrets.js";
 import {
+  CROSS_RUN_MEMORY_FORMAT,
+  compileMemoryContext,
+  pruneMemory,
+  type MemoryInput,
+  type MemoryOptions,
+} from "./core/cross-run-memory.js";
+import { observeMemory, readMemoryEntries } from "./core/cross-run-memory-store.js";
+import {
   auditDateFilterError,
   readAuditLog,
   recordAudit,
@@ -6621,7 +6629,7 @@ const v2Plugin = Plugin.define({
       },
       get_platform: async () => {
         // DEEP-3.2: GUI получает ту же диагностику, что и агенты через
-        // get_dashboard_info, без нового RPC-метода (счётчик остаётся 61).
+        // get_dashboard_info, без нового RPC-метода (счётчик остаётся 63).
         const plugin = getPluginDiagnostics();
         return {
           platform: scheduler.platform,
@@ -7077,6 +7085,59 @@ const v2Plugin = Plugin.define({
               ? t("tool.secret.deleted", { name })
               : t("tool.secret.notFound", { name }),
           };
+        } catch (err) {
+          return {
+            success: false,
+            message: err instanceof Error ? err.message : String(err),
+          };
+        }
+      },
+      // ST-46.2: публичный доступ к cross-run памяти минуя аргументы инструментов.
+      get_memory: async (input: unknown) => {
+        const empty = { success: false, format: CROSS_RUN_MEMORY_FORMAT, entries: [], prompt: "", estimatedTokens: 0 };
+        try {
+          const source = (input ?? {}) as { scope?: string; limit?: number };
+          const scope = typeof source.scope === "string" ? source.scope : undefined;
+          const limit =
+            typeof source.limit === "number" && Number.isFinite(source.limit) && source.limit > 0
+              ? Math.min(200, Math.floor(source.limit))
+              : undefined;
+          const options: MemoryOptions = {
+            now: new Date().toISOString(),
+            ...(limit ? { maxEntries: limit } : {}),
+          };
+          const all = readMemoryEntries();
+          const entries = scope ? all.filter((row) => row.scope === scope) : all;
+          const context = compileMemoryContext(entries, options);
+          return {
+            success: true,
+            format: CROSS_RUN_MEMORY_FORMAT,
+            entries: pruneMemory(entries, options),
+            prompt: context.prompt,
+            estimatedTokens: context.estimatedTokens,
+          };
+        } catch (err) {
+          return { ...empty, message: err instanceof Error ? err.message : String(err) };
+        }
+      },
+      save_memory: async (input: unknown) => {
+        try {
+          const source = (input ?? {}) as Partial<MemoryInput> & { createdAt?: string };
+          const createdAt =
+            typeof source.createdAt === "string" && Number.isFinite(Date.parse(source.createdAt))
+              ? source.createdAt
+              : new Date().toISOString();
+          const observation: MemoryInput = {
+            scope: String(source.scope ?? ""),
+            key: String(source.key ?? ""),
+            memoryKind: String(source.memoryKind ?? ""),
+            value: String(source.value ?? ""),
+            sourceRunId: String(source.sourceRunId ?? ""),
+            createdAt,
+            gatePassed: source.gatePassed === true,
+          };
+          const { entry } = observeMemory(observation);
+          return { success: true, message: "Запись памяти сохранена", entry };
         } catch (err) {
           return {
             success: false,

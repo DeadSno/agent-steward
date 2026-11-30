@@ -59,7 +59,7 @@ const EXPECTED_HASHES = {
   "update_task": "f462bab76357eb70dc179555943b6cb665a1a458db3cf6821e17b669813e7fff",
 };
 
-const EXPECTED_RPC_METHODS = ["add_workspace","backup_db","cancel_matrix","cleanup_history","cleanup_matrix_orphans","compare_triage","create_profile","create_task","decide_approval","delete_profile","delete_secret","delete_task","delete_template","delete_workspace","discard_dlq","dry_run","dry_run_all","emit_event","expand_matrix_preview","export_tasks","get_analytics","get_audit","get_dashboard_port","get_history","get_matrix_results","get_metrics","get_platform","get_profiles","get_settings","get_shadow_report","get_task_logs","get_tasks","get_templates","get_workspaces","import_tasks","list_approvals","list_dlq","list_durable_runs","list_secrets","pause_durable_run","pause_task","pipeline_apply","pipeline_export","pipeline_validate","reset_shadow_report","restore_db","resume_durable_run","resume_task","retry_dlq","run_mission","run_task","save_secret","save_settings","save_template","self_analysis","send_digest","set_profile","test_local_ai","test_notification","update_task","update_workspace"];
+const EXPECTED_RPC_METHODS = ["add_workspace","backup_db","cancel_matrix","cleanup_history","cleanup_matrix_orphans","compare_triage","create_profile","create_task","decide_approval","delete_profile","delete_secret","delete_task","delete_template","delete_workspace","discard_dlq","dry_run","dry_run_all","emit_event","expand_matrix_preview","export_tasks","get_analytics","get_audit","get_dashboard_port","get_history","get_matrix_results","get_memory","get_metrics","get_platform","get_profiles","get_settings","get_shadow_report","get_task_logs","get_tasks","get_templates","get_workspaces","import_tasks","list_approvals","list_dlq","list_durable_runs","list_secrets","pause_durable_run","pause_task","pipeline_apply","pipeline_export","pipeline_validate","reset_shadow_report","restore_db","resume_durable_run","resume_task","retry_dlq","run_mission","run_task","save_memory","save_secret","save_settings","save_template","self_analysis","send_digest","set_profile","test_local_ai","test_notification","update_task","update_workspace"];
 
 /**
  * Соответствие MCP-инструментов RPC-методам — многие-ко-многим.
@@ -109,6 +109,7 @@ const RPC_ONLY = [
   "decide_approval",
   "discard_dlq",
   "dry_run_all",
+  "get_memory",
   "get_shadow_report",
   "list_approvals",
   "list_dlq",
@@ -118,6 +119,7 @@ const RPC_ONLY = [
   "resume_durable_run",
   "retry_dlq",
   "run_mission",
+  "save_memory",
 ];
 
 function stable(value) {
@@ -242,7 +244,7 @@ check("QA-D316-2: coreScheduleTaskSchema.shape содержит обе цепо�
   assert.equal(parsed.nextTaskOnError, "on-error");
 });
 
-check("P-1.2: список RPC-методов совпадает со снимком (61 метод)", () => {
+check("P-1.2: список RPC-методов совпадает со снимком (63 метод)", () => {
   assert.deepEqual(rpcMethods, EXPECTED_RPC_METHODS);
   assert.deepEqual([...EXPECTED_RPC_METHODS].sort(sortNames), EXPECTED_RPC_METHODS);
   assert.equal(new Set(rpcMethods).size, rpcMethods.length);

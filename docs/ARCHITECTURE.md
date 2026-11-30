@@ -451,7 +451,7 @@ SQLite-карта, и публичный сабпат `agent-steward/router`, к
 
 | Path | Role |
 | --- | --- |
-| `src/index.ts` | Plugin lifecycle, 34 agent tools (filtered by tool profile), 61 RPC handlers, task CRUD, view assembly; `dry_run`, `compact` history and short core-tool schemas |
+| `src/index.ts` | Plugin lifecycle, 34 agent tools (filtered by tool profile), 63 RPC handlers, task CRUD, view assembly; `dry_run`, `compact` history and short core-tool schemas |
 | `src/core/tool-profile.ts` | Tool profiles `core` (11 read/control tools incl. `emit_event` and `delete_task` for stale-task cleanup), `admin` (+9 advanced/manage tools), `all` (full 34); `AGENT_STEWARD_TOOL_PROFILE` selects the surface |
 | `src/rpc.ts` | JSON-schema contracts for every RPC method |
 | `src/gui.tsx` | OpenCode sidebar panel (SolidJS, built to `gui-experimental.cjs`) |
@@ -997,7 +997,7 @@ resume preparation, rejection of a repeated resume, end-to-end comment delivery 
 | --- | --- | --- |
 | Agent tools | AI agent | 34 tools registered via `ctx.tool.transform` |
 | Agent skill | AI agent | `skills/scheduled-job-best-practices` |
-| RPC | Sidebar GUI | `src/rpc.ts` contracts, 61 methods |
+| RPC | Sidebar GUI | `src/rpc.ts` contracts, 63 methods |
 | Sidebar GUI | Human | `gui-experimental.cjs` |
 | Web dashboard | Human | `startDashboardServer` (localhost, random/fixed port) |
 

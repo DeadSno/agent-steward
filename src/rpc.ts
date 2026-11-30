@@ -1008,6 +1008,88 @@ const DeleteSecretOutput = {
   required: ["success", "message"],
 } as const;
 
+/** ST-46.2: запись cross-run памяти — только структурированные поля. */
+const MemoryEntrySchema = {
+  type: "object" as const,
+  properties: {
+    kind: { type: "string" },
+    version: { type: "string" },
+    format: { type: "string" },
+    methodologyUrl: { type: "string" },
+    scope: { type: "string" },
+    key: { type: "string" },
+    memoryKind: { type: "string" },
+    value: { type: "string" },
+    sourceRunId: { type: "string" },
+    createdAt: { type: "string" },
+    updatedAt: { type: "string" },
+    hits: { type: "number" },
+    gatePassed: { type: "boolean" },
+  },
+  required: [
+    "kind",
+    "version",
+    "format",
+    "scope",
+    "key",
+    "memoryKind",
+    "value",
+    "sourceRunId",
+    "createdAt",
+    "updatedAt",
+    "hits",
+    "gatePassed",
+  ],
+  additionalProperties: false,
+} as const;
+
+const GetMemoryInput = {
+  type: "object" as const,
+  properties: {
+    scope: { type: "string" },
+    limit: { type: "number" },
+  },
+  additionalProperties: false,
+} as const;
+
+const GetMemoryOutput = {
+  type: "object" as const,
+  properties: {
+    success: { type: "boolean" },
+    format: { type: "string" },
+    entries: { type: "array", items: MemoryEntrySchema },
+    prompt: { type: "string" },
+    estimatedTokens: { type: "number" },
+    message: { type: "string" },
+  },
+  required: ["success", "format", "entries", "prompt", "estimatedTokens"],
+} as const;
+
+const SaveMemoryInput = {
+  type: "object" as const,
+  properties: {
+    scope: { type: "string" },
+    key: { type: "string" },
+    memoryKind: { type: "string" },
+    value: { type: "string" },
+    sourceRunId: { type: "string" },
+    createdAt: { type: "string" },
+    gatePassed: { type: "boolean" },
+  },
+  required: ["scope", "key", "memoryKind", "value", "sourceRunId"],
+  additionalProperties: false,
+} as const;
+
+const SaveMemoryOutput = {
+  type: "object" as const,
+  properties: {
+    success: { type: "boolean" },
+    message: { type: "string" },
+    entry: MemoryEntrySchema,
+  },
+  required: ["success"],
+} as const;
+
 /** Запись журнала аудита (Спринт 26). */
 const AuditRecordSchema = {
   type: "object" as const,
@@ -2230,6 +2312,9 @@ export const SchedulerRpc = Rpc.define({
     list_secrets: { input: ListSecretsInput, output: ListSecretsOutput },
     save_secret: { input: SaveSecretInput, output: SaveSecretOutput },
     delete_secret: { input: DeleteSecretInput, output: DeleteSecretOutput },
+    // ST-46.2: чтение/запись cross-run памяти доступны только через RPC.
+    get_memory: { input: GetMemoryInput, output: GetMemoryOutput },
+    save_memory: { input: SaveMemoryInput, output: SaveMemoryOutput },
     get_audit: { input: GetAuditInput, output: GetAuditOutput },
     list_dlq: { input: ListDlqInput, output: ListDlqOutput },
     retry_dlq: { input: RetryDlqInput, output: RetryDlqOutput },

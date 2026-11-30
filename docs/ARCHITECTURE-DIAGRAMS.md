@@ -24,6 +24,7 @@ src/core/budget.ts
 src/core/catch-up.ts
 src/core/cron-to-schtasks.ts
 src/core/cross-run-memory.ts
+src/core/cross-run-memory-store.ts
 src/core/defer.ts
 src/core/dlq-api.ts
 src/core/dry-run.ts
@@ -129,7 +130,7 @@ src/db/tasks-repo.ts
 src/db/templates-repo.ts
 ```
 
-**Что видно:** 93 модулей в `src/core/` (из них 5 — `router/`, 12 — `scheduler/`, 1 — `wrappers/`) и 19 модулей в `src/db/`. Durable-слой вынесен в `src/db/`, оркестрация — в `src/core/`. Счётчик сверен с `src/core/**/*.ts` 30.11.2026 (71 → 80 после D-1/D-3, M-1…M-4, A-2, T-1, S3-D36 и QW-2; 81 после QW-9; 82 после S-1; 83 после S-2; 84 после S-3; 85 после S-4; 86 после S-5; 87 после S-6; 88 после EX-1.1 — добавлен `runner-run.ts`; 90 после AD-1.1 — добавлены `native-scheduler.ts` и `scheduler/native.ts`; 91 после AD-1.2 — добавлен `external-contract.ts`; 92 после ST-40 — добавлен `run-artifact.ts`; 93 после ST-46 — добавлен `cross-run-memory.ts`; 18 → 19 в `src/db/` после BN-7).
+**Что видно:** 94 модулей в `src/core/` (из них 5 — `router/`, 12 — `scheduler/`, 1 — `wrappers/`) и 19 модулей в `src/db/`. Durable-слой вынесен в `src/db/`, оркестрация — в `src/core/`. Счётчик сверен с `src/core/**/*.ts` 30.11.2026 (71 → 80 после D-1/D-3, M-1…M-4, A-2, T-1, S3-D36 и QW-2; 81 после QW-9; 82 после S-1; 83 после S-2; 84 после S-3; 85 после S-4; 86 после S-5; 87 после S-6; 88 после EX-1.1 — добавлен `runner-run.ts`; 90 после AD-1.1 — добавлены `native-scheduler.ts` и `scheduler/native.ts`; 91 после AD-1.2 — добавлен `external-contract.ts`; 92 после ST-40 — добавлен `run-artifact.ts`; 93 после ST-46 — добавлен `cross-run-memory.ts`; 94 после ST-46.2 — добавлен `cross-run-memory-store.ts`; 18 → 19 в `src/db/` после BN-7).
 
 **Ключевые выводы:** Принцип «ядро не зависит от транспорта» реализован через [`execution.ts`](../src/core/execution.ts): исполнитель (`StepExecutor`) передаётся в `executeExecutionPlan` снаружи. Отдельного `gate-repo.ts` не существует — операции с `gate_outcomes` распределены между [`execution.ts`](../src/core/execution.ts), [`runs-repo.ts`](../src/db/runs-repo.ts) и [`capability-repo.ts`](../src/db/capability-repo.ts).
 
@@ -148,6 +149,7 @@ src/db/templates-repo.ts
 | [src/core/scaffold.ts](../src/core/scaffold.ts) | ✅ | S-6: scaffolding из gate-passed рецепта — pipeline YAML, README с доказательствами и verify-gates.mjs; запись только после verifyRecipe(). |
 | [src/core/run-artifact.ts](../src/core/run-artifact.ts) | ✅ | ST-40: контракт артефакта прогона, redaction и лимит размера; компилятор сквозного контекста по бюджету токенов и верификация повторного использования примеров. |
 | [src/core/cross-run-memory.ts](../src/core/cross-run-memory.ts) | ✅ | ST-46: схема cross-run памяти с TTL и затуханием, whitelist полей без секретов и промпта; детерминированная компиляция структурированного блока. |
+| [src/core/cross-run-memory-store.ts](../src/core/cross-run-memory-store.ts) | ✅ | ST-46.2: файловое хранилище памяти, fail-closed чтение, лок и атомарная запись; facade `observeMemory`/`readMemoryEntries` и RPC `get_memory`/`save_memory`. |
 | [src/core/router/dispatch.ts](../src/core/router/dispatch.ts) | ✅ | Capability-map routing: `routeStep`, `compileContextForRoute`, `recompileContextForRouteEscalation`. |
 | [src/core/router/escalation.ts](../src/core/router/escalation.ts) | ✅ | Escalation logic: `gateVerdict`, `runGateWithRetry`, `resolveGateOutcome`, `escalateAfterGate`. |
 | [src/core/budget.ts](../src/core/budget.ts) | ✅ | Budget gates: `evaluateBudgetGate`, `evaluateTaskTokenBudgetGate`, `buildBudgetReport`. |

@@ -45,7 +45,7 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 142 файлов test-*.mjs (132 npm-скриптов), полный регресс
+npm test               # 143 файлов test-*.mjs (133 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -54,7 +54,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 - MCP: 34 инструмента доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`); артефакты GUI — `gui-experimental.cjs` (создаётся `npm run build:gui`).
-- Актуальная ветка плана: `dev` (34 инструмента, 132 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (34 инструмента, 133 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
@@ -62,11 +62,11 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | Счётчик | Значение | Источник |
 |---|---|---|
 | MCP-инструментов | 34 | Приложение B |
-| RPC-методов | 61 | Приложение A |
+| RPC-методов | 63 | Приложение A |
 | HTTP-эндпоинтов | 19 | Приложение C |
-| Файлов test-*.mjs | 142 | корень репозитория |
-| npm-скриптов test* | 132 | package.json |
-| Покрытие в §5 | 142 | TEST-PLAN §5 |
+| Файлов test-*.mjs | 143 | корень репозитория |
+| npm-скриптов test* | 133 | package.json |
+| Покрытие в §5 | 143 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 14 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 142 файлов `test-*.mjs` (132 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 143 файлов `test-*.mjs` (133 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -657,11 +657,11 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D07 Триггеры | `schedule_task`, `emit_event` | ✅ | ✅ hook | — | `emit_event`, `POST /api/hooks/:name` |
 | D08 История | `get_history/metrics/analytics/cleanup` | ✅ | ✅ | — | `get_history`, `get_metrics`, `get_analytics`, `cleanup_history` |
 | D09 Уведомления + триаж | `send_notification`, `manage_settings`, `manage_local_ai` | ✅ блок триажа | — | — | `test_notification`, `send_digest`, `save_settings` |
-| D10 Безопасность | `manage_secrets`, `get_audit_log` | ✅ | ⚠️ только `/api/audit` | — | `list_secrets`, `save_secret`, `delete_secret`, `get_audit` |
+| D10 Безопасность | `manage_secrets`, `get_audit_log` | ✅ | ⚠️ только `/api/audit` | — | `list_secrets`, `save_secret`, `delete_secret`, `get_memory`, `save_memory`, `get_audit` |
 | D11 Профили/workspace | `manage_profiles`, `manage_workspaces` | ✅ | ✅ табы | — | `get_profiles`, `set_profile`, `create_profile`, `delete_profile`, `get_workspaces`, `add/update/delete_workspace` |
 | D12 Шаблоны/перенос | `manage_templates`, `transfer_tasks` | ✅ | — | — | `get_templates`, `save_template`, `delete_template`, `export_tasks`, `import_tasks` |
 | D13 Наблюдаемость | `get_audit_log`, `get_dashboard_info` | ✅ аудит | ✅ health/logs | — | `get_audit`, `/api/health`, `/api/logs` |
-| D14 Интерфейсы | через RPC | ✅ | ✅ | ✅ | 61 RPC-методов |
+| D14 Интерфейсы | через RPC | ✅ | ✅ | ✅ | 63 RPC-методов |
 | D15 Данные | ✅ авто-бэкап перед миграцией (IM-14) | ✅ история | ✅ экспорт БД | — | `/api/export-db` |
 | D16 Поставка | ✅ после сборки | ✅ | — | ✅ `--debug` без влияния на релиз (IM-15) | `build:debug` → отдельный бандл + source map |
 | D17 Обратная связь | `report_bug`, `self_analysis` | ✅ кнопка в отчёте/хуке | ✅ форма отчёта | — | `report_bug`, `self_analysis` |
@@ -775,7 +775,8 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test-run-dlq.mjs` | D15 (dead-letter queue) |
 | `test-run-context.mjs` | D15 |
 | `test-run-artifact.mjs` | D15 (ST-40: контракт артефакта прогона, компиляция сквозного контекста и честная метрика повторного использования) |
-| `test-cross-run-memory.mjs` | D15 (ST-46: схема cross-run памяти, TTL/затухание, безопасные структурированные поля и компиляция в промпт) |
+| `test-cross-run-memory.mjs` | D15 (ST-46.1: схема cross-run памяти, TTL/затухание, безопасные структурированные поля и компиляция в промпт) |
+| `test-cross-run-memory-store.mjs` | D15 (ST-46.2: файловое хранилище, fail-closed чтение, лок/атомарная запись, RPC-контракт 63 методов) |
 | `test-migrate-partial.mjs` | D15.1.2 (частичная миграция) |
 | `test-dag.mjs` | D05 |
 | `test-dag-latest-history.mjs` | D05 |
@@ -866,7 +867,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 
 - [x] Все 18 деталей закрыты: объективные артефакты из §4.1 и результаты прогона из §8.1 (18/18); все `Sxx.BP.*` подзадачи перенесены в CHANGELOG.
 - [ ] Все 34 MCP-инструмента вызываются и валидируют аргументы (D04); каталог Code Mode ограничен 8 инструментами, остальные доступны через MCP/CLI/RPC (QA-D316-19).
-- [ ] Все 61 RPC-методов доступны GUI (D14.1, приложение A).
+- [ ] Все 63 RPC-методов доступны GUI (D14.1, приложение A).
 - [ ] Все 19 HTTP API эндпоинтов, задокументированных в Приложении C (21 уникальный маршрут в коде, включая статику `/`, `/favicon.ico`, `/index.html` и `/metrics`), отвечают корректно (D14.4).
 - [ ] Задача, созданная в GUI, видна агенту и на дашборде; и наоборот (E2E-4).
 - [ ] Каждая мутация имеет запись в аудите с правильным actor: `mcp`, `gui`, `http` (D10, D13).
@@ -1012,9 +1013,9 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 
 ---
 
-## Приложение A. 61 RPC-методов (пользовательский контур GUI)
+## Приложение A. 63 RPC-методов (пользовательский контур GUI)
 
-`get_tasks`, `create_task`, `delete_task`, `run_task`, `run_mission`, `pause_task`, `resume_task`, `update_task`, `get_task_logs`, `get_history`, `get_metrics`, `get_dashboard_port`, `get_platform`, `dry_run`, `dry_run_all`, `pipeline_validate`, `pipeline_apply`, `pipeline_export`, `get_matrix_results`, `cancel_matrix`, `cleanup_matrix_orphans`, `cleanup_history`, `get_analytics`, `self_analysis`, `expand_matrix_preview`, `get_workspaces`, `add_workspace`, `update_workspace`, `delete_workspace`, `get_profiles`, `set_profile`, `create_profile`, `delete_profile`, `export_tasks`, `import_tasks`, `get_settings`, `save_settings`, `get_templates`, `save_template`, `delete_template`, `emit_event`, `test_notification`, `send_digest`, `list_secrets`, `save_secret`, `delete_secret`, `get_audit`, `list_dlq`, `retry_dlq`, `discard_dlq`, `list_durable_runs`, `pause_durable_run`, `resume_durable_run`, `list_approvals`, `decide_approval`, `compare_triage`, `get_shadow_report`, `reset_shadow_report`, `test_local_ai`, `backup_db`, `restore_db`.
+`get_tasks`, `create_task`, `delete_task`, `run_task`, `run_mission`, `pause_task`, `resume_task`, `update_task`, `get_task_logs`, `get_history`, `get_metrics`, `get_dashboard_port`, `get_platform`, `dry_run`, `dry_run_all`, `pipeline_validate`, `pipeline_apply`, `pipeline_export`, `get_matrix_results`, `cancel_matrix`, `cleanup_matrix_orphans`, `cleanup_history`, `get_analytics`, `self_analysis`, `expand_matrix_preview`, `get_workspaces`, `add_workspace`, `update_workspace`, `delete_workspace`, `get_profiles`, `set_profile`, `create_profile`, `delete_profile`, `export_tasks`, `import_tasks`, `get_settings`, `save_settings`, `get_templates`, `save_template`, `delete_template`, `emit_event`, `test_notification`, `send_digest`, `list_secrets`, `save_secret`, `delete_secret`, `get_memory`, `save_memory`, `get_audit`, `list_dlq`, `retry_dlq`, `discard_dlq`, `list_durable_runs`, `pause_durable_run`, `resume_durable_run`, `list_approvals`, `decide_approval`, `compare_triage`, `get_shadow_report`, `reset_shadow_report`, `test_local_ai`, `backup_db`, `restore_db`.
 
 ---
 
