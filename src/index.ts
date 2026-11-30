@@ -2735,11 +2735,13 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   let alreadyRunning = false;
   let skipped = false;
   let skipReason: string | undefined;
+  let recreatedOsTask = false;
   try {
     const result = await runTaskEntry(name);
     alreadyRunning = result.alreadyRunning;
     skipped = result.skipped === true;
     skipReason = result.reason;
+    recreatedOsTask = result.recreatedOsTask === true;
   } catch (err) {
     return {
       content: JSON.stringify({
@@ -2768,9 +2770,14 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   return {
     content: JSON.stringify({
       success: true,
-      message: alreadyRunning
-        ? t("tool.task.alreadyRunning", { name })
-        : t("tool.task.started", { name }),
+      message:
+        (alreadyRunning
+          ? t("tool.task.alreadyRunning", { name })
+          : t("tool.task.started", { name })) +
+        // ST-63.9: успешный запуск после потери ОС-записи честно сообщает о
+        // восстановлении — это не «уже сработавшая» once-задача.
+        (recreatedOsTask ? " Задание планировщика ОС пересоздано." : ""),
+      ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
       ...(warning ? { warning } : {}),
       ...(installationWarning ? { installationWarning } : {}),
     }),
@@ -9455,7 +9462,12 @@ async function startWrapperDirectly(name: string): Promise<boolean> {
 
 async function runTaskEntry(
   name: string,
-): Promise<{ alreadyRunning: boolean; skipped?: boolean; reason?: string }> {
+): Promise<{
+  alreadyRunning: boolean;
+  skipped?: boolean;
+  reason?: string;
+  recreatedOsTask?: boolean;
+}> {
   if (shutdownGate.isShuttingDown()) {
     throw new PluginShutdownError(
       "Плагин выгружается: новые запуски не принимаются. Повторите после перезапуска.",
@@ -9469,6 +9481,8 @@ async function runTaskEntry(
   await reapStaleRuns();
 
   const trimmed = name.trim();
+  // ST-63.9: сообщаем вызывающему, что ОС-запись once пришлось восстановить.
+  let recreatedOsTask = false;
   const definition = (await loadTaskDefinitions()).find(
     (def) => def.name.toLowerCase() === trimmed.toLowerCase(),
   );
@@ -9520,26 +9534,36 @@ async function runTaskEntry(
           (task) => (task.taskName ?? "").toLowerCase() === trimmed.toLowerCase(),
         );
         if (!osExists) {
-          throw new Error(t("tool.error.taskNotFound", { name: trimmed }));
+          // ST-63.9: явно различаем «нет definition в БД» и «нет записи в ОС».
+          // Здесь отсутствуют оба источника — перезапуск невозможен.
+          throw new Error(
+            t("tool.error.taskNotFound", { name: trimmed }) + " (нет в БД и в планировщике ОС)",
+          );
         }
       } else if (definition.triggerType === "once") {
-        // QA-D316-7: после срабатывания once обёртка удаляет задание из
-        // планировщика ОС, но definition остаётся в БД. Повторный /run падал
-        // сырой ошибкой «Не удается найти указанный файл». Сообщаем внятно
-        // и помечаем запуск как пропущенный (success:false в run_task_now).
+        // QA-D316-7 / ST-63.9: после срабатывания once обёртка удаляет задание
+        // из планировщика ОС, но definition остаётся в БД. Раньше повторный
+        // /run возвращал skipped и просил пересоздать задачу вручную — при этом
+        // пользователь видел success:false, хотя задача в БД жива. Теперь
+        // восстанавливаем ОС-запись из того же определения и запускаем обёртку.
         const osState = await readOsTasksWithRetry(true);
         if (osState.osAvailable) {
           const osExists = osState.tasks.some(
             (task) => (task.taskName ?? "").toLowerCase() === trimmed.toLowerCase(),
           );
           if (!osExists) {
-            return {
-              alreadyRunning: false,
-              skipped: true,
-              reason:
-                `QA-D316-7: задание планировщика "${trimmed}" отсутствует ` +
-                "(возможно, once уже сработало). Пересоздайте задачу через schedule_task/update_task.",
-            };
+            try {
+              await recreateTaskFromDefinition(definition);
+              recreatedOsTask = true;
+            } catch (err) {
+              return {
+                alreadyRunning: false,
+                skipped: true,
+                reason:
+                  `ST-63.9: задание ОС "${trimmed}" отсутствует и не восстановлено: ` +
+                  (err instanceof Error ? err.message : String(err)),
+              };
+            }
           }
         }
       }
@@ -9550,7 +9574,8 @@ async function runTaskEntry(
       // запуск молча отменялся бы schedule-gate с кодом 3.
       const forceFile = await requestImmediateRun(name);
       try {
-        return await scheduler.runTask(name);
+        const started = await scheduler.runTask(name);
+        return recreatedOsTask ? { ...started, recreatedOsTask: true } : started;
       } catch (err) {
         // ST-65.9: у mcp-event/file/git нет настоящего ОС-расписания. Если
         // заглушка ST-65.2 пропала (например, после update_task), schtasks /run
@@ -9562,7 +9587,7 @@ async function runTaskEntry(
           isTaskNotFoundSchtasksError(err) &&
           (await startWrapperDirectly(name))
         ) {
-          return { alreadyRunning: false };
+          return { alreadyRunning: false, recreatedOsTask };
         }
         // Планировщик не принял запуск — маркер не нужен, иначе он мог бы
         // «разрешить» следующий плановый тик в обход расписания.

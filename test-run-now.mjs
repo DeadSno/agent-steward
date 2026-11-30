@@ -119,9 +119,22 @@ check(
     /success:\s*false,[\s\S]{0,160}reason:\s*skipReason/.test(indexSrc),
 );
 check(
-  "QA-D316-7: once без задания ОС помечается как пропущенный запуск",
+  "ST-63.9: once без задания ОС пересоздаётся из definition, а не пропускается",
   indexSrc.includes('definition.triggerType === "once"') &&
-    indexSrc.includes("QA-D316-7: задание планировщика"),
+    indexSrc.includes("await recreateTaskFromDefinition(definition);") &&
+    indexSrc.includes("recreatedOsTask = true;") &&
+    !indexSrc.includes("QA-D316-7: задание планировщика"),
+);
+check(
+  "ST-63.9: run_task_now честно сообщает о пересоздании ОС-записи",
+  indexSrc.includes("recreatedOsTask = result.recreatedOsTask === true;") &&
+    indexSrc.includes("Задание планировщика ОС пересоздано."),
+);
+check(
+  "ST-63.9: различаем «нет в БД/ОС» и «нет записи в ОС»",
+  indexSrc.includes("(нет в БД и в планировщике ОС)") &&
+    indexSrc.includes("ST-63.9: задание ОС ") &&
+    indexSrc.includes("отсутствует и не восстановлено"),
 );
 
 // QA-D316-20: early-return для once без задания ОС находился ДО try/finally,
