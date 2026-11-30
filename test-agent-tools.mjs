@@ -28,6 +28,8 @@ const {
   skippedRunSince,
   findNewSkipSince,
   findNewRunSince,
+  shouldReapStaleRun,
+  startStaleRunReaper,
   describeOsStub,
   matchesMcpEventSubscription,
   normalizeMcpEventTrigger,
@@ -702,6 +704,36 @@ check(
     findNewRunSince(runBefore, runAfter, "other") === null &&
     findNewRunSince(runBefore, runBefore, "probe") === null
 );
+// ST-65.7: висящий запуск должен сниматься фоновым дозором по таймауту задачи,
+// а не только перед следующим runTaskEntry (PL-138).
+const stuckStart = Date.parse("2026-11-30T10:57:07.320Z");
+check(
+  "ST-65.7: порог использует timeoutSeconds и тишину лога",
+  shouldReapStaleRun({
+    startedAt: "2026-11-30T10:57:07.320Z",
+    logMtimeMs: stuckStart,
+    nowMs: stuckStart + 160_000,
+    timeoutSeconds: 150,
+    staleSeconds: 180,
+  }) === true &&
+    shouldReapStaleRun({
+      startedAt: "2026-11-30T10:57:07.320Z",
+      logMtimeMs: stuckStart + 160_000,
+      nowMs: stuckStart + 160_000,
+      timeoutSeconds: 150,
+      staleSeconds: 180,
+    }) === false &&
+    shouldReapStaleRun({
+      startedAt: "2026-11-30T10:57:07.320Z",
+      logMtimeMs: stuckStart,
+      nowMs: stuckStart + 100_000,
+      timeoutSeconds: 150,
+      staleSeconds: 180,
+    }) === false
+);
+const reaper = startStaleRunReaper(60_000);
+check("ST-65.7: фоновый дозор запускается и останавливается", typeof reaper.dispose === "function");
+reaper.dispose();
 // ST-65.2: QV-1-заглушка ОС должна быть явно раскрыта в ответе schedule_task.
 check(
   "ST-65.2: не-cron триггер раскрывает OS-заглушку, cron/once — нет",

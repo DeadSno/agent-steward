@@ -6085,6 +6085,9 @@ const v2Plugin = Plugin.define({
     // иначе все in-process запуски навсегда получают PLUGIN_SHUTTING_DOWN.
     shutdownGate.reset();
     const runtime = await createRuntime(ctx);
+    // ST-65.7: следим за живыми запусками даже когда новые задачи не стартуют —
+    // иначе превышение таймаута обнаруживалось только на следующем runTaskEntry (PL-138).
+    const staleRunReaper = startStaleRunReaper();
     // P1-C: regenerate the shared run wrapper on every plugin load so wrapper
     // verdict fixes take effect after an upgrade even when no task is created.
     // Fail-open: a write error must never block tool registration.
@@ -7573,6 +7576,7 @@ const v2Plugin = Plugin.define({
     await startSchedulerDashboard();
 
     return createShutdownHandler(runtime, [
+      staleRunReaper,
       rpcRegistration,
       registration,
       ...(skillRegistration ? [skillRegistration] : []),
@@ -9081,6 +9085,37 @@ function releaseNonIsolatedRun(checkoutKey: string | null): void {
  * как error с требованием явного повтора и снимаем счётчик PL-106: предыдущий
  * runTaskEntry не дошёл до своего finally.
  */
+/**
+ * ST-65.7: признак «висящего» запуска. Раньше осиротевший run находили только
+ * перед очередным runTaskEntry — между запусками он мог висеть часами, хотя
+ * timeoutSeconds задачи уже давно истёк. Порог — минимум из timeoutSeconds и
+ * порога тишины лога; свежий лог означает, что агент всё ещё работает.
+ */
+export function shouldReapStaleRun(input: {
+  startedAt: string;
+  logMtimeMs: number;
+  nowMs?: number;
+  timeoutSeconds?: number;
+  staleSeconds?: number;
+}): boolean {
+  const now = input.nowMs ?? Date.now();
+  const started = Date.parse(input.startedAt);
+  if (!Number.isFinite(started) || !Number.isFinite(input.logMtimeMs)) return false;
+  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0
+    ? input.staleSeconds!
+    : 180;
+  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0
+    ? input.timeoutSeconds!
+    : stale;
+  const limitMs = Math.min(stale, timeout) * 1000;
+  // Основа — время последнего обновления лога: живой агент обновляет его и не
+  // должен сниматься по возрасту запуска. startedAt — запасной вариант, если
+  // лог недоступен (в вызывающем коде такой записи нет).
+  const reference =
+    Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
+  return now - reference >= limitMs;
+}
+
 async function reapStaleRuns(): Promise<number> {
   const configuredSec = Number(process.env.AGENT_STEWARD_STALE_RUN_LOG_SEC);
   const staleSec =
@@ -9098,7 +9133,19 @@ async function reapStaleRuns(): Promise<number> {
       // Нет лога или путь недоступен — не считаем запуск осиротевшим.
       continue;
     }
-    if (Date.now() - mtimeMs < staleSec * 1000) continue;
+    const staleDefinition = definitions.find(
+      (def) => def.name.toLowerCase() === rec.taskName.toLowerCase(),
+    );
+    if (
+      !shouldReapStaleRun({
+        startedAt: rec.startedAt,
+        logMtimeMs: mtimeMs,
+        timeoutSeconds: staleDefinition?.timeoutSeconds,
+        staleSeconds: staleSec,
+      })
+    ) {
+      continue;
+    }
 
     if (rec.ownerPid != null && rec.ownerPid > 0 && rec.ownerHost === hostname) {
       try {
@@ -9122,9 +9169,6 @@ async function reapStaleRuns(): Promise<number> {
     const durationMs = Date.now() - Date.parse(rec.startedAt);
     if (finishRun(rec.id, "error", durationMs, reason, null, 0, 0, undefined, "skipped", "skipped")) {
       console.error(`[agent-steward] ${reason} Задача: ${rec.taskName}, run #${rec.id}.`);
-      const staleDefinition = definitions.find(
-        (def) => def.name.toLowerCase() === rec.taskName.toLowerCase(),
-      );
       releaseNonIsolatedRun(
         staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition),
       );
@@ -9132,6 +9176,33 @@ async function reapStaleRuns(): Promise<number> {
     }
   }
   return reaped;
+}
+
+/** ST-65.7: период опроса живых зависших запусков (не только перед новым run). */
+export const STALE_RUN_SWEEP_INTERVAL_MS = 30_000;
+
+/** ST-65.7: фоновый дозор, который снимает зависшее дерево процесса сразу после таймаута. */
+export function startStaleRunReaper(
+  intervalMs: number = STALE_RUN_SWEEP_INTERVAL_MS,
+): { dispose: () => void } {
+  let sweeping = false;
+  const timer = setInterval(() => {
+    if (sweeping) return;
+    sweeping = true;
+    void reapStaleRuns()
+      .catch((err) => {
+        console.warn(
+          `[agent-steward] ST-65.7: ошибка фоновой уборки запусков — ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      })
+      .finally(() => {
+        sweeping = false;
+      });
+  }, Math.max(1000, Math.floor(intervalMs)));
+  timer.unref?.();
+  return { dispose: () => clearInterval(timer) };
 }
 
 async function runTaskEntry(

@@ -164,7 +164,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - [ ] ST-65.5 ⬜ — [найдено при ST-59, P2] Локальный суб-агент `ollama/qwen3-light:latest` при подробном разведочном запросе дважды обрывался `Response still truncated after two output token limit continuations`, а на укороченном запросе вернул выдуманные имена файлов (`test-compileRunArtifactPrompt.mjs`, `test-verifyRunArtifactReuse.mjs`, `test-compileMemoryContext.mjs`) вместо реальных `test-run-artifact.mjs` и `test-cross-run-memory.mjs`. Действие: для этой модели требовать отчёты ≤2500 слов и обязательно проверять любые пути/имена, полученные от неё, основным агентом; не delegate file discovery локальной модели без проверки.
 
-- [ ] ST-65.7 ⬜ — [найдено при разборе истории ST-62, P2] задача `QVER-LOCAL-DOC` с `timeoutSeconds:150` и локальной моделью `ollama/qwen3-light:latest` пробыла в прогоне 1593859 мс (26,5 мин, 10:57:07Z → 11:23:41Z) и завершилась `status:"error"` с `PL-138: осиротевший запуск (агент/обёртка не отвечают, лог не обновлялся 180 с)`; `preFlightStatus/postFlightStatus:"skipped"`, `tokens:0`. Ни таймаут 150 с, ни 180-секундный порог тишины не остановили зависший локальный агент в момент наступления условия. Действие: проверять порог тишины и `timeoutSeconds` в живом рекордере/обёртке и принудительно завершать процесс агента, а не только помечать запуск осиротевшим при очередном старте рекордера.
 ---
 
 ---
