@@ -41,6 +41,7 @@ const {
   normalizeTaskStatus,
   isStaleTaskView,
   shouldIncludeArchivedTasks,
+  shouldDirectStartForTrigger,
 } = await import("./dist/index.js");
 const {
   CHILD_RUN_ENV,
@@ -926,6 +927,25 @@ check(
   st65RawResult.output !== undefined &&
     typeof st65RawResult.content === "string" &&
     JSON.stringify(st65RawResult.output) === st65RawResult.content
+);
+
+// ST-65.9: без ОС-заглушки schtasks /run падает, хотя история уже пишет running.
+check(
+  "ST-65.9: прямой старт без schtasks разрешён только для event/file/git",
+  shouldDirectStartForTrigger("mcp-event") === true &&
+    shouldDirectStartForTrigger("file") === true &&
+    shouldDirectStartForTrigger("git") === true &&
+    shouldDirectStartForTrigger("cron") === false &&
+    shouldDirectStartForTrigger("once") === false &&
+    shouldDirectStartForTrigger(undefined) === false
+);
+const st65RunSource = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
+check(
+  "ST-65.9: runTaskEntry поднимает обёртку напрямую при пропаже ОС-заглушки",
+  /shouldDirectStartForTrigger\(definition\.triggerType\)/.test(st65RunSource) &&
+    /isTaskNotFoundSchtasksError\(err\)/.test(st65RunSource) &&
+    /startWrapperDirectly\(name\)/.test(st65RunSource) &&
+    /run-\$\{sanitizeName\(name\)\}/.test(st65RunSource)
 );
 
 // ST-65.10: источник события опционален по справке скилла и по матчеру

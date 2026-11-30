@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 // QA-A2.7: безопасное приведение unknown к строке без no-base-to-string.
 import { safeStringify } from "./text.js";
@@ -9292,6 +9292,68 @@ export function startStaleRunReaper(
   return { dispose: () => clearInterval(timer) };
 }
 
+/**
+ * ST-65.9: у событийных задач нет реального ОС-расписания — registered-only
+ * заглушка ONCE 31.12.2099 (ST-65.2) может исчезнуть после update_task, и
+ * `schtasks /run` падает, хотя definition и обёртка на месте. Такие триггеры
+ * разрешено запускать напрямую из Node, минуя ОС-планировщик.
+ */
+export function shouldDirectStartForTrigger(
+  triggerType: TaskDefinition["triggerType"],
+): boolean {
+  return (
+    triggerType === "mcp-event" ||
+    triggerType === "file" ||
+    triggerType === "git"
+  );
+}
+
+/** ST-65.9: ошибка `schtasks /run` означает «задания нет», а не отказ запуска. */
+function isTaskNotFoundSchtasksError(err: unknown): boolean {
+  const e = err as {
+    taskMissing?: boolean;
+    message?: string;
+    stderr?: string;
+  };
+  if (e?.taskMissing === true) return true;
+  const text = `${e?.message ?? ""} ${e?.stderr ?? ""}`.toLowerCase();
+  return (
+    text.includes("не удается найти указанный файл") ||
+    text.includes("task not found") ||
+    text.includes("does not exist") ||
+    text.includes("не найден") ||
+    text.includes("not found")
+  );
+}
+
+/** ST-65.9: прямой старт обёртки без ОС-планировчика (detached, как /run). */
+async function startWrapperDirectly(name: string): Promise<boolean> {
+  const command = path.join(
+    WRAPPER_DIR,
+    `run-${sanitizeName(name)}.${process.platform === "win32" ? "cmd" : "sh"}`,
+  );
+  if (!existsSync(command)) return false;
+  try {
+    if (process.platform === "win32") {
+      const child = spawn(
+        process.env.ComSpec ?? "cmd.exe",
+        ["/d", "/s", "/c", `"${command}"`],
+        { detached: true, stdio: "ignore", windowsHide: true },
+      );
+      child.unref?.();
+    } else {
+      const child = spawn(command, [], {
+        detached: true,
+        stdio: "ignore",
+      });
+      child.unref?.();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function runTaskEntry(
   name: string,
 ): Promise<{ alreadyRunning: boolean; skipped?: boolean; reason?: string }> {
@@ -9391,6 +9453,18 @@ async function runTaskEntry(
       try {
         return await scheduler.runTask(name);
       } catch (err) {
+        // ST-65.9: у mcp-event/file/git нет настоящего ОС-расписания. Если
+        // заглушка ST-65.2 пропала (например, после update_task), schtasks /run
+        // отвечает «файл не найден», а история уже пишет running — запускаем
+        // ту же обёртку напрямую из Node, чтобы triggered/runId не расходились.
+        if (
+          definition &&
+          shouldDirectStartForTrigger(definition.triggerType) &&
+          isTaskNotFoundSchtasksError(err) &&
+          (await startWrapperDirectly(name))
+        ) {
+          return { alreadyRunning: false };
+        }
         // Планировщик не принял запуск — маркер не нужен, иначе он мог бы
         // «разрешить» следующий плановый тик в обход расписания.
         await fs.unlink(forceFile).catch(() => {
