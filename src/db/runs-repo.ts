@@ -161,6 +161,13 @@ function nullableText(cell: SqliteCell): string | null {
   return cell === null ? null : asText(cell);
 }
 
+/** Nullable NUMERIC-колонка: SQL NULL/не число → null, иначе конечное число. */
+function nullableNumber(cell: SqliteCell): number | null {
+  if (cell === null) return null;
+  const value = Number(cell);
+  return Number.isFinite(value) ? value : null;
+}
+
 /** Одна строка результата или undefined (SELECT ... WHERE id = ?). */
 function queryRow(sql: string, ...params: unknown[]): SqliteRow | undefined {
   const raw: unknown = getDb().prepare(sql).get(...params);
@@ -644,10 +651,18 @@ export interface GateOutcomeContent {
   prevHash: string;
 }
 
-/** Запись ledger-а вместе с её собственным хэшем. */
+/**
+ * Запись ledger-а вместе с её собственным хэшем.
+ *
+ * ST-60.1: `tokens`/`cost_usd` — Economics-аннотации уровня гейта. Как и
+ * effect_*, они не входят в {@link GateOutcomeContent}, поэтому не влияют на
+ * row_hash и не ломают цепочку у уже записанных строк.
+ */
 export interface GateOutcomeRecord extends GateOutcomeContent {
   id: number;
   rowHash: string;
+  tokens: number | null;
+  costUsd: number | null;
 }
 
 export interface RecordGateOutcomeOptions {
@@ -673,6 +688,9 @@ export interface RecordGateOutcomeOptions {
   promptHash?: string | null;
   modelVersion?: string | null;
   createdAt?: string;
+  /** ST-60.1: экономика гейта; не входит в хэш-цепочку. */
+  tokens?: number | null;
+  costUsd?: number | null;
 }
 
 export interface GateOutcomeChain {
@@ -751,6 +769,9 @@ function gateOutcomeRowToRecord(row: SqliteRow): GateOutcomeRecord {
     ...gateOutcomeRowToContent(row),
     id: Number(row.id) || 0,
     rowHash: asText(row.row_hash),
+    // ST-60.1: аннотации, отсутствующие в старых БД, читаются как null.
+    tokens: nullableNumber(row.tokens),
+    costUsd: nullableNumber(row.cost_usd),
   };
 }
 
@@ -758,8 +779,8 @@ const INSERT_GATE_OUTCOME_SQL = `INSERT INTO gate_outcomes (
   outcome_key, mission_id, run_id, step_id, step_name, task_type, trigger_kind,
   executor, route_source, route_reason, gate_type, verdict, attempts_to_pass,
   first_pass, evidence_path, gate_hash, policy_hash, prompt_hash, model_version,
-  prev_hash, row_hash, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  prev_hash, row_hash, created_at, tokens, cost_usd
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
  * Пишет один вердикт гейта в ledger. Идемпотентно по outcome_key; цепочка
@@ -800,6 +821,15 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
       prevHash,
     };
     const rowHash = gateOutcomeRowHash(content);
+    // ST-60.1: экономика пишется в те же колонки, но не участвует в row_hash.
+    const tokens =
+      typeof options.tokens === "number" && Number.isFinite(options.tokens)
+        ? Math.max(0, Math.floor(options.tokens))
+        : null;
+    const costUsd =
+      typeof options.costUsd === "number" && Number.isFinite(options.costUsd)
+        ? options.costUsd
+        : null;
     const result = getDb()
       .prepare(INSERT_GATE_OUTCOME_SQL)
       .run(
@@ -825,6 +855,8 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
         content.prevHash,
         rowHash,
         content.createdAt,
+        tokens,
+        costUsd,
       );
     const inserted = queryRow("SELECT * FROM gate_outcomes WHERE id = ?", result.lastInsertRowid);
     if (!inserted) throw new Error("Запись gate_outcomes не найдена сразу после вставки");

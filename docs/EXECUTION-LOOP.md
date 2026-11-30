@@ -121,19 +121,20 @@ CREATE TABLE gate_outcomes (
 );
 ```
 
-> **Сверка с кодом (DS-3.4):** DDL выше — целевой дизайн, а не дословная схема
-> `SCHEMA_VERSION=14`. В реальной `src/db/schema.ts` (`GATE_OUTCOMES_DDL`)
+> **Сверка с кодом (DS-3.4, ST-60.1):** DDL выше — целевой дизайн, а не дословная
+> схема `SCHEMA_VERSION=15`. В реальной `src/db/schema.ts` (`GATE_OUTCOMES_DDL`)
 > реализованы `outcome_key`, `mission_id`, `run_id`, `step_id`, `step_name`,
 > `task_type`, `trigger_kind`, `executor`, `route_source`, `route_reason`,
 > `gate_type`, `verdict`, `attempts_to_pass`, `first_pass`, `evidence_path`,
 > `gate_hash`, `policy_hash`, `prompt_hash`, `model_version`, `prev_hash`,
-> `row_hash`, `created_at` и эффекты `effect_intents`/`effects_applied_at`/
-> `effects_status`/`effects_reason`. Экономические колонки (`tokens`,
-> `cost_usd`, `counterfactual_cost_usd`, `verification_cost_usd`,
-> `net_savings_usd`, `time_ms`, `overhead_ms`, `tool_versions`, `example_ref`,
+> `row_hash`, `created_at`, эффекты `effect_intents`/`effects_applied_at`/
+> `effects_status`/`effects_reason` и (с миграции 14 → 15) экономические поля
+> `tokens`/`cost_usd`. Как и `effect_*`, они не входят в `GateOutcomeContent`
+> и не влияют на hash-цепочку. Остальные экономические колонки
+> (`counterfactual_cost_usd`, `verification_cost_usd`, `net_savings_usd`,
+> `time_ms`, `overhead_ms`, `tool_versions`, `example_ref`,
 > `training_record_ref`, `escalation_from/to`) и `capability issuance` (TTL)
-> в актуальной таблице `gate_outcomes` отсутствуют — это остаток дизайна §2,
-> а не недоработка конкретного релиза.
+> по-прежнему отсутствуют — это остаток дизайна §2, а не недоработка релиза.
 
 - Реализация (ARCH-1.2/1.3) добавляет `outcome_key` (идемпотентность входа) и
   `row_hash` (self-hash строки): `verifyGateOutcomeChain()` сверяет и связь

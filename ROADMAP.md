@@ -147,7 +147,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-60 — Экономика на уровне гейта (Qwen 3.34, ЧАСТИЧНО)
 
-- [ ] ST-60.1 ⬜ — [Qwen 3.34.1, TRUE] В `schema.ts:21-55` у `gate_outcomes` нет `tokens`/`cost_usd` — они только в `history` (:78-79) и `capability_map.avg_cost_usd` (:309). Добавить поля или явный join-вью.
 - [ ] ST-60.2 ⬜ — [Qwen 3.34.3, ЧАСТИЧНО] `cost of verification` уже считается в `src/core/savings.ts:238-244`; `escalation rate` в `reliability-scorecard.ts` отсутствует — добавить обе метрики в scorecard.
 - [ ] ST-60.3 ⬜ — [Qwen 3.34.2, FALSE] Не дублировать формулу: net-экономия `savedUsd - totalCostUsd - verificationCostUsd` уже реализована (`savings.ts:244/:398`, SC-1.1). Задача — проверить её на реальном корпусе 25.11, а не «добавить контрфактик».
 
@@ -176,6 +175,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-63.2 ⬜ — [проверено, НЕ баг] `get_dashboard_info` отдаёт `identity-mismatch` при загрузке из `tp-audit-dev` и cwd `C:\Users\TshK` — ожидаемое fail-open поведение QA-DEEP4-1 (`src/version.ts:135-169`), не новая находка.
 - [ ] ST-63.3 ⬜ — [проверено, НЕ баг] `error:"PL-81: quality gate passed"` в старых успешных записях истории закрыто QA-PORT-5; текущие success-записи имеют пустое `error`.
 - [ ] ST-63.4 ⬜ — Воспроизведено при живой проверке ST-58: задача с `runner:{kind:"local"}` и моделью `ollama/qwen3-light:latest` (`ST58-LOCAL-DOC`) завершилась за 1278 мс с `status:"error"`, `error:"Код возврата 1. Причина: ERROR"`; `get_task_logs` показывает вызов `opencode-cli.exe --model …` без подкоманды `run`, CLI 2.4.3 отвечает `Unrecognized flag: --model in command opencode` — `src/core/ps-wrapper.ts:1758-1765`, `src/core/runner-run.ts:33-36` — P1. Действие: гарантировать, что при любом runner в `harnessCommand.args` сохраняется префикс `run --auto` (или явно передавать `--model` в `opencode run`), и добавить регрессию на сборку команды с `runner:{kind:"local"}` и непустой моделью.
+- [ ] ST-63.6 ⬜ — [проверено, ST-60] Локальный агент `ollama/qwen3-light:latest` в ОС-привязанной задаче `ST60-OS-PROBE` (read-only `get_history`→`success`, 40711 мс, 443 токена, `costUsd:0`) вернул мета-ответ «How can I assist you today?» вместо запрошенного факта о ST-60 в `ROADMAP.md`; `run_task_now` при этом пометил прогон `success` без quality gate (`PL-81: успешное завершение без quality gate`), preFlight/postFlight `skipped` — то есть «успех» плагина не означает, что отчёт/проверка получены, P2. Действие: для read-only/локальных агентов требовать machine-checkable qualityGate (например, наличие ожидаемых ID `ST-60.1/60.2/60.3` в логе) или помечать прогон как `partial`, если содержимое ответа не проверено; не менять текущий контракт `get_history`.
 ### Деталь 3.37 — Полигон и предохранители (Qwen §7)
 
 #### Задача ST-64 — Честная проверка цикла
@@ -190,7 +190,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - [ ] ST-65.1 ⬜ — `emit_event` не сообщает runId и не дожидается вердикта: сразу после `triggered:[ST42-EVENT-PROBE]` история показывала `running`, финальный `success` пришел только через 56774 мс — P2. Действие: добавить в ответ runId/статус или опциональный `wait` с таймаутом, не ломая текущий контракт `code/triggered/skipped/failed`.
 - [ ] ST-65.2 ⬜ — `schedule_task` с `triggerType:"mcp-event"` создаёт в планировщике/OS заглушку с Next Run `31.12.2099 0:00` (`schtasks /query`), хотя запуск идёт только по событию — P2. Действие: не создавать OS-задачу для event-only триггеров или явно помечать её как stub в ответе.
-- [ ] ST-65.3 ⬜ — запрос краткого отчёта у единственного explore-субагента дважды оборвался `Response still truncated after two output token limit continuations`; реализацию ST-42 пришлось делать в основном потоке — P2 (harness-level). Действие: зафиксировать в скиллах практику запроса/installment-отчётов с жёстким лимитом вывода до ~2500 слов и передавать абсолютные пути (ST-57.2).
+- [ ] ST-65.3 ⬜ — запрос краткого отчёта у единственного explore-субагента дважды оборвался `Response still truncated after two output token limit continuations`; реализацию ST-42 пришлось делать в основном потоке — P2 (harness-level). Повторено при ST-60: тот же единственный explore-субагент (nested reconnaissance) снова завершился `Response still truncated after two output token limit continuations`, разведка и правки выполнены основным агентом. Действие: зафиксировать в скиллах практику запроса/installment-отчётов с жёстким лимитом вывода до ~2500 слов и передавать абсолютные пути (ST-57.2); суб-агенты на Free tier остаются необязательными (PL-72/90/108).
 
 ---
 

@@ -50,7 +50,11 @@ CREATE TABLE IF NOT EXISTS gate_outcomes (
   effect_intents TEXT,
   effects_applied_at TEXT,
   effects_status TEXT,
-  effects_reason TEXT
+  effects_reason TEXT,
+  -- ST-60.1: экономика на уровне гейта. Как и effect_*, колонки НЕ входят в
+  -- GateOutcomeContent и не влияют на hash-цепочку ledger-а.
+  tokens INTEGER,
+  cost_usd REAL
 );
 
 CREATE INDEX IF NOT EXISTS idx_gate_outcomes_run ON gate_outcomes(run_id, created_at);
@@ -330,7 +334,7 @@ interface SchemaDb {
  * миграций. Увеличивайте при добавлении новой ступени в {@link MIGRATIONS}
  * и добавляйте соответствующую запись в массив.
  */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /** Возвращает сохранённую версию схемы (0 у legacy-БД без user_version). */
 export function getSchemaVersion(db: SchemaDb): number {
@@ -674,6 +678,21 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
       }
       if (!columns.includes("effects_reason")) {
         db.exec("ALTER TABLE gate_outcomes ADD COLUMN effects_reason TEXT");
+      }
+    },
+  },
+  {
+    // Ступень 15 — ST-60.1: экономика на уровне гейта. Новые колонки —
+    // аддитивные аннотации (не входят в GateOutcomeContent/hash-цепочку),
+    // поэтому старые строки остаются валидными без пересчёта row_hash.
+    to: 15,
+    migrate(db) {
+      const columns = tableColumns(db, "gate_outcomes");
+      if (!columns.includes("tokens")) {
+        db.exec("ALTER TABLE gate_outcomes ADD COLUMN tokens INTEGER");
+      }
+      if (!columns.includes("cost_usd")) {
+        db.exec("ALTER TABLE gate_outcomes ADD COLUMN cost_usd REAL");
       }
     },
   },

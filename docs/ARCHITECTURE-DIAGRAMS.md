@@ -185,7 +185,7 @@ flowchart LR
         core["Execution engine + capability map<br/>durable runs, ledger, budget gates"]
     end
 
-    db[("SQLite scheduler.db<br/>SCHEMA_VERSION = 14")]
+    db[("SQLite scheduler.db<br/>SCHEMA_VERSION = 15")]
     report["Отчёты / аудит / уведомления"]
 
     operator -->|"MCP tools, RPC, CLI, GUI"| core

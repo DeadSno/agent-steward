@@ -552,5 +552,55 @@ assert(
 );
 closeDb();
 
+// 19. ST-60.1: экономика на уровне гейта — аддитивные колонки без разрыва цепочки.
+const economyDbPath = path.join(tempRoot, "st60-economy.db");
+initDb(economyDbPath);
+assert(SCHEMA_VERSION >= 15, `схема не ниже v15 (${SCHEMA_VERSION})`);
+assert(getSchemaVersion(getDb()) === SCHEMA_VERSION, "ST-60.1: PRAGMA user_version поднят до v15");
+const gateColumns = getDb()
+  .prepare("PRAGMA table_info(gate_outcomes)")
+  .all()
+  .map((column) => column.name);
+assert(gateColumns.includes("tokens"), "ST-60.1: колонка gate_outcomes.tokens есть");
+assert(gateColumns.includes("cost_usd"), "ST-60.1: колонка gate_outcomes.cost_usd есть");
+const economyRow = recordGateOutcome({
+  outcomeKey: "st60-economy-1",
+  verdict: "pass",
+  tokens: 1234,
+  costUsd: 0.0123,
+  createdAt: new Date(Date.UTC(2026, 0, 2, 0, 0, 1)).toISOString(),
+});
+assert(economyRow.tokens === 1234, "ST-60.1: tokens прочитан из ledger");
+assert(economyRow.costUsd === 0.0123, "ST-60.1: cost_usd прочитан из ledger");
+const legacyRow = recordGateOutcome({
+  outcomeKey: "st60-economy-legacy",
+  verdict: "pass",
+  createdAt: new Date(Date.UTC(2026, 0, 2, 0, 0, 2)).toISOString(),
+});
+assert(
+  legacyRow.tokens === null && legacyRow.costUsd === null,
+  "ST-60.1: старая форма записи без экономики читается как null",
+);
+assert(verifyGateOutcomeChain().ok, "ST-60.1: цепочка валидна с новыми колонками");
+getDb()
+  .prepare("UPDATE gate_outcomes SET tokens = ?, cost_usd = ? WHERE outcome_key = ?")
+  .run(999, 9.99, "st60-economy-1");
+assert(
+  verifyGateOutcomeChain().ok,
+  "ST-60.1: экономика — аннотация, подмена tokens/cost_usd не ломает row_hash",
+);
+const sanitizedRow = recordGateOutcome({
+  outcomeKey: "st60-economy-sanitized",
+  verdict: "pass",
+  tokens: -5,
+  costUsd: Number.NaN,
+  createdAt: new Date(Date.UTC(2026, 0, 2, 0, 0, 3)).toISOString(),
+});
+assert(
+  sanitizedRow.tokens === 0 && sanitizedRow.costUsd === null,
+  "ST-60.1: невалидные значения экономики нормализуются",
+);
+closeDb();
+
 console.log(process.exitCode ? "\nЕсть провалы." : "\nВсе проверки Capability Map пройдены.");
 

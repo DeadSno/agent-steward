@@ -462,6 +462,9 @@ export interface WriteGateOutcomeOptions {
   missionId?: string | null;
   /** Явное значение gate вместо metadata.qualityGate / taskName. */
   gate?: unknown;
+  /** ST-60.1: экономика шага; не входит в hash-цепочку ledger-а. */
+  tokens?: number | null;
+  costUsd?: number | null;
 }
 
 /**
@@ -492,6 +495,8 @@ export function writeGateOutcome(options: WriteGateOutcomeOptions): GateOutcomeR
     policyHash: hashes.policyHash,
     promptHash: hashes.promptHash,
     modelVersion: options.context.profile.model ?? null,
+    tokens: options.tokens ?? null,
+    costUsd: options.costUsd ?? null,
   });
 }
 

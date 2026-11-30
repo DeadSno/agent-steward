@@ -12,7 +12,7 @@
 | Поверхность | Формат | Источник правды |
 |---|---|---|
 | Pipeline YAML | `opencode.pipeline.yaml`, `version: 1` | `src/core/pipeline-spec.ts` (`PIPELINE_VERSION`) |
-| SQLite ledger | `scheduler.db`, schema `14` | `src/db/schema.ts` (`SCHEMA_VERSION`) |
+| SQLite ledger | `scheduler.db`, schema `15` | `src/db/schema.ts` (`SCHEMA_VERSION`) |
 | MCP / API вход | 34 инструмента / 63 RPC-метод | `src/tool-specs.ts`, `src/rpc.ts` |
 
 В контракт включены таблицы `tasks`, `history`, `runs`, `run_steps`,
