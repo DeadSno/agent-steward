@@ -28,6 +28,7 @@ const {
   skippedRunSince,
   findNewSkipSince,
   findNewRunSince,
+  describeOsStub,
   matchesMcpEventSubscription,
   normalizeMcpEventTrigger,
   getTaskLogsSchema,
@@ -701,6 +702,15 @@ check(
     findNewRunSince(runBefore, runAfter, "other") === null &&
     findNewRunSince(runBefore, runBefore, "probe") === null
 );
+// ST-65.2: QV-1-заглушка ОС должна быть явно раскрыта в ответе schedule_task.
+check(
+  "ST-65.2: не-cron триггер раскрывает OS-заглушку, cron/once — нет",
+  describeOsStub("mcp-event")?.active === true &&
+    describeOsStub("file")?.note.includes("31.12.2099") === true &&
+    describeOsStub("cron") === null &&
+    describeOsStub("once") === null &&
+    describeOsStub(undefined) === null
+);
 const emitSource = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
 check(
   "ST40-PLUGIN-2: emit_event различает triggered/skipped и код skipped",
@@ -708,6 +718,8 @@ check(
     emitSource.includes("findNewSkipSince(before, after)") &&
     emitSource.includes("findNewRunSince(beforeRows") &&
     emitSource.includes("runs.push({ name: def.name, ...runInfo })") &&
+    emitSource.includes("...(osStub ? { osStub } : {})") &&
+    emitSource.includes("...(osStub ? [osStub.note] : [])") &&
     emitSource.includes("skipped.push({ name: def.name, reason: activeLock.reason })") &&
     emitSource.includes("run.skipped === true") &&
     emitSource.includes('? "skipped"') &&

@@ -2136,17 +2136,21 @@ const scheduleTaskExecute = wrapExecute<ScheduleArgs>(async (args) => {
     activeDays,
     windowPolicy,
   });
+  // ST-65.2: QV-1-заглушка в ОС — не реальное расписание; показываем явно.
+  const osStub = describeOsStub(triggerType);
   return {
     content: JSON.stringify({
       success: true,
       paused: false,
       nextRun,
+      ...(osStub ? { osStub } : {}),
       runWhenLoggedOff: runWhenLoggedOff === true,
       message: t("tool.task.created", { name }),
       // B-2.1: предупреждение о неявной модели попадает в результат инструмента.
       warnings: [
         ...(modelChoice.warning ? [modelChoice.warning] : []),
         ...(installationWarning ? [installationWarning.message] : []),
+        ...(osStub ? [osStub.note] : []),
       ],
       // DEEP-3.3: машиночитаемое предупреждение дублируется отдельным полем.
       ...(installationWarning ? { installationWarning } : {}),
@@ -4914,6 +4918,23 @@ function historyRunSnapshot(taskName: string): StoredHistoryRecord[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * ST-65.2: не-cron/non-once триггеры регистрируют в ОС выключенный
+ * плейсхолдер ONCE 31.12.2099 (QV-1) и отвечают `nextRun:null`. Без явного
+ * пояснения это выглядит как рассинхрон планировщика — раскрываем заглушку
+ * в ответе schedule_task аддитивным полем `osStub`.
+ */
+export function describeOsStub(
+  triggerType: string | undefined,
+): { active: boolean; note: string } | null {
+  const type = triggerType ?? "cron";
+  if (type === "cron" || type === "once") return null;
+  return {
+    active: true,
+    note: `ST-65.2: для triggerType="${type}" в ОС создан неактивный плейсхолдер ONCE 31.12.2099 (QV-1), а не расписание; nextRun:null корректен. Запуск — только через emit_event, файловый/git watcher или run_task_now.`,
+  };
 }
 
 const DEFAULT_EVENT_PRIORITY = 5;
