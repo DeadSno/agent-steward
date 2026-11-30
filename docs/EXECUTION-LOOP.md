@@ -346,6 +346,14 @@ Worktree не защищает от сети/API/БД. Поэтому:
 При FAIL откат: `git checkout HEAD -- reports/eval-corpus-real.json
 reports/weekly-eval.json`, `npm run build`, повторный `--weekly`.
 
+### ST-64.3 — холодный старт и chaos без sandbox/CI
+
+Живые зонды локальной модели `ollama/qwen3-light:latest` запускались через Code Mode плагина в двух режимах: event-only (`ST64-COLD-EVENT` через `emit_event`) и привязанный к ОС (`ST64-COLD-OS` через cron). Оба были read-only, с `costUsd:0` и вернули meta-ответы про 403 вместо запрошенной цитаты из `ROADMAP.md`; `answerVerified:false` зафиксирован в `reports/ST-64-coldstart.json`. По завершении зонды удалены из БД и ОС-планировщика.
+
+`node scripts/chaos-program.mjs` запускает уже существующие сценарии без своего sandbox и CI: `test-chaos-dag.mjs` (kill -9 во время шага, живой lease не трогается, истёкший финализируется, attempt растёт), `test-run-journal.mjs` (property-based PRNG `0x57434f4c`, 24 раунда lease race; soak 120 записей WAL с чекпойнтами и переоткрытиями, `integrity_check=ok`) и `scripts/verify-coldstart.mjs` (проверка свидетельства зондов). Итог — `reports/ST-64-chaos.json`, 3/3 фазы.
+
+Цикл НЕ считается замкнутым: ST-63.6 по-прежнему позволяет локальному агенту завершиться `success` без проверки содержания ответа. ST-44/45/47 до устранения этого не подключались.
+
 ### LP-1.1 — критерии датасета staged LoRA
 
 Датасет для офлайн-дообучения адаптера — версионированный срез того же ledger

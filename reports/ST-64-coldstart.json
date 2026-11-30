@@ -1,0 +1,82 @@
+{
+  "format": "agent-steward.coldstart-probe",
+  "version": "1.0",
+  "generatedAt": "2026-11-30T13:08:30Z",
+  "model": "ollama/qwen3-light:latest",
+  "runner": "local",
+  "prompt": "Read-only cold-start probe: using the read tool, open tp-audit-dev/ROADMAP.md and answer in one short sentence how many ST-64 items are still open. Do not edit files and do not run shell commands.",
+  "allowedTools": ["read", "grep"],
+  "deniedTools": ["write", "edit", "shell", "bash", "patch"],
+  "probes": [
+    {
+      "name": "ST64-COLD-EVENT",
+      "mode": "event-only",
+      "triggerType": "mcp-event",
+      "mcpEvent": { "server": "agent-steward", "event": "ST64_COLD_EVENT" },
+      "osEntry": "schtasks \\OpenCode\\agent-steward\\ST64-COLD-EVENT → 31.12.2099 0:00:00 (ST-65.2 stub)",
+      "trigger": "emit_event: triggered=[ST64-COLD-EVENT], runs=[]",
+      "runId": 952,
+      "status": "success",
+      "durationMs": 27170,
+      "tokens": 337,
+      "costUsd": 0,
+      "answer": "The web search request failed with a 403 Forbidden error ... Without proper authorization, further searches cannot be performed.",
+      "answerVerified": false,
+      "answerFinding": "ST-63.6: meta-ответ вместо запрошенной цитаты, успех без quality gate (PL-81)"
+    },
+    {
+      "name": "ST64-COLD-OS",
+      "mode": "os-bound",
+      "triggerType": "cron",
+      "schedule": "*/5 * * * *",
+      "timezone": "Europe/Moscow",
+      "osEntry": "schtasks \\OpenCode\\agent-steward\\ST64-COLD-OS → 30.11.2026 16:10:00",
+      "firstRun": {
+        "status": "skipped",
+        "durationMs": 0,
+        "reason": "PL-121: в чек-ауте ... уже идёт другая задача — запуск пропущен"
+      },
+      "secondRun": {
+        "runId": 954,
+        "status": "success",
+        "durationMs": 25204,
+        "tokens": 356,
+        "costUsd": 0
+      },
+      "answer": "The web search request failed with a 403 error ... Without proper authorization, further searches cannot proceed.",
+      "answerVerified": false,
+      "answerFinding": "ST-63.6: meta-ответ вместо запрошенной цитаты, успех без quality gate (PL-81)"
+    }
+  ],
+  "warnings": [
+    "identity-mismatch: загруженная копия из tp-audit-dev/dist/version.js, workspaceRoot C:\\Users\\TshK, workingDirectory=null — ST-65.11"
+  ],
+  "findings": [
+    {
+      "id": "ST-63.10",
+      "priority": "P2",
+      "detail": "run_task_now OS-задачи пропущен с PL-121, пока в том же чек-ауте шёл event-only зонд; повтор после завершения зонда запустился"
+    },
+    {
+      "id": "ST-65.12",
+      "priority": "P2",
+      "detail": "emit_event вернул triggered=[ST64-COLD-EVENT], но runs=[]; runId 952 пришлось брать из логов/истории"
+    },
+    {
+      "id": "ST-63.6",
+      "priority": "P2",
+      "detail": "оба холодных прогона завершились success без quality gate, вернув посторонний текст про 403 вместо цитаты из ROADMAP.md"
+    },
+    {
+      "id": "ST-65.11",
+      "priority": "P2",
+      "detail": "schedule_task без явного workingDirectory резолвит C:\\Users\\TshK вместо чек-аута плагина; локальный агент запускается из AppData и не видит tp-audit-dev/ROADMAP.md"
+    }
+  ],
+  "cleanup": {
+    "deleted": ["ST64-COLD-OS", "ST64-COLD-EVENT"],
+    "listTasksRemaining": 0,
+    "schtasksRemaining": 0
+  },
+  "closedLoopNote": "ST-44/45/47 не подключались: цикл считается незамкнутым, пока ST-63.6 даёт ложный success"
+}

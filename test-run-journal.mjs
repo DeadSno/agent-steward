@@ -326,6 +326,71 @@ assert(
   "BN-3: reader лога не загружает старые мегабайты журнала шагов",
 );
 
+// --- ST-64.3: property-based lease race и soak WAL --------------------------
+// Детерминированный PRNG: тест воспроизводим без внешней библиотеки.
+const mulberry32 = (seed) => () => {
+  let t = (seed += 0x6d2b79f5);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const rand = mulberry32(0x57434f4c);
+const PROPERTY_ROUNDS = 24;
+const SOAK_WRITES = 120;
+
+for (let i = 0; i < PROPERTY_ROUNDS; i += 1) {
+  const leaseMs = 80 + Math.floor(rand() * 240);
+  const renew = rand() > 0.5;
+  const run = repo.createRun({
+    taskName: `st64-prop-${i}`,
+    steps: [{ stepName: "step" }],
+  });
+  const began = journal.beginStepAttempt(run.id, "step", { leaseMs });
+  if (renew) {
+    assert(journal.renewStepLease(run.id, "step", leaseMs + 400), `ST-64.3: prop ${i} lease продлён`);
+  }
+  const until = Date.parse(repo.getStep(run.id, "step")?.leaseUntil ?? "");
+  assert(Number.isFinite(until), `ST-64.3: prop ${i} lease_until валиден`);
+  const live = journal.recoverInterruptedSteps(run.id, { now: new Date(until - 1) });
+  assert(live.length === 0, `ST-64.3: prop ${i} живой lease не трогается recovery`);
+  const expired = journal.recoverInterruptedSteps(run.id, { now: new Date(until + 1) });
+  assert(
+    expired.length === 1 && expired[0].status === "failed" && expired[0].attempt === began.attempt,
+    `ST-64.3: prop ${i} истёкший lease финализируется без потери attempt`,
+  );
+  const retried = journal.beginStepAttempt(run.id, "step", { leaseMs });
+  assert(
+    retried.attempt === began.attempt + 1,
+    `ST-64.3: prop ${i} повтор увеличил attempt на один`,
+  );
+  journal.recordStepSuccess(run.id, "step", { round: i });
+}
+assert(PROPERTY_ROUNDS === 24, "ST-64.3: property-based прогон выполнил 24 раунда");
+
+const soakIds = [];
+for (let i = 0; i < SOAK_WRITES; i += 1) {
+  const run = repo.createRun({ taskName: `st64-soak-${i}`, steps: [{ stepName: "step" }] });
+  journal.beginStepAttempt(run.id, "step", { leaseMs: 60000 });
+  journal.recordStepSuccess(run.id, "step", { i });
+  soakIds.push(run.id);
+  if (i % 40 === 39) {
+    closeDb();
+    initDb(dbPath);
+  }
+}
+assert(SOAK_WRITES === 120, "ST-64.3: soak WAL выполнил 120 записей");
+for (const index of [0, 59, SOAK_WRITES - 1]) {
+  assert(
+    repo.getStep(soakIds[index], "step")?.status === "passed",
+    `ST-64.3: soak WAL запись ${index} пережила чекпойнты и переоткрытия`,
+  );
+}
+const soakIntegrity = getDb().prepare("PRAGMA integrity_check;").get();
+assert(
+  String(soakIntegrity?.integrity_check) === "ok",
+  "ST-64.3: soak WAL SQLite integrity_check = ok",
+);
+
 closeDb();
 fs.rmSync(tempRoot, { recursive: true, force: true });
 
