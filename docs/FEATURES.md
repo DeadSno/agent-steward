@@ -649,6 +649,12 @@ agent's stdout/stderr. `get_task_logs` returns the tail (1–1000 lines).
 `dry_run` simulates one task or every task: execution order, DAG prerequisites, matrix
 fan-out and estimated time. Nothing is executed and nothing is created.
 
+Cost estimates come from successful runs of the same task or, when there are none, from
+global history (marked with a `PL-123` warning). For a local or free model (`ollama/…`,
+`…-free`, or a zero catalog price) the estimate is `0 USD`: paid history is not a valid
+price source for a task that is not billed (PL-148). Duration and token estimates are
+kept, and the reason is added to the warnings.
+
 The ad-hoc mission API (`runMission` / `agent-steward run --dry-run`) has its own
 `dryRun` contract: it builds the step plan and its description, but does not acquire
 the `activeWorkspaces` lock and does not write `runs`/`run_steps` to the ledger.

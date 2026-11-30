@@ -14,7 +14,7 @@ import { getWorkspace } from "../workspaces.js";
 import { expandMatrixTask } from "./matrix.js";
 import { nextRun, activeWindowState, assessCronWindowFeasibility, needsPollMode, windowFeasibilityReasonText } from "./schedule-v2.js";
 import { checkGitTrigger } from "./git-trigger.js";
-import { catalogPricePerMillion } from "./opencode-models.js";
+import { catalogPricePerMillion, isZeroCostModel } from "./opencode-models.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
 import { t } from "../i18n.js";
 import type { TaskDefinition } from "../task-transfer.js";
@@ -1045,6 +1045,17 @@ export async function simulatePipeline(
       estimatedDurationSec = estimate.durationSec;
       estimatedTokens = estimate.tokens;
       estimatedCostUsd = estimate.costUsd;
+    }
+
+    // PL-148: история стоимости усредняется по всем задачам и не знает про
+    // модель. Локальная (ollama/…) или free-модель счёта не выставляет —
+    // обнуляем только цену, сохраняя длительность, токены и пометку PL-123.
+    if (estimatedCostUsd !== null && isZeroCostModel(def.model)) {
+      estimatedCostUsd = 0;
+      taskWarnings.push(
+        `PL-148: модель "${def.model}" локальная/бесплатная — стоимость прогона 0 USD ` +
+          "(история платных прогонов к ней неприменима)",
+      );
     }
 
     // Проверяем опасные паттерны в промпте и хуках.

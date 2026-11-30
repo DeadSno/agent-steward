@@ -28,6 +28,7 @@ const {
   normalizeModelKey,
 } = await import("./dist/core/opencode-cli.js");
 const { createToolHandlers } = await import("./dist/index.js");
+const { isZeroCostModel } = await import("./dist/core/opencode-models.js");
 const { t } = await import("./dist/i18n.js");
 
 const results = [];
@@ -563,6 +564,32 @@ try {
     globalFallback.warnings.some((w) => w.includes("PL-123:") && w.includes("глобальной истории")));
   check("PL-123 (а): старое noHistory-предупреждение больше не выдаётся",
     !globalFallback.warnings.some((w) => w.includes(t("dryRun.noHistory"))));
+
+  // 21. PL-148: модель определяет стоимость — локальная/free-модель не должна
+  //     наследовать цену чужих платных прогонов из глобальной истории.
+  check("PL-148: локальный провайдер и free-модель — нулевая цена, платная — нет",
+    isZeroCostModel("ollama/qwen3-light:latest") &&
+      isZeroCostModel("opencode/hy4-flash-free") &&
+      !isZeroCostModel("anthropic/claude-3-5-sonnet"));
+  await saveTask({
+    name: "PL-148-Local", schedule: "0 9 * * *", prompt: "x",
+    model: "ollama/qwen3-light:latest",
+  });
+  const localFallback = await simulatePipeline("PL-148-Local");
+  const localItem = localFallback.tasks.find((task) => task.name === "PL-148-Local");
+  check("PL-148 (а): стоимость локальной модели = 0 USD",
+    localItem.estimatedCostUsd === 0);
+  check("PL-148 (б): длительность и токены сохранены",
+    localItem.estimatedDurationSec === 10 && localItem.estimatedTokens === 1000);
+  check("PL-148 (в): PL-123 о глобальной истории сохранён",
+    localFallback.warnings.some((w) => w.includes("[PL-148-Local] PL-123:")));
+  check("PL-148 (г): объяснение нулевой стоимости в предупреждении",
+    localFallback.warnings.some((w) =>
+      w.includes("[PL-148-Local] PL-148:") && w.includes("0 USD")));
+  recordRun("PL-148-Local", "success", new Date(base).toISOString(), 10000, 0, undefined, 1000);
+  const localOwn = await simulatePipeline("PL-148-Local");
+  check("PL-148 (д): своя история локальной модели тоже даёт 0 USD",
+    localOwn.tasks.find((task) => task.name === "PL-148-Local")?.estimatedCostUsd === 0);
 
   // (б) пустая глобальная история -> старое поведение сохранено: null + noHistory.
   //     Чистим историю в конце прогона, чтобы не задеть предыдущие проверки.

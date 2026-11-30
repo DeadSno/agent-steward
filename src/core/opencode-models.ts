@@ -205,6 +205,18 @@ export function catalogPricePerMillion(model: string | undefined): number | null
   return isLocalProvider(key) || isKnownFreeModel(key) ? 0 : null;
 }
 
+/**
+ * PL-148: модель, которая не выставляет счёт (локальный провайдер, free-тариф
+ * или нулевая цена в каталоге). Используется, чтобы оценка `dry_run` не
+ * наследовала стоимость чужих платных прогонов из глобальной истории.
+ */
+export function isZeroCostModel(model: string | undefined): boolean {
+  const key = normalizeModelId(model);
+  if (!key) return false;
+  if (isLocalProvider(key) || isKnownFreeModel(key)) return true;
+  return catalogPricePerMillion(key) === 0;
+}
+
 let cliCache: { at: number; models: string[] } | null = null;
 /** Один общий запуск CLI: параллельные запросы дашборда не плодят процессы. */
 let cliInflight: Promise<string[]> | null = null;
