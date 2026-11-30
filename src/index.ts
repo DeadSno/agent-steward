@@ -4227,6 +4227,28 @@ function verificationChecksForWindow(windowDays: number): VerificationCheck[] {
   }
 }
 
+/**
+ * ST-43.3: id прогонов, где локальная модель деградировала до cloud/review.
+ * Источник — тот же ledger gate_outcomes, что и проверки SC-1.1. Ошибка чтения
+ * не ломает отчёт: эскалаций просто нет, контрфактика остаётся прежней.
+ */
+function escalatedRunIdsForWindow(windowDays: number): Set<number> {
+  try {
+    const from = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
+    const ids = new Set<number>();
+    for (const row of listAllGateOutcomes()) {
+      if (row.createdAt < from) continue;
+      const runId = Number(row.runId);
+      if (!Number.isFinite(runId) || runId <= 0) continue;
+      // execution.ts пишет суффикс ";escalated-to:<target>" в routeReason.
+      if (/escalat/i.test(String(row.routeReason ?? ""))) ids.add(runId);
+    }
+    return ids;
+  } catch {
+    return new Set<number>();
+  }
+}
+
 /** get_analytics — аналитика запусков и стоимости за период. */
 const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
   const windowDays = Math.min(365, Math.max(1, Math.floor(Number(args.days) || 14)));
@@ -4234,6 +4256,7 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
   const definitions = await loadTaskDefinitions();
   // SC-1.1: ANALYTICS отдаёт честную экономию — с вычетом стоимости проверок.
   const verificationChecks = verificationChecksForWindow(windowDays);
+  const escalatedRunIds = escalatedRunIdsForWindow(windowDays);
   const report = buildAnalytics(records, {
     days: windowDays,
     topLimit: Math.max(1, Math.floor(Number(args.topLimit) || 10)),
@@ -4243,6 +4266,7 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
       tokenBudget: definition.tokenBudget,
     })),
     verificationChecks,
+    escalatedRunIds,
   });
   // Экономика v2 (E-1.1): учёт расхода за день/неделю рядом с аналитикой.
   const settings = await loadSettings();

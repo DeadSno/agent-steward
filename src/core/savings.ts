@@ -253,6 +253,10 @@ export interface SavingsRecord {
   tokens?: number | null;
   costUsd?: number | null;
   model?: string | null;
+  /** ST-43.3: id прогона из history — нужен, чтобы связать эскалации. */
+  id?: number | null;
+  /** ST-43.3: прогон был эскалацией (fallback на cloud/review). */
+  escalated?: boolean | null;
 }
 
 /** Экономия по одной задаче. */
@@ -292,6 +296,12 @@ export interface SavingsReport {
   verificationCache: VerificationCacheStats;
   /** SC-1.1: честная net-экономия = savedUsd - totalCostUsd - verificationCostUsd. */
   netEconomyUsd: number;
+  /** ST-43.3: прогонов, которые были эскалацией локальной модели. */
+  escalatedRuns: number;
+  /** ST-43.3: токены эскалированных прогонов (не попадают в контрфактику). */
+  escalationTokens: number;
+  /** ST-43.3: записанная стоимость эскалаций (уже внутри totalCostUsd). */
+  escalationCostUsd: number;
   /** Разбивка по задачам, самые экономные сверху. */
   byTask: SavingsTaskRow[];
 }
@@ -307,6 +317,11 @@ export interface ComputeSavingsOptions {
   verificationCostPerCheckUsd?: number;
   /** Лимит записей кэша проверок (по умолчанию 256). */
   verificationCacheMaxEntries?: number;
+  /**
+   * ST-43.3: id прогонов, которые были эскалацией. Источник — gate_outcomes.
+   * Прогон считается эскалацией и по этому списку, и по record.escalated.
+   */
+  escalatedRunIds?: ReadonlySet<number> | readonly number[];
 }
 
 function positiveNumber(value: unknown): number {
@@ -338,12 +353,18 @@ export function computeSavings(
     maxEntries: options.verificationCacheMaxEntries,
   });
   const verificationCostUsd = verificationCache.costUsd;
+  const escalatedRunIds = options.escalatedRunIds instanceof Set
+    ? options.escalatedRunIds
+    : new Set<number>(options.escalatedRunIds ?? []);
 
   let runs = 0;
   let tokens = 0;
   let savedUsd = 0;
   let actualCostUsd = 0;
   let totalCostUsd = 0;
+  let escalatedRuns = 0;
+  let escalationTokens = 0;
+  let escalationCostUsd = 0;
   const byTask = new Map<string, SavingsTaskRow>();
 
   for (const record of records) {
@@ -353,6 +374,19 @@ export function computeSavings(
 
     // Незавершённые запуски не оцениваем: их стоимость ещё не финальна.
     if (String(record.status ?? "") === "running") continue;
+
+    // ST-43.3: эскалация — это уже платный/контролируемый прогон. Он не
+    // попадает в контрфактику «локальная модель сэкономила», но виден в
+    // отдельной строке ledger и всё ещё учитывается в totalCostUsd.
+    const recordId = Number(record.id);
+    const escalated = record.escalated === true
+      || (Number.isFinite(recordId) && escalatedRunIds.has(recordId));
+    if (escalated) {
+      escalatedRuns += 1;
+      escalationTokens += recordTokens;
+      escalationCostUsd += recordCost;
+      continue;
+    }
     if (recordTokens <= 0 || recordCost > 0) continue;
 
     const saved = (recordTokens / 1000) * reference;
@@ -396,6 +430,9 @@ export function computeSavings(
     verificationCostUsd,
     verificationCache,
     netEconomyUsd: roundUsd(savedUsd - totalCostUsd - verificationCostUsd),
+    escalatedRuns,
+    escalationTokens,
+    escalationCostUsd: roundUsd(escalationCostUsd),
     byTask: rows,
   };
 }

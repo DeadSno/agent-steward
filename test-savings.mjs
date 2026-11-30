@@ -448,5 +448,59 @@ check(
   })()
 );
 
+// --- 10. ST-43.3: эскалации в savings-ledger --------------------------------
+const escalationNow = new Date("2026-11-20T12:00:00.000Z");
+const escalationRecords = [
+  // Обычный локальный прогон — должен остаться в контрфактике.
+  { id: 11, taskName: "build", status: "success", startedAt: "2026-11-20T10:00:00.000Z", tokens: 1000, costUsd: 0, model: "qwen3:4b" },
+  // Эскалация по id из gate_outcomes: токены есть, но стоимость записана.
+  { id: 12, taskName: "build", status: "success", startedAt: "2026-11-20T11:00:00.000Z", tokens: 2000, costUsd: 0.02, model: "cloud/sonnet" },
+  // Эскалация по прямому флагу записи.
+  { id: 13, taskName: "review", status: "success", startedAt: "2026-11-19T11:00:00.000Z", tokens: 3000, costUsd: 0, model: "qwen3:4b", escalated: true },
+  // Незавершённый эскалированный прогон не должен попасть ни в одну сумму.
+  { id: 14, taskName: "noop", status: "running", startedAt: "2026-11-20T11:30:00.000Z", tokens: 9000, costUsd: 0, escalated: true },
+];
+// Старый формат записей (без id и флага) должен давать прежнюю контрфактику.
+const legacyRecords = escalationRecords.map(({ id, escalated, ...record }) => record);
+const plain = computeSavings(legacyRecords);
+const withIds = computeSavings(escalationRecords, { escalatedRunIds: new Set([12]) });
+const withArray = computeSavings(escalationRecords, { escalatedRunIds: [12] });
+
+check(
+  "ST-43.3: без данных об эскалациях отчёт контрфактики не меняется",
+  plain.runs === 2 && plain.tokens === 4000 && Math.abs(plain.savedUsd - 0.04) < 1e-9
+);
+check(
+  "ST-43.3: эскалация по id исключается из сэкономленных запусков",
+  withIds.runs === 1 && withIds.tokens === 1000 && Math.abs(withIds.savedUsd - 0.01) < 1e-9
+);
+check(
+  "ST-43.3: эскалации видны отдельной строкой (id и флаг), running — нет",
+  withIds.escalatedRuns === 2 && withIds.escalationTokens === 5000 &&
+    Math.abs(withIds.escalationCostUsd - 0.02) < 1e-9
+);
+check(
+  "ST-43.3: стоимость эскалации не вычитается дважды",
+  Math.abs(withIds.totalCostUsd - 0.02) < 1e-9 &&
+    Math.abs(withIds.netEconomyUsd - (0.01 - 0.02)) < 1e-9
+);
+check(
+  "ST-43.3: массив id и Set дают одинаковый ledger",
+  JSON.stringify(withArray) === JSON.stringify(withIds)
+);
+check(
+  "ST-43.3: buildAnalytics передаёт id эскалаций в savings",
+  (() => {
+    const report = buildAnalytics(escalationRecords, {
+      days: 14,
+      now: escalationNow,
+      escalatedRunIds: [12],
+    });
+    return report.savings.escalatedRuns === 2 &&
+      report.savings.escalationTokens === 5000 &&
+      Math.abs(report.savings.savedUsd - 0.01) < 1e-9;
+  })()
+);
+
 console.log(`\n${passed}/${results.length} проверок счётчика экономии пройдены.`);
 process.exit(failed > 0 ? 1 : 0);

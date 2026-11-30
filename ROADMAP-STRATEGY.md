@@ -79,7 +79,7 @@ Scheduler, уведомления, аналитика — триггеры и о
 
 Универсальный фреймворк, совместимый с любым агентом через MCP или стандартные API. Контекстные артефакты, роли (worker → reviewer), self-correcting retry, model fallback chain, A/B tournament, CEP, входящие внешние события, cross-run memory.
 
-Спринты 40–47 (Context artifacts, Crew / роли, Self-correcting retry, Model fallback, Tournament, CEP, входящие события, Cross-run memory, Smart recipes): 40/41/42/46 закрыты (CHANGELOG), 43/44/45/47 остаются открытыми в [ROADMAP.md](./ROADMAP.md).
+Спринты 40–47 (Context artifacts, Crew / роли, Self-correcting retry, Model fallback, Tournament, CEP, входящие события, Cross-run memory, Smart recipes): 40/41/42/43/46 закрыты (CHANGELOG), 44/45/47 остаются открытыми в [ROADMAP.md](./ROADMAP.md).
 
 ---
 
@@ -158,7 +158,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 | 40 | Context artifacts (сквозной контекст) | 0.2.0 | ✅ закрыт (CHANGELOG ST-40) |
 | 41 | Crew / роли (worker → reviewer) | 0.2.1 | ✅ закрыт (CHANGELOG ST-41.1–41.3) |
 | 42 | Self-correcting retry + post-mortem | 0.2.2 | ✅ закрыт (CHANGELOG ST-42) |
-| 43 | Model fallback + confidence | 0.2.3 | ⬜ открыт (ST-43) |
+| 43 | Model fallback + confidence | 0.2.3 | ✅ закрыт (ST-43, CHANGELOG) |
 | 44 | Tournament: A/B моделей и промптов | 0.2.4 | ⬜ открыт (ST-44) |
 | 45 | CEP и входящие события | 0.2.5 | ⬜ открыт (ST-45) |
 | 46 | Cross-run memory | 0.2.6 | ✅ закрыт (CHANGELOG ST-46.1–46.3) |

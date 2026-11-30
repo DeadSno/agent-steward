@@ -6,8 +6,11 @@ import {
   MIN_RUNS_FOR_DECISION as MATH_MIN_RUNS_FOR_DECISION,
   RECENT_RUNS_LIMIT as MATH_RECENT_RUNS_LIMIT,
   decayedSuccessRate,
+  decideCapabilityFallback,
   effectiveReliability,
   emptyExploreUsage,
+  type CapabilityFallbackDecision,
+  type CapabilityFallbackInput,
   type CapabilityTarget,
   type ExploreUsage,
 } from "../core/router/capability-math.js";
@@ -46,7 +49,10 @@ export {
   DECAY_WEIGHT,
   FIRST_PASS_WEIGHT,
   decayedSuccessRate,
+  decideCapabilityFallback,
   effectiveReliability,
+  type CapabilityFallbackDecision,
+  type CapabilityFallbackInput,
 } from "../core/router/capability-math.js";
 
 /** Локальные алиасы для констант, используемых в этом файле. */
@@ -369,6 +375,23 @@ export function decideCapabilityRoute(
     runsTotal: capability.runsTotal,
     capability,
   };
+}
+
+/**
+ * ST-43.2: DB-вариант fallback — confidence берётся из SQLite capability_map.
+ *
+ * Логика решения целиком делегируется чистой функции из `capability-math`, поэтому
+ * SQLite-карта и публичный in-memory роутер дают одинаковый ответ на одинаковый
+ * вход. Явный `confidence` в options перекрывает сохранённую статистику.
+ */
+export function decideCapabilityFallbackForType(
+  input: CapabilityFallbackInput,
+): CapabilityFallbackDecision {
+  const key = requireTaskType(input.taskType);
+  const stored = getCapability(key);
+  const record = input.record
+    ?? (stored ? { ...stored, last10Runs: [...stored.last10Runs] } : null);
+  return decideCapabilityFallback({ ...input, taskType: key, record });
 }
 
 /** Готова ли таблица карты (для диагностики и тестов миграции). */

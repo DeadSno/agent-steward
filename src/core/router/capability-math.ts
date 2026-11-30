@@ -7,6 +7,7 @@
  * памяти и переносить снимок состояния между процессами без БД.
  */
 
+import { DEFAULT_CONFIDENCE_THRESHOLD, fallbackModel } from "../agents.js";
 import { normalizeTaskType } from "./rules.js";
 
 /** Куда исполнять шаг. `review` — данных достаточно, но успех нестабилен. */
@@ -413,4 +414,126 @@ export function decideExploreBandit(
     return { ...base, target: sampled, reason: "explore-bandit-sample", exploration: true, nearLimit: false };
   }
   return { ...base, target: greedyTarget, reason: "explore-bandit-greedy", exploration: true, nearLimit: false };
+}
+
+/* ------------------------------------------------------------------------- *
+ * ST-43.1/43.2: confidence сигнала и деградация локальной модели.
+ * ------------------------------------------------------------------------- */
+
+/** Почему выбрана (или не выбрана) запасная модель. */
+export type CapabilityFallbackReason =
+  | "confident-primary"
+  | "low-confidence-fallback"
+  | "no-fallback-available"
+  | "invalid-confidence";
+
+/** Вход решения о fallback поверх накопленной capability-карты. */
+export interface CapabilityFallbackInput {
+  taskType: string;
+  /** Основная модель (обычно локальная). */
+  primary?: string | null;
+  /** Кандидаты в порядке приоритета; первый отличный от primary побеждает. */
+  available?: readonly string[] | null;
+  /** Явный confidence; если не задан, берётся из `record`. */
+  confidence?: number | null;
+  /** Состояние карты по типу задачи (например, из `CapabilityRouter.get`). */
+  record?: CapabilityLearningRecord | null;
+  /** Порог деградации; по умолчанию 0.6 (как в `agents.ts`). */
+  threshold?: number;
+  /** Минимум исходов, чтобы карта считалась достаточно уверенной. */
+  minRuns?: number;
+}
+
+/** Детерминированное решение о запасной модели. */
+export interface CapabilityFallbackDecision {
+  taskType: string;
+  primary: string | null;
+  /** Модель, которая будет использована. */
+  selected: string | null;
+  /** Выбранная запасная модель или null, если деградации не было. */
+  fallback: string | null;
+  degraded: boolean;
+  confidence: number;
+  threshold: number;
+  reason: CapabilityFallbackReason;
+}
+
+/**
+ * ST-43.1: confidence сигнала — эффективная надёжность из capability-карты.
+ *
+ * Пока данных меньше `minRuns`, уверенность равна 0: карта честно не знает,
+ * справится ли локальная модель, и решение переходит к запасной. Это не
+ * «неуверенность модели», а отсутствие доказательств, поэтому порог 0.6
+ * применяется к той же шкале [0,1], что и в `fallbackModel`.
+ */
+export function capabilityConfidence(
+  record: CapabilityLearningRecord | null | undefined,
+  minRuns = MIN_RUNS_FOR_DECISION,
+): number {
+  if (!record || record.runsTotal < Math.max(1, Math.floor(minRuns))) return 0;
+  const value = Number(record.effectiveSuccessRate);
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
+/**
+ * ST-43.2: правило деградации с локальной модели на fallback.
+ *
+ * При confidence ≥ порога остаётся primary (fail-open). Ниже порога вызывается
+ * уже существующий `fallbackModel`, который детерминированно берёт первого
+ * пригодного кандидата и не меняет состояние при отсутствии вариантов. Невалидный
+ * явный confidence трактуется как fail-open, чтобы сломанная метрика не
+ * вызвала лишний платный прогон.
+ */
+export function decideCapabilityFallback(
+  input: CapabilityFallbackInput,
+): CapabilityFallbackDecision {
+  const taskType = normalizeTaskType(input.taskType);
+  const rawThreshold = input.threshold;
+  const threshold =
+    typeof rawThreshold === "number" && Number.isFinite(rawThreshold)
+      ? Math.max(0, Math.min(1, rawThreshold))
+      : DEFAULT_CONFIDENCE_THRESHOLD;
+  const primary =
+    typeof input.primary === "string" && input.primary.trim()
+      ? input.primary.trim()
+      : null;
+
+  const decision = (
+    confidence: number,
+    reason: CapabilityFallbackReason,
+  ): CapabilityFallbackDecision => ({
+    taskType,
+    primary,
+    selected: primary,
+    fallback: null,
+    degraded: false,
+    confidence,
+    threshold,
+    reason,
+  });
+
+  if (
+    input.confidence !== undefined &&
+    input.confidence !== null &&
+    !Number.isFinite(input.confidence)
+  ) {
+    return decision(0, "invalid-confidence");
+  }
+
+  const confidence =
+    input.confidence === undefined || input.confidence === null
+      ? capabilityConfidence(input.record ?? null, input.minRuns)
+      : Math.max(0, Math.min(1, input.confidence));
+  if (confidence >= threshold) return decision(confidence, "confident-primary");
+
+  const selected = fallbackModel(primary, input.available, confidence, { threshold });
+  if (!selected || selected === primary) {
+    return decision(confidence, "no-fallback-available");
+  }
+  return {
+    ...decision(confidence, "low-confidence-fallback"),
+    selected,
+    fallback: selected,
+    degraded: true,
+  };
 }

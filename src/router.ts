@@ -18,8 +18,11 @@ import {
 } from "./core/router/rules.js";
 import {
   applyLearningOutcome,
+  decideCapabilityFallback,
   decideLearningRoute,
   normalizeThresholds,
+  type CapabilityFallbackDecision,
+  type CapabilityFallbackInput,
   type CapabilityLearningDecision,
   type CapabilityLearningOutcome,
   type CapabilityLearningRecord,
@@ -35,7 +38,9 @@ export {
   RECENT_RUNS_LIMIT,
   SUCCESS_HALF_LIFE_RUNS,
   applyLearningOutcome,
+  capabilityConfidence,
   decayedSuccessRate,
+  decideCapabilityFallback,
   decideExploreBandit,
   decideLearningRoute,
   effectiveReliability,
@@ -44,6 +49,9 @@ export {
   exploreUnitInterval,
   normalizeExploreBudget,
   normalizeThresholds,
+  type CapabilityFallbackDecision,
+  type CapabilityFallbackInput,
+  type CapabilityFallbackReason,
   type CapabilityLearningDecision,
   type CapabilityLearningOutcome,
   type CapabilityLearningRecord,
@@ -91,6 +99,11 @@ export interface CapabilityRouter {
   route(taskType: string): RouterDecision;
   /** Flywheel: записывает исход гейта и возвращает обновлённое решение. */
   learn(outcome: CapabilityLearningOutcome): RouterDecision;
+  /**
+   * ST-43.2: решение о запасной модели поверх capability-карты. Confidence
+   * берётся из накопленной записи, если не передан явно.
+   */
+  fallback(input: CapabilityFallbackInput): CapabilityFallbackDecision;
   /** Текущая накопленная статистика по типу задачи (копия). */
   get(taskType: string): CapabilityLearningRecord | null;
   /** Детерминированный снимок (ключи отсортированы). */
@@ -157,6 +170,14 @@ export function createCapabilityRouter(
 
   return {
     route: buildDecision,
+    fallback: (input) => {
+      const taskType = normalizeTaskType(input.taskType);
+      return decideCapabilityFallback({
+        ...input,
+        taskType,
+        record: input.record ?? routes.get(taskType) ?? null,
+      });
+    },
     learn: (outcome) => {
       const key = normalizeTaskType(outcome.taskType);
       const previous = routes.get(key) ?? null;

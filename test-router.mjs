@@ -422,4 +422,79 @@ check("EV-2.3: normalizeExploreBudget валидирует параметры", 
   assert.throws(() => router.normalizeExploreBudget({ maxRuns: 0 }));
 });
 
+check("ST-43.1: capabilityConfidence — минимум прогонов и границы", () => {
+  assert.equal(router.capabilityConfidence(null), 0);
+  assert.equal(router.capabilityConfidence({ runsTotal: 2, effectiveSuccessRate: 1 }), 0);
+  assert.equal(router.capabilityConfidence({ runsTotal: 3, effectiveSuccessRate: 0.42 }), 0.42);
+  assert.equal(router.capabilityConfidence({ runsTotal: 3, effectiveSuccessRate: 7 }), 1);
+  assert.equal(router.capabilityConfidence({ runsTotal: 3, effectiveSuccessRate: Number.NaN }), 0);
+});
+
+check("ST-43.2: уверенная локальная модель остаётся primary", () => {
+  const d = router.decideCapabilityFallback({
+    taskType: "audit",
+    primary: "ollama/qwen3:8b",
+    available: ["cloud/sonnet", "review/gpt"],
+    confidence: 0.9,
+  });
+  assert.equal(d.selected, "ollama/qwen3:8b");
+  assert.equal(d.fallback, null);
+  assert.equal(d.degraded, false);
+  assert.equal(d.reason, "confident-primary");
+  assert.equal(d.threshold, 0.6);
+});
+
+check("ST-43.2: низкая уверенность деградирует к первому кандидату", () => {
+  const d = router.decideCapabilityFallback({
+    taskType: "audit",
+    primary: "ollama/qwen3:8b",
+    available: ["cloud/sonnet", "review/gpt"],
+    confidence: 0.2,
+  });
+  assert.equal(d.selected, "cloud/sonnet");
+  assert.equal(d.fallback, "cloud/sonnet");
+  assert.equal(d.degraded, true);
+  assert.equal(d.reason, "low-confidence-fallback");
+});
+
+check("ST-43.2: нет кандидата и невалидный confidence — fail-open", () => {
+  const none = router.decideCapabilityFallback({
+    taskType: "audit", primary: "local", available: ["local"], confidence: 0.1,
+  });
+  assert.equal(none.selected, "local");
+  assert.equal(none.degraded, false);
+  assert.equal(none.reason, "no-fallback-available");
+  const bad = router.decideCapabilityFallback({
+    taskType: "audit", primary: "local", available: ["cloud"], confidence: Number.NaN,
+  });
+  assert.equal(bad.selected, "local");
+  assert.equal(bad.reason, "invalid-confidence");
+});
+
+check("ST-43.2: роутер берёт confidence из обученной capability-карты", () => {
+  const r = router.createCapabilityRouter();
+  for (let i = 0; i < 3; i++) r.learn({ taskType: "audit", passed: false });
+  const record = r.get("audit");
+  assert(record.effectiveSuccessRate < 0.6);
+  const d = r.fallback({ taskType: "audit", primary: "local", available: ["cloud"] });
+  assert.equal(d.degraded, true);
+  assert.equal(d.selected, "cloud");
+  approx(d.confidence, record.effectiveSuccessRate);
+  assert.equal(d.reason, "low-confidence-fallback");
+});
+
+check("ST-43.2: явный confidence перекрывает карту и порог настраивается", () => {
+  const r = router.createCapabilityRouter();
+  for (let i = 0; i < 3; i++) r.learn({ taskType: "audit", passed: false });
+  assert.equal(
+    r.fallback({ taskType: "audit", primary: "local", available: ["cloud"], confidence: 1 }).reason,
+    "confident-primary"
+  );
+  const strict = r.fallback({
+    taskType: "audit", primary: "local", available: ["cloud"], confidence: 0.65, threshold: 0.9,
+  });
+  assert.equal(strict.threshold, 0.9);
+  assert.equal(strict.degraded, true);
+});
+
 console.log(`test-router: ${checks} checks passed`);

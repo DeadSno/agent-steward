@@ -17,6 +17,8 @@ export const ESTIMATED_COST_PER_1K_TOKENS_USD = 0.003;
 
 /** Минимальный вид записи истории, нужный аналитике. */
 export interface AnalyticsRecord {
+  /** ST-43.3: id прогона — связывает историю с gate_outcomes. */
+  id?: number | null;
   taskName: string;
   status: string;
   startedAt: string;
@@ -199,6 +201,8 @@ export interface BuildAnalyticsOptions {
   tasks?: AnalyticsTaskRef[];
   /** SC-1.1: проверки, стоимость которых вычитается из net-экономии. */
   verificationChecks?: readonly VerificationCheck[];
+  /** ST-43.3: id прогонов-эскалаций (источник — gate_outcomes). */
+  escalatedRunIds?: ReadonlySet<number> | readonly number[];
 }
 
 function toNumber(value: unknown): number {
@@ -487,6 +491,7 @@ export function buildAnalytics(
     savings: computeSavings(windowRecords, {
       topLimit,
       verificationChecks: options.verificationChecks,
+      escalatedRunIds: options.escalatedRunIds,
     }),
     sources: {
       historyRecords: records.length,
