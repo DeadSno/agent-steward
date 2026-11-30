@@ -64,6 +64,7 @@ src/core/router/dispatch.ts
 src/core/router/escalation.ts
 src/core/router/planner.ts
 src/core/router/rules.ts
+src/core/run-artifact.ts
 src/core/run-mode.ts
 src/core/run-panel-api.ts
 src/core/runner-docker.ts
@@ -127,7 +128,7 @@ src/db/tasks-repo.ts
 src/db/templates-repo.ts
 ```
 
-**Что видно:** 91 модулей в `src/core/` (из них 5 — `router/`, 12 — `scheduler/`, 1 — `wrappers/`) и 19 модулей в `src/db/`. Durable-слой вынесен в `src/db/`, оркестрация — в `src/core/`. Счётчик сверен с `src/core/**/*.ts` 25.11.2026 (71 → 80 после D-1/D-3, M-1…M-4, A-2, T-1, S3-D36 и QW-2; 81 после QW-9; 82 после S-1; 83 после S-2; 84 после S-3; 85 после S-4; 86 после S-5; 87 после S-6; 88 после EX-1.1 — добавлен `runner-run.ts`; 90 после AD-1.1 — добавлены `native-scheduler.ts` и `scheduler/native.ts`; 91 после AD-1.2 — добавлен `external-contract.ts`; 18 → 19 в `src/db/` после BN-7).
+**Что видно:** 92 модулей в `src/core/` (из них 5 — `router/`, 12 — `scheduler/`, 1 — `wrappers/`) и 19 модулей в `src/db/`. Durable-слой вынесен в `src/db/`, оркестрация — в `src/core/`. Счётчик сверен с `src/core/**/*.ts` 30.11.2026 (71 → 80 после D-1/D-3, M-1…M-4, A-2, T-1, S3-D36 и QW-2; 81 после QW-9; 82 после S-1; 83 после S-2; 84 после S-3; 85 после S-4; 86 после S-5; 87 после S-6; 88 после EX-1.1 — добавлен `runner-run.ts`; 90 после AD-1.1 — добавлены `native-scheduler.ts` и `scheduler/native.ts`; 91 после AD-1.2 — добавлен `external-contract.ts`; 92 после ST-40 — добавлен `run-artifact.ts`; 18 → 19 в `src/db/` после BN-7).
 
 **Ключевые выводы:** Принцип «ядро не зависит от транспорта» реализован через [`execution.ts`](../src/core/execution.ts): исполнитель (`StepExecutor`) передаётся в `executeExecutionPlan` снаружи. Отдельного `gate-repo.ts` не существует — операции с `gate_outcomes` распределены между [`execution.ts`](../src/core/execution.ts), [`runs-repo.ts`](../src/db/runs-repo.ts) и [`capability-repo.ts`](../src/db/capability-repo.ts).
 
@@ -144,6 +145,7 @@ src/db/templates-repo.ts
 | [src/core/recipes.ts](../src/core/recipes.ts) | ✅ | S-4: библиотека gate-passed рецептов; YAML + объективное доказательство гейта, чистый `verifyRecipe()` без запуска команд. |
 | [src/core/verified-chat.ts](../src/core/verified-chat.ts) | ✅ | S-5: верифицированный чат — ответ только при объективном гейте, источнике с цитатой или gate-passed рецепте; отказ без утечки текста. |
 | [src/core/scaffold.ts](../src/core/scaffold.ts) | ✅ | S-6: scaffolding из gate-passed рецепта — pipeline YAML, README с доказательствами и verify-gates.mjs; запись только после verifyRecipe(). |
+| [src/core/run-artifact.ts](../src/core/run-artifact.ts) | ✅ | ST-40: контракт артефакта прогона, redaction и лимит размера; компилятор сквозного контекста по бюджету токенов и верификация повторного использования примеров. |
 | [src/core/router/dispatch.ts](../src/core/router/dispatch.ts) | ✅ | Capability-map routing: `routeStep`, `compileContextForRoute`, `recompileContextForRouteEscalation`. |
 | [src/core/router/escalation.ts](../src/core/router/escalation.ts) | ✅ | Escalation logic: `gateVerdict`, `runGateWithRetry`, `resolveGateOutcome`, `escalateAfterGate`. |
 | [src/core/budget.ts](../src/core/budget.ts) | ✅ | Budget gates: `evaluateBudgetGate`, `evaluateTaskTokenBudgetGate`, `buildBudgetReport`. |

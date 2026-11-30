@@ -104,6 +104,30 @@ export {
   type ScaffoldOptions,
   type ScaffoldResult,
 } from "./core/scaffold.js";
+// ST-40: контракт артефакта прогона и компиляция сквозного контекста.
+export {
+  ARTIFACT_CHARS_PER_TOKEN,
+  DEFAULT_ARTIFACT_BUDGET_RATIO,
+  DEFAULT_ARTIFACT_MAX_BYTES,
+  MIN_ARTIFACT_TOKEN_BUDGET,
+  RUN_ARTIFACT_CONTEXT_FORMAT,
+  RUN_ARTIFACT_FORMAT,
+  RUN_ARTIFACT_METHODOLOGY_URL,
+  RUN_ARTIFACT_VERSION,
+  RunArtifactValidationError,
+  buildRunArtifact,
+  compileRunArtifactPrompt,
+  estimateArtifactTokens,
+  parseRunArtifact,
+  serializeRunArtifact,
+  verifyRunArtifactReuse,
+  type ArtifactBudget,
+  type ArtifactReuseReport,
+  type CompiledArtifactContext,
+  type RunArtifact,
+  type RunArtifactGateVerdict,
+  type RunArtifactInput,
+} from "./core/run-artifact.js";
 // AD-1.1: режим планировщика и capability хоста (без OpenCode-контекста).
 export {
   DEFAULT_NATIVE_SCHEDULER_SETTINGS,

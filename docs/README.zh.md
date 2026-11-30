@@ -296,7 +296,7 @@ src/
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 131 test suites, 600+ checks
+npm test             # 132 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 
