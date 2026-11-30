@@ -27,6 +27,7 @@ const {
   emitEventCore,
   skippedRunSince,
   findNewSkipSince,
+  findNewRunSince,
   matchesMcpEventSubscription,
   normalizeMcpEventTrigger,
   getTaskLogsSchema,
@@ -628,7 +629,9 @@ check(
     Array.isArray(noSubscribers.matched) &&
     Array.isArray(noSubscribers.skipped) &&
     Array.isArray(noSubscribers.failed) &&
-    emptyEvent.success === false
+    Array.isArray(noSubscribers.runs) &&
+    emptyEvent.success === false &&
+    Array.isArray(emptyEvent.runs)
 );
 // ST40-PLUGIN-2: пропуск внутри wrapper не должен выглядеть как успешный старт.
 const skippedRunBase = { taskName: "probe", startedAt: "2026-11-30T10:00:00Z", status: "running" };
@@ -681,11 +684,30 @@ check(
   findNewSkipSince([pl147Earlier], [pl147Earlier]) === null &&
     findNewSkipSince(pl147Before, pl147Before) === null
 );
+// ST-65.1: emit_event обязан возвращать id и статус новой записи истории,
+// чтобы результат можно было связать с запуском без ожидания финала.
+const runBefore = [
+  { id: 41, taskName: "probe", status: "success" },
+  { id: 42, taskName: "other", status: "running" },
+];
+const runAfter = [
+  { id: 43, taskName: "probe", status: "running" },
+  ...runBefore,
+];
+check(
+  "ST-65.1: новый runId ищется по id снимков до/после старта",
+  findNewRunSince(runBefore, runAfter, "probe")?.runId === 43 &&
+    findNewRunSince(runBefore, runAfter, "probe")?.status === "running" &&
+    findNewRunSince(runBefore, runAfter, "other") === null &&
+    findNewRunSince(runBefore, runBefore, "probe") === null
+);
 const emitSource = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
 check(
   "ST40-PLUGIN-2: emit_event различает triggered/skipped и код skipped",
   emitSource.includes("activeCheckoutLock(checkoutRoot)") &&
     emitSource.includes("findNewSkipSince(before, after)") &&
+    emitSource.includes("findNewRunSince(beforeRows") &&
+    emitSource.includes("runs.push({ name: def.name, ...runInfo })") &&
     emitSource.includes("skipped.push({ name: def.name, reason: activeLock.reason })") &&
     emitSource.includes("run.skipped === true") &&
     emitSource.includes('? "skipped"') &&

@@ -166,10 +166,12 @@ import type { VerificationCheck } from "./core/savings.js";
 import {
   countHistoryFiltered,
   finishRun,
+  getHistory,
   getHistoryForAnalytics,
   getHistoryForBudget,
   listRunningRecords,
   recordRun,
+  type StoredHistoryRecord,
 } from "./db/history-repo.js";
 import { appendStructuredLog } from "./core/structured-log.js";
 import { getAllMetrics, getDailyMetrics } from "./db/metrics-repo.js";
@@ -4796,6 +4798,14 @@ const cleanupHistoryExecute = wrapExecute<CleanupHistoryArgs>(async (args) => {
 
 /** PL-35: единый обработчик события для агентского инструмента и RPC/GUI. */
 type EmitEventCode = "no_subscribers" | "start_failed" | "skipped" | "ok";
+/** ST-65.1: аддитивная информация о реально начатом запуске подписчика. */
+interface EmitEventRun {
+  name: string;
+  /** id строки history (числовой primary key), если запись уже доступна. */
+  runId?: number;
+  /** Статус новой записи (обычно `running` сразу после старта). */
+  status?: string;
+}
 interface EmitEventResult {
   success: boolean;
   code: EmitEventCode;
@@ -4805,6 +4815,8 @@ interface EmitEventResult {
   /** ST40-PLUGIN-2: подписчики, чей запуск был пропущен (например, PL-121). */
   skipped: { name: string; reason: string }[];
   failed: { name: string; error: string }[];
+  /** ST-65.1: runId и статус по новой записи истории (дополнение к `triggered`). */
+  runs: EmitEventRun[];
   message: string;
 }
 
@@ -4873,6 +4885,37 @@ export function findNewSkipSince(
   return null;
 }
 
+/**
+ * ST-65.1: `emit_event` раньше возвращал только имя подписчика, поэтому
+ * результат нельзя было связать с конкретной записью истории (точку видно
+ * было только через `running` → `success` спустя минуты). Ищем новую запись
+ * по числовому `id` снимков до/после старта — в отличие от fingerprint'а
+ * `findNewSkipSince` это настоящий идентификатор запуска.
+ */
+export function findNewRunSince(
+  before: readonly StoredHistoryRecord[],
+  after: readonly StoredHistoryRecord[],
+  taskName: string,
+): { runId: number; status: string } | null {
+  const seen = new Set(
+    before.map((record) => record.id).filter((id): id is number => id !== undefined),
+  );
+  for (const record of after) {
+    if (record.id === undefined || record.taskName !== taskName || seen.has(record.id)) continue;
+    return { runId: record.id, status: record.status };
+  }
+  return null;
+}
+
+/** ST-65.1: синхронный снимок истории с id записей; БД может быть не готова. */
+function historyRunSnapshot(taskName: string): StoredHistoryRecord[] {
+  try {
+    return getHistory(taskName, EVENT_HISTORY_SNAPSHOT_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
 const DEFAULT_EVENT_PRIORITY = 5;
 /** PL-147: окно истории для поиска новой skipped-записи после emit_event. */
 const EVENT_HISTORY_SNAPSHOT_LIMIT = 10;
@@ -4921,6 +4964,7 @@ export async function emitEventCore(
       triggered: [],
       skipped: [],
       failed: [],
+      runs: [],
       message: t("tool.event.nameRequiredShort"),
     };
   }
@@ -4937,11 +4981,14 @@ export async function emitEventCore(
   const triggered: string[] = [];
   const skipped: { name: string; reason: string }[] = [];
   const failed: { name: string; error: string }[] = [];
+  const runs: EmitEventRun[] = [];
   for (const def of matched) {
     // ST40-PLUGIN-2 / PL-147: история — запасной источник, если бэкенд не
     // вернул флаг пропуска. Снимок берём шире одной записи: при обратном
     // порядке меток новая skipped-запись может не стать первой.
     const before = await loadHistory(def.name, EVENT_HISTORY_SNAPSHOT_LIMIT).catch(() => []);
+    // ST-65.1: тот же снимок, но с числовым id — он нужен для `runId`.
+    const beforeRows = historyRunSnapshot(def.name);
     // PL-147: checkout-lock детектируется синхронно, до старта wrapper —
     // история о пропуске пишется позже и не годится как единственный
     // источник правдивого ответа emit_event.
@@ -4959,6 +5006,9 @@ export async function emitEventCore(
       const directSkip =
         run.skipped === true ? { reason: run.reason?.trim() || "Запуск пропущен." } : null;
       let skippedRun = directSkip;
+      // ST-65.1: wrapper может ещё не успеть записать запуск — ищем новую
+      // запись с id в том же коротком окне, что и skipped-запись.
+      let runInfo = findNewRunSince(beforeRows, historyRunSnapshot(def.name), def.name);
       if (!skippedRun) {
         // Планировщик ОС возвращается сразу после /run, а wrapper пишет
         // skipped-запись позже — ждём её коротким окном вместо мгновенного
@@ -4966,7 +5016,10 @@ export async function emitEventCore(
         for (let attempt = 0; attempt < EVENT_SKIP_POLL_ATTEMPTS; attempt++) {
           const after = await loadHistory(def.name, EVENT_HISTORY_SNAPSHOT_LIMIT).catch(() => []);
           skippedRun = findNewSkipSince(before, after);
-          if (skippedRun) break;
+          if (!runInfo) {
+            runInfo = findNewRunSince(beforeRows, historyRunSnapshot(def.name), def.name);
+          }
+          if (skippedRun && runInfo) break;
           if (attempt + 1 < EVENT_SKIP_POLL_ATTEMPTS) {
             await new Promise((resolve) => setTimeout(resolve, EVENT_SKIP_POLL_INTERVAL_MS));
           }
@@ -4980,6 +5033,7 @@ export async function emitEventCore(
       } else {
         triggered.push(def.name);
       }
+      if (runInfo) runs.push({ name: def.name, ...runInfo });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       failed.push({ name: def.name, error });
@@ -5013,6 +5067,7 @@ export async function emitEventCore(
     triggered,
     skipped,
     failed,
+    runs,
     message,
   };
 }
