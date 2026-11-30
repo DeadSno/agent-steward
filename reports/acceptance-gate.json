@@ -39,7 +39,7 @@
     {
       "id": "eval_not_degraded",
       "ok": true,
-      "detail": "baseline={\"successRate\":0.2593,\"firstPassRate\":0.4208,\"netEconomyUsd\":2.5829}, current={\"successRate\":0.2593,\"firstPassRate\":0.4208,\"netEconomyUsd\":2.3389}"
+      "detail": "baseline={\"successRate\":0.2593,\"firstPassRate\":0.4208,\"netEconomyUsd\":2.3389}, current={\"successRate\":0.2593,\"firstPassRate\":0.4208,\"netEconomyUsd\":2.3389}"
     },
     {
       "id": "parity_no_mismatch",

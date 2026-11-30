@@ -36,11 +36,13 @@ node scripts/acceptance-gate.mjs --check
 3. `computeAcceptanceMetrics()` на строках и истории снимка даёт `honestEconomy.netEconomyUsd = 2.3389`, `verificationCostUsd = 0.244`; эта же формула используется в `src/core/self-analysis.ts:1155-1157`.
 4. `node scripts/acceptance-gate.mjs --check` завершается кодом **0**, `reports/acceptance-gate.json` показывает `current.netEconomyUsd = 2.3389`.
 
-## Найденное расхождение (занесено в ROADMAP как ST-60.4, P3)
+## Расхождение снимка и его устранение (ST-60.4, P3 — закрыто)
 
-Сохранённый в снимке `metrics.criteria.honestEconomy.netEconomyUsd = 2.5829` был посчитан **до** SC-1.1: в нём нет полей `verificationCostUsd`/`verificationCache`, а разница с текущим replay равна ровно стоимости проверок (`2.5829 − 2.3389 = 0.244`). Гейт приёмки проходит только потому, что допуск деградации экономии равен $1 (`maxEconomyDegradationUsd`), поэтому расхождение не ломает CI, но делает записанный в снимке net завышенным.
+Сохранённый в снимке `metrics.criteria.honestEconomy.netEconomyUsd = 2.5829` был посчитан **до** SC-1.1: в нём не было полей `verificationCostUsd`/`verificationCache`, а разница с replay равнялась ровно стоимости проверок (`2.5829 − 2.3389 = 0.244`). Гейт проходил лишь из-за допуска деградации $1 (`maxEconomyDegradationUsd`), поэтому CI не ловил завышенный net.
 
-Действие (в ST-60.4): пересобрать `metrics` снимка из уже замороженных `rows`/`history` текущим кодом (не переснимая corp из живой БД) либо явно пометить версию снимка и обновить числа в `docs/ARCHITECTURE.md:302` и `docs/CONCEPT.md:283-284`; исторические записи `CHANGELOG.md` переписывать не нужно.
+Исправление: в `scripts/acceptance-gate.mjs` добавлен режим `--recompute`, который пересобирает `metrics` из уже замороженных `rows`/`history` текущим кодом, сохраняя identity снимка (`format`/`version`/`source`/`generatedAt`) и **не обращаясь к живой БД**. Режим идемпотентен: при неизменных метриках файл не перезаписывается. Corp переснимать не требуется — 183 строки, 822 записи истории, 122 кейса и `generatedAt=2026-11-25T10:37:56.608Z` сохранены.
+
+После `--recompute`: `honestEconomy.netEconomyUsd = 2.3389`, `verificationCostUsd = 0.244`, `verificationCache` содержит 183 проверки / 122 уникальных / 61 hit и чеки; `replay − snapshot = 0`. `node scripts/acceptance-gate.mjs --check` — 0, `reports/acceptance-gate.json` показывает `baseline.netEconomyUsd = current.netEconomyUsd = 2.3389`. Числа в `docs/ARCHITECTURE.md:302` и `docs/CONCEPT.md:283-285` согласованы; исторические записи `CHANGELOG.md` не переписаны. Регрессия в `test-savings.mjs` (секция 8): снимок.deep-равен replay по `honestEconomy`, расхождение 0, `--recompute` повторно запускается без записи файла.
 
 ## Exit-коды
 

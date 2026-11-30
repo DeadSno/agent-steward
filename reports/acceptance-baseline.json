@@ -41,10 +41,1121 @@
         "infraFails": 0
       },
       "honestEconomy": {
-        "netEconomyUsd": 2.5829,
+        "netEconomyUsd": 2.3389,
         "savedUsd": 2.5833,
         "paidCostUsd": 0.0004,
-        "escalationRate": 0
+        "escalationRate": 0,
+        "verificationCostUsd": 0.244,
+        "verificationCache": {
+          "checks": 183,
+          "unique": 122,
+          "hits": 61,
+          "misses": 122,
+          "evicted": 0,
+          "costUsd": 0.244,
+          "receipts": [
+            {
+              "index": 0,
+              "key": "ea1abdcadc2092cc398e71943a6592596ca33fdd6ee2f1c4165a70c6ffa2864d",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 1,
+              "key": "7c417fbcf1efd71bb2208bd9f1837b8837ec4dc06d898464914f46924a3dfd78",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 2,
+              "key": "30aab588f012feba462dbb44d85c6702f8398e229aa32719a4a1831f3fdd6159",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 3,
+              "key": "1a01d600a45f5025e7e1a8494e0955168ab91aa2b410f1e3ca68a2e101e2e670",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 4,
+              "key": "bc7e1eb48f847b7a8a287e28bef391b646128039e60374d296b7db4accf9b707",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 5,
+              "key": "47fa1e6afe1b9caf4545d58cf8b695badeac0a415fa04ad7ba775a6bab1014db",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 6,
+              "key": "402e3791435bad9f3cf11e452e35d4b96afc92b62f243b894d67674468e0c2b4",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 7,
+              "key": "872bbabf60b262c2453c365b8170d20d0a72100d001abb838c735628f86abd1d",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 8,
+              "key": "c21ebddd2a813f23777f95106282c44d2b132040bd34f83e0ca900410a1678b1",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 9,
+              "key": "3f3cbc6caea31460688a29e7d812dc6fafd52306ea37642ae741ffc05f15216f",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 10,
+              "key": "8019480ee2c4b506b64fdb74201ca5bf0f7d68a618099f661a9421911e6b2be6",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 11,
+              "key": "01a3ffb5b0ce56b3e212baec88c7e76ed7fdac321c7ddd28849a8ba04dde4c2f",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 12,
+              "key": "cf4b1b4aaf7ba9d474e94b206e632a8480c86a3e2255e268da0765ecb8e47655",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 13,
+              "key": "18e466fbd1095dbe8317e317a8cc6d2daaa44eacceca03f766c8cfe0230504ac",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 14,
+              "key": "c21ebddd2a813f23777f95106282c44d2b132040bd34f83e0ca900410a1678b1",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 15,
+              "key": "feffeb41fe16b1b09e9fad169a0e3602845df87166ce6ba00192b1ab7b1904ef",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 16,
+              "key": "ae8902d2eccbb52ff0a1e268fd00decdd6e44d035de0804c1d7522bdfee6d000",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 17,
+              "key": "8019480ee2c4b506b64fdb74201ca5bf0f7d68a618099f661a9421911e6b2be6",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 18,
+              "key": "3f3cbc6caea31460688a29e7d812dc6fafd52306ea37642ae741ffc05f15216f",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 19,
+              "key": "872bbabf60b262c2453c365b8170d20d0a72100d001abb838c735628f86abd1d",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 20,
+              "key": "76d1c479361d0729b2cfb6a28fee4c1d74f5e71dfc2926a84a9e924318258649",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 21,
+              "key": "01a3ffb5b0ce56b3e212baec88c7e76ed7fdac321c7ddd28849a8ba04dde4c2f",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 22,
+              "key": "c21ebddd2a813f23777f95106282c44d2b132040bd34f83e0ca900410a1678b1",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 23,
+              "key": "cf4b1b4aaf7ba9d474e94b206e632a8480c86a3e2255e268da0765ecb8e47655",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 24,
+              "key": "ae8902d2eccbb52ff0a1e268fd00decdd6e44d035de0804c1d7522bdfee6d000",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 25,
+              "key": "c21ebddd2a813f23777f95106282c44d2b132040bd34f83e0ca900410a1678b1",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 26,
+              "key": "feffeb41fe16b1b09e9fad169a0e3602845df87166ce6ba00192b1ab7b1904ef",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 27,
+              "key": "76d1c479361d0729b2cfb6a28fee4c1d74f5e71dfc2926a84a9e924318258649",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 28,
+              "key": "e99d9f4a527899476f2aebb7edcf8c937c44f035555a92b9b81aa279fd927f49",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 29,
+              "key": "c21ebddd2a813f23777f95106282c44d2b132040bd34f83e0ca900410a1678b1",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 30,
+              "key": "c21ebddd2a813f23777f95106282c44d2b132040bd34f83e0ca900410a1678b1",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 31,
+              "key": "c21ebddd2a813f23777f95106282c44d2b132040bd34f83e0ca900410a1678b1",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 32,
+              "key": "c21ebddd2a813f23777f95106282c44d2b132040bd34f83e0ca900410a1678b1",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 33,
+              "key": "8978fb3a6a50a48e190a567ef1ce0a006389f049c337b172e30a42bcea5e44d7",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 34,
+              "key": "f9d04f457086ddf1d5dfe5607325dbc35696f50711f155d2cca712adb616306f",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 35,
+              "key": "5583d8f8374fb8b54e5e475ef25b022d91c7840e85ee2b9fc0b9c1247e88cc39",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 36,
+              "key": "5583d8f8374fb8b54e5e475ef25b022d91c7840e85ee2b9fc0b9c1247e88cc39",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 37,
+              "key": "c9d3a7c63a3f53835bcc6df974accff39fb5d71bd1c82b38a1ced27efbb36b29",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 38,
+              "key": "01b0d43de73492d2633cab5a0b516fa0aa788f4d22c64074e6d5e183859c86a5",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 39,
+              "key": "a2c0924332c78b51a2c3c2b932b26c8e7898a27382c57b10fc8e204b2a971233",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 40,
+              "key": "053e0287b299570159f34e34cc684a0118d4291eaaf56960004a747d9ab20e93",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 41,
+              "key": "fab220c3be0595df7540cae79f1333d9d75a36de7f2faf9ac8dbb4793f16eba8",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 42,
+              "key": "78902f5d1090ecc37506dd40c33c951706edf559b52002ddeebaa035bd0efc02",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 43,
+              "key": "41d3ba59adff9ac6e07243856a1f31c27afc6b7f980011ab10455d8aea702838",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 44,
+              "key": "5583d8f8374fb8b54e5e475ef25b022d91c7840e85ee2b9fc0b9c1247e88cc39",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 45,
+              "key": "ee4d731051e5eb886d597e05f5e8fc8d9639f56a6a6088399d4a2be61660a1ce",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 46,
+              "key": "a2c0924332c78b51a2c3c2b932b26c8e7898a27382c57b10fc8e204b2a971233",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 47,
+              "key": "106d2ca7041d032541ebc1bf7f0a9c3f25badbabdb4cc0eaf0aa0972cf835233",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 48,
+              "key": "c9d3a7c63a3f53835bcc6df974accff39fb5d71bd1c82b38a1ced27efbb36b29",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 49,
+              "key": "672598390b2caf18e0addc8bbaaa2605efd8c1cf9f71f9913d6e492859ada2e2",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 50,
+              "key": "8861ab7cb25fdb3d4bb18c09380c500ad12827a4543cf0682c54f114b6506c41",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 51,
+              "key": "81109b412177f440f8c5b198ba0b3865620a41a74218fb4907d3f9a4dcbf398f",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 52,
+              "key": "053e0287b299570159f34e34cc684a0118d4291eaaf56960004a747d9ab20e93",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 53,
+              "key": "815d0d496895c26c0c20fdd80b1b026d33c9c7a95fa98d8eabea06d43aec82a5",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 54,
+              "key": "5d61ed016935814c85827dfd421527b80fa35dba2d8692bfc2f961af3fd107a3",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 55,
+              "key": "fab220c3be0595df7540cae79f1333d9d75a36de7f2faf9ac8dbb4793f16eba8",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 56,
+              "key": "1841ffbfaa6b3d29f9c9647fc97706b4c6692cd773e7c7d7dce35ef9b05e2132",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 57,
+              "key": "fab220c3be0595df7540cae79f1333d9d75a36de7f2faf9ac8dbb4793f16eba8",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 58,
+              "key": "7d71fa5b8f297fb6240a04f8f2dd5dfce18014302cb0310588afb2a0064ada75",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 59,
+              "key": "7d71fa5b8f297fb6240a04f8f2dd5dfce18014302cb0310588afb2a0064ada75",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 60,
+              "key": "0d09912bc1f47a74b7762b3b42ffcd3c7350487178170ca584efe808599305be",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 61,
+              "key": "b5d8d98d0e3425d1d98853fd8c19b36c487062ffd0edd234c0562fcca2843484",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 62,
+              "key": "78902f5d1090ecc37506dd40c33c951706edf559b52002ddeebaa035bd0efc02",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 63,
+              "key": "b5d8d98d0e3425d1d98853fd8c19b36c487062ffd0edd234c0562fcca2843484",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 64,
+              "key": "1dff78e37691a8d267451037a33c946ad8dae12385bbcda0b430d6167b6ff3d4",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 65,
+              "key": "41d3ba59adff9ac6e07243856a1f31c27afc6b7f980011ab10455d8aea702838",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 66,
+              "key": "53289f85162d3e382bdff4cc66cc2303c0be4341c1f68ff1a521ed3ea20dfac8",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 67,
+              "key": "01b0d43de73492d2633cab5a0b516fa0aa788f4d22c64074e6d5e183859c86a5",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 68,
+              "key": "8ec7fc49b9317939f4e60ae99fc4de0009ef22b7bcdb4ae02018bc9c60fdffb4",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 69,
+              "key": "abdec9e6a30d1500d44cdcaa076d3faba4a319487d8160e0f2bdfcc90ba966d5",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 70,
+              "key": "dc604d80bc92991bd203c200b245fe5dbb301d7a78ed83358c92288830192069",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 71,
+              "key": "079a4f1b5c289df067ef7c282fe2d999d6804ce5a0a28dd21c84a11fe27796ed",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 72,
+              "key": "583bec05735e53c88322971b2c4c3d6e6053c5e9b1b6908efd43d1776427deee",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 73,
+              "key": "7a6c0b8fdbbddd4fb0006950fab2bf0d4e43e9ceb8487b631692100e6c8119fd",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 74,
+              "key": "7a6c0b8fdbbddd4fb0006950fab2bf0d4e43e9ceb8487b631692100e6c8119fd",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 75,
+              "key": "7a6c0b8fdbbddd4fb0006950fab2bf0d4e43e9ceb8487b631692100e6c8119fd",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 76,
+              "key": "7251e651a3446ea0005aa090018d15e26435ad22b8467980b6dba396678263be",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 77,
+              "key": "b89b53333653fafc6bbbe94e94e284293f2fe97fca203a60a1b427ced6601753",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 78,
+              "key": "00750a5bff581dad2a4affa35fb4538660ca948b4c29173610532cb9d9054e3f",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 79,
+              "key": "103363012635c233a14251c9c1eae25a5cb07baa311206e822ea3fdde86e4a63",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 80,
+              "key": "6cddd36d78f58c7a8134829b27d90a90d394d93daae6047e6dc56c8fb5ed38ce",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 81,
+              "key": "a7f93d5c934285ee39170b5ddb1d2718d4fad27eb9a64c84ab0d8ae77f22c1df",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 82,
+              "key": "a7f93d5c934285ee39170b5ddb1d2718d4fad27eb9a64c84ab0d8ae77f22c1df",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 83,
+              "key": "55b8a5d28068908042c5e51ca5cfe9379d47b54fddf9ec04174b426b5099813b",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 84,
+              "key": "af1e7dee6b13a8b4787d36ce100c546b1c92b8ecdb8a8210566b6f96ad8a7e1a",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 85,
+              "key": "816db171b876b8f6719feb0f10e5ada0be59c8ffcdaa33cd51a5295758adb51e",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 86,
+              "key": "a318f4cc74d1e152718da32f73c5323d66e81c770dfc12c99f9d9bcc9df929c5",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 87,
+              "key": "7110ae60acdafb2376a776c6acfdd724da3c6a2db497956680d24a9b1808c23b",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 88,
+              "key": "aa9deb0028ebba0dcd16ea1180b3a9411fe0542af7cf9ccf7fddcfadd00d3df0",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 89,
+              "key": "7110ae60acdafb2376a776c6acfdd724da3c6a2db497956680d24a9b1808c23b",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 90,
+              "key": "a318f4cc74d1e152718da32f73c5323d66e81c770dfc12c99f9d9bcc9df929c5",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 91,
+              "key": "07199a1784b36760e2121678e8fbf457e8fa6fb92b978866f960d8c9d620d1d2",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 92,
+              "key": "e1faa6e20d5ec1c4ce19180e3d0a563114e16236d18cae06599480191cea38c4",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 93,
+              "key": "e1faa6e20d5ec1c4ce19180e3d0a563114e16236d18cae06599480191cea38c4",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 94,
+              "key": "aa9deb0028ebba0dcd16ea1180b3a9411fe0542af7cf9ccf7fddcfadd00d3df0",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 95,
+              "key": "956ab9d661b69342876fa1cc9ba722871932a377a26e328134a8c407489f020c",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 96,
+              "key": "956ab9d661b69342876fa1cc9ba722871932a377a26e328134a8c407489f020c",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 97,
+              "key": "601fb85733e2873fc62ba478175470c0b82e916c5584ddaa85648332075632c1",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 98,
+              "key": "601fb85733e2873fc62ba478175470c0b82e916c5584ddaa85648332075632c1",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 99,
+              "key": "528cca03a8823429cce30e8b2732fffad243014512cb849f1b0da839872481e0",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 100,
+              "key": "2e5ebec1951a16bf9ff12ea154ccaf14fbd5063a7462cd97734c1129a6fb91f8",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 101,
+              "key": "5e6fbe7cddefc591737b459682174d95cbb685863303c82704af2cd8d134bd61",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 102,
+              "key": "463fcaecc819527fb15c52f03ee286926bdb0be19ece86f9ea374041e74c04e5",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 103,
+              "key": "354db9523cf07adf49abadcabbc18037ba85bd4212612e569e9a41a14002fc30",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 104,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 105,
+              "key": "d824317cde48441907637724579880d43abb0e79ca8e5234712362b71950e566",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 106,
+              "key": "d824317cde48441907637724579880d43abb0e79ca8e5234712362b71950e566",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 107,
+              "key": "2a417f8373a66d8faa000222dd6a7bf40960c2c6088cd58b267c1ee0995e1f4a",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 108,
+              "key": "528cca03a8823429cce30e8b2732fffad243014512cb849f1b0da839872481e0",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 109,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 110,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 111,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 112,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 113,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 114,
+              "key": "40a907c0e278d78a56c6c30f961dd9ec8e699047147e98ff470d4e6a728a796d",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 115,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 116,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 117,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 118,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 119,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 120,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 121,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 122,
+              "key": "c730722207bc64a256e79ca8e8400419869a590f74651cc60503fb6e76eb19ac",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 123,
+              "key": "40870a28aa2fc4331c56b73c9d860890e60f9492479e0b0614367f6945d670f2",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 124,
+              "key": "cc894d7216b58928eefdbab03a45a72b48e3e2b2629d686a6df26bc0da901651",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 125,
+              "key": "38083f0641f337e406870ef378179f2b18722086c82c89c149d003b88b24109e",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 126,
+              "key": "dc0d6a8097fa1eb50244b4b1639216efb1cfd401bb98035925df89a242d89bb3",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 127,
+              "key": "664f01875b7add84d46ed4508850d565ec2cef888871917f699e7f41d9bc6cc6",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 128,
+              "key": "402e3791435bad9f3cf11e452e35d4b96afc92b62f243b894d67674468e0c2b4",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 129,
+              "key": "382066984ab39a59e3af8a29e9008d56f551f3bb896616e5ac4d692547df4ac3",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 130,
+              "key": "102b8c42aa38d27b27c27627c16309ac2671c24d644100ea100d138762efbe90",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 131,
+              "key": "102b8c42aa38d27b27c27627c16309ac2671c24d644100ea100d138762efbe90",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 132,
+              "key": "6ef83b500495ba3d5863943ceffe1eb6f82080e75bdc91f87143bc7ee5ea3863",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 133,
+              "key": "9eae52a149df2f716e5c9c6095b8abf5fe9f33003acfe5cf653016c3439aa5c8",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 134,
+              "key": "874a0836abc9600afa046f54eeb54347fa7c8cca9c839f6c66a8c09e9cdcb7d0",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 135,
+              "key": "90b8efb8ac4cfc233b78e18b811c22fb1a20fdf30abbc6b320424b16a5fd8268",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 136,
+              "key": "485316612965afb12eba25e664e7c708122e47eccca988455c7952ad32d2b308",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 137,
+              "key": "1a649f100576768b01819c4c20eb41f6b851a4b69601d91ef38cb63a73adf306",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 138,
+              "key": "fd4ee3f9d627fe630c3fdc2e82c72f90589145ddf4897364a5360a52d07ddb6a",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 139,
+              "key": "6b431edbc290b1e422d8bd5923deb8897d30e268428545cb3261567697d196f8",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 140,
+              "key": "757f127607f9165b095e27aa5e434ef05832c431f071eccccb5b8ae72f60b16f",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 141,
+              "key": "4e0f08477cdfaba3f04f60765f01b73423de43a7fa66eef62fa9880a0a747f21",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 142,
+              "key": "26871ebe57c7b8a653cbb3cc6f6ff96a359acd6a2ff86063565a0f4b8af0afd4",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 143,
+              "key": "5569f06710fc7a6070844478447225441947e0d0b4c72bf770e8068f48cf7674",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 144,
+              "key": "56905d444e87bf4134269c0006bed47041d4460892d476dfdec62491618f1870",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 145,
+              "key": "3c0cb18620e048096522a5cfd4578525a60c506afdff00e19fed8012aa6c9d90",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 146,
+              "key": "b7b9ad225a683b0fc64dcafc37bb5688992c83f03ad6417463199722d5874393",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 147,
+              "key": "5e06675abdc41a14f9953f3d21c035b9af2190f0461b2f7ef0e2b1a3970e7ff5",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 148,
+              "key": "14d8eb6e85728d31410d57899b456f9129238dadeb0b57552eace226c1253319",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 149,
+              "key": "6b431edbc290b1e422d8bd5923deb8897d30e268428545cb3261567697d196f8",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 150,
+              "key": "bf235530ad49107a13c94acde1eece7880bf782564298d9b1b6717030764e722",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 151,
+              "key": "cc8b180a75df77bb59fdfe1578426b44333a4e885e0e7f96075fc319b28c90ba",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 152,
+              "key": "15dc0f4c870ba2dbb28877de7687287b2020e7bcb4a0977b7e45f4eec487317e",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 153,
+              "key": "80422c4667cacab565f60b85f4840dc0dea245fb67d858b54632c69ed268ecad",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 154,
+              "key": "0fa50506f82f971681a27f7a17764b36836b567717fca998014de468eee0e18a",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 155,
+              "key": "767cdf326ffde325b702107e6189d6cc6f3645645a73077cb18981e8ef046270",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 156,
+              "key": "2b3ad1477489723ce01a260ae4fb4e7c6b4b083ae2513462dab7485674be6c43",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 157,
+              "key": "88994281e8ebe6a896c6d3adbd787257a2980ce6f385fdd27493c0e57cd7fcd9",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 158,
+              "key": "1d34280ac2de4245f180c3265893bd18e005b6335a2aac41f95e77f1024fd458",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 159,
+              "key": "ed3a32ea63e088dbbae97aec60c3eed6ddf21c125a89728ce228e8359d24b7d3",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 160,
+              "key": "9365c76e5b6f827bc04a3bcc09400a389c58df8e298bd7b9d023bf1771c491ee",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 161,
+              "key": "02d827e5c88a6f2821191803dd8b6992acea40865adf33727e73306b1eaab944",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 162,
+              "key": "d41a2322836c2e16c8f0b36a01677ef105f784d5f4db31462883110f81dc812f",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 163,
+              "key": "4e0f08477cdfaba3f04f60765f01b73423de43a7fa66eef62fa9880a0a747f21",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 164,
+              "key": "4e0f08477cdfaba3f04f60765f01b73423de43a7fa66eef62fa9880a0a747f21",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 165,
+              "key": "f12950faf63e11e755c3b0754604d92d2f833c4537468fe12ae4f586ffa31deb",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 166,
+              "key": "402e3791435bad9f3cf11e452e35d4b96afc92b62f243b894d67674468e0c2b4",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 167,
+              "key": "785b96eacd86b6949292fd8a60d667561fa6c4b40ca64b07cbccd4a00b7f186e",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 168,
+              "key": "785b96eacd86b6949292fd8a60d667561fa6c4b40ca64b07cbccd4a00b7f186e",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 169,
+              "key": "8978fb3a6a50a48e190a567ef1ce0a006389f049c337b172e30a42bcea5e44d7",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 170,
+              "key": "7139f44b0b9c66688eece16eddc165903f90c055981ec50d7b4a1761775a3fa7",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 171,
+              "key": "d468b94370b730d0e09395ecfe1efe0d1f192b43dcea916da5985965117a6b12",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 172,
+              "key": "0cfc8275e59c66a5ba40fe5929088699efd846fcaddab95e1ef717472485314e",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 173,
+              "key": "c7a281a63dfae66b0203cadcc64be18014422a820d7b81e3fc464cbe3a24bd94",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 174,
+              "key": "c7a281a63dfae66b0203cadcc64be18014422a820d7b81e3fc464cbe3a24bd94",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 175,
+              "key": "14758c723c365dd9bacd7b4e008dc3775bd8f6f8d6ecc6719548da3ffe751d21",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 176,
+              "key": "f26a40de96aed1c5c3a7db41126771dc3c6ac7aa3ccbf2065f610be3ec29eb8e",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 177,
+              "key": "7e320291c0214771f238f313656deb08e6da2067e266be2f2430bdc6f7a209eb",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 178,
+              "key": "581c3120b51c7a565a4e2c0c43bc44d3dcee118661e543436d4f13ac7e4e721f",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 179,
+              "key": "429d154e0119762f26b458fd31c13dfcc92859e84856abec349cdfeb25a1c064",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 180,
+              "key": "d61134bcd90eed1f23e4fc6c503be120943801c648046ad02541bac5ddd3714c",
+              "decision": "miss",
+              "costUsd": 0.002
+            },
+            {
+              "index": 181,
+              "key": "4e0f08477cdfaba3f04f60765f01b73423de43a7fa66eef62fa9880a0a747f21",
+              "decision": "hit",
+              "costUsd": 0
+            },
+            {
+              "index": 182,
+              "key": "ce01397dbeaafbca84194732e116fd123ea497aa1854516725311960dbe80379",
+              "decision": "miss",
+              "costUsd": 0.002
+            }
+          ],
+          "costPerCheckUsd": 0.002,
+          "maxEntries": 256
+        }
       },
       "learningLoopReuse": {
         "reused": 0,

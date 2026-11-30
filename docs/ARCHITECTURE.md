@@ -299,7 +299,8 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
   to 5% and requires a passing shadow comparison, rollback zeroes both shares and
   restores the baseline snapshot. No adapter was routed to full traffic in the
   measured run. Measured baseline snapshot (2026-11-25): 183 rows, 122 cases,
-  success rate 0.2593, first pass rate 0.4208, net economy 2.5829 USD.
+  success rate 0.2593, first pass rate 0.4208, net economy 2.3389 USD
+  (verification cost $0.244 included; ST-60.4).
 
 ## Data flow
 
