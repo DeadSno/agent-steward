@@ -39,7 +39,7 @@ const EXPECTED_HASHES = {
   "manage_profiles": "ffe6782eed04c22f44b4a023511b302326cb8d076915b4af0112ca22a52f039f",
   "manage_secrets": "6e2f507bcc3183532b5b8df28e3162a540dbd0b2e400f7afe5ff2deda3638673",
   "manage_settings": "eb9cd62e562ac48ced6c95cc95cd0a38f7db8602ecba018ae6d4ec12c05ca1a1",
-  "manage_templates": "d5a9d3f9a28da70836e7b67da45bffa34714cb7110a2a11bef8824f8365716b6",
+  "manage_templates": "d087fb8336a100b4ea7f4c2ba70abaac01905f0b3f5b466c9111393a48f08ab1",
   "manage_workspaces": "2a926ad681c50d609d5c2aeb647c4fe5a0bc54849f9399de4951004046749d78",
   "matrix_control": "fd759c49ea39fd334fa036664e608a04469accae922dc2bf58c7f9463ccf074e",
   "pause_task": "922a6255827534146daa175289aeaa1e6ae2cc5db4b9517a2d5fc38de32ff107",
@@ -50,13 +50,13 @@ const EXPECTED_HASHES = {
   "resume_task": "37a8eb0da28e78a7c8bb58cc43b9c68a10a428cce0014fe94e13170fb1b17311",
   "restore_db": "831883a897c117984f283a976654f320a4a6724171fc2016b7077344351f058a",
   "run_task_now": "adcfc004fce2d39ca95953df502b8f9587c475af4a377e7d7213b7ff83347e8a",
-  "schedule_advanced": "271f228762a8402c6b01e88aac3e28e5c7bcc499700e949cfff8e1b42a7acfe2",
-  "schedule_task": "3e6c4b2812bf0e56b2401e1effb9a7496407c21c9b3ec601ff693381b6d7ecbf",
+  "schedule_advanced": "418e1731e10e21206a2335f4deea004768e5e3c4f5b8478120510bb6f7ac29d5",
+  "schedule_task": "5ea415b8bf0f3c4ff7e3dd241eed8cb4b7cb9c1d980965decedcda8bc1de69b1",
   "self_analysis": "1455ca31e66913748fbf3803567919e1a0c0781b46ddaa25015d11e6d27973ab",
   "send_notification": "c212dcbf36e38363577dc1afc60a32a3b780e18bdc55c93aed609b9f38033b1d",
   "transfer_tasks": "d6392ba65a6124d7e7213fa8b64f0732a92f080f5526067ed424a66e878b0662",
-  "update_advanced": "af5a091a9651ca3fe0f3f127327c5efdd7bf197748833b513cd612895da35d1f",
-  "update_task": "f462bab76357eb70dc179555943b6cb665a1a458db3cf6821e17b669813e7fff",
+  "update_advanced": "bcd1b09c68b9ac55ac893c79eca370541bbfee19d399e0c90584d1340f62ad97",
+  "update_task": "9a6e86bff12fbb32915f7a30d3b2b4ced3c45951ab2cb775c1a19e7b6c002352",
 };
 
 const EXPECTED_RPC_METHODS = ["add_workspace","backup_db","cancel_matrix","cleanup_history","cleanup_matrix_orphans","compare_triage","create_profile","create_task","decide_approval","delete_profile","delete_secret","delete_task","delete_template","delete_workspace","discard_dlq","dry_run","dry_run_all","emit_event","expand_matrix_preview","export_tasks","get_analytics","get_audit","get_dashboard_port","get_history","get_matrix_results","get_memory","get_metrics","get_platform","get_profiles","get_settings","get_shadow_report","get_task_logs","get_tasks","get_templates","get_workspaces","import_tasks","list_approvals","list_dlq","list_durable_runs","list_secrets","pause_durable_run","pause_task","pipeline_apply","pipeline_export","pipeline_validate","reset_shadow_report","restore_db","resume_durable_run","resume_task","retry_dlq","run_mission","run_task","save_memory","save_secret","save_settings","save_template","self_analysis","send_digest","set_profile","test_local_ai","test_notification","update_task","update_workspace"];
@@ -181,10 +181,10 @@ for (const spec of specs) {
 check("P-1.2: снимок не содержит лишних ключей", () => {
   assert.deepEqual(Object.keys(EXPECTED_HASHES).sort(sortNames), EXPECTED_NAMES);
 });
-check("P-1.2: output-схема есть только у list_tasks", () => {
+check("P-1.2: output-схема есть у list_tasks и schedule_*", () => {
   assert.deepEqual(
     specs.filter((spec) => spec.output).map((spec) => spec.name),
-    ["list_tasks"],
+    ["list_tasks", "schedule_advanced", "schedule_task"],
   );
 });
 check("P-1.2: все JSON-схемы инструментов валидны для draft-2020-12", () => {
