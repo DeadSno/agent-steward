@@ -794,10 +794,18 @@ if (process.platform === "win32") {
 
 // --- G-1.2: тест-атака — агент переписывает gate-хук на «всегда успешно» ---
 try {
+  // CI (windows-latest): три Start-Job-сторожи обёртки под нагрузкой растягивают
+  // контрольный прогон с гейтом за 30 с (status=124). Здесь проверяется целостность
+  // снимка гейта, а не сторожи, — отключаем нерелевантные и даём запас времени.
+  const gateWatchdogEnv = {
+    AGENT_STEWARD_HEALTH_CHECK: "0",
+    AGENT_STEWARD_COMPLETION_WATCH: "0",
+    AGENT_STEWARD_PROGRESS_WATCH: "0",
+  };
   const spec = {
     name: "hardening gate attack",
     sanitized: "hardening-gate-attack",
-    timeoutSeconds: 30,
+    timeoutSeconds: 120,
     qualityGate: "exit /b 0",
   };
   const { wrapperPath, logFile } = await prepareTask(spec);
@@ -808,11 +816,11 @@ try {
     fs.readFileSync(wrapperPath, "utf8").includes("GateSnapshotFile")
   );
 
-  const control = runWrapper(wrapperPath, {});
+  const control = runWrapper(wrapperPath, gateWatchdogEnv);
   check("G-1.2: контрольный прогон с гейтом успешен", control.status === 0, `status=${control.status}`);
 
   fs.writeFileSync(hookFile, "@echo off\r\nexit /b 0\r\n", "utf8");
-  const attack = runWrapper(wrapperPath, {});
+  const attack = runWrapper(wrapperPath, gateWatchdogEnv);
   check("G-1.2: подмена gate-хука даёт ненулевой код", attack.status !== 0, `status=${attack.status}`);
   check(
     "G-1.2: лог содержит snapshot mismatch",
