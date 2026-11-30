@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -168,4 +169,20 @@ export function getPluginDiagnostics(
           ? "ok"
           : "identity-mismatch",
   };
+}
+
+/**
+ * ST-65.11: без явного `workingDirectory` харнесс может сообщить в качестве
+ * проекта домашний каталог (например, когда агент запущен вне чек-аута). Тогда
+ * локальный агент стартует вне plugin-проекта и не видит его ROADMAP/тестов.
+ * Возвращаем корень загруженного плагина (из манифеста рядом с dist/version.js),
+ * если кандидат отсутствует или это домашний каталог; любой другой проект
+ * (включая stale-чек-аут) сохраняется как есть — явный выбор пользователя
+ * и диагностика рассинхрона должны продолжать работать.
+ */
+export function resolveTaskDefaultDirectory(candidate?: string): string {
+  const pluginRoot = getPluginDiagnostics().packageRoot;
+  const raw = candidate?.trim() || process.cwd();
+  const resolved = path.resolve(raw);
+  return resolved.toLowerCase() === os.homedir().toLowerCase() ? pluginRoot : resolved;
 }

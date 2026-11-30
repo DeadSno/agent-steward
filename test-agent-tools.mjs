@@ -795,6 +795,56 @@ check(
     emitSource.includes('? "skipped"') &&
     emitSource.includes('tool.event.skipped')
 );
+// ST-65.12: живой зонд дал triggered:[probe] и runs:[], хотя history позже
+// показала runId. Старое окно 75×10 мс короче времени записи running (~1 с).
+check(
+  "ST-65.12: emit_event ждёт запись запуска дольше окна skipped и помечает deferred",
+  emitSource.includes("EVENT_RUN_POLL_INTERVAL_MS = 100") &&
+    emitSource.includes("EVENT_RUN_POLL_ATTEMPTS = 25") &&
+    emitSource.includes("deferred.push(def.name)") &&
+    emitSource.includes("const deferredNote =") &&
+    emitSource.includes("deferred,")
+);
+{
+  const empty = JSON.parse(
+    (await handlers.emit_event({ eventName: "st65.none.subscribers.probe" })).content
+  );
+  check(
+    "ST-65.12: emit_event без подписчиков возвращает deferred массивом",
+    empty.success === true &&
+      empty.code === "no_subscribers" &&
+      Array.isArray(empty.deferred) &&
+      empty.deferred.length === 0 &&
+      Array.isArray(empty.runs)
+  );
+}
+// ST-65.11: без workingDirectory локальный агент стартовал из домашнего
+// каталога харнесса и не видел ROADMAP чек-аута. По умолчанию берём корень
+// загруженного плагина, но не перетираем явно указанный каталог.
+{
+  const { resolveTaskDefaultDirectory } = await import("./dist/version.js");
+  const pluginRoot = path.resolve(fileURLToPath(new URL("./", import.meta.url)));
+  const other = path.join(os.tmpdir(), "st65-explicit-project");
+  const original = process.cwd();
+  let fromHome;
+  try {
+    process.chdir(os.homedir());
+    fromHome = resolveTaskDefaultDirectory();
+  } finally {
+    process.chdir(original);
+  }
+  check(
+    "ST-65.11: home/cwd заменяется чек-аутом, явный каталог сохраняется",
+    fromHome === pluginRoot &&
+      resolveTaskDefaultDirectory(os.homedir()) === pluginRoot &&
+      resolveTaskDefaultDirectory(other) === other,
+    JSON.stringify({ fromHome, pluginRoot, other })
+  );
+  check(
+    "ST-65.11: schedule/run_task_now/emit_event используют каталог плагина",
+    (emitSource.match(/resolveTaskDefaultDirectory\(projectDirectory\)/g) || []).length >= 4
+  );
+}
 const rpcSource = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
 const rpcStart = rpcSource.indexOf("emit_event: async (");
 const rpcHandler = rpcSource.slice(rpcStart, rpcStart + 300);

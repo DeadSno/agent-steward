@@ -21,7 +21,7 @@ import path from "node:path";
 // QA-A2.7: безопасное приведение unknown к строке без no-base-to-string.
 import { safeStringify } from "./text.js";
 // QA-P1: само-диагностика загруженной копии плагина (версия/путь/рассинхрон).
-import { getPluginDiagnostics } from "./version.js";
+import { getPluginDiagnostics, resolveTaskDefaultDirectory } from "./version.js";
 // DEEP-3: общее fail-open предупреждение о рассинхrone установки.
 import { buildInstallationWarning } from "./shared/installation-warning.js";
 import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "./invokers/agent-invoker.js";
@@ -2071,11 +2071,14 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     runner,
   } = args;
 
-  // DEEP-3.3 + PL-146: fail-open preflight — диагностика не блокирует создание
-  // задачи, но предупреждение попадает в ответ до старта исполнения. Рабочий
-  // каталог задачи важнее cwd харнесса: иначе свой чек-аут выглядит чужим.
+  // DEEP-3.3 + PL-146 + ST-65.11: fail-open preflight — диагностика не блокирует
+  // создание задачи, но предупреждение попадает в ответ до старта исполнения.
+  // Явный workingDirectory важнее всего; без него берём чек-аут загруженного
+  // плагина, а не домашний каталог харнесса.
+  const diagnosticWorkspace =
+    workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
   const installationWarning = buildInstallationWarning(
-    getPluginDiagnostics(workingDirectory ?? undefined),
+    getPluginDiagnostics(diagnosticWorkspace),
   );
 
   // B-2: модель рекомендуется на write-пути, но явная модель всегда побеждает.
@@ -2716,11 +2719,13 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   // PL-8.1: тот же дрейф HEAD, что и в dry_run, показываем при ручном старте.
   const definition = getTask(name);
 
-  // DEEP-3.3 + PL-146: preflight до runTaskEntry — предупреждение не задерживает
-  // запуск, но присутствует в ответе даже при skipped/ошибке. workingDirectory
-  // задачи различает свой чек-аут и чужой cwd харнесса.
+  // DEEP-3.3 + PL-146 + ST-65.11: preflight до runTaskEntry — предупреждение не
+  // задерживает запуск, но присутствует в ответе даже при skipped/ошибке.
+  // ST-65.11: без workingDirectory задачи используем чек-аут плагина, а не cwd.
+  const diagnosticWorkspace =
+    definition?.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
   const installationWarning = buildInstallationWarning(
-    getPluginDiagnostics(definition?.workingDirectory ?? undefined),
+    getPluginDiagnostics(diagnosticWorkspace),
   );
   const warning =
     definition?.workingDirectory && definition.createdAt
@@ -4899,6 +4904,8 @@ interface EmitEventResult {
   failed: { name: string; error: string }[];
   /** ST-65.1: runId и статус по новой записи истории (дополнение к `triggered`). */
   runs: EmitEventRun[];
+  /** ST-65.12: задачи, у которых запись history ещё не появилась в окне ожидания. */
+  deferred: string[];
   message: string;
 }
 
@@ -5021,6 +5028,14 @@ const EVENT_HISTORY_SNAPSHOT_LIMIT = 10;
 /** PL-147: schtasks /run возвращается до того, как wrapper допишет историю. */
 const EVENT_SKIP_POLL_INTERVAL_MS = 75;
 const EVENT_SKIP_POLL_ATTEMPTS = 10;
+/**
+ * ST-65.12: живой зонд показал, что Windows-обёртка пишет `running` в history
+ * позже, чем `schtasks /run` возвращает управление (~1 с против 750 мс старого
+ * окна). Ждём запуск отдельным, более длинным окном, а не заставляем клиента
+ * читать логи для поиска runId.
+ */
+const EVENT_RUN_POLL_INTERVAL_MS = 100;
+const EVENT_RUN_POLL_ATTEMPTS = 25;
 
 /**
  * QV-3: проверка, что задача подписана на MCP-событие. Источник `server`
@@ -5075,6 +5090,7 @@ export async function emitEventCore(
       skipped: [],
       failed: [],
       runs: [],
+      deferred: [],
       message: t("tool.event.nameRequiredShort"),
     };
   }
@@ -5092,6 +5108,7 @@ export async function emitEventCore(
   const skipped: { name: string; reason: string }[] = [];
   const failed: { name: string; error: string }[] = [];
   const runs: EmitEventRun[] = [];
+  const deferred: string[] = [];
   for (const def of matched) {
     // ST40-PLUGIN-2 / PL-147: история — запасной источник, если бэкенд не
     // вернул флаг пропуска. Снимок берём шире одной записи: при обратном
@@ -5102,7 +5119,8 @@ export async function emitEventCore(
     // PL-147: checkout-lock детектируется синхронно, до старта wrapper —
     // история о пропуске пишется позже и не годится как единственный
     // источник правдивого ответа emit_event.
-    const checkoutRoot = def.workingDirectory?.trim() || process.cwd();
+    const checkoutRoot =
+      def.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
     const activeLock = await activeCheckoutLock(checkoutRoot).catch(() => null);
     if (activeLock) {
       skipped.push({ name: def.name, reason: activeLock.reason });
@@ -5135,6 +5153,22 @@ export async function emitEventCore(
           }
         }
       }
+      // ST-65.12: живой зонд показал, что обёртка пишет `running` в history
+      // позже, чем `schtasks /run` возвращается (~1 с > 750 мс). Продолжаем
+      // ждать уже только record с числовым id — клиенту не нужно читать логи,
+      // чтобы связать `triggered` с конкретным запуском.
+      for (
+        let attempt = 0;
+        attempt < EVENT_RUN_POLL_ATTEMPTS && !runInfo && !skippedRun;
+        attempt++
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, EVENT_RUN_POLL_INTERVAL_MS));
+        const after = await loadHistory(def.name, EVENT_HISTORY_SNAPSHOT_LIMIT).catch(() => []);
+        skippedRun = findNewSkipSince(before, after);
+        if (!runInfo) {
+          runInfo = findNewRunSince(beforeRows, historyRunSnapshot(def.name), def.name);
+        }
+      }
       if (skippedRun) {
         skipped.push({ name: def.name, reason: skippedRun.reason });
         console.warn(
@@ -5142,6 +5176,9 @@ export async function emitEventCore(
         );
       } else {
         triggered.push(def.name);
+        // ST-65.12: честно сообщаем, что старт подтверждён планировщиком, но
+        // запись history за окно ожидания не появилась — runId неизвестен.
+        if (!runInfo) deferred.push(def.name);
       }
       if (runInfo) runs.push({ name: def.name, ...runInfo });
     } catch (err) {
@@ -5161,6 +5198,13 @@ export async function emitEventCore(
           : "ok";
   const skipNote =
     skipped.length > 0 ? " " + t("tool.event.skipped", { count: skipped.length }) : "";
+  // ST-65.12: без явного deferred-маркера вызывающий не отличает «запуск есть,
+  // история ещё пишется» от «запуск не начинался». Язык сообщения не меняем —
+  // аддитивная русская приписка не требует новых ключей в четырёх локалях.
+  const deferredNote =
+    deferred.length > 0
+      ? ` ST-65.12: deferred — запуск ${deferred.join(", ")} подтверждён планировщиком, но запись history ещё недоступна.`
+      : "";
   const message =
     code === "no_subscribers"
       ? t("tool.event.none", { event })
@@ -5168,7 +5212,7 @@ export async function emitEventCore(
         ? t("tool.event.startFailed", { count: failed.length }) + skipNote
         : code === "skipped"
           ? t("tool.event.skipped", { count: skipped.length })
-          : t("tool.event.triggered", { count: triggered.length }) + skipNote;
+          : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote;
   return {
     success: true,
     code,
@@ -8223,7 +8267,8 @@ export async function schedulerCreateTask(
   // SC-1.2: write-scope по умолчанию — рабочая директория задачи/worktree.
   // Guard живёт в execute-пути (как egress): в OPENCODE_CONFIG_CONTENT попадают
   // только поля схемы OpenCode, поэтому сюда передаём его отдельно.
-  const taskBaseDir = workingDirectory?.trim() || process.cwd();
+  const taskBaseDir =
+    workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
   const taskWriteScope = workingDirectory?.trim()
     ? { allowedRoot: workingDirectory.trim() }
     : undefined;
@@ -8434,8 +8479,12 @@ export async function schedulerCreateTask(
       );
     }
   }
+  // ST-65.11: без явного workingDirectory и projectDirectory харнесс может
+  // подставить домашний каталог; используем чек-аут загруженного плагина.
   const effectiveWorkingDirectory =
-    workspace?.path || workingDirectory?.trim() || projectDirectory || process.cwd();
+    workspace?.path ||
+    workingDirectory?.trim() ||
+    resolveTaskDefaultDirectory(projectDirectory);
 
   // PL-79 / PL-82 / PL-119: pre-flight проверяем ВЕСЬ список SCOPE-путей до записи
   // обёртки и регистрации в ОС. Иначе post-flight `git add` падает уже после
