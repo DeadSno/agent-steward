@@ -2372,6 +2372,35 @@ try {
       psWrapperScript.includes("-not ($script:childIdleCompleted -and -not $script:agentArtifactPresent)")
   );
   check(
+    "ST40-PLUGIN-1: сторож прогресса смотрит на mtime/размер лога и настраивается env",
+    psWrapperScript.includes("sched-progress-") &&
+      psWrapperScript.includes("AGENT_STEWARD_PROGRESS_WATCH") &&
+      psWrapperScript.includes("AGENT_STEWARD_PROGRESS_STALL_SEC") &&
+      psWrapperScript.includes("AGENT_STEWARD_PROGRESS_POLL_SEC") &&
+      psWrapperScript.includes("$item.LastWriteTimeUtc.Ticks") &&
+      psWrapperScript.includes("[bool]$StallDetected = $false") &&
+      psWrapperScript.includes("-StallDetected ([bool]$script:progressStalled)")
+  );
+  check(
+    "ST40-PLUGIN-1: стадии до/после ответа модели пишутся в лог запуска",
+    psWrapperScript.includes("Ожидание ответа модели:") &&
+      psWrapperScript.includes("Ответ модели получен:") &&
+      psWrapperScript.includes("модель=$modelLabel") &&
+      psWrapperScript.includes("за:\${modelElapsedSec}с")
+  );
+  const stallVerdict = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 126,
+    gatePassed: true,
+    stallDetected: true,
+  });
+  check(
+    "ST40-PLUGIN-1: тихий агент — error с внятной причиной даже при gate=pass",
+    stallVerdict.status === "error" &&
+      stallVerdict.reason.includes("ST40-PLUGIN-1") &&
+      stallVerdict.normalizedExitCode === 126
+  );
+  check(
     "PL-128: Get-RecordVerdict — единственное место вердикта в finally",
     psWrapperScript.includes("function Get-RecordVerdict") &&
       psWrapperScript.includes("Get-RecordVerdict -TimedOut") &&

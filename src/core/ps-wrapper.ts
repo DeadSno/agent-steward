@@ -657,9 +657,19 @@ function Get-RecordVerdict {
         [int]$WatchdogExitCode = 124,
         [int]$AgentExitCode = 0,
         [bool]$IdleCompleted = $false,
-        [bool]$WorkCompleted = $false
+        [bool]$WorkCompleted = $false,
+        [bool]$StallDetected = $false
     )
     $killedByWatchdog = $TimedOut -or ($ExitCode -eq $WatchdogExitCode)
+    # ST40-PLUGIN-1: тихий локальный агент — ошибка с внятной причиной, даже
+    # если гейт формально прошёл или обёртка вернула 0 после снятия дерева.
+    if ($StallDetected) {
+        return [pscustomobject]@{
+            Status = "error"
+            Reason = "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)"
+            NormalizedExitCode = $ExitCode
+        }
+    }
     # P1-C / PL-160: снятие сторожем простоя — НИКОГДА не success: с артефактами
     # или без, с гейтом или без. Обёртка возвращает 0 после idle (PL-124), поэтому
     # AgentExitCode=0 не должен маскировать прерванный прогон, а тривиальный
@@ -730,6 +740,14 @@ function Invoke-OpenCodeOnce {
     $healthWatch = $null
     $healthMarker = ""
     $healthFailure = ""
+    # ST40-PLUGIN-1: сторож отсутствия прогресса. PL-134 смотрел на CPU
+    # потомков, а локальная модель может тихо думать, не меняя CPU агентов и
+    # не обновляя лог. Сторож смотрит на mtime/размер лога и снимает дерево,
+    # если лог не меняется дольше порога.
+    $progressWatch = $null
+    $progressMarker = ""
+    $script:progressStalled = $false
+    $script:progressReason = ""
     # PL-124: completion/idle-watcher — снимает дерево, когда агент записал
     # отчёт, но держит конвейер открытым и перестал потреблять CPU.
     $idleWatch = $null
@@ -832,6 +850,73 @@ function Invoke-OpenCodeOnce {
                 }
             }
         } -ArgumentList $PID, $healthMarker, $LogFile, $healthInterval, $healthThreshold, $healthTail
+    }
+
+    # ST40-PLUGIN-1: таймаут тихого запуска локального агента. По умолчанию
+    # 180 с без изменений лога; AGENT_STEWARD_PROGRESS_STALL_SEC задаёт порог
+    # (минимум 30 с), AGENT_STEWARD_PROGRESS_POLL_SEC — период опроса (минимум
+    # 2 с), AGENT_STEWARD_PROGRESS_WATCH=0 отключает сторож.
+    if ($env:AGENT_STEWARD_PROGRESS_WATCH -ne "0" -and $LogFile) {
+        $progressPoll = 10
+        $progressStall = 180
+        try {
+            if ($env:AGENT_STEWARD_PROGRESS_POLL_SEC -match '^\d+$') { $progressPoll = [Math]::Max(2, [int]$env:AGENT_STEWARD_PROGRESS_POLL_SEC) }
+            if ($env:AGENT_STEWARD_PROGRESS_STALL_SEC -match '^\d+$') { $progressStall = [Math]::Max(30, [int]$env:AGENT_STEWARD_PROGRESS_STALL_SEC) }
+        } catch {}
+        $progressMarker = Join-Path ([System.IO.Path]::GetTempPath()) ("sched-progress-" + [guid]::NewGuid().ToString("N") + ".flag")
+        $progressWatch = Start-Job -ScriptBlock {
+            param([int]$RootId, [string]$Marker, [string]$LogPath, [int]$PollSec, [int]$StallSec)
+            $baselineStamp = ""
+            $stallTicks = 0
+            $maxTicks = [Math]::Ceiling($StallSec / [double]$PollSec)
+            while ($true) {
+                Start-Sleep -Seconds $PollSec
+                $stamp = ""
+                if ($LogPath -and (Test-Path -LiteralPath $LogPath)) {
+                    try {
+                        $item = Get-Item -LiteralPath $LogPath -ErrorAction Stop
+                        $stamp = "$($item.LastWriteTimeUtc.Ticks):$($item.Length)"
+                    } catch { continue }
+                }
+                if ($baselineStamp -eq "" -or $stamp -eq "") { $baselineStamp = $stamp; continue }
+                if ($stamp -ne $baselineStamp) {
+                    $baselineStamp = $stamp
+                    $stallTicks = 0
+                    continue
+                }
+                $stallTicks++
+                if ($stallTicks -lt $maxTicks) { continue }
+                $reason = "ST40-PLUGIN-1: лог агента не менялся $StallSec с — запуск остановлен (model stall)"
+                try { Add-Content -LiteralPath $LogPath -Value "[agent-steward] $reason" -Encoding UTF8 } catch {}
+                try { Set-Content -Path $Marker -Value $reason -Encoding UTF8 } catch {}
+                $all = @()
+                try { $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop) } catch { $all = @() }
+                if ($all.Count -eq 0) {
+                    try { $all = @(Get-WmiObject Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop) } catch { $all = @() }
+                }
+                $targets = New-Object System.Collections.Generic.List[int]
+                if ($all.Count -gt 0) {
+                    $queue = New-Object System.Collections.Generic.Queue[int]
+                    $queue.Enqueue($RootId)
+                    $guard = 0
+                    while ($queue.Count -gt 0 -and $guard -lt 2000) {
+                        $guard++
+                        $current = $queue.Dequeue()
+                        foreach ($p in $all) {
+                            $childId = [int]$p.ProcessId
+                            if ([int]$p.ParentProcessId -eq $current -and $childId -ne $PID -and -not $targets.Contains($childId)) {
+                                $targets.Add($childId)
+                                $queue.Enqueue($childId)
+                            }
+                        }
+                    }
+                }
+                foreach ($targetId in @($targets)) {
+                    try { & taskkill.exe /F /T /PID $targetId 2>$null | Out-Null } catch {}
+                }
+                break
+            }
+        } -ArgumentList $PID, $progressMarker, $LogFile, $progressPoll, $progressStall
     }
 
     # PL-124: консервативный сторож простоя. Watchdog (124) и health-check (125)
@@ -1082,6 +1167,11 @@ function Invoke-OpenCodeOnce {
         if ($healthMarker -and (Test-Path -LiteralPath $healthMarker)) {
             try { $healthFailure = (Get-Content -LiteralPath $healthMarker -Raw -ErrorAction Stop).Trim() } catch { $healthFailure = "модель повторяет ошибку подряд" }
         }
+        if ($progressMarker -and (Test-Path -LiteralPath $progressMarker)) {
+            $script:progressStalled = $true
+            try { $script:progressReason = (Get-Content -LiteralPath $progressMarker -Raw -ErrorAction Stop).Trim() } catch { $script:progressReason = "лог агента не менялся" }
+            Write-Log "[agent-steward] ST40-PLUGIN-1: $script:progressReason"
+        }
         if ($completionMarker -and (Test-Path -LiteralPath $completionMarker)) {
             $script:childIdleCompleted = $true
             try { $script:idleReason = (Get-Content -LiteralPath $completionMarker -Raw -ErrorAction Stop).Trim() } catch { $script:idleReason = "" }
@@ -1103,6 +1193,10 @@ function Invoke-OpenCodeOnce {
             Stop-Job -Job $healthWatch -ErrorAction SilentlyContinue
             Remove-Job -Job $healthWatch -Force -ErrorAction SilentlyContinue
         }
+        if ($progressWatch) {
+            Stop-Job -Job $progressWatch -ErrorAction SilentlyContinue
+            Remove-Job -Job $progressWatch -Force -ErrorAction SilentlyContinue
+        }
         if ($idleWatch) {
             Stop-Job -Job $idleWatch -ErrorAction SilentlyContinue
             Remove-Job -Job $idleWatch -Force -ErrorAction SilentlyContinue
@@ -1112,6 +1206,9 @@ function Invoke-OpenCodeOnce {
         }
         if ($healthMarker) {
             Remove-Item -LiteralPath $healthMarker -Force -ErrorAction SilentlyContinue
+        }
+        if ($progressMarker) {
+            Remove-Item -LiteralPath $progressMarker -Force -ErrorAction SilentlyContinue
         }
         if ($completionMarker) {
             Remove-Item -LiteralPath $completionMarker -Force -ErrorAction SilentlyContinue
@@ -1127,6 +1224,12 @@ function Invoke-OpenCodeOnce {
         Write-Log "[agent-steward] PL-51: задача '$TaskName' остановлена health-check: $healthFailure"
         $script:errorMessage = "Ошибка модели при запуске: $healthFailure"
         return 125
+    }
+    if ($script:progressStalled) {
+        # ST40-PLUGIN-1: объяснимая причина вместо безликого «Код возврата 1».
+        $script:errorMessage = "$script:progressReason (модель=$Model, код=$script:attemptExitCode)"
+        Write-Log "[agent-steward] Запуск '$TaskName' остановлен сторожем прогресса: $script:errorMessage"
+        return 126
     }
     if ($script:childIdleCompleted) {
         # PL-124: отчёт уже записан, дерево снято по простою — освобождаем
@@ -1609,7 +1712,16 @@ try {
         try { $baselineDirty = @(& git -C $Workdir status --porcelain --untracked-files=all 2>$null) } catch {}
     }
     Write-Stage -Stage "run" -Message "Запуск агента: $opencodeCmd"
+    # ST40-PLUGIN-1: фиксируем модель и момент старта отдельной стадией — по
+    # логу видно, что агент запущен, даже если он потом тихо завис.
+    $modelStartedAt = Get-Date
+    $modelLabel = $(if ($Model) { $Model } else { "default" })
+    Write-Stage -Stage "run" -Message "Ожидание ответа модели: $modelLabel"
     $script:exitCode = Invoke-OpenCodeOnce -CommandPath $opencodeCmd -Arguments $opencodeArgs
+    # ST40-PLUGIN-1: стадия после ответа/остановки — диагностика видна в get_task_logs
+    # ещё до финализации истории и не зависит от того, что вернул postmortem().
+    $modelElapsedSec = [int](((Get-Date) - $modelStartedAt).TotalSeconds)
+    Write-Stage -Stage "run" -Message "Ответ модели получен: код=$script:exitCode, за:\${modelElapsedSec}с, модель=$modelLabel"
     # PL-81: код выхода процесса запоминаем до всех классификаторов (квота и т.д.),
     # чтобы потом отличить "ошибку агента" от "ошибки верификации".
     $agentExitCode = $script:exitCode
@@ -1945,7 +2057,7 @@ try {
     # PL-81, PL-114 и watchdog; --finish вызывается сразу после разблокировки
     # конвейера completion/idle-watcher'ом, без ожидания 900 с.
     $gateEvaluated = $null -ne $gatePassed
-    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent)
+    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled)
     if ($quotaDetected) {
         $status = "error"
     } else {
@@ -2785,6 +2897,8 @@ export interface WrapperRecordVerdictInput {
   idleCompleted?: boolean;
   /** В рабочем дереве появились изменения/новые файлы (артефакт работы). */
   workCompleted?: boolean;
+  /** ST40-PLUGIN-1: агент остановлен сторожем отсутствия прогресса в логе. */
+  stallDetected?: boolean;
 }
 
 /** Результат вердикта записи: статус, причина и итоговый exit-код обёртки. */
@@ -2814,6 +2928,14 @@ export function resolveWrapperRecordVerdict(
     return {
       status: "error",
       reason: "PL-114: quota is the root cause",
+      normalizedExitCode: input.exitCode,
+    };
+  }
+  // ST40-PLUGIN-1: тихий локальный агент — внятная причина вместо «Код возврата N».
+  if (input.stallDetected) {
+    return {
+      status: "error",
+      reason: "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)",
       normalizedExitCode: input.exitCode,
     };
   }

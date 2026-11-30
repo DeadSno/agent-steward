@@ -105,7 +105,12 @@ import {
   tasksToPipelineSpec,
 } from "./core/pipeline-map.js";
 import { stringify as yamlStringify } from "yaml";
-import { latestHistoryByTask, loadHistory, loadMetrics } from "./history.js";
+import {
+  latestHistoryByTask,
+  loadHistory,
+  loadMetrics,
+  type HistoryRecord,
+} from "./history.js";
 import {
   resolveDeleteNames,
   summarizeBatchDelete,
@@ -4774,15 +4779,32 @@ const cleanupHistoryExecute = wrapExecute<CleanupHistoryArgs>(async (args) => {
 });
 
 /** PL-35: единый обработчик события для агентского инструмента и RPC/GUI. */
-type EmitEventCode = "no_subscribers" | "start_failed" | "ok";
+type EmitEventCode = "no_subscribers" | "start_failed" | "skipped" | "ok";
 interface EmitEventResult {
   success: boolean;
   code: EmitEventCode;
   event: string;
   matched: string[];
   triggered: string[];
+  /** ST40-PLUGIN-2: подписчики, чей запуск был пропущен (например, PL-121). */
+  skipped: { name: string; reason: string }[];
   failed: { name: string; error: string }[];
   message: string;
+}
+
+/**
+ * ST40-PLUGIN-2: runTaskEntry возвращается успешно, даже когда wrapper
+ * пропустил запуск по PL-121 — пропуск виден только в истории. Сравниваем
+ * последнюю запись до и после старта: новая skipped-запись означает, что
+ * подписчик реально не запускался, и его нельзя показывать в `triggered`.
+ */
+export function skippedRunSince(
+  before: HistoryRecord | undefined,
+  after: HistoryRecord | undefined,
+): { reason: string } | null {
+  if (after?.status !== "skipped") return null;
+  if (before?.startedAt === after.startedAt) return null;
+  return { reason: after.skipReason || "Запуск пропущен." };
 }
 
 const DEFAULT_EVENT_PRIORITY = 5;
@@ -4826,6 +4848,7 @@ export async function emitEventCore(
       event,
       matched: [],
       triggered: [],
+      skipped: [],
       failed: [],
       message: t("tool.event.nameRequiredShort"),
     };
@@ -4841,11 +4864,24 @@ export async function emitEventCore(
     );
 
   const triggered: string[] = [];
+  const skipped: { name: string; reason: string }[] = [];
   const failed: { name: string; error: string }[] = [];
   for (const def of matched) {
+    // ST40-PLUGIN-2: история — единственный источник, по которому видно,
+    // что запуск был пропущен внутри wrapper (PL-121) без исключения.
+    const before = await loadHistory(def.name, 1).catch(() => []);
     try {
       await runTaskEntry(def.name);
-      triggered.push(def.name);
+      const after = await loadHistory(def.name, 1).catch(() => []);
+      const skippedRun = skippedRunSince(before[0], after[0]);
+      if (skippedRun) {
+        skipped.push({ name: def.name, reason: skippedRun.reason });
+        console.warn(
+          `[agent-steward] emit_event: запуск ${def.name} пропущен: ${skippedRun.reason}`,
+        );
+      } else {
+        triggered.push(def.name);
+      }
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       failed.push({ name: def.name, error });
@@ -4854,19 +4890,30 @@ export async function emitEventCore(
   }
 
   const code: EmitEventCode =
-    matched.length === 0 ? "no_subscribers" : failed.length > 0 ? "start_failed" : "ok";
+    matched.length === 0
+      ? "no_subscribers"
+      : failed.length > 0
+        ? "start_failed"
+        : triggered.length === 0 && skipped.length > 0
+          ? "skipped"
+          : "ok";
+  const skipNote =
+    skipped.length > 0 ? " " + t("tool.event.skipped", { count: skipped.length }) : "";
   const message =
     code === "no_subscribers"
       ? t("tool.event.none", { event })
       : code === "start_failed"
-        ? t("tool.event.startFailed", { count: failed.length })
-        : t("tool.event.triggered", { count: triggered.length });
+        ? t("tool.event.startFailed", { count: failed.length }) + skipNote
+        : code === "skipped"
+          ? t("tool.event.skipped", { count: skipped.length })
+          : t("tool.event.triggered", { count: triggered.length }) + skipNote;
   return {
     success: true,
     code,
     event,
     matched: matched.map((def) => def.name),
     triggered,
+    skipped,
     failed,
     message,
   };

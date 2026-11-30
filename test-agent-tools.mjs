@@ -25,6 +25,7 @@ const {
   transferTasksSchema,
   emitEventSchema,
   emitEventCore,
+  skippedRunSince,
   matchesMcpEventSubscription,
   normalizeMcpEventTrigger,
   getTaskLogsSchema,
@@ -624,8 +625,37 @@ check(
   noSubscribers.code === "no_subscribers" &&
     noSubscribers.success === true &&
     Array.isArray(noSubscribers.matched) &&
+    Array.isArray(noSubscribers.skipped) &&
     Array.isArray(noSubscribers.failed) &&
     emptyEvent.success === false
+);
+// ST40-PLUGIN-2: пропуск внутри wrapper не должен выглядеть как успешный старт.
+const skippedRunBase = { taskName: "probe", startedAt: "2026-11-30T10:00:00Z", status: "running" };
+const skippedRunNext = {
+  taskName: "probe",
+  startedAt: "2026-11-30T10:00:01Z",
+  status: "skipped",
+  skipReason: "PL-121: в чек-ауте уже идёт другая задача",
+};
+check(
+  "ST40-PLUGIN-2: новая skipped-запись определяется как пропуск",
+  skippedRunSince(skippedRunBase, skippedRunNext)?.reason ===
+    "PL-121: в чек-ауте уже идёт другая задача" &&
+    skippedRunSince(undefined, skippedRunNext)?.reason ===
+      "PL-121: в чек-ауте уже идёт другая задача"
+);
+check(
+  "ST40-PLUGIN-2: старая запись и успешный старт не считаются пропуском",
+  skippedRunSince(skippedRunNext, skippedRunNext) === null &&
+    skippedRunSince(skippedRunBase, { ...skippedRunNext, status: "success" }) === null &&
+    skippedRunSince(skippedRunBase, undefined) === null
+);
+const emitSource = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
+check(
+  "ST40-PLUGIN-2: emit_event различает triggered/skipped и код skipped",
+  emitSource.includes("skippedRunSince(before[0], after[0])") &&
+    emitSource.includes('? "skipped"') &&
+    emitSource.includes('tool.event.skipped')
 );
 const rpcSource = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
 const rpcStart = rpcSource.indexOf("emit_event: async (");

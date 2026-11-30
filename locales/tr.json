@@ -836,6 +836,7 @@
   "tool.event.processed": "\"{event}\" olayı işlendi. Başlatılan görevler: {count}.",
   "tool.event.triggered": "Başlatılan görevler: {count}.",
   "tool.event.startFailed": "Görevler başlatılamadı: {count}.",
+  "tool.event.skipped": "Atlanan çalıştırmalar: {count}.",
   "tool.history.cleanFailed": "Geçmiş temizlenemedi: {error}",
   "tool.history.cleaned": "{deleted} kayıt silindi (yaşa göre: {byAge}, sınıra göre: {byCount}), {kept} kayıt kaldı.",
   "tool.localAi.unchanged": "Ayarlar değişmedi.",
