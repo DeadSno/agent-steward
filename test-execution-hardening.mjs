@@ -343,7 +343,19 @@ async function prepareTask(spec) {
     undefined,
     undefined,
     "new",
-    undefined
+    undefined,
+    // ST-63.6: остальные позиционные параметры до answerExpect.
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    spec.answerExpect
   );
   return { wrapperPath, logFile };
 }
@@ -425,6 +437,45 @@ function readLog(file) {
   check(
     "лог содержит вывод opencode",
     readLog(logFile).includes("FAKE-OPENCODE-OK")
+  );
+}
+
+// --- ST-63.6: content-gate ответа в реальной PowerShell-обёртке ---
+{
+  const gateMarker = path.join(tempRoot, "st63-answer-gate-marker.txt");
+  const qualityGate = `echo ST63-GATE-OK > "${gateMarker}"`;
+  const negativeSpec = {
+    name: "Exec Hardening Answer Negative",
+    sanitized: "exec-hardening-answer-negative",
+    timeoutSeconds: 60,
+    qualityGate,
+    answerExpect: ["ST63R-NEVER-ANSWERED"],
+  };
+  const { wrapperPath } = await prepareTask(negativeSpec);
+  runWrapper(wrapperPath, { FAKE_MODE: "ok" });
+  const [record] = getHistory(negativeSpec.name, 5);
+  check(
+    "ST-63.6: gate=pass + неподтверждённый ответ — partial в истории",
+    fs.existsSync(gateMarker) &&
+      record?.status === "partial" &&
+      String(record?.error || "").includes("ST-63.6"),
+    JSON.stringify(record)
+  );
+
+  const positiveSpec = {
+    name: "Exec Hardening Answer Positive",
+    sanitized: "exec-hardening-answer-positive",
+    timeoutSeconds: 60,
+    qualityGate,
+    answerExpect: ["FAKE-OPENCODE-OK"],
+  };
+  const { wrapperPath: positiveWrapper } = await prepareTask(positiveSpec);
+  runWrapper(positiveWrapper, { FAKE_MODE: "ok" });
+  const [positiveRecord] = getHistory(positiveSpec.name, 5);
+  check(
+    "ST-63.6: ожидаемая подстрока в ответе сохраняет success",
+    positiveRecord?.status === "success",
+    JSON.stringify(positiveRecord)
   );
 }
 
@@ -2265,9 +2316,11 @@ try {
   );
 
   // PL-128: вердикт записи вычисляется в одном месте и проверяется без powershell.
-  const { resolveWrapperRecordVerdict, formatWrapperFinalLog } = await import(
-    "./dist/core/ps-wrapper.js"
-  );
+  const {
+    resolveWrapperRecordVerdict,
+    formatWrapperFinalLog,
+    verifyAnswerContent,
+  } = await import("./dist/core/ps-wrapper.js");
   const pl128Verdict = resolveWrapperRecordVerdict({
     timedOut: true,
     exitCode: 124,
@@ -2311,6 +2364,44 @@ try {
     "PL-128: exit=0 без гейта остаётся success",
     noGateSuccess.status === "success" && noGateSuccess.normalizedExitCode === 0,
     JSON.stringify(noGateSuccess)
+  );
+
+  // ST-63.6: content-gate ответа. Мета-ответ при пройденном qualityGate
+  // больше не выдаётся за успешное выполнение задачи.
+  const answerMismatch = verifyAnswerContent(
+    "[run] Ожидание ответа модели\nThe error indicates that the URL provided is not correctly formatted with http://...\n",
+    ["ST63-OS-PROBE"],
+  );
+  check(
+    "ST-63.6: ожидаемый идентификатор отсутствует в ответе — mismatch",
+    answerMismatch.length === 1 && answerMismatch[0] === "ST63-OS-PROBE",
+    JSON.stringify(answerMismatch)
+  );
+  const answerGreen = verifyAnswerContent(
+    "\u001b[32mST63-FIXED\u001b[0m\n",
+    ["ST63-FIXED"],
+  );
+  check(
+    "ST-63.6: ANSI-коды не мешают совпадению ожидаемой строки",
+    answerGreen.length === 0,
+    JSON.stringify(answerGreen)
+  );
+  check(
+    "ST-63.6: пустой answerExpect оставляет проверку отключённой",
+    verifyAnswerContent("произвольный ответ", []).length === 0
+  );
+  const unverifiedAnswerVerdict = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: true,
+    answerMismatch: "ST63-OS-PROBE",
+  });
+  check(
+    "ST-63.6: gate=pass + неподтверждённый ответ — partial",
+    unverifiedAnswerVerdict.status === "partial" &&
+      unverifiedAnswerVerdict.reason.includes("ST-63.6") &&
+      unverifiedAnswerVerdict.normalizedExitCode === 0,
+    JSON.stringify(unverifiedAnswerVerdict)
   );
   const quotaVerdict = resolveWrapperRecordVerdict({
     timedOut: true,
@@ -2527,6 +2618,14 @@ try {
       psWrapperScript.includes("$completionMarker") &&
       psWrapperScript.includes("PL-124: дочерний агент завершён/простаивает") &&
       psWrapperScript.includes('--finish "$script:runId"')
+  );
+
+  check(
+    "ST-63.6: обёртка содержит content-gate ответа (-AnswerExpectB64)",
+    psWrapperScript.includes("[string]$AnswerExpectB64") &&
+      psWrapperScript.includes("function Test-AnswerContent") &&
+      psWrapperScript.includes("ST-63.6: ответ агента не подтверждён content gate"),
+    "wrapper markers"
   );
 
   const wrapperAbs = path.join(tempRoot, "wrapper-parse-check.ps1");

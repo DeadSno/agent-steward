@@ -58,7 +58,7 @@ import { collectOpenCodeUsage } from "./opencode-usage.js";
 import { catalogPricePerMillion } from "./opencode-models.js";
 import { estimateRunUsage } from "./usage-surface.js";
 
-type Status = "success" | "error" | "timeout" | "skipped";
+type Status = "success" | "error" | "timeout" | "partial" | "skipped";
 
 /**
  * Диагностика рекордера пишется в runs.jsonl: цепочки, DAG, повторы и
@@ -1095,8 +1095,11 @@ async function main() {
     }
     const preFlightStatus = parseHookStatus(tenth);
     const postFlightStatus = parseHookStatus(eleventh);
+    // ST-63.6: 'partial' — легальный статус (src/history.ts). Раньше обёртка
+    // передавала partial (PL-134/ST-63.6), а рекордер молча превращал его в
+    // error, из-за чего частичный успех выглядел как жёсткая ошибка.
     const st: Status =
-      status === "success" ? "success" : status === "timeout" ? "timeout" : status === "skipped" ? "skipped" : "error";
+      status === "success" ? "success" : status === "timeout" ? "timeout" : status === "partial" ? "partial" : status === "skipped" ? "skipped" : "error";
 
     const definition = getTask(taskName);
     const chainTarget =
@@ -1193,7 +1196,7 @@ async function main() {
   const postFlightStatus = parseHookStatus(tenth);
 
   const st: Status =
-    status === "success" ? "success" : status === "timeout" ? "timeout" : status === "skipped" ? "skipped" : "error";
+    status === "success" ? "success" : status === "timeout" ? "timeout" : status === "partial" ? "partial" : status === "skipped" ? "skipped" : "error";
 
   const definition = getTask(taskName);
   const chainTarget =

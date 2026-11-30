@@ -494,6 +494,7 @@ async function prepareWrapper(
       undefined,
       undefined,
       runnerDefaults,
+      undefined, // ST-63.6: answerExpect — миссия content-gate не использует
     );
     return { wrapperPath, logFile };
   }

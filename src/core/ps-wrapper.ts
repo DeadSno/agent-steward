@@ -108,7 +108,9 @@ export const WRAPPER_SCRIPT = `param(
     [string]$DeniedToolsB64 = "",
     # P-3.2: запечённые харнесс-дефолты (деградируют в opencode при пустом значении).
     [string]$HarnessCommandB64 = "",
-    [string]$HarnessArgsB64 = ""
+    [string]$HarnessArgsB64 = "",
+    # ST-63.6: ожидаемые подстроки в ответе агента (base64 JSON-массив).
+    [string]$AnswerExpectB64 = ""
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -149,6 +151,16 @@ if ($ModelB64) { $Model = ConvertFrom-B64Text $ModelB64 }
 if ($WorkspaceNameB64) { $WorkspaceName = ConvertFrom-B64Text $WorkspaceNameB64 }
 if ($AllowedToolsB64) { $AllowedTools = ConvertFrom-B64Text $AllowedToolsB64 }
 if ($DeniedToolsB64) { $DeniedTools = ConvertFrom-B64Text $DeniedToolsB64 }
+# ST-63.6: ожидаемые подстроки ответа агента. Пусто = проверка не включена.
+$AnswerExpect = @()
+if ($AnswerExpectB64) {
+    try {
+        $decodedExpect = ConvertFrom-B64Text $AnswerExpectB64 | ConvertFrom-Json
+        if ($decodedExpect) { $AnswerExpect = @($decodedExpect | ForEach-Object { [string]$_ }) }
+    } catch {
+        Write-Log "[agent-steward] ST-63.6: не удалось разобрать answerExpect, проверка отключена."
+    }
+}
 
 # P-3.2: запечённый дефолт харнесса (env AGENT_* всё равно имеет приоритет).
 $HarnessCommandPath = ""
@@ -646,6 +658,25 @@ function Invoke-ChildWithArgs {
         Remove-Item -LiteralPath $argsFile -Force -ErrorAction SilentlyContinue
     }
 }
+# ST-63.6: проверка СОДЕРЖАНИЯ ответа агента. qualityGate смотрит файлы и
+# окружение, но не текст ответа, поэтому мета-ответ при пройденном гейте
+# получал status:"success". Возвращает список не найденных подстрок.
+function Test-AnswerContent {
+    param(
+        [string]$Text,
+        [string[]]$Expected
+    )
+    $missing = @()
+    if (-not $Expected -or $Expected.Count -eq 0) { return $missing }
+    # ANSI-коды из вывода opencode мешают точному совпадению.
+    $plain = [System.Text.RegularExpressions.Regex]::Replace($Text, "\\x1b\\[[0-9;?]*[a-zA-Z]", "")
+    foreach ($needle in $Expected) {
+        if ([string]::IsNullOrEmpty($needle)) { continue }
+        if ($plain.IndexOf($needle, [System.StringComparison]::Ordinal) -lt 0) { $missing += $needle }
+    }
+    return $missing
+}
+
 # PL-128: единое место вердикта записи (эквивалент resolveWrapperRecordVerdict()
 # в TypeScript). Статус и причина history-записи определяются только здесь.
 function Get-RecordVerdict {
@@ -658,7 +689,8 @@ function Get-RecordVerdict {
         [int]$AgentExitCode = 0,
         [bool]$IdleCompleted = $false,
         [bool]$WorkCompleted = $false,
-        [bool]$StallDetected = $false
+        [bool]$StallDetected = $false,
+        [string]$AnswerMismatch = ""
     )
     $killedByWatchdog = $TimedOut -or ($ExitCode -eq $WatchdogExitCode)
     # ST40-PLUGIN-1: тихий локальный агент — ошибка с внятной причиной, даже
@@ -693,6 +725,15 @@ function Get-RecordVerdict {
         return [pscustomobject]@{
             Status = "partial"
             Reason = "PL-134: артефакты сохранены, финализация прервана сторожем простоя"
+            NormalizedExitCode = 0
+        }
+    }
+    # ST-63.6: content-gate не подтверждён — прогон partial даже при пройденном
+    # qualityGate. Мета-ответ агента больше не выдаётся за успешное выполнение.
+    if ($AnswerMismatch) {
+        return [pscustomobject]@{
+            Status = "partial"
+            Reason = "ST-63.6: ответ агента не подтверждён content gate: $AnswerMismatch"
             NormalizedExitCode = 0
         }
     }
@@ -1860,6 +1901,21 @@ try {
         }
     }
 
+    # ST-63.6: сверяем СОДЕРЖАНИЕ ответа с ожидаемыми подстроками. Сегмент
+    # $quotaText — это вывод текущего прогона от маркера запуска, то есть ответ
+    # агента ДО запуска quality gate. Проверка включается только когда заданы
+    # answerExpect; пустой список сохраняет прежнее поведение всех задач.
+    $script:answerMismatch = ""
+    if ($AnswerExpect.Count -gt 0) {
+        $answerText = ""
+        if ($quotaText) { $answerText = [string]$quotaText }
+        $missingExpected = @(Test-AnswerContent -Text $answerText -Expected $AnswerExpect)
+        if ($missingExpected.Count -gt 0) {
+            $script:answerMismatch = ($missingExpected -join ", ")
+            Write-Log "[agent-steward] ST-63.6: ответ агента не подтверждён content gate: $($script:answerMismatch)"
+        }
+    }
+
     if ($quotaLine.Count -gt 0 -or $quotaChild) {
     # PL-83: исчерпание квоты/баланса модели — отдельный класс ошибки, а не
     # обычный «Код возврата 1». Иначе гейт и afterScript пропускаются, а частично
@@ -2145,7 +2201,7 @@ try {
     # PL-81, PL-114 и watchdog; --finish вызывается сразу после разблокировки
     # конвейера completion/idle-watcher'ом, без ожидания 900 с.
     $gateEvaluated = $null -ne $gatePassed
-    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled)
+    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled) -AnswerMismatch $script:answerMismatch
     if ($quotaDetected) {
         $status = "error"
     } else {
@@ -2567,6 +2623,8 @@ export async function writeWrapperCmd(
   gateAllowPaths?: string,
   /** P-3.2: запечённый дефолт не-opencode харнесса (env AGENT_* важнее). */
   harnessDefaults?: { commandPath: string; args: string[] },
+  /** ST-63.6: ожидаемые подстроки ответа агента; пусто — проверки нет. */
+  answerExpect?: string[],
 ): Promise<string> {
   await fs.mkdir(WRAPPER_DIR, { recursive: true });
   const cmdPath = path.join(WRAPPER_DIR, `run-${sanitizedName}.cmd`);
@@ -2710,6 +2768,20 @@ export async function writeWrapperCmd(
     if (harnessDefaults.args.length > 0) {
       const argsB64 = Buffer.from(harnessDefaults.args.join(" "), "utf8").toString("base64");
       psArgs.push(`-HarnessArgsB64 "${argsB64}"`);
+    }
+  }
+
+  // ST-63.6: content-gate ответа. Передаём JSON-массив в base64, чтобы
+  // произвольные подстроки не ломали однострочный вызов powershell.exe.
+  if (Array.isArray(answerExpect) && answerExpect.length > 0) {
+    const safeExpect = answerExpect
+      .map((item) => String(item).trim())
+      .filter(Boolean)
+      .slice(0, 20)
+      .map((item) => item.slice(0, 200));
+    if (safeExpect.length > 0) {
+      const b64 = Buffer.from(JSON.stringify(safeExpect), "utf8").toString("base64");
+      psArgs.push(`-AnswerExpectB64 "${b64}"`);
     }
   }
 
@@ -2979,6 +3051,24 @@ export function normalizeQuotaReason(raw: string): string {
     : short;
 }
 
+/**
+ * ST-63.6: проверка СОДЕРЖАНИЯ ответа агента по ожидаемым подстрокам.
+ * Возвращает список ненайденных подстрок; пустой список означает, что ответ
+ * подтверждён либо проверка не включена (answerExpect не задан).
+ * ANSI-коды вывода opencode не должны мешать точному совпадению.
+ */
+export function verifyAnswerContent(
+  logText: string,
+  expected: string[],
+): string[] {
+  if (!Array.isArray(expected) || expected.length === 0) return [];
+  const plain = String(logText ?? "").replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
+  return expected.filter(
+    (needle) =>
+      typeof needle === "string" && needle.length > 0 && !plain.includes(needle),
+  );
+}
+
 /** Вход канонического вердикта записи ( PL-81 / PL-114 / PL-128 ). */
 export interface WrapperRecordVerdictInput {
   /** Watchdog остановил дерево процесса. */
@@ -3001,6 +3091,8 @@ export interface WrapperRecordVerdictInput {
   workCompleted?: boolean;
   /** ST40-PLUGIN-1: агент остановлен сторожем отсутствия прогресса в логе. */
   stallDetected?: boolean;
+  /** ST-63.6: ненайденные подстроки ответа; пусто/отсутствует — проверки не было. */
+  answerMismatch?: string;
 }
 
 /** Результат вердикта записи: статус, причина и итоговый exit-код обёртки. */
@@ -3064,6 +3156,14 @@ export function resolveWrapperRecordVerdict(
     return {
       status: "partial",
       reason: "PL-134: артефакты сохранены, финализация прервана сторожем простоя",
+      normalizedExitCode: 0,
+    };
+  }
+  // ST-63.6: content-gate не подтверждён — partial даже при пройденном гейте.
+  if (input.answerMismatch) {
+    return {
+      status: "partial",
+      reason: `ST-63.6: ответ агента не подтверждён content gate: ${input.answerMismatch}`,
       normalizedExitCode: 0,
     };
   }

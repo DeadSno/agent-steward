@@ -677,6 +677,12 @@ export const scheduleTaskSchema = z.object({
     .describe(
       "Shell command executed after a successful AI response (e.g. npm test). A non-zero exit code marks the run as a Quality Gate failure.",
     ),
+  answerExpect: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "ST-63.6: substrings that MUST appear in the agent's answer. If any is missing, the run is recorded as 'partial' even when the qualityGate passed. Prevents meta-answers from being reported as success.",
+    ),
   dependsOn: z
     .array(z.string())
     .optional()
@@ -1094,6 +1100,12 @@ export const updateTaskSchema = z.object({
     .string()
     .optional()
     .describe("New Quality Gate command. Empty string clears it."),
+  answerExpect: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "ST-63.6: new expected answer substrings. Empty array clears the content gate.",
+    ),
   dependsOn: z
     .array(z.string())
     .optional()
@@ -2015,6 +2027,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     beforeScript,
     afterScript,
     qualityGate,
+    answerExpect,
     dependsOn,
     retryCount,
     retryDelay,
@@ -2136,6 +2149,8 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
       modelChoice.autoSelected,
       harness,
       runner,
+      undefined, // skipSanitizedConflictCheck
+      answerExpect,
     );
   } catch (err) {
     return {
@@ -3047,6 +3062,7 @@ async function updateTaskFromInput(
       // V009-PLUGIN-1: файлы принадлежат той же ОС-задаче, definition которой
       // только что восстановили из планировщика.
       resolved.fromOs,
+      clearableList(input.answerExpect, previous.answerExpect),
     );
 
     // Матрица отключена при обновлении — убираем клонов и агрегатор.
@@ -7972,6 +7988,8 @@ export async function schedulerCreateTask(
    * «осиротевших» файлов должна быть пропущена — они принадлежат этой же задаче.
    */
   skipSanitizedConflictCheck?: boolean,
+  /** ST-63.6: ожидаемые подстроки ответа агента. */
+  answerExpect?: string[],
 ): Promise<void> {
   // Спринт 27.5 (hotfix 1.5.1): проверяем имя до создания wrapper/prompt и записи
   // в БД. Недопустимые символы отклоняются с понятным сообщением, а не ошибкой
@@ -8042,6 +8060,15 @@ export async function schedulerCreateTask(
   const normalizedPriority = normalizePriority(priority);
   const normalizedBefore = beforeScript?.trim() || undefined;
   const normalizedAfter = afterScript?.trim() || undefined;
+  // ST-63.6: content-gate ответа. Ограничиваем размер, чтобы злонамеренный
+  // список не раздул .cmd-файл обёртки.
+  const normalizedAnswerExpect = Array.isArray(answerExpect)
+    ? answerExpect
+      .map((item) => String(item).trim())
+      .filter(Boolean)
+      .slice(0, 20)
+      .map((item) => item.slice(0, 200))
+    : [];
   const normalizedTz = timezone?.trim() || undefined;
   const normalizedNotBefore = notBefore?.trim() || undefined;
   const normalizedNotAfter = notAfter?.trim() || undefined;
@@ -8530,6 +8557,7 @@ export async function schedulerCreateTask(
         guardHelperPath,
         gateAllowPathsFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
         harnessDefaults,
+        normalizedAnswerExpect,
       );
     } else {
       wrapperPath = await writeBashWrapper({
@@ -8673,6 +8701,9 @@ export async function schedulerCreateTask(
     retryCount,
     retryDelay,
     qualityGate,
+    ...(normalizedAnswerExpect.length > 0
+      ? { answerExpect: normalizedAnswerExpect }
+      : {}),
     nextTaskOnSuccess,
     nextTaskOnError,
     triggerType: effectiveTriggerType,
