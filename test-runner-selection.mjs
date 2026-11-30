@@ -10,6 +10,8 @@ import {
   normalizeRunnerConfig,
   encodeRunnerAgentDefaults,
   decodeRunnerAgentDefaults,
+  resolveNodeExecutable,
+  RUNNER_BRIDGE_PATH,
   resolveRunner,
 } from "./dist/core/runner.js";
 import {
@@ -98,11 +100,29 @@ check("EX-1.1: задача и transfer сохраняют runner", () => {
 
 check("EX-1.1: токен runner — одно слово без пробелов, без утечки окружения", () => {
   const token = encodeRunnerAgentDefaults({ runner: { kind: "ssh", host: "srv" }, harness: { commandPath: "opencode", args: ["run", "--auto"] } });
-  assert.equal(token.commandPath, process.execPath);
-  assert.equal(token.args.length, 1);
-  assert.equal(/\s/.test(token.args[0]), false);
-  assert.deepEqual(decodeRunnerAgentDefaults(token.args[0]), { runner: { kind: "ssh", host: "srv" }, harness: { commandPath: "opencode", args: ["run", "--auto"] } });
+  assert.equal(token.commandPath, resolveNodeExecutable());
+  assert.equal(token.args.length, 2);
+  assert.equal(token.args[0], RUNNER_BRIDGE_PATH);
+  assert.equal(/\s/.test(token.args[1]), false);
+  assert.deepEqual(decodeRunnerAgentDefaults(token.args[1]), { runner: { kind: "ssh", host: "srv" }, harness: { commandPath: "opencode", args: ["run", "--auto"] } });
   assert.throws(() => decodeRunnerAgentDefaults("not-a-token"));
+});
+
+check("ST-63.4: мост запускается через Node, а не через CLI/OpenCode", () => {
+  const fakeCli = "C:\\Program Files\\opencode\\opencode-cli.exe";
+  assert.equal(resolveNodeExecutable({ execPath: fakeCli, env: {}, which: () => "C:\\tools\\node.exe" }), "C:\\tools\\node.exe");
+  assert.equal(resolveNodeExecutable({ execPath: "C:\\tools\\node.exe", env: {} }), "C:\\tools\\node.exe");
+  assert.equal(resolveNodeExecutable({ execPath: fakeCli, env: { AGENT_STEWARD_NODE: "D:\\node.exe" }, which: () => null }), "D:\\node.exe");
+  assert.equal(resolveNodeExecutable({ execPath: fakeCli, env: {}, which: () => null }), "node");
+});
+
+check("ST-63.4: local runner не запекает мост, а идёт через харнесс напрямую", () => {
+  for (const rel of ["src/index.ts", "src/core/mission.ts"]) {
+    const src = read(rel);
+    assert.ok(/bridgeRunner\s*=|const bridgeRunner/.test(src), `${rel}: нет фильтра bridgeRunner`);
+    assert.ok(src.includes('normalizedRunner.kind === "docker"') || src.includes('runner.kind === "docker"'));
+    assert.ok(!/normalizedRunner\s*\n?\s*\?\s*encodeRunnerAgentDefaults/.test(src), `${rel}: старый безусловный токен`);
+  }
 });
 
 check("EX-1.1: обёртки получают токен через harnessDefaults", () => {
@@ -116,7 +136,7 @@ check("EX-1.1: обёртки получают токен через harnessDefa
 await checkAsync("EX-1.1: runner-run.js реально запускает команду через выбранный транспорт", async () => {
   const harness = { commandPath: process.execPath, args: ["-e", "process.stdout.write('EX11-OK')"] };
   const token = encodeRunnerAgentDefaults({ runner: { kind: "local" }, harness });
-  const result = spawnSync(process.execPath, [path.join(root, "dist/core/runner-run.js"), token.args[0], "noop"], { encoding: "utf8" });
+  const result = spawnSync(process.execPath, [path.join(root, "dist/core/runner-run.js"), token.args[1], "noop"], { encoding: "utf8" });
   assert.equal(result.status, 0, `stderr: ${result.stderr}`);
   assert.equal(result.stdout.trim(), "EX11-OK");
 });

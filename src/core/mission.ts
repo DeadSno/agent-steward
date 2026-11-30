@@ -437,12 +437,20 @@ async function prepareWrapper(
   const timeoutSeconds = spec.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS;
   // EX-1.1: при выбранном transport обёртка запускает `runner-run` с одним
   // base64-токеном вместо прямой команды агента (fail-open внутри resolveRunner).
-  const runner = spec.runner;
-  const runnerDefaults = runner
+  const runner = normalizeRunnerConfig(spec.runner);
+  // ST-63.4: local runner идёт напрямую через харнесс; мост runner-run нужен
+  // только для docker/ssh (иначе обёртка пыталась выполнить токен через CLI).
+  const bridgeRunner =
+    runner &&
+    (runner.kind === "docker" || runner.kind === "ssh") &&
+    runner.optOut !== true
+      ? runner
+      : undefined;
+  const runnerDefaults = bridgeRunner
     ? (() => {
       const built = resolveInvoker("opencode").buildCommand({ env: {} });
       return encodeRunnerAgentDefaults({
-        runner,
+        runner: bridgeRunner,
         harness: { commandPath: built.commandPath, args: built.args },
       });
     })()

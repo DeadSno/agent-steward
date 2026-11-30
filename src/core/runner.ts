@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createDockerRunner } from "./runner-docker.js";
 import { createSSHRunner } from "./runner-ssh.js";
 
@@ -141,17 +142,74 @@ export interface RunnerAgentDefaults {
 }
 
 /**
+ * ST-63.4: process.execPath внутри плагина — это бинарник OpenCode CLI
+ * (`opencode-cli.exe`), а не Node. Пытаться запустить через него мост
+ * `runner-run.js` нельзя: CLI воспринимает токен как подкоманду и падает на
+ * `--model`. Ищем настоящий Node: явный env-оверрайд → текущий процесс, если
+ * он Node → `where/which node` → голое `node` из PATH.
+ */
+export interface NodeLookupDeps {
+  env?: NodeJS.ProcessEnv;
+  execPath?: string;
+  exists?: (file: string) => boolean;
+  which?: (binary: string) => string | null;
+}
+
+export function resolveNodeExecutable(deps: NodeLookupDeps = {}): string {
+  const env = deps.env ?? process.env;
+  const execPath = deps.execPath ?? process.execPath;
+  const isNode = (candidate: string): boolean =>
+    ["node", "node.exe"].includes(path.basename(candidate).toLowerCase());
+  for (const key of ["AGENT_STEWARD_NODE", "NODE_BINARY"]) {
+    const candidate = env[key];
+    if (candidate && isNode(candidate)) return candidate;
+  }
+  if (isNode(execPath)) return execPath;
+  const which =
+    deps.which ??
+    ((binary: string): string | null => {
+      try {
+        const result = spawnSync(
+          process.platform === "win32" ? "where" : "which",
+          [binary],
+          { encoding: "utf8", windowsHide: true },
+        );
+        if (result.status !== 0) return null;
+        return (
+          result.stdout
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .find((line) => Boolean(line)) ?? null
+        );
+      } catch {
+        return null;
+      }
+    });
+  return which("node") ?? "node";
+}
+
+/** ST-63.4: путь к мосту; вычисляется от sdist-файла, без привязки к CWD. */
+export const RUNNER_BRIDGE_PATH = fileURLToPath(new URL("./runner-run.js", import.meta.url));
+
+/**
  * EX-1.1: кодирует выбор runner в один base64-токен без пробелов. Обе обёртки
  * (PowerShell и bash) передают такой аргумент как одно слово, поэтому выбор
  * транспорта переживает харнесс и не требует правки самих обёрток.
+ *
+ * ST-63.4: команда теперь запускает мост через реальный Node:
+ * `node <runner-run.js> <base64> --model ... -- <prompt>`. Раньше вместо Node
+ * подставлялся process.execPath и мост не вызывался вообще.
  */
 export function encodeRunnerAgentDefaults(defaults: RunnerAgentDefaults): {
   commandPath: string;
   args: string[];
 } {
   return {
-    commandPath: process.execPath,
-    args: [Buffer.from(JSON.stringify(defaults), "utf8").toString("base64")],
+    commandPath: resolveNodeExecutable(),
+    args: [
+      RUNNER_BRIDGE_PATH,
+      Buffer.from(JSON.stringify(defaults), "utf8").toString("base64"),
+    ],
   };
 }
 

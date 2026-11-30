@@ -8346,8 +8346,17 @@ export async function schedulerCreateTask(
     args: builtHarness.args,
   };
   const normalizedRunner = normalizeRunnerConfig(runner);
-  const harnessDefaults = normalizedRunner
-    ? encodeRunnerAgentDefaults({ runner: normalizedRunner, harness: harnessCommand })
+  // ST-63.4: local runner исполняет харнесс напрямую — мост runner-run нужен
+  // только для docker/ssh. Раньше токен моста запекался всегда, и обёртка
+  // пыталась запустить его через opencode-cli.exe вместо Node.
+  const bridgeRunner =
+    normalizedRunner &&
+    (normalizedRunner.kind === "docker" || normalizedRunner.kind === "ssh") &&
+    normalizedRunner.optOut !== true
+      ? normalizedRunner
+      : undefined;
+  const harnessDefaults = bridgeRunner
+    ? encodeRunnerAgentDefaults({ runner: bridgeRunner, harness: harnessCommand })
     : harness && harness !== "opencode"
       ? harnessCommand
       : undefined;
