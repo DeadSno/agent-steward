@@ -2217,7 +2217,9 @@ try {
   );
 
   // PL-128: вердикт записи вычисляется в одном месте и проверяется без powershell.
-  const { resolveWrapperRecordVerdict } = await import("./dist/core/ps-wrapper.js");
+  const { resolveWrapperRecordVerdict, formatWrapperFinalLog } = await import(
+    "./dist/core/ps-wrapper.js"
+  );
   const pl128Verdict = resolveWrapperRecordVerdict({
     timedOut: true,
     exitCode: 124,
@@ -2399,6 +2401,56 @@ try {
     stallVerdict.status === "error" &&
       stallVerdict.reason.includes("ST40-PLUGIN-1") &&
       stallVerdict.normalizedExitCode === 126
+  );
+  const stallLog = formatWrapperFinalLog({
+    status: stallVerdict.status,
+    reason: stallVerdict.reason,
+    taskName: "ST46-EVENT-CHECK",
+    exitCode: stallVerdict.normalizedExitCode,
+  });
+  check(
+    "PL-149: error-вердикт даёт строку ошибки, а не «успешно завершена»",
+    stallLog.startsWith("ОШИБКА:") &&
+      stallLog.includes("ST40-PLUGIN-1") &&
+      !stallLog.includes("успешно завершена"),
+    stallLog
+  );
+  check(
+    "PL-149: success/partial/timeout строки согласованы с вердиктом",
+    formatWrapperFinalLog({
+      status: "success",
+      reason: "PL-81: quality gate passed",
+      taskName: "T",
+      exitCode: 0,
+    }) === "Задача 'T' успешно завершена." &&
+      formatWrapperFinalLog({
+        status: "partial",
+        reason: "PL-134: артефакты сохранены",
+        taskName: "T",
+        exitCode: 0,
+      }).startsWith("Задача 'T' завершена частично.") &&
+      formatWrapperFinalLog({
+        status: "timeout",
+        reason: "Таймаут: превышен лимит времени",
+        taskName: "T",
+        exitCode: 124,
+      }).startsWith("Таймаут: задача 'T' завершилась с кодом 124.")
+  );
+  const verdictAt = psWrapperScript.indexOf("$recordVerdict = Get-RecordVerdict -TimedOut");
+  const successAt = psWrapperScript.indexOf(
+    "$finalLogLine = \"Задача '$TaskName' успешно завершена.\""
+  );
+  check(
+    "PL-149: итоговая строка лога пишется после вердикта",
+    verdictAt > 0 &&
+      successAt > verdictAt &&
+      psWrapperScript.includes("$finalLogReason = $script:errorMessage") &&
+      psWrapperScript.includes(
+        "if (-not $finalLogReason) { $finalLogReason = $recordVerdict.Reason }"
+      ) &&
+      psWrapperScript.includes('Write-Log "[agent-steward] $finalLogLine"') &&
+      !psWrapperScript.slice(0, verdictAt).includes("успешно завершена"),
+    `verdictAt=${verdictAt}, successAt=${successAt}`
   );
   check(
     "PL-128: Get-RecordVerdict — единственное место вердикта в finally",

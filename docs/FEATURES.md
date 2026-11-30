@@ -642,7 +642,11 @@ OpenTelemetry Collector or inspected directly.
 ### Logs
 
 Each run appends to `logs/<task>.log` — pre/post hooks, Quality Gate output and the
-agent's stdout/stderr. `get_task_logs` returns the tail (1–1000 lines).
+agent's stdout/stderr. `get_task_logs` returns the tail (1–1000 lines). The last line is
+written after the final record verdict, so its status matches `get_history`: `error`,
+`partial`, `timeout` and `success` are never reported as "успешно завершена" by
+mistake. In particular, a progress/idle watchdog with `code: 126` and a passed Quality
+Gate produces an error line with the watchdog reason (PL-149), not a success line.
 
 ### Dry run
 

@@ -1992,32 +1992,31 @@ try {
         $script:exitCode = 0
     }
 
-    if ($script:exitCode -ne 0) {
+    if ($script:exitCode -ne 0 -and -not $script:errorMessage) {
         # Раньше пустое errorMessage превращалось в "-" в истории: причина
         # падения терялась (например, при отказе модели до вывода в лог).
-        if (-not $script:errorMessage) {
-            $script:errorMessage = "Код возврата $($script:exitCode)"
-            # PL-130: последняя осмысленная строка хвоста лога объясняет,
-            # почему агент упал, вместо голого «Код возврата 1».
-            $reasonLines = @()
-            if ($LogFile -and (Test-Path -LiteralPath $LogFile)) {
-                try {
-                    $reasonLines = @(Get-Content -LiteralPath $LogFile -Tail 80 -Encoding UTF8 -ErrorAction Stop |
-                        Where-Object { $_ -match 'error|ERROR|Error|ошибка|OOM|limit|quota|ENOTFOUND|ECONNRESET' } |
-                        Select-Object -Last 1)
-                } catch {}
-            }
-            # PL-140: санитизация вынесена в общий хелпер (используется и гейтом).
-            $errorReason = Get-SanitizedReason -ReasonLines $reasonLines
-            if ($errorReason) {
-                $script:errorMessage = "$($script:errorMessage). Причина: $errorReason"
-                Write-Log "[agent-steward] PL-130: причина ошибки агента: $errorReason"
-            }
+        $script:errorMessage = "Код возврата $($script:exitCode)"
+        # PL-130: последняя осмысленная строка хвоста лога объясняет,
+        # почему агент упал, вместо голого «Код возврата 1».
+        $reasonLines = @()
+        if ($LogFile -and (Test-Path -LiteralPath $LogFile)) {
+            try {
+                $reasonLines = @(Get-Content -LiteralPath $LogFile -Tail 80 -Encoding UTF8 -ErrorAction Stop |
+                    Where-Object { $_ -match 'error|ERROR|Error|ошибка|OOM|limit|quota|ENOTFOUND|ECONNRESET' } |
+                    Select-Object -Last 1)
+            } catch {}
         }
-        Write-Log "[agent-steward] ОШИБКА: задача '$TaskName' завершилась с кодом $($script:exitCode). $script:errorMessage"
-    } else {
-        Write-Log "[agent-steward] Задача '$TaskName' успешно завершена."
+        # PL-140: санитизация вынесена в общий хелпер (используется и гейтом).
+        $errorReason = Get-SanitizedReason -ReasonLines $reasonLines
+        if ($errorReason) {
+            $script:errorMessage = "$($script:errorMessage). Причина: $errorReason"
+            Write-Log "[agent-steward] PL-130: причина ошибки агента: $errorReason"
+        }
     }
+    # PL-149: итоговая строка лога пишется ТОЛЬКО после Get-RecordVerdict (ниже,
+    # в finally). Промежуточный $script:exitCode нормализуется PL-81 в 0 даже
+    # при коде 126 и пройденном гейте, а сторож прогресса/простоя меняет вердикт
+    # на error/partial — ранняя строка об успехе противоречила истории.
     } # конец блока основной задачи
 } catch {
     Write-Log "[agent-steward] Ошибка выполнения задачи '$TaskName': $_"
@@ -2079,6 +2078,20 @@ try {
             $script:exitCode = $recordVerdict.NormalizedExitCode
         }
     }
+    # PL-149: последняя строка лога = финальный вердикт записи, а не промежуточный
+    # код выхода. Причина из history-записи (включая ST40/PL-134) сохраняется в логе.
+    $finalLogReason = $script:errorMessage
+    if (-not $finalLogReason) { $finalLogReason = $recordVerdict.Reason }
+    if ($status -eq "success") {
+        $finalLogLine = "Задача '$TaskName' успешно завершена."
+    } elseif ($status -eq "partial") {
+        $finalLogLine = "Задача '$TaskName' завершена частично. $finalLogReason"
+    } elseif ($status -eq "timeout") {
+        $finalLogLine = "Таймаут: задача '$TaskName' завершилась с кодом $($script:exitCode). $finalLogReason"
+    } else {
+        $finalLogLine = "ОШИБКА: задача '$TaskName' завершилась с кодом $($script:exitCode). $finalLogReason"
+    }
+    Write-Log "[agent-steward] $finalLogLine"
     if ($recordVerdict.Reason -like "PL-128:*") {
         Write-Log "[agent-steward] $($recordVerdict.Reason)"
     }
@@ -2998,6 +3011,31 @@ export function resolveWrapperRecordVerdict(
     reason: `Код возврата ${input.exitCode}`,
     normalizedExitCode: input.exitCode,
   };
+}
+
+/**
+ * PL-149: итоговая строка запуска в логе обёртки. PowerShell-обёртка пишет её
+ * один раз ПОСЛЕ Get-RecordVerdict, поэтому текст всегда совпадает со статусом
+ * history-записи. Чистая функция нужна для детерминированных регрессий.
+ */
+export function formatWrapperFinalLog(input: {
+  status: WrapperRecordVerdict["status"];
+  reason: string;
+  taskName: string;
+  exitCode: number;
+}): string {
+  const reason = input.reason.trim();
+  const tail = reason ? ` ${reason}` : "";
+  if (input.status === "success") {
+    return `Задача '${input.taskName}' успешно завершена.`;
+  }
+  if (input.status === "partial") {
+    return `Задача '${input.taskName}' завершена частично.${tail}`;
+  }
+  if (input.status === "timeout") {
+    return `Таймаут: задача '${input.taskName}' завершилась с кодом ${input.exitCode}.${tail}`;
+  }
+  return `ОШИБКА: задача '${input.taskName}' завершилась с кодом ${input.exitCode}.${tail}`;
 }
 
 /**
