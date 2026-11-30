@@ -589,6 +589,46 @@ function readLog(file) {
   );
 }
 
+// --- 2a. ST-57.1: таймаут не зависит от конкуренции Start-Job watchdog-ов ---
+{
+  const source = fs.readFileSync(path.join("dist", "core", "ps-wrapper.js"), "utf8");
+  check(
+    "ST-57.1: сторож таймаута живёт в .NET-таймере, а не в Start-Job",
+    source.includes("AgentSteward.TimeoutWatchdog") &&
+      source.includes("[AgentSteward.TimeoutWatchdog]::Start")
+  );
+  check(
+    "ST-57.1: Start-Job остался только как fallback",
+    source.includes("if ($agentStewardWatchdogReady)") && source.includes("$watch = Start-Job")
+  );
+  check(
+    "ST-57.1: сторож останавливается при нормальном завершении",
+    source.includes("[AgentSteward.TimeoutWatchdog]::Stop()")
+  );
+
+  const spec = {
+    name: "Exec Hardening ST57 Timeout",
+    sanitized: "exec-hardening-st57-timeout",
+    timeoutSeconds: 2,
+  };
+  const { wrapperPath } = await prepareTask(spec);
+  // Все остальные watchdog-ы оставлены ВКЛЮЧЁННЫМИ: регрессия живой находки
+  // ST-41, когда три Start-Job в одном runspace растягивали лимит на ~70 с.
+  const run = runWrapper(wrapperPath, { FAKE_MODE: "sleep", FAKE_SLEEP: "25" });
+  check(
+    "ST-57.1: лимит 2 с соблюдён при всех watchdog-ах",
+    run.elapsedMs < 15000,
+    `elapsedMs=${run.elapsedMs}`
+  );
+  const [record] = getHistory(spec.name, 5);
+  check("ST-57.1: честный статус timeout в истории", record?.status === "timeout", record?.status);
+  check(
+    "ST-57.1: причина таймаута записана",
+    String(record?.error ?? "").includes("Таймаут"),
+    record?.error
+  );
+}
+
 // --- 2b. QA-PORT-1: таймаут задачи применяется и к хукам (pre-flight) ---
 {
   const spec = {

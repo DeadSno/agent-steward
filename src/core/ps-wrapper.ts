@@ -731,6 +731,85 @@ function Get-RecordVerdict {
     }
 }
 
+# ST-57.1: сторож таймаута живёт в том же процессе, но в C#-delegate на пуле
+# потоков .NET. Раньше таймаут был Start-Job в хосте PowerShell 5.1 и
+# competed за runspace с health-check/progress/completion watchdog-ами: дерево
+# агента снималось на ~70 с позже лимита. Отдельный powershell.exe тоже не
+# годится — он удерживает дескрипторы и ломает checkout-lock PL-121. Timer
+# ниже не создаёт процесс и не использует runspace PowerShell.
+$agentStewardWatchdogSource = @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Management;
+using System.Threading;
+namespace AgentSteward {
+    public static class TimeoutWatchdog {
+        private sealed class State {
+            public readonly int RootId;
+            public readonly string Marker;
+            public State(int rootId, string marker) { RootId = rootId; Marker = marker; }
+        }
+        private static Timer _timer;
+        public static void Start(int rootId, int seconds, string marker) {
+            Stop();
+            _timer = new Timer(new TimerCallback(Fire), new State(rootId, marker), seconds * 1000, Timeout.Infinite);
+        }
+        public static void Stop() {
+            Timer current = _timer;
+            _timer = null;
+            if (current != null) { try { current.Dispose(); } catch {} }
+        }
+        private static void Fire(object value) {
+            State state = (State)value;
+            try { System.IO.File.WriteAllText(state.Marker, "timeout"); } catch {}
+            try {
+                List<int[]> rows = new List<int[]>();
+                using (ManagementObjectSearcher search = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId FROM Win32_Process")) {
+                    foreach (ManagementObject obj in search.Get()) {
+                        rows.Add(new int[] { Convert.ToInt32(obj["ProcessId"]), Convert.ToInt32(obj["ParentProcessId"]) });
+                    }
+                }
+                Queue<int> queue = new Queue<int>();
+                queue.Enqueue(state.RootId);
+                HashSet<int> targets = new HashSet<int>();
+                int guard = 0;
+                while (queue.Count > 0 && guard++ < 2000) {
+                    int current = queue.Dequeue();
+                    foreach (int[] row in rows) {
+                        if (row[1] == current && row[0] != state.RootId && targets.Add(row[0])) queue.Enqueue(row[0]);
+                    }
+                }
+                foreach (int id in targets) {
+                    try {
+                        ProcessStartInfo psi = new ProcessStartInfo("taskkill.exe", "/F /T /PID " + id);
+                        psi.UseShellExecute = false;
+                        psi.CreateNoWindow = true;
+                        psi.RedirectStandardOutput = true;
+                        psi.RedirectStandardError = true;
+                        Process kill = Process.Start(psi);
+                        if (kill != null) { try { kill.WaitForExit(1000); } catch {} }
+                    } catch {}
+                }
+            } catch {
+                // Fail-closed: дерево перечислить не удалось — снимаем корень.
+                try {
+                    ProcessStartInfo psi = new ProcessStartInfo("taskkill.exe", "/F /T /PID " + state.RootId);
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    Process kill = Process.Start(psi);
+                    if (kill != null) { try { kill.WaitForExit(1000); } catch {} }
+                } catch {}
+            }
+        }
+    }
+}
+'@
+if (-not ("AgentSteward.TimeoutWatchdog" -as [type])) {
+    Add-Type -TypeDefinition $agentStewardWatchdogSource -ReferencedAssemblies @("System.Management") -ErrorAction SilentlyContinue
+}
+$agentStewardWatchdogReady = [bool]("AgentSteward.TimeoutWatchdog" -as [type])
+
 function Invoke-OpenCodeOnce {
     param([string]$CommandPath, [string[]]$Arguments)
 
@@ -756,6 +835,10 @@ function Invoke-OpenCodeOnce {
     $script:idleReason = ""
     if ($TimeoutSeconds -gt 0) {
         $timeoutMarker = Join-Path ([System.IO.Path]::GetTempPath()) ("sched-timeout-" + [guid]::NewGuid().ToString("N") + ".flag")
+        if ($agentStewardWatchdogReady) {
+            # ST-57.1: основной путь — .NET-таймер без runspace и без child-process.
+            [AgentSteward.TimeoutWatchdog]::Start($PID, $TimeoutSeconds, $timeoutMarker)
+        } else {
         $watch = Start-Job -ScriptBlock {
             param([int]$RootId, [int]$Seconds, [string]$Marker)
             Start-Sleep -Seconds $Seconds
@@ -811,6 +894,7 @@ function Invoke-OpenCodeOnce {
                 }
             }
         } -ArgumentList $PID, $TimeoutSeconds, $timeoutMarker
+        }
     }
 
     # PL-51: health-check лога. Некоторые модели уходят в бесконечный retry
@@ -1184,6 +1268,11 @@ function Invoke-OpenCodeOnce {
             Stop-RemainingChildProcesses
             # QA-D316-11: дожидаемся последних правок агента до гейта/afterScript.
             Wait-FinalizationSettle -Dir $Workdir
+        }
+        # ST-57.1: снимаем .NET-таймер при любом исходе, иначе он сработает
+        # уже после завершения задачи и убьёт чужое дерево процессов.
+        if ($agentStewardWatchdogReady) {
+            [AgentSteward.TimeoutWatchdog]::Stop()
         }
         if ($watch) {
             Stop-Job -Job $watch -ErrorAction SilentlyContinue
