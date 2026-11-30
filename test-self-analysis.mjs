@@ -822,6 +822,19 @@ console.log("\n=== EV-1: приёмка §11 ===");
       reason: "identity-mismatch",
     })?.reason === "identity-mismatch",
   );
+  const noManifestWarning = buildInstallationWarning({
+    ...diagnostics,
+    workspaceVersion: null,
+    staleInstallation: true,
+    reason: "identity-mismatch",
+  });
+  check(
+    "PL-146: без манифеста сообщение не советует перезапуск, а указывает на не-чек-аут",
+    noManifestWarning?.reason === "identity-mismatch" &&
+      !noManifestWarning.message.includes("restart OpenCode") &&
+      noManifestWarning.message.includes("is not an agent-steward checkout") &&
+      noManifestWarning.message.includes("workingDirectory"),
+  );
 
   const withWarning = generateSelfAnalysisReport([], { installationWarning: warning });
   check("DEEP-3.1: отчёт несёт предупреждение", withWarning.installationWarning === warning);

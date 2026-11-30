@@ -1445,6 +1445,43 @@ check(
     "QA-PLUGIN-DIAG: свой чек-аут не помечается как stale",
     ownDiag.reason === "ok" && ownDiag.staleInstallation === false
   );
+
+  // PL-146: cwd харнесса может не быть чек-аутом — рабочий каталог задачи важнее.
+  const pluginRoot = path.resolve(fileURLToPath(new URL("./", import.meta.url)));
+  const neutralRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ws-pl146-neutral-"));
+  try {
+    process.chdir(neutralRoot);
+    const cwdDiag = getPluginDiagnostics();
+    const explicitDiag = getPluginDiagnostics(pluginRoot);
+    check(
+      "PL-146: cwd вне чек-аута даёт fail-open, явный workingDirectory — ok",
+      cwdDiag.workspaceIsCheckout === false &&
+        explicitDiag.reason === "ok" &&
+        explicitDiag.staleInstallation === false &&
+        explicitDiag.workspaceIsCheckout === true &&
+        explicitDiag.workspaceVersion === explicitDiag.version,
+      JSON.stringify({ cwdDiag, explicitDiag }),
+    );
+    const scheduledOwn = JSON.parse((await handlers.schedule_task({
+      name: "PL146-Probe",
+      schedule: "0 9 * * *",
+      prompt: "verify workingDirectory preflight",
+      workingDirectory: pluginRoot,
+    })).content);
+    check(
+      "PL-146: schedule_task с workingDirectory чек-аута не возвращает installationWarning",
+      scheduledOwn.success === true && !scheduledOwn.installationWarning,
+      JSON.stringify({
+        success: scheduledOwn.success,
+        error: scheduledOwn.error,
+        warning: scheduledOwn.installationWarning,
+      }),
+    );
+    await handlers.delete_task({ name: "PL146-Probe" });
+  } finally {
+    process.chdir(originalCwd);
+    fs.rmSync(neutralRoot, { recursive: true, force: true });
+  }
 }
 
 // V009-PLUGIN-1: list_tasks показывает задачи из ОС даже без definition в SQLite.

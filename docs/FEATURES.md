@@ -828,8 +828,19 @@ same warning in `warnings` and `installationWarning` of their response, and the 
 panel shows it under the backend indicator. The warning is derived from existing
 diagnostics in a shared pure helper (`src/shared/installation-warning.ts`), the
 `get_platform` RPC payload is extended without adding a new RPC method, and a failed
-diagnostics lookup never blocks scheduling (fail-open). Verifying the fix still
-requires restarting OpenCode so the current checkout is loaded.
+diagnostics lookup never blocks scheduling (fail-open). For a real version mismatch
+in a checkout, verifying the fix requires restarting OpenCode so that checkout is
+loaded.
+
+**Working directory vs harness cwd (PL-146).** `getPluginDiagnostics(workspaceDir?)`
+accepts the task's `workingDirectory`; `schedule_task` and `run_task_now` pass it, so
+a task created for the current checkout no longer looks like a foreign installation
+just because the harness `cwd` is elsewhere. Diagnostics expose
+`workspaceIsCheckout` to distinguish a package manifest from a real plugin checkout,
+and the machine-readable `reason` values stay unchanged. When there is no manifest
+at all, `buildInstallationWarning()` keeps the fail-open warning but says that the
+directory is not an agent-steward checkout and points at `workingDirectory` — it no
+longer advises restarting OpenCode, which would not change anything.
 
 ### Code Mode catalog and OS binding (QA-BRIDGE-1)
 

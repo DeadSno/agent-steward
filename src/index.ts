@@ -1967,9 +1967,6 @@ const scheduleTaskExecute = wrapExecute<ScheduleArgs>(async (args) => {
   // QA-P2.1: RPC-путь не проходит Zod — проверяем диапазоны явно.
   const rangeError = validateTaskInputRanges(args);
   if (rangeError) throw new Error(rangeError);
-  // DEEP-3.3: fail-open preflight — диагностика не блокирует создание задачи,
-  // но предупреждение попадает в ответ до старта исполнения.
-  const installationWarning = buildInstallationWarning(getPluginDiagnostics());
   const {
     name,
     schedule,
@@ -2018,6 +2015,13 @@ const scheduleTaskExecute = wrapExecute<ScheduleArgs>(async (args) => {
     harness,
     runner,
   } = args;
+
+  // DEEP-3.3 + PL-146: fail-open preflight — диагностика не блокирует создание
+  // задачи, но предупреждение попадает в ответ до старта исполнения. Рабочий
+  // каталог задачи важнее cwd харнесса: иначе свой чек-аут выглядит чужим.
+  const installationWarning = buildInstallationWarning(
+    getPluginDiagnostics(workingDirectory ?? undefined),
+  );
 
   // B-2: модель рекомендуется на write-пути, но явная модель всегда побеждает.
   const modelChoice = applyModelRecommendation(prompt, model ?? null, autoSelectModel === true);
@@ -2625,12 +2629,15 @@ const deleteTaskExecute = wrapExecute<DeleteArgs>(async (args) => {
 const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   const { name } = args;
 
-  // DEEP-3.3: preflight до runTaskEntry — предупреждение не задерживает запуск,
-  // но гарантированно присутствует в ответе даже при skipped/ошибке.
-  const installationWarning = buildInstallationWarning(getPluginDiagnostics());
-
   // PL-8.1: тот же дрейф HEAD, что и в dry_run, показываем при ручном старте.
   const definition = getTask(name);
+
+  // DEEP-3.3 + PL-146: preflight до runTaskEntry — предупреждение не задерживает
+  // запуск, но присутствует в ответе даже при skipped/ошибке. workingDirectory
+  // задачи различает свой чек-аут и чужой cwd харнесса.
+  const installationWarning = buildInstallationWarning(
+    getPluginDiagnostics(definition?.workingDirectory ?? undefined),
+  );
   const warning =
     definition?.workingDirectory && definition.createdAt
       ? workingDirectoryDriftWarning(definition, definition.workingDirectory)

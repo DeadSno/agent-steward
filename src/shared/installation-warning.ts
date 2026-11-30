@@ -46,14 +46,22 @@ export function buildInstallationWarning(
 
   const loadedVersion = diagnostics.version || "unknown";
   const workspaceVersion = diagnostics.workspaceVersion ?? "unknown";
+  // PL-146: отсутствие манифеста — не расхождение версий. Честно говорим,
+  // что рабочий каталог не является чек-аутом, вместо совета перезапустить
+  // OpenCode (перезапуск ничего не изменит).
+  const message =
+    diagnostics.workspaceVersion === null
+      ? `Loaded agent-steward ${loadedVersion} from ${diagnostics.modulePath} ` +
+        `but ${diagnostics.workspaceRoot} is not an agent-steward checkout — ` +
+        "using the loaded copy; pass the checkout as workingDirectory if its version matters."
+      : `Loaded agent-steward ${loadedVersion} from ${diagnostics.modulePath} ` +
+        `but the workspace has ${workspaceVersion} — restart OpenCode to use the current checkout.`;
   return {
     reason: mismatch ? "identity-mismatch" : "stale-installation",
     loadedVersion,
     workspaceVersion: diagnostics.workspaceVersion,
     loadedFrom: diagnostics.modulePath,
     workspaceRoot: diagnostics.workspaceRoot,
-    message:
-      `Loaded agent-steward ${loadedVersion} from ${diagnostics.modulePath} ` +
-      `but the workspace has ${workspaceVersion} — restart OpenCode to use the current checkout.`,
+    message,
   };
 }

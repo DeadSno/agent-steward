@@ -59,6 +59,8 @@ export interface PluginDiagnostics {
   workspaceVersion: string | null;
   /** Загружен ли плагин из того же каталога, что и рабочий (или его подкаталога). */
   loadedFromWorkspace: boolean;
+  /** PL-146: является ли рабочий каталог чек-аутом этого пакета (манифест найден). */
+  workspaceIsCheckout: boolean;
   /**
    * Признак рассинхрона установки: в рабочем каталоге лежит манифест того же
    * пакета, но с другой версией. Это ровно случай «OpenCode грузит старый
@@ -73,11 +75,15 @@ export interface PluginDiagnostics {
  * Само-диагностика загруженного плагина для инструментов агента.
  * Позволяет увидеть, что запущенная копия не совпадает с чек-аутом, даже если
  * конфиг OpenCode ссылается на старый путь.
+ *
+ * PL-146: `workspaceDir` — явной рабочий каталог задачи (workingDirectory).
+ * По умолчанию берётся `process.cwd()` харнесса, который может не быть
+ * чек-аутом плагина; без аргумента поведение не меняется.
  */
-export function getPluginDiagnostics(): PluginDiagnostics {
+export function getPluginDiagnostics(workspaceDir?: string): PluginDiagnostics {
   const modulePath = path.resolve(fileURLToPath(import.meta.url));
   const packageRoot = path.dirname(path.dirname(modulePath));
-  const workspaceRoot = path.resolve(process.cwd());
+  const workspaceRoot = path.resolve(workspaceDir ?? process.cwd());
   const loadedPkg = readPackage(packageRoot);
   const workspacePkg = readPackage(workspaceRoot);
   const version = getPluginVersion();
@@ -91,12 +97,15 @@ export function getPluginDiagnostics(): PluginDiagnostics {
   // о возможном рассинхроне установки, вместо тихого использования чужой копии.
   const outsideWorkspace = !loadedFromWorkspace && !isInside(packageRoot, workspaceRoot);
   const failOpenStale = outsideWorkspace && workspacePkg === null;
-  const sameIdentity =
+  // PL-146: манифест в рабочем каталоге может быть как чек-аутом плагина,
+  // так и чужим пакетом. Различаем эти случаи, чтобы не называть «расхождением
+  // версий» ситуацию, когда каталог вообще не является чек-аутом.
+  const workspaceIsCheckout =
     workspacePkg !== null &&
     (workspacePkg.name === undefined ||
       loadedPkg?.name === undefined ||
-      workspacePkg.name === loadedPkg.name) &&
-    workspacePkg.version === version;
+      workspacePkg.name === loadedPkg.name);
+  const sameIdentity = workspaceIsCheckout && workspacePkg?.version === version;
 
   return {
     version,
@@ -105,6 +114,7 @@ export function getPluginDiagnostics(): PluginDiagnostics {
     workspaceRoot,
     workspaceVersion: workspacePkg?.version ?? null,
     loadedFromWorkspace,
+    workspaceIsCheckout,
     staleInstallation: (workspacePkg !== null && !sameIdentity) || failOpenStale,
     reason:
       workspacePkg === null
