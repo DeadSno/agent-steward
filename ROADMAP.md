@@ -154,6 +154,62 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-57.1 ⬜ — Таймаут локальной модели не соблюдается: `schedule_task` ST41-1-WORK с `timeoutSeconds:90`, `get_history` фиксирует 163866 мс до «Прервано (сбой/перезагрузка)» — P1. Действие: принудительно завершать дочерний opencode-процесс по истечении `timeoutSeconds` и писать честный статус `timeout` в историю.
 - [ ] ST-57.2 ⬜ — Локальный суб-агент не наследует `workingDirectory`: `subagent` (`ollama/qwen3-light`, сессия `ses_dd400ffd3ffeYiEU0Qa4UqlaHe`) искал файлы в каталоге сессии, а не в чек-ауте `tp-audit-dev`, и вернул «No matches were found» — P2. Действие: передавать абсолютный `cwd` в промпт/конфиг локального агента или явно задавать `workingDirectory` при запуске.
 
+### Деталь 3.33 — Перепроверка анализа Qwen: единый контур обучения
+
+#### Задача ST-58 — Единый путь гейт-вердикта (Qwen 3.32)
+
+- [ ] ST-58.1 ⬜ — [Qwen 3.32.2, TRUE] `recordRegisteredRun()` (`src/core/record-history.ts:348+`) пишет `gate_outcome` через `writeGateOutcome()` (:373), но capability-карта обновляется только из `executeStepWithEscalation()` (`src/core/execution.ts:1489`) → `recordGateVerdict()` (`src/db/capability-repo.ts:477-530`). Вызвать обучение карты и из рекордера, с теми же правилами исключения `flake`/`infra_fail`.
+- [ ] ST-58.2 ⬜ — Регрессия `--start`/`--finish`: durable-run + `gate_outcomes` + `capability_map` обновляются в одном прогоне; проваленный гейт не портит статистику исполнителя.
+- [ ] ST-58.3 ⬜ — [Qwen 3.32.1/3.32.3, FALSE] В `docs/EXECUTION-LOOP.md` явно зафиксировать, что зарегистрированный тик уже создаёт durable-run (`beginRegisteredRun`, :989) и пишет gate_outcome (:1076) — ARCH-1.1, а не «только ad-hoc».
+
+#### Задача ST-59 — Flywheel «последняя миля» (Qwen 3.33, TRUE)
+
+- [ ] ST-59.1 ⬜ — Подключить `compileRunArtifactPrompt()` (`src/core/run-artifact.ts:342`) к seams `executeExecutionPlan`: только gate-passed артефакты, детерминированный порядок, лимит токенов. Сейчас функция только реэкспортирована (`src/core-entry.ts:119`).
+- [ ] ST-59.2 ⬜ — Подключить `compileMemoryContext()` (`src/core/cross-run-memory.ts:456`) через те же seams; сохранить corp ST-46.3 (память — данные, не инструкции). Сейчас единственный вызов — `src/index.ts:7201` (RPC `get_memory`).
+- [ ] ST-59.3 ⬜ — `verifyRunArtifactReuse()` (`src/core/run-artifact.ts:424`) + тренд `first_pass_rate` в reliability-scorecard; `--` синтетику 0.6667→0.9167 (`CHANGELOG.md:39`) не выдавать за замер на реальных прогонах (baseline 25.11: 0.2593/0.4208, `CHANGELOG.md:223`).
+
+#### Задача ST-60 — Экономика на уровне гейта (Qwen 3.34, ЧАСТИЧНО)
+
+- [ ] ST-60.1 ⬜ — [Qwen 3.34.1, TRUE] В `schema.ts:21-55` у `gate_outcomes` нет `tokens`/`cost_usd` — они только в `history` (:78-79) и `capability_map.avg_cost_usd` (:309). Добавить поля или явный join-вью.
+- [ ] ST-60.2 ⬜ — [Qwen 3.34.3, ЧАСТИЧНО] `cost of verification` уже считается в `src/core/savings.ts:238-244`; `escalation rate` в `reliability-scorecard.ts` отсутствует — добавить обе метрики в scorecard.
+- [ ] ST-60.3 ⬜ — [Qwen 3.34.2, FALSE] Не дублировать формулу: net-экономия `savedUsd - totalCostUsd - verificationCostUsd` уже реализована (`savings.ts:244/:398`, SC-1.1). Задача — проверить её на реальном корпусе 25.11, а не «добавить контрфактик».
+
+### Деталь 3.34 — Целостность гейта (Qwen 3.35)
+
+#### Задача ST-61 — Детект подмены тестов
+
+- [ ] ST-61.1 ⬜ — [Qwen 3.35.1, TRUE] `worktreeGuardPaths()` по умолчанию следит только за `src` (`src/core/gate-integrity.ts:148-153`), а тесты `test-*.mjs` лежат в корне (144 файла). Добавить guard на тесты и `test-docs.mjs`, fail-closed при их изменении после `--start`.
+- [ ] ST-61.2 ⬜ — Регрессия: правка теста агентом после старта задачи срывает гейт, а не даёт зелёный результат на изменённом дереве.
+- [ ] ST-61.3 ⬜ — [Qwen 3.35.2/3.35.3, FALSE] Не создавать дубли: PL-103 уже даёт авто-перезапуск после approve (`src/core/approval-api.ts:64-114`), ARCH-4.1/4.2 — effect intents с irreversible-tолько-после-pass (`src/core/gate-integrity.ts:270-278`, `execution.ts:1900-1910`). Ручной рестарт оставить только для планов с внешними эффектами.
+- [ ] ST-61.4 ⬜ — [Qwen §3г, ЧАСТИЧНО] Egress-политика есть (`ARCH-6.1`: `checkEgress`/`runEgressGuarded`/аудит попыток), но `docs/EXECUTION-LOOP.md:27` честно называет полный контроль планом — сейчас только аудит решений. Сформулировать-grained контракт блокировки, не выдавая аудит за enforcement.
+
+### Деталь 3.35 — Синхронизация документации (Qwen §4 — 5/5 TRUE)
+
+#### Задача ST-62 — Устранить устаревшие факты в документах
+
+- [ ] ST-62.1 ⬜ — `ROADMAP-STRATEGY.md:187` «34 / 61 RPC» → 63 (шапка :30).
+- [ ] ST-62.2 ⬜ — `docs/ARCHITECTURE.md:663-666` «remain design items» для E-4.1/E-4.2 → статус закрыто (`CHANGELOG.md:646/648`).
+- [ ] ST-62.3 ⬜ — «Планируемые спринты 40–47» (`ROADMAP-STRATEGY.md:82`, `ROADMAP.md:66`) → фактические статусы (40/46 закрыты: `CHANGELOG.md:39/:31-35/:13`).
+- [ ] ST-62.4 ⬜ — `docs/ARCHITECTURE.md:1169/1189` gate_outcomes «план 40» → реализовано ARCH-1.2/1.3 (`CHANGELOG.md:720/722`).
+- [ ] ST-62.5 ⬜ — `ROADMAP-STRATEGY.md:132` «Docker runner ✅» vs :194 «🚧 без UI» — согласовать с открытой ST-50.
+- [ ] ST-62.6 ⬜ — В стратегии 4 локали «по 916 ключей» (`CHANGELOG.md:539`) устарело: факт 941 ключ в каждой (`locales/{ru,en,zh,tr}.json`).
+
+### Деталь 3.36 — Находки живой проверки плагина (дополнение ST-57)
+
+#### Задача ST-63 — Свидетельства прогонов и ложные срабатывания
+
+- [ ] ST-63.1 ⬜ — ST-57.1 подтверждено живой историей: `ST41-1-WORK` с `timeoutSeconds:90` длился 163866 мс и завершился «Прервано (сбой/перезагрузка)» (`get_history`, 30.11.2026). Таймаут не завершает дочерний opencode-процесс — P1.
+- [ ] ST-63.2 ⬜ — [проверено, НЕ баг] `get_dashboard_info` отдаёт `identity-mismatch` при загрузке из `tp-audit-dev` и cwd `C:\Users\TshK` — ожидаемое fail-open поведение QA-DEEP4-1 (`src/version.ts:135-169`), не новая находка.
+- [ ] ST-63.3 ⬜ — [проверено, НЕ баг] `error:"PL-81: quality gate passed"` в старых успешных записях истории закрыто QA-PORT-5; текущие success-записи имеют пустое `error`.
+
+### Деталь 3.37 — Полигон и предохранители (Qwen §7)
+
+#### Задача ST-64 — Честная проверка цикла
+
+- [ ] ST-64.1 ⬜ — Реальный eval-корпус 20–50 задач + еженедельная миссия с метриками `first_pass_rate`/net-экономии, отдельно от синтетики ST-40.
+- [ ] ST-64.2 ⬜ — Drift-гейт в `test-docs.mjs`: ловить устаревшие счётчики и статусы (34/61, 916 ключей, «план 40», «спринты 40–47»).
+- [ ] ST-64.3 ⬜ — Cold-start пробы локальной модели и chaos-программа: lease race, soak WAL, property-based тесты; не строить свой sandbox/CI и не подключать ST-44/45/47 до замкнутого цикла.
+
 ---
 
 ---
