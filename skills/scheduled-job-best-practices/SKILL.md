@@ -89,6 +89,12 @@ the `test` chain, TEST-PLAN §5 and all counters immediately (PL-67).
   starts in the session directory. Always put the absolute repo path into the
   sub-agent prompt/config and require it to use absolute paths or `cd` there
   before reading files (ST-57.2).
+- A sub-agent with status `completed` but **no textual report is NOT valid
+  delegation** — it can be a silent drop, and a follow-up prompt may invent file
+  names (ST-65.17). Require a concrete report and verify every path, symbol and
+  line from a sub-agent with `glob`/`read` in the main agent before relying on
+  it; if a second prompt returns invented paths, record that and redo the work
+  in the main agent. Never count `completed` without a report as finished.
 - A fresh worktree has no `node_modules`/`dist`: create junctions or run `npm ci`
   before building (PL-109).
 

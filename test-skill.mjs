@@ -52,6 +52,12 @@ if (skill) {
   check("skill content references diagnostics tools", skill.content.includes("get_task_logs"));
   check("IM-4: skill documents batch_call isolation", skill.content.includes("batch_call"));
   check(
+    "ST-65.17: skill requires a report and glob/read verification from sub-agents",
+    skill.content.includes("no textual report is NOT valid") &&
+      skill.content.includes("verify every path, symbol and") &&
+      skill.content.includes("`glob`/`read` in the main agent")
+  );
+  check(
     "skill content links the recipes reference",
     skill.content.includes("references/recipes.md")
   );

@@ -185,7 +185,7 @@ export const LOCAL_AGENT_FALLBACK = Object.freeze({
   provider: "ollama",
   baseUrl: "http://127.0.0.1:11434",
   model: "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
-  note: "Cloud subagent failures (for example 'Free usage limit reached') are not propagated by the plugin; switch explicitly and report the status to the user. A delegated sub-agent does not inherit the task's workingDirectory — pass the absolute repo path in its prompt/config (ST-57.2).",
+  note: "Cloud subagent failures (for example 'Free usage limit reached') are not propagated by the plugin; switch explicitly and report the status to the user. A delegated sub-agent does not inherit the task's workingDirectory — pass the absolute repo path in its prompt/config (ST-57.2). A sub-agent `completed` without a textual report is not valid delegation; verify every reported path with glob/read in the main agent (ST-65.17).",
 });
 
 export interface LocalAgentFallback {

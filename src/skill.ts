@@ -33,6 +33,9 @@ const FALLBACK_CONTENT = [
   "A delegated sub-agent does not inherit the task's `workingDirectory`: put the absolute repo",
   "path into its prompt/config and require absolute paths or `cd` there before reading files",
   "(ST-57.2).",
+  "A sub-agent with status `completed` but no textual report is NOT valid delegation: require",
+  "a concrete report and verify every reported path/symbol with `glob`/`read` in the main agent",
+  "before relying on it; a follow-up may invent paths — redo the work yourself (ST-65.17).",
 ].join("\n");
 
 export interface SchedulerSkill {

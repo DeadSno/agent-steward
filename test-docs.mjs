@@ -761,6 +761,28 @@ check(
     localAiText.includes("absolute repository working directory")
 );
 
+// ST-65.17: `completed` без текстового отчёта не считается делегированием.
+// Все пути от субагента обязаны проверяться основным агентом через glob/read.
+const skillReportRule = "no textual report is NOT valid";
+check(
+  "ST-65.17: правило отчёта субагента в обеих копиях SKILL.md",
+  skillSourceText.includes(skillReportRule) &&
+    skillCopyText.includes(skillReportRule) &&
+    skillSourceText.includes("glob`/`read` in the main agent") &&
+    skillCopyText.includes("glob`/`read` in the main agent")
+);
+check(
+  "ST-65.17: правило отчёта субагента есть в fallback-контенте скилла",
+  skillFallbackText.includes("no textual report is NOT valid delegation") &&
+    skillFallbackText.includes("verify every reported path/symbol with `glob`/`read`") &&
+    skillFallbackText.includes("ST-65.17")
+);
+check(
+  "ST-65.17: локальный агент напоминает про проверку отчёта субагента",
+  localAiText.includes("without a textual report is not valid delegation") &&
+    localAiText.includes("verify every reported path with glob/read")
+);
+
 // ROADMAP: закрытые подзадачи удаляются отсюда, остаются только открытые.
 // QA-A2.5/A2.6 закрыты по факту (QV-7) и больше не должны встречаться в роадмапе.
 const roadmapText = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
