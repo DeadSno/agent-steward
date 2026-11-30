@@ -289,6 +289,10 @@ if (fs.existsSync(gateScriptPath)) {
     "ST-63.14: гейт реально вызывает npm run build",
   );
   check(/spawnSync\(/.test(gateSource), "ST-63.14: гейт дожидается кода возврата сборки");
+  check(
+    !/shell:\s*true/.test(gateSource),
+    "ST-63.14: гейт не использует shell:true с аргументами (DEP0190)",
+  );
 }
 if (fs.existsSync(hookPath)) {
   const hookSource = fs.readFileSync(hookPath, "utf8");

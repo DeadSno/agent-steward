@@ -24,10 +24,13 @@ export function decidePrePushGate(buildExitCode) {
 }
 
 function defaultRunBuild() {
-  const result = spawnSync("npm", ["run", "build"], {
-    stdio: "inherit",
-    shell: true,
-  });
+  // На Windows npm — это npm.cmd, а spawn с оболочкой и аргументами печатает
+  // DEP0190. cmd.exe запускается напрямую, поэтому предупреждения нет и
+  // команда передаётся одной строкой без неэкранированного массива argv.
+  const result =
+    process.platform === "win32"
+      ? spawnSync("cmd", ["/d", "/c", PREPUSH_BUILD_COMMAND], { stdio: "inherit" })
+      : spawnSync("npm", ["run", "build"], { stdio: "inherit" });
   return result.status ?? 1;
 }
 
