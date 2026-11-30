@@ -677,6 +677,12 @@ export const scheduleTaskSchema = z.object({
     .describe(
       "Shell command executed after a successful AI response (e.g. npm test). A non-zero exit code marks the run as a Quality Gate failure.",
     ),
+  answerExpect: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "ST-63.6: substrings that MUST appear in the agent's answer. If any is missing, the run is recorded as 'partial' even when the qualityGate passed. Prevents meta-answers from being reported as success.",
+    ),
   dependsOn: z
     .array(z.string())
     .optional()
@@ -908,6 +914,37 @@ const listTasksOutputSchema = z.object({
   osAvailable: z.boolean(),
   osError: z.string().optional(),
 });
+
+/**
+ * ST-65.8: V2/Code Mode отвергает структурированный результат, если у
+ * инструмента не объявлена output-схема. `schedule_task` отказывал уже после
+ * создания задачи — на error-пути `wrapExecute` (например, сбой
+ * `refreshTriggers`) — из-за чего клиент делал retry и получал дубль.
+ *
+ * Схема намеренно разрешительная: описывает и успешный payload, и error-ветку
+ * (включая shutdown-поля из wrapExecute). `content` для V1 не меняется.
+ */
+export const scheduleTaskOutputSchema = z
+  .object({
+    success: z.boolean(),
+    message: z.string().optional(),
+    error: z.string().optional(),
+    paused: z.boolean().optional(),
+    nextRun: z.string().nullable().optional(),
+    runWhenLoggedOff: z.boolean().optional(),
+    warnings: z.array(z.string()).optional(),
+    installationWarning: z.unknown().optional(),
+    model: z.string().nullable().optional(),
+    autoSelected: z.boolean().optional(),
+    osStub: z.unknown().optional(),
+    task: z.unknown().optional(),
+    // PL-43 shutdown-payload из wrapExecute.
+    code: z.string().optional(),
+    hint: z.string().optional(),
+    retryable: z.boolean().optional(),
+    shutdownState: z.unknown().optional(),
+  })
+  .passthrough();
 
 export const deleteTaskSchema = z.object({
   // D02 (IM-2): одно имя или пакет имён. Пакет удаляется с частичным успехом.
@@ -1984,6 +2021,7 @@ const scheduleTaskExecute = wrapExecute<ScheduleArgs>(async (args) => {
     beforeScript,
     afterScript,
     qualityGate,
+    answerExpect,
     dependsOn,
     retryCount,
     retryDelay,
@@ -5706,6 +5744,7 @@ export function createToolSpecs(
     {
       name: "schedule_task",
       input: coreScheduleTaskSchema,
+      output: scheduleTaskOutputSchema,
       description:
         `Creates a task in the OS scheduler (${scheduler.title}) with a cron schedule and an optional Quality Gate. ` +
         "Every run goes through a timeout + lock-file wrapper, so overlapping runs are skipped. " +
@@ -5736,6 +5775,7 @@ export function createToolSpecs(
     {
       name: "schedule_advanced",
       input: scheduleTaskSchema,
+      output: scheduleTaskOutputSchema,
       description:
         "Full schedule_task schema for the admin profile: matrix fan-out, DAG dependencies, retry policy, chained tasks, launch windows and all trigger types. Same handler as schedule_task.",
       audit: (args: ScheduleArgs) => ({ action: "task.create.advanced", targetType: "task", target: args.name }),
@@ -7986,6 +8026,16 @@ export async function schedulerCreateTask(
   const normalizedPriority = normalizePriority(priority);
   const normalizedBefore = beforeScript?.trim() || undefined;
   const normalizedAfter = afterScript?.trim() || undefined;
+  // ST-63.6: content-gate ответа. Ограничиваем размер, чтобы злонамеренный
+  // список не раздул .cmd-файл обёртки.
+  const normalizedAnswerExpect = Array.isArray(answerExpect)
+    ? answerExpect
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+        .slice(0, 20)
+        .map((item) => item.slice(0, 200))
+    : [];
+  if (normalizedAnswerExpect.length === 0) normalizedAnswerExpect.length = 0;
   const normalizedTz = timezone?.trim() || undefined;
   const normalizedNotBefore = notBefore?.trim() || undefined;
   const normalizedNotAfter = notAfter?.trim() || undefined;

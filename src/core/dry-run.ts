@@ -214,7 +214,7 @@ export function recommendModelForTask(prompt: string, currentModel?: string | nu
   const text = typeof prompt === "string" ? prompt : "";
   const complex = COMPLEX_TASK_PATTERN.test(text) || text.length > 1200;
   const explicit = typeof currentModel === "string" && currentModel.trim().length > 0;
-  const current = explicit ? currentModel!.trim() : null;
+  const current = explicit ? currentModel.trim() : null;
   const model = complex ? COMPLEX_MODEL : ROUTINE_MODEL;
   const price = catalogPricePerMillion(model);
 

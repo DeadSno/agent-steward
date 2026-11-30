@@ -456,6 +456,42 @@ check(
   createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "bogus" }).length === 11
 );
 
+// ST-65.8: без output-схемы Code Mode отвергает error-ответ уже созданной
+// задачи, и клиент по ошибке адаптера делает retry — появляется дубль.
+const st65ScheduleSpec = parentSpecs.find((spec) => spec.name === "schedule_task");
+const st65AdvancedSpec = adminSpecs.find((spec) => spec.name === "schedule_advanced");
+check(
+  "ST-65.8: schedule_task и schedule_advanced объявляют общую output-схему",
+  !!st65ScheduleSpec?.output &&
+    st65ScheduleSpec.output === st65AdvancedSpec?.output &&
+    st65ScheduleSpec.output.safeParse({
+      success: true,
+      paused: false,
+      nextRun: "2030-12-01T06:00:00.000Z",
+      message: "Task created",
+      warnings: [],
+      model: null,
+      autoSelected: false,
+      task: { name: "ST65-OS-PROBE" },
+    }).success === true &&
+    st65ScheduleSpec.output.safeParse({
+      success: false,
+      error: "refreshTriggers failed",
+      code: "PLUGIN_SHUTTING_DOWN",
+      hint: "retry",
+      retryable: true,
+    }).success === true
+);
+// Input-схема не менялась: объявление output не должно ломать freeze-хэш.
+check(
+  "ST-65.8: input-схема schedule_task осталась прежней (successful create)",
+  coreScheduleTaskSchema.safeParse({
+    name: "ST65-probe",
+    prompt: "probe",
+    schedule: "0 7 1 * *",
+  }).success === true
+);
+
 // T-2: «толстые» поля доступны только в advanced-инструментах; базовые схемы
 // их отбрасывают, а полные — сохраняют. Оба варианта идут через общий хендлер,
 // поэтому V1/V2 и RPC видят одинаковый контракт (T-2.3).
