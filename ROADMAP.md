@@ -147,7 +147,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-60 — Экономика на уровне гейта (Qwen 3.34, ЧАСТИЧНО)
 
-- [ ] ST-60.3 ⬜ — [Qwen 3.34.2, FALSE] Не дублировать формулу: net-экономия `savedUsd - totalCostUsd - verificationCostUsd` уже реализована (`savings.ts:244/:398`, SC-1.1). Задача — проверить её на реальном корпусе 25.11, а не «добавить контрфактик».
+- [ ] ST-60.4 ⬜ — [найдено при ST-60.3, P3] `reports/acceptance-baseline.json` снят 25.11 до SC-1.1: `metrics.criteria.honestEconomy.netEconomyUsd=2.5829` без полей `verificationCostUsd`/`verificationCache`; replay того же замороженного корпуса текущим кодом даёт 2.3389 (183 проверки → 122 уникальные × $0.002 = $0.244), гейт проходит лишь из-за допуска $1. Действие: пересобрать `metrics` снимка из сохранённых `rows`/`history` текущим кодом (не переснимая corp из живой БД) и согласовать числа в `docs/ARCHITECTURE.md:302`, `docs/CONCEPT.md:283-284`, не переписывая историю `CHANGELOG.md`.
 
 ### Деталь 3.35 — Синхронизация документации (Qwen §4 — 5/5 TRUE)
 

@@ -3,14 +3,17 @@
  * Запуск: node test-savings.mjs (после npm run build).
  * Чистые функции — БД, сервер и модель не нужны.
  */
+import fs from "node:fs";
 import {
   CLOUD_REFERENCE_COST_PER_1K_TOKENS_USD,
   SAVINGS_METHODOLOGY_URL,
   VERIFICATION_COST_PER_CHECK_USD,
   computeSavings,
   computeVerificationBudget,
+  recomputeSavingsFromReceipts,
   verificationCheckKey,
 } from "./dist/core/savings.js";
+import { computeAcceptanceMetrics } from "./dist/core/self-analysis.js";
 import {
   buildAnalytics,
   GRAFANA_METRIC_NAMES,
@@ -237,6 +240,92 @@ check(
   reportWithChecks.savings.verificationCostUsd === budget.costUsd &&
     reportWithChecks.savings.verificationCache.hits === 1 &&
     reportWithChecks.savings.verificationCache.unique === 2
+);
+
+// --- 8. ST-60.3: реальный корпус 25.11 (снимок живого ledger) ---------------
+const corpus = JSON.parse(
+  fs.readFileSync(new URL("./reports/acceptance-baseline.json", import.meta.url), "utf8"),
+);
+const gateReport = JSON.parse(
+  fs.readFileSync(new URL("./reports/acceptance-gate.json", import.meta.url), "utf8"),
+);
+const isObjective = (row) =>
+  typeof row.gateHash === "string" &&
+  row.gateHash.length > 0 &&
+  (row.verdict === "pass" || row.verdict === "fail");
+// Та же проекция objective-строк в проверки, что и в computeAcceptanceMetrics.
+const corpusChecks = corpus.rows.filter(isObjective).map((row) => ({
+  gate: row.gateHash ?? "",
+  prompt: row.promptHash ?? "",
+  inputs: { taskType: row.taskType ?? "", executor: row.executor ?? "" },
+}));
+const corpusSavings = computeSavings(corpus.history ?? [], {
+  topLimit: 1,
+  verificationChecks: corpusChecks,
+});
+const corpusBudget = computeVerificationBudget(corpusChecks);
+const corpusRecomputed = recomputeSavingsFromReceipts(corpusBudget.receipts, corpusSavings, {});
+const corpusReplay = computeAcceptanceMetrics({
+  rows: corpus.rows,
+  history: corpus.history ?? [],
+  days: corpus.horizonDays ?? 28,
+  now: new Date(corpus.generatedAt),
+  datasetOptions: { maxCases: 10000 },
+});
+const honest = corpusReplay.criteria.honestEconomy;
+const round4 = (value) => Math.round(value * 10_000) / 10_000;
+
+check(
+  "ST-60.3: снимок 25.11 содержит 183 строк ledger, 822 записи истории и 122 кейса",
+  corpus.generatedAt === "2026-11-25T10:37:56.608Z" &&
+    corpus.rows.length === 183 &&
+    (corpus.history ?? []).length === 822 &&
+    corpusReplay.criteria.fixedSet.cases === 122
+);
+check(
+  "ST-60.3: 183 объективных гейта дают 122 уникальные проверки за $0.244",
+  corpusChecks.length === 183 &&
+    corpusBudget.unique === 122 &&
+    corpusBudget.hits === 61 &&
+    corpusBudget.costUsd === 0.244
+);
+check(
+  "ST-60.3: computeSavings = 2.5833 - 0.0004 - 0.244 = 2.3389 (одна формула)",
+  corpusSavings.savedUsd === 2.5833 &&
+    corpusSavings.totalCostUsd === 0.0004 &&
+    corpusSavings.verificationCostUsd === 0.244 &&
+    corpusSavings.netEconomyUsd === 2.3389 &&
+    corpusSavings.netEconomyUsd ===
+      round4(
+        corpusSavings.savedUsd -
+          corpusSavings.totalCostUsd -
+          corpusSavings.verificationCostUsd
+      )
+);
+check(
+  "ST-60.3: recomputeSavingsFromReceipts совпадает с отчётом по чекам корпуса",
+  JSON.stringify(corpusRecomputed) ===
+    JSON.stringify({
+      verificationCostUsd: corpusSavings.verificationCostUsd,
+      verificationCache: corpusSavings.verificationCache,
+      netEconomyUsd: corpusSavings.netEconomyUsd,
+    })
+);
+check(
+  "ST-60.3: computeAcceptanceMetrics воспроизводит ту же формулу без второго пересчёта",
+  honest.savedUsd === corpusSavings.savedUsd &&
+    honest.paidCostUsd === corpusSavings.totalCostUsd &&
+    honest.verificationCostUsd === corpusSavings.verificationCostUsd &&
+    honest.netEconomyUsd ===
+      round4(honest.savedUsd - honest.paidCostUsd - honest.verificationCostUsd) &&
+    honest.netEconomyUsd === 2.3389
+);
+check(
+  "ST-60.3: acceptance-gate видит тот же net; расхождение со снимком = стоимости проверок",
+  gateReport.current.netEconomyUsd === honest.netEconomyUsd &&
+    round4(
+      corpus.metrics.criteria.honestEconomy.netEconomyUsd - honest.netEconomyUsd
+    ) === honest.verificationCostUsd
 );
 
 console.log(`\n${passed}/${results.length} проверок счётчика экономии пройдены.`);
