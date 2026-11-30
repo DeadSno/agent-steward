@@ -9,7 +9,7 @@
 
 - **Два мира исполнения.** Планировщик: `wrapper → opencode run → record-history → history`. Durable DAG: `runs/run_steps → resumeRun`. ~~Запланированная задача не создаёт durable-run.~~ **Закрыто ARCH-1.1:** `recordRegisteredRun` (`src/core/record-history.ts`) создаёт тот же `createRun`, что и ad-hoc путь; вердикт пишется в общую хеш-цепочку `gate_outcomes`.
 - **Роутер не вызывается live.** ~~`routeStep` / `decideCapabilityRoute` отсутствуют в `index.ts` / `record-history.ts`.~~ **Закрыто PL-94:** `buildExecutionPlan` (`src/core/execution.ts`) вызывает `routeStep`, который внутри `src/core/router/dispatch.ts` использует `decideCapabilityRoute`; скомпилированный контекст доходит до исполнителя.
-- **Карта не обучается.** ~~`recordCapabilityOutcome` не вызывается из горячего пути.~~ **Закрыто:** `writeGateOutcome` (`src/db/capability-repo.ts`) обновляет карту из вердиктов `pass`/`fail` с EWMA.
+- **Карта не обучается.** ~~`recordCapabilityOutcome` не вызывается из горячего пути.~~ **Закрыто:** `recordGateVerdict` (`src/db/capability-repo.ts`) обновляет карту из вердиктов `pass`/`fail` с EWMA; `writeGateOutcome` (`src/core/execution.ts`) пишет только ledger, а learning вызывают `executeStepWithEscalation` (`execution.ts`) и `recordRegisteredRun` (`src/core/record-history.ts`) — ST-58.1.
 - **Эскалация не живая.** ~~`escalateAfterGate` есть, но провал гейта идёт в retry/chain.~~ **Закрыто PL-93/PL-102:** `executeStepWithEscalation` в `execution.ts` вызывает `escalateAfterGate`; production-путь `runMission` включает эскалацию и передаёт `agentResultGate` по умолчанию (защита от повтора того же executor'а).
 - **Нет ad-hoc входа.** Любой запуск требует регистрации: `schedule_task` + `run_task_now`; `once` — это `at` / `schtasks ONCE` / launchd. Цепочки/DAG/retry обходят расписание костылём force-маркера. *(Закрыто в AB-8: `run_mission` / CLI `run` / GUI / RPC.)*
 
@@ -64,6 +64,13 @@ grep -rn "createRun\|runs-repo" src/core/record-history.ts
 
 Все три класса проходят **один** runtime. Различаются только источником триггера
 и персистентностью шаблона.
+
+ST-58.3 (уточнение ARCH-1.1): зарегистрированный тик **не** «только ad-hoc».
+`--start` вызывает `beginRegisteredRun` (`src/core/record-history.ts`) и создаёт
+durable-run через тот же `createRun`; `--finish` вызывает
+`recordRegisteredRun` → `writeGateOutcome`, пишет вердикт в общую
+хеш-цепочку `gate_outcomes` и обновляет `capability_map` тем же `recordGateVerdict`,
+что и исполнение шага. `flake`/`infra_fail` в карту не попадают.
 
 Инварианты:
 

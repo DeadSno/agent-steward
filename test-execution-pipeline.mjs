@@ -562,6 +562,47 @@ check(
 );
 check("ARCH-1.3:evidence_path записан в ledger", bridgeOutcome?.evidencePath === evidencePath);
 
+// ST-58.1/58.2: registered-мост теперь обучает capability_map тем же verdict-пути
+// что и executeStepWithEscalation. Ledger-строка не должна дублироваться.
+const capabilityAfterPass = capability.getCapability("mission");
+check(
+  "ST-58.1:registered pass обновил capability_map",
+  capabilityAfterPass?.runsTotal === 1 &&
+    capabilityAfterPass?.runsPassed === 1 &&
+    capabilityAfterPass?.firstPassCount === 1,
+);
+check(
+  "ST-58.1:один outcome_key — без дубля в ledger",
+  repo.listGateOutcomes().filter((o) => o.outcomeKey === bridgeOutcome?.outcomeKey).length === 1,
+);
+
+const failedHistoryId = 4243;
+const failedRunId = recorder.beginRegisteredRun(bridgeContext, failedHistoryId);
+const failedBridge = recorder.recordRegisteredRun(bridgeContext, {
+  historyRunId: failedHistoryId,
+  status: "failed",
+  error: "gate failed",
+  evidencePath,
+  costUsd: 0.25,
+  timeMs: 1200,
+  model: "local/ledger",
+});
+check(
+  "ST-58.2:failed registered run записал fail в ledger и вернул bridge",
+  Boolean(failedRunId) &&
+    failedBridge?.runId === failedRunId &&
+    failedBridge?.verdict === "fail" &&
+    repo.listGateOutcomes().some((o) => o.runId === failedRunId && o.verdict === "fail"),
+);
+const capabilityAfterFail = capability.getCapability("mission");
+check(
+  "ST-58.2: fail увеличил runs_total, но не runs_passed (executor-статистика не испорчена)",
+  capabilityAfterFail?.runsTotal === 2 &&
+    capabilityAfterFail?.runsPassed === 1 &&
+    Math.abs(capabilityAfterFail.successRate - 0.5) < 1e-9,
+  JSON.stringify(capabilityAfterFail),
+);
+
 const outcomesFor = (runId) => repo.listGateOutcomes().filter((o) => o.runId === runId);
 // ARCH-3 позже добавил в этот же run строку verdict='flake' — фильтруем по pass.
 const registeredPasses = outcomesFor(registeredRun.runId).filter((o) => o.verdict === "pass");
@@ -1450,6 +1491,82 @@ try {
     err instanceof Error ? err.stack : String(err),
   );
 }
+
+// --- ST-58.2: реальный CLI --start/--finish в отдельной БД ------------------
+const st58CliDb = path.join(tempRoot, "st58-cli.db");
+const st58Env = {
+  ...process.env,
+  OPENCODE_SCHEDULER_DB: st58CliDb,
+  AGENT_STEWARD_CHILD_RUN: "1",
+};
+const st58Setup = [
+  'import { initDb, closeDb } from "./dist/db/index.js";',
+  'import { saveTask } from "./dist/db/tasks-repo.js";',
+  "initDb(process.env.OPENCODE_SCHEDULER_DB);",
+  'saveTask({ name: "st58-cli-task", schedule: "0 0 1 1 *", prompt: "ST-58 CLI gate verdict", triggerType: "cron", qualityGate: "npm test" });',
+  "closeDb();",
+].join("\n");
+const st58SetupRun = spawnSync(process.execPath, ["--input-type=module", "-e", st58Setup], {
+  encoding: "utf8",
+  env: st58Env,
+  cwd: process.cwd(),
+  windowsHide: true,
+});
+check("ST-58.2:тестовая задача для CLI зарегистрирована", st58SetupRun.status === 0, st58SetupRun.stderr);
+const st58Start = spawnSync(
+  process.execPath,
+  ["dist/core/record-history.js", "--start", "st58-cli-task", new Date().toISOString()],
+  { encoding: "utf8", env: st58Env, cwd: process.cwd(), windowsHide: true },
+);
+const st58HistoryId = Number((st58Start.stdout ?? "").trim());
+check(
+  "ST-58.2:CLI --start вывел history id",
+  st58Start.status === 0 && Number.isInteger(st58HistoryId) && st58HistoryId > 0,
+  st58Start.stderr,
+);
+const st58Log = path.join(tempRoot, "st58-cli.log");
+fs.writeFileSync(st58Log, "tokens=100 cost=0.05\n");
+const st58Finish = spawnSync(
+  process.execPath,
+  [
+    "dist/core/record-history.js", "--finish", String(st58HistoryId), "st58-cli-task",
+    "success", "1500", "-", "100", "0.05", "local/cli", "-", "-", st58Log,
+  ],
+  { encoding: "utf8", env: st58Env, cwd: process.cwd(), windowsHide: true },
+);
+check("ST-58.2:CLI --finish завершился без ошибки", st58Finish.status === 0, st58Finish.stderr);
+const st58VerifyScript = [
+  'import { initDb, closeDb } from "./dist/db/index.js";',
+  'import * as repo from "./dist/db/runs-repo.js";',
+  'import * as cap from "./dist/db/capability-repo.js";',
+  "initDb(process.env.OPENCODE_SCHEDULER_DB);",
+  'const outcomes = repo.listGateOutcomes().map((o) => ({ key: o.outcomeKey, verdict: o.verdict, executor: o.executor, trigger: o.triggerKind }));',
+  'const capability = cap.getCapability("mission");',
+  'console.log(JSON.stringify({ outcomes, capability: capability ? { runsTotal: capability.runsTotal, runsPassed: capability.runsPassed, avgCostUsd: capability.avgCostUsd, avgTimeMs: capability.avgTimeMs, model: capability.model } : null }));',
+  "closeDb();",
+].join("\n");
+const st58Verify = spawnSync(process.execPath, ["--input-type=module", "-e", st58VerifyScript], {
+  encoding: "utf8",
+  env: st58Env,
+  cwd: process.cwd(),
+  windowsHide: true,
+});
+let st58State = null;
+try {
+  st58State = JSON.parse(st58Verify.stdout ?? "");
+} catch {
+  /* проверка ниже покажет детали */
+}
+check(
+  "ST-58.2:один --start/--finish обновил ledger и capability_map",
+  st58State?.outcomes?.some(
+    (o) => o.verdict === "pass" && o.executor === "registered-recorder" && o.trigger === "cron",
+  ) === true &&
+    st58State?.capability?.runsTotal === 1 &&
+    st58State?.capability?.runsPassed === 1 &&
+    st58State?.capability?.avgTimeMs === 1500,
+  JSON.stringify({ stdout: st58Verify.stdout, stderr: st58Verify.stderr }),
+);
 
 closeDb();
 try {

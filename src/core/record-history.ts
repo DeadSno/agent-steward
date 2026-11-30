@@ -21,6 +21,7 @@ import {
   startRun,
 } from "../db/history-repo.js";
 import { getDb, withTransaction } from "../db/index.js";
+import { recordGateVerdict } from "../db/capability-repo.js";
 import { markInterruptedRunWithPartialEdits } from "../db/run-journal.js";
 import { deleteSetting, decrementCounterSetting } from "../db/settings-repo.js";
 import { getTask, listTasks } from "../db/tasks-repo.js";
@@ -283,6 +284,12 @@ export interface RecordRegisteredRunOptions {
   evidencePath?: string | null;
   gateType?: string | null;
   executor?: string | null;
+  /** ST-58: тип задачи для Capability Map, если definition его не задаёт. */
+  taskType?: string | null;
+  /** ST-58: экономика прогона из `--finish` для EWMA карты. */
+  costUsd?: number | null;
+  timeMs?: number | null;
+  model?: string | null;
 }
 
 /** Строит общий RunContext из определения зарегистрированной задачи. */
@@ -370,6 +377,13 @@ export function recordRegisteredRun(
         options.error ? { error: options.error } : {},
       );
       verdict = options.status === "failed" ? "fail" : "pass";
+      const gateType =
+        options.gateType ??
+        (typeof context.metadata?.qualityGate === "string"
+          ? context.metadata.qualityGate
+          : null);
+      const attempt = Math.max(1, Math.floor(step.attempt ?? 1));
+      const firstPass = step.attempt === 1 && verdict === "pass";
       writeGateOutcome({
         context,
         runId,
@@ -377,16 +391,59 @@ export function recordRegisteredRun(
         stepName,
         taskType: context.taskType ?? null,
         executor: options.executor ?? "registered-recorder",
-        gateType:
-          options.gateType ??
-          (typeof context.metadata?.qualityGate === "string"
-            ? context.metadata.qualityGate
-            : null),
+        gateType,
         verdict,
         attempt: step.attempt,
-        firstPass: step.attempt === 1 && verdict === "pass",
+        firstPass,
         evidencePath: options.evidencePath ?? null,
       });
+
+      // ST-58.1/58.2: registered-тик обучает capability_map тем же вызовом,
+      // что и executeStepWithEscalation. Строка ledger уже записана выше с
+      // хэшами/provenance; recordGateOutcome внутри recordGateVerdict
+      // идемпотентен по outcome_key, поэтому дубля не будет. Нестабильные
+      // flake/infra_fail здесь невозможны ( рекордер даёт только pass/fail ),
+      // но проверка явно сохраняет исключение из карты.
+      if (verdict === "pass" || verdict === "fail") {
+        try {
+          const costUsd =
+            typeof options.costUsd === "number" &&
+            Number.isFinite(options.costUsd) &&
+            options.costUsd >= 0
+              ? options.costUsd
+              : undefined;
+          const timeMs =
+            typeof options.timeMs === "number" &&
+            Number.isFinite(options.timeMs) &&
+            options.timeMs >= 0
+              ? options.timeMs
+              : undefined;
+          const taskType =
+            (options.taskType ?? context.taskType ?? "mission").trim() || "mission";
+          const gateKey = gateType?.trim() || stepName;
+          recordGateVerdict({
+            outcomeKey: `${runId}:${stepName}:${verdict}:${attempt}`,
+            taskType,
+            gateKey,
+            verdict,
+            attemptsToPass: attempt,
+            firstPass,
+            runId,
+            stepId: step.id,
+            stepName,
+            gateType: gateKey,
+            ...(costUsd !== undefined ? { costUsd } : {}),
+            ...(timeMs !== undefined ? { timeMs } : {}),
+            ...(options.model?.trim() ? { model: options.model.trim() } : {}),
+          });
+        } catch (err) {
+          // Отказ карты не должен ломать историю/цепочки/уведомления.
+          logRecorderEvent("durable.capability_failed", taskName, {
+            runId: options.historyRunId ?? undefined,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     } else if (step) {
       finishStep(step.id, "skipped", options.error ? { error: options.error } : {});
     }
@@ -1078,6 +1135,11 @@ async function main() {
         status: st === "success" ? "passed" : st === "skipped" ? "skipped" : "failed",
         error,
         evidencePath: logFile,
+        // ST-58.2: один `--finish` обновляет durable-run, ledger и карту,
+        // включая economics из уже разрешённых usage-значений.
+        costUsd: costResolved,
+        timeMs: durationMs,
+        model,
       });
     }
 
