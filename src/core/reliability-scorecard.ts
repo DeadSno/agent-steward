@@ -39,6 +39,16 @@ export const TOKEN_WEIGHT = 0.3;
  * Исход одного гейта. `objective: true` означает, что решение вынесено кодом
  * (команда/тест/проверка источника), а не текстом модели по её словам.
  */
+/**
+ * ST-59.3: откуда взят исход гейта. `measured` — реальный замер прогона,
+ * `synthetic` — модельный/демо-корпус, `declared` — происхождение не указано.
+ * По умолчанию считается `declared`: синтетику нельзя выдавать за измерение.
+ */
+export type GateEvidence = "measured" | "synthetic" | "declared";
+
+/** ST-59.3: каково происхождение обоих окон тренда. */
+export type FirstPassTrendEvidence = "measured" | "synthetic" | "mixed" | "declared";
+
 export interface ReliabilityGateOutcome {
   taskName: string;
   passed: boolean;
@@ -47,6 +57,8 @@ export interface ReliabilityGateOutcome {
   attempts?: number;
   /** Произвольная метка источника для отладки (не влияет на score). */
   source?: string;
+  /** ST-59.3: происхождение исхода; по умолчанию `declared`. */
+  evidence?: GateEvidence;
   /**
    * ST-60.2: гейт потребовал эскалации (cloud / escalated-to в routeReason).
    * Флаг влияет только на `escalationRate`, не на `score`.
@@ -58,6 +70,23 @@ export interface ReliabilityGateOutcome {
 export interface ReliabilityScorecardInput {
   runs?: SavingsRecord[];
   gates?: ReliabilityGateOutcome[];
+  /** ST-59.3: предыдущее окно для тренда first_pass_rate. */
+  previousGates?: ReliabilityGateOutcome[];
+}
+
+/** ST-59.3: дельта first_pass_rate между двумя окнами объективных гейтов. */
+export interface FirstPassTrend {
+  kind: "first-pass-trend";
+  current: number;
+  /** null, если предыдущее окно не задано. */
+  previous: number | null;
+  /** null, если предыдущее окно не задано. */
+  delta: number | null;
+  sampleSize: { current: number; previous: number };
+  evidence: FirstPassTrendEvidence;
+  syntheticGates: number;
+  /** Явная оговорка: объявленные исходы — не замер на реальных прогонах. */
+  note: string;
 }
 
 export interface ReliabilityScorecardOptions {
@@ -126,6 +155,8 @@ export interface ReliabilityScorecard {
   verificationCostUsd: number;
   /** ST-60.2: net-экономия из savings.ts — savedUsd - totalCostUsd - verificationCostUsd. */
   netEconomyUsd: number;
+  /** ST-59.3: тренд first_pass_rate только при заданном previousGates. */
+  firstPassTrend?: FirstPassTrend;
   /** 0..100 или null, если объективных гейтов меньше порога. */
   score: number | null;
   confidence: "low" | "medium" | "high";
@@ -153,6 +184,14 @@ function validateGate(gate: ReliabilityGateOutcome, index: number): void {
   if (gate === null || typeof gate !== "object") {
     throw new Error(`S-3: гейт #${index} должен быть объектом.`);
   }
+  if (
+    gate.evidence !== undefined &&
+    gate.evidence !== "measured" &&
+    gate.evidence !== "synthetic" &&
+    gate.evidence !== "declared"
+  ) {
+    throw new Error(`S-3: у гейта #${index} неизвестное evidence.`);
+  }
   if (typeof gate.taskName !== "string" || gate.taskName.trim() === "") {
     throw new Error(`S-3: у гейта #${index} пустой taskName.`);
   }
@@ -174,6 +213,67 @@ function validateGate(gate: ReliabilityGateOutcome, index: number): void {
 }
 
 /**
+ * ST-59.3: считает first_pass_rate по объективным гейтам одного окна и
+ * разделяет происхождение, чтобы синтетика не выдавалась за замер.
+ */
+function firstPassWindow(gates: readonly ReliabilityGateOutcome[]): {
+  rate: number;
+  objective: number;
+  synthetic: number;
+  measured: number;
+} {
+  const objective = gates.filter((gate) => gate.objective === true);
+  const firstPass = objective.filter(
+    (gate) => gate.passed && (gate.attempts === undefined || gate.attempts === 1),
+  ).length;
+  return {
+    rate: objective.length > 0 ? roundRate(firstPass / objective.length) : 0,
+    objective: objective.length,
+    synthetic: objective.filter((gate) => gate.evidence === "synthetic").length,
+    measured: objective.filter((gate) => gate.evidence === "measured").length,
+  };
+}
+
+function buildFirstPassTrend(
+  current: readonly ReliabilityGateOutcome[],
+  previousGates: readonly ReliabilityGateOutcome[],
+): FirstPassTrend {
+  previousGates.forEach((gate, index) => validateGate(gate, index));
+  const now = firstPassWindow(current);
+  const before = firstPassWindow(previousGates);
+  const syntheticGates = now.synthetic + before.synthetic;
+  const allMeasured =
+    now.objective > 0 &&
+    before.objective > 0 &&
+    now.measured === now.objective &&
+    before.measured === before.objective;
+  const allSynthetic =
+    now.objective > 0 &&
+    before.objective > 0 &&
+    now.synthetic === now.objective &&
+    before.synthetic === before.objective;
+  const evidence: FirstPassTrendEvidence = allMeasured
+    ? "measured"
+    : allSynthetic
+      ? "synthetic"
+      : syntheticGates > 0
+        ? "mixed"
+        : "declared";
+  return {
+    kind: "first-pass-trend",
+    current: now.rate,
+    previous: before.rate,
+    delta: roundRate(now.rate - before.rate),
+    sampleSize: { current: now.objective, previous: before.objective },
+    evidence,
+    syntheticGates,
+    note: allMeasured
+      ? "Тренд посчитан по объективным гейтам с подтверждённым измерением прогонов."
+      : "Тренд посчитан по объявленным исходам гейтов: это НЕ замер на реальных прогонах. Синтетические исходы не выдаются за измерение.",
+  };
+}
+
+/**
  * Собирает публичный scorecard. Возвращает детерминированный JSON-объект:
  * оба входа не мутируются, порядок строк фиксирован сортировкой.
  */
@@ -186,8 +286,9 @@ export function buildReliabilityScorecard(
   }
   const runs = input.runs ?? [];
   const gates = input.gates ?? [];
-  if (!Array.isArray(runs) || !Array.isArray(gates)) {
-    throw new Error("S-3: runs и gates должны быть массивами.");
+  const previousGates = input.previousGates ?? [];
+  if (!Array.isArray(runs) || !Array.isArray(gates) || !Array.isArray(previousGates)) {
+    throw new Error("S-3: runs, gates и previousGates должны быть массивами.");
   }
   gates.forEach(validateGate);
 
@@ -300,6 +401,9 @@ export function buildReliabilityScorecard(
     escalationRate,
     verificationCostUsd: savings.verificationCostUsd,
     netEconomyUsd: savings.netEconomyUsd,
+    ...(previousGates.length > 0
+      ? { firstPassTrend: buildFirstPassTrend(gates, previousGates) }
+      : {}),
     score,
     confidence,
     sampleSize: { gates: objective.length, runs: savings.runs, tokens: counted },

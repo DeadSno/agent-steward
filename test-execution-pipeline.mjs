@@ -1641,6 +1641,83 @@ check(
   JSON.stringify({ stdout: st58Verify.stdout, stderr: st58Verify.stderr }),
 );
 
+// --- ST-59: «последняя миля» внутри executeExecutionPlan --------------------
+const st59Artifacts = await import("./dist/core/run-artifact.js");
+const st59Memory = await import("./dist/core/cross-run-memory.js");
+const ST59_NOW = "2026-11-30T00:00:00.000Z";
+const st59Artifact = st59Artifacts.buildRunArtifact({
+  runId: "st59-prior-run",
+  taskName: "ST59-Prior",
+  createdAt: ST59_NOW,
+  output: "пройденный объективный гейт",
+  gate: { objective: true, passed: true, attempts: 1 },
+});
+const st59MemoryEntry = st59Memory.buildMemoryEntry({
+  scope: "tp-audit",
+  key: "st59.flywheel",
+  memoryKind: "fact",
+  value: "flywheel memory value",
+  sourceRunId: "st59-prior-run",
+  createdAt: ST59_NOW,
+});
+const st59Context = ac1.createAdHocRunContext("run tests", {
+  taskName: "st59-flywheel",
+  cwd: tempRoot,
+});
+const st59Plan = await ac1.buildExecutionPlan(st59Context);
+const st59SeenPrompts = [];
+const st59Executor = {
+  id: "st59-fake",
+  supports: (route) => route.executor !== null,
+  execute: ({ flywheel }) => {
+    st59SeenPrompts.push(flywheel?.prompt ?? null);
+    return { output: { ok: true } };
+  },
+};
+const st59Run = await ac1.executeExecutionPlan(st59Plan, {
+  executors: [st59Executor],
+  flywheelInput: {
+    artifacts: [st59Artifact],
+    memory: [st59MemoryEntry],
+    memoryOptions: { now: ST59_NOW },
+  },
+});
+check(
+  "ST-59: executeExecutionPlan передаёт flywheel каждому исполненному шагу",
+  st59Run.status === "passed" &&
+    st59SeenPrompts.length === st59Run.steps.length &&
+    st59SeenPrompts.every((prompt) => typeof prompt === "string" && prompt.includes("flywheel memory value")),
+  JSON.stringify({ status: st59Run.status, prompts: st59SeenPrompts.length, steps: st59Run.steps.length }),
+);
+check(
+  "ST-59: результат и metadata запуска несут трассировку flywheel",
+  st59Run.flywheel?.artifact?.included?.[0]?.runId === "st59-prior-run" &&
+    st59Run.flywheel?.memory?.entries?.[0]?.key === "st59.flywheel",
+  JSON.stringify(st59Run.flywheel?.artifact?.included ?? null),
+);
+const st59PlainSeen = [];
+const st59PlainPlan = await ac1.buildExecutionPlan(
+  ac1.createAdHocRunContext("run tests", { taskName: "st59-plain", cwd: tempRoot }),
+);
+const st59PlainRun = await ac1.executeExecutionPlan(st59PlainPlan, {
+  executors: [
+    {
+      id: "st59-plain-fake",
+      supports: (route) => route.executor !== null,
+      execute: ({ flywheel }) => {
+        st59PlainSeen.push(flywheel ?? null);
+        return { output: { ok: true } };
+      },
+    },
+  ],
+});
+check(
+  "ST-59: без flywheelInput старый путь не изменён",
+  st59PlainRun.status === "passed" &&
+    st59PlainSeen.every((item) => item === null) &&
+    st59PlainRun.flywheel === undefined,
+);
+
 closeDb();
 try {
   fs.rmSync(tempRoot, { recursive: true, force: true });

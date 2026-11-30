@@ -112,6 +112,24 @@ import {
   buildWorkerHandoff,
   type CrewHandoffArtifact,
 } from "./crew.js";
+import {
+  compileRunArtifactPrompt,
+  verifyRunArtifactReuse,
+  RUN_ARTIFACT_CONTEXT_FORMAT,
+  RUN_ARTIFACT_VERSION,
+  type ArtifactBudget,
+  type ArtifactReuseReport,
+  type CompiledArtifactContext,
+  type RunArtifact,
+} from "./run-artifact.js";
+import {
+  compileMemoryContext,
+  verifyMemoryInjectionSafety,
+  type CrossRunMemoryEntry,
+  type MemoryContext,
+  type MemoryOptions,
+  type MemorySafetyReport,
+} from "./cross-run-memory.js";
 
 /** Откуда пришёл запуск. Оба источника идут одним путём. */
 export type RunOrigin = "registered" | "ad-hoc";
@@ -692,6 +710,110 @@ export function describeExecutionPlan(plan: ExecutionPlan): string {
   return lines.join("\n");
 }
 
+/* ------------------------------------------------------------------------- *
+ * ST-59: «последняя миля» — детерминированная подстановка артефактов и памяти
+ * в промпт исполнителя. Модули run-artifact/cross-run-memory остаются чистыми;
+ * execution.ts только связывает их с seam'ами и не сообщает выдуманный reuse.
+ * ------------------------------------------------------------------------- */
+
+/** Вход компиляции сквозного контекста (всё — явными данными). */
+export interface FlywheelContextInput {
+  /** ST-59.1: только gate-passed объективные артефакты предыдущих прогонов. */
+  artifacts?: readonly RunArtifact[];
+  /** ST-59.2: записи памяти; значения проходят проверку ST-46.3. */
+  memory?: readonly CrossRunMemoryEntry[];
+  /** ST-59.1: бюджет артефактов; `basePromptTokens` выставляется ядром. */
+  artifactBudget?: ArtifactBudget;
+  /** ST-59.2: TTL/вес/лимит записей памяти. */
+  memoryOptions?: MemoryOptions;
+}
+
+/** Скомпилированный контекст «последней мили». */
+export interface FlywheelContext {
+  kind: "flywheel-context";
+  /** Итоговый промпт: исходный +_memory_ + артефакты. */
+  prompt: string;
+  /** Дополнительные блоки отдельно (для трассировки/отладки). */
+  blocks: string;
+  artifact?: CompiledArtifactContext;
+  memory?: MemoryContext;
+  /** ST-46.3: отказ вставки опасной памяти, а не исключение. */
+  safety?: MemorySafetyReport;
+  /** Оценка всех добавленных токенов. */
+  estimatedTokens: number;
+}
+
+/**
+ * ST-59: собирает промпт в фиксированном порядке: исходный текст → блок памяти
+ * → блок артефактов. Память компилируется первой, чтобы её токены вошли в
+ * `basePromptTokens` artifact-бюджета; порядок детерминирован сортировкой внутри
+ * самих компиляторов. Никакие данные не объявляются «использованными» здесь —
+ * для этого нужен явный `verifyFlywheelReuse` с фактическими runId.
+ */
+export function compileFlywheelContext(
+  basePrompt: string,
+  input: FlywheelContextInput = {},
+): FlywheelContext {
+  const memory = input.memory?.length
+    ? compileMemoryContext(input.memory, input.memoryOptions)
+    : undefined;
+  const safety = input.memory?.length
+    ? verifyMemoryInjectionSafety(input.memory)
+    : undefined;
+  // ST-46.3: при найденной инструкции/секрете блок памяти НЕ вставляется.
+  const safeMemory = safety?.safe === false ? undefined : memory;
+  const blocks: string[] = [];
+  if (safeMemory) blocks.push(safeMemory.prompt);
+  const baseForArtifacts = blocks.length ? `${basePrompt}\n\n${blocks.join("\n\n")}` : basePrompt;
+  const artifact = input.artifacts?.length
+    ? compileRunArtifactPrompt(baseForArtifacts, [...input.artifacts], {
+      ...(input.artifactBudget ?? {}),
+      basePromptTokens: Math.ceil((Buffer.byteLength(baseForArtifacts, "utf8")) / 4),
+    })
+    : undefined;
+  if (artifact && artifact.prompt !== baseForArtifacts) {
+    blocks.push(artifact.prompt.slice(baseForArtifacts.length).replace(/^\n\n/, ""));
+  }
+  const joined = blocks.join("\n\n");
+  return {
+    kind: "flywheel-context",
+    prompt: joined ? `${basePrompt}\n\n${joined}` : basePrompt,
+    blocks: joined,
+    ...(artifact ? { artifact } : {}),
+    ...(safeMemory ? { memory: safeMemory } : {}),
+    ...(safety ? { safety } : {}),
+    estimatedTokens:
+      (safeMemory?.estimatedTokens ?? 0) + (artifact?.estimatedTokens ?? 0),
+  };
+}
+
+/**
+ * ST-59.3: верификация сливается с реально переданными runId. Пустой список
+ * честно даёт `not-reused`, а не « reused » по факту включения в промпт.
+ */
+export function verifyFlywheelReuse(
+  flywheel: FlywheelContext,
+  usedRunIds: readonly string[] = [],
+): { artifact: ArtifactReuseReport; memorySafe: boolean } {
+  const artifact = flywheel.artifact
+    ? verifyRunArtifactReuse(flywheel.artifact, [...usedRunIds])
+    : verifyRunArtifactReuse(
+      {
+        kind: "run-artifact-context",
+        version: RUN_ARTIFACT_VERSION,
+        format: RUN_ARTIFACT_CONTEXT_FORMAT,
+        prompt: flywheel.prompt,
+        included: [],
+        skipped: [],
+        estimatedTokens: 0,
+        budgetTokens: 0,
+        truncated: false,
+      },
+      [],
+    );
+  return { artifact, memorySafe: flywheel.safety?.safe !== false };
+}
+
 /** Вход исполнителя шага: всё, что нужно транспорту, без знания о ядре. */
 export interface StepExecutionInput {
   step: PlannedStep;
@@ -710,6 +832,11 @@ export interface StepExecutionInput {
   handoff?: CrewHandoffArtifact;
   /** ST-42.2: безопасный блок правки от предыдущей неудачной попытки. */
   correctionContext?: CorrectionContext;
+  /**
+   * ST-59: скомпилированный сквозной контекст. Исполнитель ОБЯЗАН взять
+   * `flywheel.prompt` вместо `plan.context.prompt`, если поле присутствует.
+   */
+  flywheel?: FlywheelContext;
 }
 
 /** Результат исполнителя шага. */
@@ -786,6 +913,8 @@ export interface OpenCodeInvocation {
   attempt?: number;
   /** ST-41: handoff worker → reviewer, проверенный execution loop. */
   handoff?: CrewHandoffArtifact;
+  /** ST-59: трассировка подставленных блоков в транспорте. */
+  flywheel?: FlywheelContext;
 }
 
 export function createOpenCodeExecutor(
@@ -796,9 +925,9 @@ export function createOpenCodeExecutor(
     id,
     descriptor: { kind: "opencode" },
     supports: (route) => route.executor !== null,
-    async execute({ step, context, plan, compiledContext, reusedExampleKeys, agentRole, attempt, handoff }) {
+    async execute({ step, context, plan, compiledContext, reusedExampleKeys, agentRole, attempt, handoff, flywheel }) {
       const output = await invoke({
-        prompt: plan.context.prompt,
+        prompt: flywheel?.prompt ?? plan.context.prompt,
         cwd: plan.context.cwd,
         model: plan.context.profile.model ?? null,
         session: plan.context.profile.session ?? "new",
@@ -810,6 +939,7 @@ export function createOpenCodeExecutor(
         ...(agentRole ? { agentRole } : {}),
         ...(attempt === undefined ? {} : { attempt }),
         ...(handoff ? { handoff } : {}),
+        ...(flywheel ? { flywheel } : {}),
       });
       return { output };
     },
@@ -1268,6 +1398,8 @@ export interface ExecutionResult {
   approval?: ApprovalRecord;
   /** PL-59: решение о worktree-snapshot (только для registered + qualityGate). */
   snapshot?: WorktreeSnapshotDecision;
+  /** ST-59: контекст «последней мили», переданный исполнителям шагов. */
+  flywheel?: FlywheelContext;
 }
 
 /**
@@ -1331,6 +1463,12 @@ export interface ExecutePlanOptions {
    * Если не задан, используется повторная проверка explore-бюджета шага.
    */
   retryBudgetGate?: () => { allowed: boolean; reason?: string };
+  /**
+   * ST-59: вход «последней мили». Компилируется один раз до цикла, поэтому
+   * все шаги видят одинаковый детерминированный блок. Без поля поведение
+   * полностью совпадает со старым путём.
+   */
+  flywheelInput?: FlywheelContextInput;
 }
 
 function pickExecutor(step: PlannedStep, executors: StepExecutor[]): StepExecutor | undefined {
@@ -1414,6 +1552,7 @@ async function executeStepWithEscalation(
   onOutcome: (outcome: EscalationOutcome) => void,
   agentRole?: AgentRole,
   handoff?: CrewHandoffArtifact,
+  flywheel?: FlywheelContext,
 ): Promise<EscalatedStepExecution> {
   const maxEscalations = Math.max(
     1,
@@ -1454,6 +1593,7 @@ async function executeStepWithEscalation(
       reusedExampleKeys: compiledContext?.examples.map((example) => example.outcomeKey) ?? [],
       ...(agentRole ? { agentRole } : {}),
       ...(handoff ? { handoff } : {}),
+      ...(flywheel ? { flywheel } : {}),
     });
     assertNoRoleOverride(agentRole ?? "worker", result.output);
     const agentExitCode =
@@ -1675,6 +1815,22 @@ export async function executeExecutionPlan(
   // A-3.1: артефакты регистрируются один раз — чистая функция без чтения часов.
   const artifacts = registerRunArtifacts(options.artifacts ?? {});
 
+  // ST-59: «последняя миля» компилируется один раз до цикла. Окно берём из
+  // самого широкого скомпилированного шага; явный contextWindow в бюджете
+  // имеет приоритет. Без flywheelInput путь остаётся прежним.
+  const flywheel = options.flywheelInput
+    ? compileFlywheelContext(plan.context.prompt, {
+      ...options.flywheelInput,
+      artifactBudget: {
+        contextWindow: Math.max(
+          1,
+          ...plan.steps.map((step) => step.compiledContext?.contextWindow ?? 0),
+        ),
+        ...(options.flywheelInput.artifactBudget ?? {}),
+      },
+    })
+    : undefined;
+
   const run = createRun({
     taskName: plan.context.taskName,
     steps: plan.steps.map((step) => ({ stepName: step.stepName })),
@@ -1714,6 +1870,17 @@ export async function executeExecutionPlan(
         verdict: environmentVerdict.ok,
       },
       artifacts,
+      ...(flywheel
+        ? {
+          flywheel: {
+            includedRunIds: flywheel.artifact?.included.map((item) => item.runId) ?? [],
+            skipped: flywheel.artifact?.skipped ?? [],
+            memoryKeys: flywheel.memory?.entries.map((entry) => `${entry.scope}/${entry.key}`) ?? [],
+            memorySafe: flywheel.safety?.safe ?? true,
+            estimatedTokens: flywheel.estimatedTokens,
+          },
+        }
+        : {}),
     },
   });
   startRun(run.id);
@@ -1821,6 +1988,7 @@ export async function executeExecutionPlan(
             },
             currentRole,
             handoffForStep,
+            flywheel,
           );
           escalationState.executorId = escalated.executorId;
           escalationState.target = escalated.target;
@@ -1867,6 +2035,7 @@ export async function executeExecutionPlan(
             ...(currentRole ? { agentRole: currentRole } : {}),
             ...(handoffForStep ? { handoff: handoffForStep } : {}),
             ...(correctionContext ? { correctionContext } : {}),
+            ...(flywheel ? { flywheel } : {}),
             attempt,
           });
           // ST-41.3: вывод агента не может нести вердикт гейта или Effect Intent.
@@ -2106,6 +2275,7 @@ export async function executeExecutionPlan(
     ...(approval ? { approval } : {}),
     ...(snapshotDecision ? { snapshot: snapshotDecision } : {}),
     ...(sagaResults.length > 0 ? { effects: sagaResults } : {}),
+    ...(flywheel ? { flywheel } : {}),
   };
 }
 

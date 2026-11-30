@@ -309,5 +309,113 @@ check("ST-40.3: метрика честно помечает синтетиче�
   assert.ok(RUN_ARTIFACT_METHODOLOGY_URL.includes("CONTEXT-ARTIFACTS.md"));
 });
 
-console.log(`ST-40: ${passed} проверок пройдено, ${failed} провалено.`);
+// --- ST-59: «последняя миля» --------------------------------------------------
+const ex = await import("./dist/core/execution.js");
+const st59FailedArtifact = buildRunArtifact({
+  ...baseInput,
+  runId: "run-failed",
+  gate: { objective: true, passed: false, attempts: 2 },
+});
+
+check("ST-59.1: flywheel включает только gate-passed артефакты и детерминирован", () => {
+  const fly = ex.compileFlywheelContext("База", {
+    artifacts: [st59FailedArtifact, artifact2, artifact],
+  });
+  assert.deepEqual(fly.artifact.included.map((item) => item.runId), ["run-1", "run-2"]);
+  assert.equal(fly.prompt.includes("run-failed"), false);
+  assert.ok(fly.prompt.startsWith("База"));
+  const reordered = ex.compileFlywheelContext("База", {
+    artifacts: [artifact2, st59FailedArtifact, artifact],
+  });
+  assert.equal(reordered.prompt, fly.prompt);
+  assert.equal(reordered.blocks, fly.blocks);
+  assert.equal(reordered.estimatedTokens, fly.estimatedTokens);
+});
+
+check("ST-59.1: бюджет flywheel считается с учётом уже добавленных блоков", () => {
+  const tight = ex.compileFlywheelContext("База", {
+    artifacts: [artifact, artifact2],
+    artifactBudget: { contextWindow: 1000, ratio: 0.25 },
+  });
+  assert.ok(tight.artifact.budgetTokens <= 250, `budget=${tight.artifact.budgetTokens}`);
+  assert.ok(tight.artifact.estimatedTokens <= 250, `tokens=${tight.artifact.estimatedTokens}`);
+});
+
+check("ST-59.3: verifyFlywheelReuse не выдаёт включённое за использованное", () => {
+  const fly = ex.compileFlywheelContext("База", { artifacts: [artifact, artifact2] });
+  assert.equal(ex.verifyFlywheelReuse(fly, []).artifact.reason, "not-reused");
+  assert.equal(ex.verifyFlywheelReuse(fly, ["run-1"]).artifact.reason, "partial");
+  assert.equal(ex.verifyFlywheelReuse(fly, ["run-1", "run-2"]).artifact.reason, "reused");
+  assert.equal(ex.verifyFlywheelReuse(ex.compileFlywheelContext("База"), []).artifact.reason, "no-artifacts");
+});
+
+const flyForSeam = ex.compileFlywheelContext("База", { artifacts: [artifact] });
+let seamInvocation = null;
+const seamExecutor = ex.createOpenCodeExecutor((input) => {
+  seamInvocation = input;
+  return { ok: true };
+});
+await seamExecutor.execute({
+  step: { stepName: "seam-step", route: { executor: "local" } },
+  context: {},
+  plan: { context: { prompt: "База", cwd: process.cwd(), profile: {} } },
+  flywheel: flyForSeam,
+});
+check("ST-59.1: исполнитель получает промпт из flywheel seam", () => {
+  assert.equal(seamInvocation.prompt, flyForSeam.prompt);
+  assert.equal(seamInvocation.flywheel, flyForSeam);
+});
+
+const trendGates = (total, first, evidence) =>
+  Array.from({ length: total }, (_, index) => ({
+    taskName: `trend-${index}`,
+    passed: index < first,
+    objective: true,
+    attempts: index < first ? 1 : 2,
+    evidence,
+  }));
+
+check("ST-59.3: синтетический тренд first_pass_rate помечен как НЕ замер", () => {
+  const card = sc.buildReliabilityScorecard({
+    gates: trendGates(12, 11, "synthetic"),
+    previousGates: trendGates(12, 8, "synthetic"),
+  });
+  assert.equal(card.firstPassTrend.evidence, "synthetic");
+  assert.equal(card.firstPassTrend.current, 0.9167);
+  assert.equal(card.firstPassTrend.previous, 0.6667);
+  assert.equal(card.firstPassTrend.delta, 0.25);
+  assert.match(card.firstPassTrend.note, /НЕ замер/);
+  assert.equal(card.firstPassTrend.syntheticGates, 24);
+});
+
+check("ST-59.3: измеренный и объявленный тренд различаются по evidence", () => {
+  const measured = sc.buildReliabilityScorecard({
+    gates: trendGates(4, 3, "measured"),
+    previousGates: trendGates(4, 2, "measured"),
+  });
+  assert.equal(measured.firstPassTrend.evidence, "measured");
+  assert.match(measured.firstPassTrend.note, /подтверждённым измерением/);
+  const declared = sc.buildReliabilityScorecard({
+    gates: trendGates(4, 3),
+    previousGates: trendGates(4, 2),
+  });
+  assert.equal(declared.firstPassTrend.evidence, "declared");
+  assert.match(declared.firstPassTrend.note, /НЕ замер/);
+  const noPrevious = sc.buildReliabilityScorecard({ gates: trendGates(4, 3, "measured") });
+  assert.equal(noPrevious.firstPassTrend, undefined);
+});
+
+check("ST-59.3: неверное evidence отклоняется валидацией", () => {
+  let rejected = false;
+  try {
+    sc.buildReliabilityScorecard({
+      gates: [{ taskName: "x", passed: true, objective: true, evidence: "guessed" }],
+    });
+  } catch {
+    rejected = true;
+  }
+  assert.equal(rejected, true);
+});
+
+console.log(`ST-40/ST-59: ${passed} проверок пройдено, ${failed} провалено.`);
 process.exit(failed > 0 ? 1 : 0);

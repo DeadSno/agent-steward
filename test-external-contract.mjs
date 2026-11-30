@@ -64,7 +64,7 @@ check("AD-1.2: pipeline и SQLite-ledger фиксируют реальные в�
   assert.equal(descriptor.pipeline.format, "opencode.pipeline.yaml");
   assert.equal(descriptor.pipeline.version, 1);
   assert.equal(descriptor.ledger.database, "scheduler.db");
-  assert.equal(descriptor.ledger.schemaVersion, 14);
+  assert.equal(descriptor.ledger.schemaVersion, golden.descriptor.ledger.schemaVersion);
   assert.deepEqual([...descriptor.ledger.tables], [...golden.descriptor.ledger.tables]);
 });
 
@@ -109,9 +109,12 @@ check("AD-1.2: дрейф контракта меняет хэш (golden лов�
 
 check("AD-1.2: трассировка контракта перечисляет версию и входы", () => {
   const trace = contract.describeExternalContract();
-  assert.match(trace, /agent-steward\.external-contract@1\.0 hash=1e05a35afdc1feff/);
+  assert.match(trace, new RegExp(`agent-steward\\.external-contract@1\\.0 hash=${golden.hash}`));
   assert.match(trace, /pipeline: opencode\.pipeline\.yaml v1/);
-  assert.match(trace, /ledger: scheduler\.db schema=14 tables=8/);
+  assert.match(
+    trace,
+    new RegExp(`ledger: scheduler\\.db schema=${golden.descriptor.ledger.schemaVersion} tables=8`),
+  );
   assert.match(trace, /entry: scheduler\/nativeScheduler -> mcp-event/);
 });
 
