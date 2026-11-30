@@ -30,6 +30,9 @@ const FALLBACK_CONTENT = [
   "limit tools with `allowedTools`/`deniedTools`. Validate with `dry_run`, then `run_task_now`,",
   "then inspect `get_history` and `get_task_logs`. For multi-repository work use `matrix` with",
   "a small `concurrency`; a matrix parent never runs itself and dependencies wait for all clones.",
+  "A delegated sub-agent does not inherit the task's `workingDirectory`: put the absolute repo",
+  "path into its prompt/config and require absolute paths or `cd` there before reading files",
+  "(ST-57.2).",
 ].join("\n");
 
 export interface SchedulerSkill {

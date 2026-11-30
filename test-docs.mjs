@@ -739,6 +739,28 @@ check(
     fs.readFileSync(skillSourcePath).equals(fs.readFileSync(skillCopyPath))
 );
 
+// ST-57.2: суб-агент не наследует cwd задачи — правило обязано присутствовать
+// и в скиллах, и в fallback-контенте, и в подсказке локального агента.
+const skillCwdRule = "does **not inherit** the task's `workingDirectory`";
+const skillSourceText = fs.readFileSync(skillSourcePath, "utf8");
+const skillCopyText = fs.readFileSync(skillCopyPath, "utf8");
+const skillFallbackText = fs.readFileSync(path.join(root, "src/skill.ts"), "utf8");
+const localAiText = fs.readFileSync(path.join(root, "src/core/local-ai.ts"), "utf8");
+check(
+  "ST-57.2: правило абсолютного cwd суб-агента в обеих копиях SKILL.md",
+  skillSourceText.includes(skillCwdRule) && skillCopyText.includes(skillCwdRule)
+);
+check(
+  "ST-57.2: правило абсолютного cwd есть в fallback-контенте скилла",
+  skillFallbackText.includes("A delegated sub-agent does not inherit") &&
+    skillFallbackText.includes("absolute repo")
+);
+check(
+  "ST-57.2: локальный агент напоминает про абсолютный cwd",
+  localAiText.includes("does not inherit the task's workingDirectory") &&
+    localAiText.includes("absolute repository working directory")
+);
+
 // ROADMAP: закрытые подзадачи удаляются отсюда, остаются только открытые.
 // QA-A2.5/A2.6 закрыты по факту (QV-7) и больше не должны встречаться в роадмапе.
 const roadmapText = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");

@@ -85,6 +85,10 @@ the `test` chain, TEST-PLAN §5 and all counters immediately (PL-67).
 - Free tiers may refuse sub-agents; optional only. Check availability, fall back
   to the main agent on `Free usage limit reached`, keep the reason in the report
   and never fake completion (PL-72/90/108).
+- A delegated sub-agent does **not inherit** the task's `workingDirectory`: it
+  starts in the session directory. Always put the absolute repo path into the
+  sub-agent prompt/config and require it to use absolute paths or `cd` there
+  before reading files (ST-57.2).
 - A fresh worktree has no `node_modules`/`dist`: create junctions or run `npm ci`
   before building (PL-109).
 
