@@ -12,6 +12,13 @@ Translations: [Russian](docs/README.ru.md) · [中文](docs/README.zh.md).
 
 ---
 
+## Community and discovery
+
+- [npm package](https://www.npmjs.com/package/agent-steward) — releases and install instructions.
+- [OpenDock catalog](https://www.opendock.net/plugins/agent-steward/) and [opencode.im listing](https://opencode.im/plugin/agent-steward) — third-party plugin directories.
+- [GitHub Issues](https://github.com/DeadSno/agent-steward/issues) — bug reports and feature requests. When talking about the project, use `DeadSno/agent-steward` and the npm link: an unrelated PyPI package shares the name.
+- [docs/ANNOUNCEMENTS.md](docs/ANNOUNCEMENTS.md) — release announcement checklist and ready-to-post drafts for community channels.
+
 ## Quickstart
 
 1. Install the plugin (see [Install](#install)) and restart OpenCode.
@@ -124,6 +131,23 @@ cd agent-steward
 npm install
 npm run build && npm run build:gui
 ```
+
+## MCP server
+
+The same core is also a standard MCP server over stdio: `agent-steward mcp` exposes all 34 agent tools plus the `batch_call` transport helper, a scheduling best-practices resource and prompt. OpenCode is not required — any MCP client can use it.
+
+```json
+{
+  "mcpServers": {
+    "agent-steward": {
+      "command": "npx",
+      "args": ["-y", "agent-steward", "mcp"]
+    }
+  }
+}
+```
+
+See [docs/mcp-setup.md](docs/mcp-setup.md) for VS Code, JetBrains and the resource/prompt contract.
 
 ## Agent tools
 

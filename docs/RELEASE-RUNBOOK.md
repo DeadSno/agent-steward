@@ -1,9 +1,13 @@
 # Release runbook — внешние действия (X-*)
 
-Этот документ — **инструкция**, не отчёт о выполнении. Ни одна из описанных операций не выполнялась
-автоматически: все они требуют доступа к npm registry и GitHub, прав на публикацию и явного решения
-человека. X-1/X-2 выполнены 24.11.2026 выпуском `opencode-windows-scheduler@1.5.10` (latest, диапазон
-`>=0.0.2 <0.1.0`) и deprecation `Use agent-steward` для 1.5.8/1.5.9/1.5.10; X-4 закрыта и зафиксирована в `CHANGELOG.md`; X-5 выполнена 26.11.2026: тег `v0.0.9` запушен в `origin`, `main` переведён на релизный коммит, публикацию выполняет release workflow (см. фактический блок ниже).
+Этот документ — **инструкция**, не отчёт о выполнении. Операции X-1…X-5 требуют доступа к npm registry
+и GitHub, прав на публикацию и явного решения человека; X-6 (анонсы) выполняется после релиза и не
+требует publish-прав. X-1/X-2 выполнены 24.11.2026 выпуском `opencode-windows-scheduler@1.5.10`
+(latest, диапазон `>=0.0.2 <0.1.0`) и deprecation `Use agent-steward` для 1.5.8/1.5.9/1.5.10;
+X-4 закрыта и зафиксирована в `CHANGELOG.md`; X-5 выполнена 26.11.2026: тег `v0.0.9` запушен в
+`origin`, `main` переведён на релизный коммит, публикацию выполнил release workflow (см. фактический
+блок ниже), исторические пропуски тегов/релизов зафиксированы в разделе X-5; X-6 частично выполнен
+26.11.2026 (PR и метаданные GitHub), остальные каналы описаны в [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md); X-7 (публикация в MCP Registry) выполнена 26.11.2026 релизом `v0.0.11`: запись `io.github.DeadSno/agent-steward` v0.0.11 активна (publishedAt 09:05:18Z, isLatest=true), детали — в разделе X-7 ниже.
 
 ## Предварительные условия (общие для всех шагов)
 
@@ -65,34 +69,107 @@ npm view opencode-windows-scheduler@1.5.10 dependencies.agent-steward
 # теги должны соответствовать уже опубликованным версиям, а не наоборот
 git tag --list
 npm view agent-steward versions --json
-git tag -a v0.0.9 -m "agent-steward 0.0.9" <commit>
-git push origin v0.0.9
-gh release create v0.0.9 --verify-tag --generate-notes
+git tag -a v0.0.11 -m "agent-steward 0.0.11" <commit>
+git push origin v0.0.11
+gh release create v0.0.11 --verify-tag --generate-notes
 ```
 
 Проверка: для каждого существующего релиза npm есть тег `v<version>` и GitHub release с notes;
-список тегов и список версий совпадают. Откат тега: `git push origin :refs/tags/v0.0.9` и
-`git tag -d v0.0.9` (только если released commit ещё не разошёлся).
+список тегов и список версий совпадают. Откат тега: `git push origin :refs/tags/v0.0.11` и
+`git tag -d v0.0.11` (только если released commit ещё не разошёлся).
 
 Фактическое состояние на 26.11.2026 после релиза 0.0.9 (проверено по `git ls-remote`,
 npm registry, GitHub Releases API и логам workflow): тег `v0.0.9` (annotated,
 `50f26337…`) запушен, `main` и `dev` переведены на релизный коммит `32b2a54…`.
 CI `45772109749` зелёный; release workflow `45773919511` завершился успешно, шаги
 «Publish (trusted publishing / OIDC)» и «Create GitHub release» выполнены; GitHub-release
-`v0.0.9` опубликован в 07:20 UTC. До релиза npm-версии были `0.0.1`…`0.0.8`, теги —
-`0.0.2`…`0.0.9` и `1.x` (тега `v0.0.1` нет), GitHub-release — `0.0.3`…`0.0.9` и `1.x`
-(релизов нет для `v0.0.2`, `v1.5.1`, `v1.5.2`). Повторная проверка registry сразу после
-workflow всё ещё показывала `latest=0.0.8` и `E404` для `agent-steward@0.0.9` — публикация
-прошла через OIDC, но запись ещё не появилась в зеркале npm; перед анонсом проверить
-`npm view agent-steward@0.0.9 version` повторно и при сохранении `E404` поднять issue.
-X-5 считается выполненной 26.11.2026; исторические несоответствия (`v0.0.1`, `v0.0.2`,
-`v1.5.1`, `v1.5.2`) не изменяются без отдельного одобрения (см. «Что НЕ делать»).
+`v0.0.9` опубликован в 07:20 UTC. npm registry отчитывает `latest=0.0.9`, исторические
+пропуски сохраняются: **тега `v0.0.1` нет**, **релизов нет для `v0.0.2`, `v1.5.1` и `v1.5.2`**.
+Сразу после workflow зеркало npm ещё показывало `latest=0.0.8` и `E404` для
+`agent-steward@0.0.9`; перед анонсом версию следует перепроверить командой
+`npm view agent-steward@0.0.9 version`. Создавать/удалять теги и релизы для устранения
+унаследованных расхождений можно только после отдельного одобрения (см. «Что НЕ делать»):
+в части текущего релиза X-5 считается выполненной, история фиксируется здесь, а не в открытой
+задаче.
+
+Релиз `v0.0.10` опубликован: npm publish через OIDC зелёный (run `45784589913`, shasum
+`2021e825f0cf0dd1058e86bcb18aade367710cf9`, 679 файлов, provenance `4122164477`), GitHub release
+https://github.com/DeadSno/agent-steward/releases/tag/v0.0.10 создан workflow. Job `publish-mcp`
+сначала не дождался версии в зеркале npm (`npm view` с таймаутом 5 минут), а после повтора дошёл до
+`Validate`/`Login OIDC` и получил HTTP 403: OIDC разрешает пространство `io.github.DeadSno/*`, а
+артефакты использовали `io.github.deadsno/agent-steward` в нижнем регистре. Релиз `v0.0.11`
+исправляет регист `mcpName` и `server.json:name` на `io.github.DeadSno/agent-steward` и заменяет
+ожидание `npm view` прямой проверкой `https://registry.npmjs.org/agent-steward/<version>` (60×10 с).
+Публикация npm и MCP Registry выполняется только тегом `v0.0.11` через release workflow; локальные
+publish-команды не запускаются.
+
+## X-6 — анонсы после релиза
+
+Этот шаг не публикует пакет и не создаёт теги/релизы. Он только обновляет тексты о проекте там,
+где они уже есть, и готовит заявки на новые площадки. Полная карта каналов и готовые тексты —
+в [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
+
+Выполнено 26.11.2026 (gh CLI, аккаунт `DeadSno`):
+
+1. `gh repo edit DeadSno/agent-steward --description "..."` — About переведён на MCP-first
+   формулировку (framework с MCP stdio-сервером и OpenCode V1/V2-плагином как точками входа),
+   добавлены topics `mcp` / `model-context-protocol` (всего 20); включены Discussions.
+2. `gh pr edit 1063 --repo awesome-opencode/awesome-opencode --body-file ...`, комментарии
+   https://github.com/awesome-opencode/awesome-opencode/pull/1063#issuecomment-7185920579 и
+   https://github.com/awesome-opencode/awesome-opencode/pull/1063#issuecomment-7186242015 —
+   версия обновлена до 0.0.9, добавлены формулировки framework и MCP-first. PR ждёт ревью.
+3. `gh pr edit 65334 --repo anomalyco/opencode --body-file ...`, комментарии
+   https://github.com/anomalyco/opencode/pull/65334#issuecomment-7185920463 и
+   https://github.com/anomalyco/opencode/pull/65334#issuecomment-7186239431 — исправлены
+   опечатка `^Ggent-steward`, версия v0.0.6 и добавлено MCP-first уточнение; PR ждёт ревью.
+
+Осталось сделать вручную (нет учёток/прав): обновить v0.0.8 → v0.0.11 на страницах OpenDock
+и opencode.im; отправить Show HN, посты в Reddit, DEV, Lobsters, Habr/Telegram; проверить
+Product Hunt и criteria для awesome-selfhosted. После публикации заменить статусы в
+`ANNOUNCEMENTS.md` с 🟡 на ✅ и добавить URL в CHANGELOG записью `docs(announce)`.
+
+Проверка после шага: `gh pr view 1063 --repo awesome-opencode/awesome-opencode`,
+`gh pr view 65334 --repo anomalyco/opencode`, `gh repo view DeadSno/agent-steward --json description`.
+Ограничение: всегда указывать `DeadSno/agent-steward` и npm-ссылку — в PyPI есть тёзка.
+
+## X-7 — публикация в официальный MCP Registry
+
+Официальный реестр сверяет `server.json` с полем `mcpName` в *опубликованном* npm-пакете, и имя
+пространства регистрочувствительно: GitHub OIDC выдаёт права на `io.github.DeadSno/*`, поэтому
+`io.github.deadsno/*` в версии `0.0.10` привёл к HTTP 403. В версии `0.0.11` оба артефакта
+согласованы: `package.json:mcpName = io.github.DeadSno/agent-steward`, `server.json` с тем же
+именем, npm-пакетом `agent-steward@0.0.11` и транспортом `stdio`.
+
+Порядок в выпуске 0.0.11 (только по тегу `v0.0.11`, без локального `npm publish`):
+
+1. Release workflow публикует npm-пакет с OIDC/provenance и создаёт GitHub release.
+2. Job `publish-mcp` (`needs: publish`, `permissions: id-token: write`) ждёт появления версии,
+   опрашивая напрямую `https://registry.npmjs.org/agent-steward/<version>` (60 попыток × 10 с,
+   без `npm view` из-за отставания зеркала), скачивает зафиксированный `mcp-publisher v1.8.1`,
+   выполняет `validate`, `login github-oidc` и `publish`.
+3. Проверка после прогона: `npm view agent-steward@0.0.11 mcpName` и
+   `curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward"`.
+
+Фактический результат 26.11.2026: run `45787404530` зелёный целиком (verify ubuntu `139797564633`,
+verify windows `139797564779`, publish npm `139798978226`, publish-mcp `139799474235` — все шаги,
+включая `Validate server.json`, `Login OIDC` и `Publish`, Success). Запись реестра
+`io.github.DeadSno/agent-steward` v0.0.11 активна, publishedAt 09:05:18Z, isLatest=true;
+`npm view agent-steward@0.0.11 mcpName` возвращает `io.github.DeadSno/agent-steward`,
+`dist-tags.latest=0.0.11`, GitHub release https://github.com/DeadSno/agent-steward/releases/tag/v0.0.11
+опубликован в 09:00:10Z. Усвоенный урок: регистр `mcpName` должен совпадать с `io.github.<GitHub login>`
+(здесь `DeadSno`), а ожидание npm-зеркала проверяет прямой URL `registry.npmjs.org`, а не `npm view`.
+
+Если OIDC-вход в job недоступен, допустим ручной fallback с тем же бинарником:
+`mcp-publisher login github --token <токен>` и `mcp-publisher publish`. Реестр канонический —
+Glama, PulseMCP и mcp.so подхватывают записи оттуда автоматически.
 
 ## Порядок и stop-условия
 
-X-1 → X-2 → X-4 → X-5. Между шагами — повторный прогон верификации и проверка, что `dev` не
+X-1 → X-2 → X-4 → X-5 → X-6 → X-7. Между шагами — повторный прогон верификации и проверка, что `dev` не
 разошёлся с `origin/dev`. Любой красный CI или расхождение версий останавливает последовательность;
 соответствующая подзадача остаётся открытой в `ROADMAP.md`, а причина — в отчёте запуска и CHANGELOG.
+X-6 можно выполнять после зелёных доков независимо от publish-прав, но не раньше, чем все тексты
+ссылаются на фактически опубликованную версию.
 
 ## Что НЕ делать
 

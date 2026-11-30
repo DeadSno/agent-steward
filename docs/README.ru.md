@@ -104,6 +104,23 @@ npm install
 npm run build && npm run build:gui
 ```
 
+## MCP-сервер
+
+То же ядро работает и как стандартный MCP-сервер через stdio: `agent-steward mcp` отдаёт все 34 инструмента, транспортный хелпер `batch_call`, а также ресурс и промпт с правилами планирования. OpenCode не нужен — сервер подключается к любому MCP-клиенту.
+
+```json
+{
+  "mcpServers": {
+    "agent-steward": {
+      "command": "npx",
+      "args": ["-y", "agent-steward", "mcp"]
+    }
+  }
+}
+```
+
+Для VS Code, JetBrains и контракта ресурса/промпта см. [docs/mcp-setup.md](mcp-setup.md).
+
 ## Инструменты для агента
 
 Агенту доступен весь функционал — 34 инструмента: расписание, пайплайны, эксплуатация, аналитика и администрирование.
@@ -300,6 +317,13 @@ npm run test:en      # те же сюиты с английской локаль
 - [EXECUTION-LOOP.md](EXECUTION-LOOP.md) — устройство цикла исполнения.
 - [SAFETY.md](SAFETY.md) — политики безопасности и каналы диагностики.
 - [Сайт документации (runbook GitHub Pages)](FEATURES.md#documentation-site-github-pages) — как собирается и публикуется документация.
+
+## Сообщество и поиск
+
+- [Пакет на npm](https://www.npmjs.com/package/agent-steward) — релизы и инструкции по установке.
+- [Каталог OpenDock](https://www.opendock.net/plugins/agent-steward/) и [страница на opencode.im](https://opencode.im/plugin/agent-steward) — сторонние каталоги плагинов.
+- [GitHub Issues](https://github.com/DeadSno/agent-steward/issues) — баг-репорты и запросы возможностей. При упоминании проекта указывайте `DeadSno/agent-steward` и ссылку на npm: в PyPI есть ничем не связанный пакет с таким же именем.
+- [docs/ANNOUNCEMENTS.md](ANNOUNCEMENTS.md) — чек-лист анонсов релиза и готовые тексты для площадок сообщества.
 
 ## FAQ
 

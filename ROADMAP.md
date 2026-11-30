@@ -12,7 +12,7 @@
 >
 > **Нумерация.** Нумерация сохранена для преемственности ссылок; следующий раздел — 4.
 
-Текущая версия: **agent-steward 0.0.9** (релиз 26.11.2026, тег `v0.0.9`, ветка `main`).
+Текущая версия: **agent-steward 0.0.11** (релиз 26.11.2026, тег `v0.0.11`, ветка `main`; исправлен регистр `mcpName` для официального MCP Registry).
 Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - Стратегия и позиционирование — [ROADMAP-STRATEGY.md](./ROADMAP-STRATEGY.md).
@@ -25,7 +25,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 Курс не изменился: локально-первый framework-супервизор, который сначала перестаёт быть OpenCode-специфичным, а затем становится MCP-нативным ([ROADMAP-STRATEGY.md](./ROADMAP-STRATEGY.md), CONCEPT §4/§8).
 
-**Главное на сегодня:** все стратегические ставки подтверждены кодом и зелёными тестами. Открытых задач по P‑1…P‑5 и S‑1…S‑6 нет; релизный чеклист (§5) закрыт 26.11.2026 тегом `v0.0.9`.
+**Главное на сегодня:** все стратегические ставки подтверждены кодом и зелёными тестами. Открытых задач по P‑1…P‑5 и S‑1…S‑6 нет; релизный чеклист (§5) закрыт 26.11.2026 тегом `v0.0.9`, выпуск `v0.0.11` исправляет регистр `mcpName` для публикации в MCP Registry.
 
 ### Что означают ID
 
@@ -89,3 +89,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - ✅ Тег `v0.0.9` запушен в `origin`, GitHub release создан release workflow `45773919511`.
 - ✅ Пока жив legacy: диапазон шима `>=0.0.2 <0.1.0` актуален, deprecation не снят.
 - ✅ Критические баги аудита закрыты (V009-4…V009-6); открытых known issues нет.
+- ✅ npm-релиз `v0.0.10` опубликован workflow (run `45784589913`, shasum `2021e825f0cf0dd1058e86bcb18aade367710cf9`), GitHub release создан; версии согласованы.
+- ✅ Релиз `v0.0.11` опубликован workflow (run `45787404530`): `mcpName` и `server.json:name` исправлены на `io.github.DeadSno/agent-steward` (OIDC-пространство имён регистрочувствительно).
+- ✅ official MCP Registry: запись `io.github.DeadSno/agent-steward` v0.0.11 активна (job `publish-mcp` `139799474235`, publishedAt 09:05:18Z); проверка: `https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward` (X-7).

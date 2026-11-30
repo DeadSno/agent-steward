@@ -22,7 +22,7 @@ Scheduler, уведомления, аналитика — триггеры и о
 
 ---
 
-## Текущая точка (agent-steward 0.0.9, milestone Д7 + Durable DAG)
+## Текущая точка (agent-steward 0.0.11, milestone Д7 + Durable DAG)
 
 - Опубликован в npm, CI зелёный на Windows / macOS / Linux
 - `plugin id` не меняется: `opencode-windows-scheduler` — имена SQLite/логов и ID действий TUI без изменений; каталог данных — `agent-steward` (legacy мигрирует автоматически)
@@ -129,9 +129,9 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 
 ## Горизонт 3–6 месяцев: масштаб и надёжность
 
-### 8. Docker runner (P3)
+### 8. Docker runner (P3) — 0.0.2–0.0.11 ✅
 
-Локальный процесс, Docker, SSH-хост. Задача описывает *что* делать, runner — *где*. Изоляцию не изобретаем: Docker / Landstrip. Opt-in, по умолчанию выключен. Статус: модули `runner.ts`/`runner-docker.ts`/`runner-ssh.ts` и `resolveRunner` с fail-open на `local` подключены к execution-пути через `AgentInvoker.invoke` (P-3.2), но выбор runner пока доступен только программно (поле `runner` в `BuildCommandOptions`), не через схему задачи — в релизе пользовательской опции нет. Версия присваивается по факту релиза.
+Локальный процесс, Docker, SSH-хост. Задача описывает *что* делать, runner — *где*. Изоляцию не изобретаем: Docker / Landstrip. Opt-in, по умолчанию выключен. Статус: модули `runner.ts`/`runner-docker.ts`/`runner-ssh.ts`/`runner-run.ts` и `resolveRunner` с fail-open на `local` подключены к execution-пути через `AgentInvoker.invoke` (P-3.2). С EX-1.1 выбор runner доступен пользователю декларативно: поле `runner` в схеме задачи и RPC `create_task`/`update_task`/`run_mission`, CLI `steward add --runner local|docker|ssh` и ad-hoc `--runner*`; для зарегистрированных задач выбор запекается в обёртку через `runner-run.js`. Неполная конфигурация деградирует в local (fail-open). Версия присваивается по факту релиза.
 
 ### 9. Durable DAG (P1 для 0.1.0) — 0.0.3–0.0.4 ✅
 
@@ -180,16 +180,16 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 
 ## Метрики успеха
 
-| Метрика | Сейчас (0.0.9) | Через 2 мес | Через 6 мес |
+| Метрика | Сейчас (0.0.11) | Через 2 мес | Через 6 мес |
 |---------|---------------|-------------|-------------|
-| npm latest | 0.0.8 (опубликован), 0.0.9 (готовится) | регулярные патчи | 0.1.x |
+| npm latest | 0.0.11 (публикуется с `mcpName` `io.github.DeadSno/agent-steward`) | регулярные патчи | 0.1.x |
 | CI на 3 ОС | ✅ | ✅ | ✅ |
 | Доступно агенту: MCP-инструменты / RPC-методы | 34 / 61 (остальное GUI/CLI-only) | ≥34 / 61 | ≥34 / 61 |
 | Telegram / toast | ✅ | ✅ | ✅ |
 | Secrets / audit | ✅ | ✅ | ✅ |
 | Git-триггеры | ✅ | ✅ | ✅ |
 | Pipeline-as-code | ✅ (0.0.5) | ✅ | ✅ |
-| MCP-адаптер (`agent-steward mcp`) | ✅ реализован (`src/mcp.ts`, `test-mcp-adapter.mjs`), входит в готовящийся 0.0.9 | ✅ в релизе | ✅ |
+| MCP-адаптер (`agent-steward mcp`) | ✅ реализован (`src/mcp.ts`, `test-mcp-adapter.mjs`), публикуется в 0.0.11 с регистром `io.github.DeadSno` | ✅ в релизе | ✅ |
 | Subpath exports `./core` / `./mcp` | ✅ реализованы (`src/core-entry.ts`, `test-watch-paths.mjs`) | ✅ | ✅ |
 | Docker runner | 🚧 подключён через invoker, без UI-настройки | 🚧 | ✅ |
 | Загрузки npm / мес | первые | 300+ | 1500+ |
