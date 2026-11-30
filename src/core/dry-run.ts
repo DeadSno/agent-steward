@@ -16,6 +16,12 @@ import { nextRun, activeWindowState, assessCronWindowFeasibility, needsPollMode,
 import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel } from "./opencode-models.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
+import { resolveInvoker } from "../invokers/agent-invoker.js";
+import {
+  normalizeRunnerConfig,
+  resolveNodeExecutable,
+  RUNNER_BRIDGE_PATH,
+} from "./runner.js";
 import { t } from "../i18n.js";
 import type { TaskDefinition } from "../task-transfer.js";
 
@@ -207,17 +213,36 @@ const COMPLEX_MODEL = "anthropic/claude-3-5-sonnet";
 export function recommendModelForTask(prompt: string, currentModel?: string | null): ModelRecommendation {
   const text = typeof prompt === "string" ? prompt : "";
   const complex = COMPLEX_TASK_PATTERN.test(text) || text.length > 1200;
+  const explicit = typeof currentModel === "string" && currentModel.trim().length > 0;
+  const current = explicit ? currentModel!.trim() : null;
   const model = complex ? COMPLEX_MODEL : ROUTINE_MODEL;
   const price = catalogPricePerMillion(model);
+
+  // ST-65.6: PL-148 уже показывает 0 USD для локальной/free-модели. Если цена
+  // «сложной» модели неизвестна, совет «переходи на платную, цена неизвестна»
+  // противоречит этому нулю и не является обоснованием. Оставляем бесплатную
+  // модель и честно говорим, что платный апгрейд без цены не рекомендуется.
+  if (complex && current && isZeroCostModel(current) && price === null) {
+    return {
+      tier: "complex",
+      model: current,
+      reason:
+        `ST-65.6: текущая модель "${current}" локальная/бесплатная (0 USD); ` +
+        `цена ${COMPLEX_MODEL} неизвестна, поэтому платный апгрейд не рекомендуется. ` +
+        "Если нужно качество, задайте модель явно.",
+      currentModel: current,
+      recommended: false,
+    };
+  }
+
   const priceText = price === null ? "цена неизвестна" : `${price} USD/1M`;
-  const explicit = typeof currentModel === "string" && currentModel.trim().length > 0;
   return {
     tier: complex ? "complex" : "routine",
     model,
     reason: complex
       ? `Сложная задача (ключевые слова или длинный промпт): ${model}, ${priceText}.`
       : `Рутинная задача: free-модель ${model}, ${priceText}.`,
-    currentModel: explicit ? currentModel.trim() : null,
+    currentModel: current,
     recommended: !explicit,
   };
 }
@@ -1015,10 +1040,22 @@ export async function simulatePipeline(
       warnings: taskWarnings,
     });
 
-    // Команда, которую выполнит обёртка.
+    // ST-63.7: предсказание строится теми же компонентами, что и обёртка,
+    // а не хардкодится как `opencode run`. Иначе dry_run врал про transport
+    // и про флаг --model у не-opencode харнесса.
     const modelArg = def.model ? ` --model ${def.model}` : "";
     const promptPreview = (def.prompt ?? "").replace(/\s+/g, " ").trim();
-    const command = `opencode run${modelArg} "${promptPreview}"`;
+    const harnessName = def.harness as Parameters<typeof resolveInvoker>[0] | undefined;
+    const built = resolveInvoker(harnessName ?? "opencode").buildCommand({ env: {} });
+    const runner = normalizeRunnerConfig(def.runner);
+    const bridge =
+      runner &&
+      (runner.kind === "docker" || runner.kind === "ssh") &&
+      runner.optOut !== true;
+    const prefix = bridge
+      ? `${resolveNodeExecutable()} "${RUNNER_BRIDGE_PATH}" <runner-token>`
+      : [built.commandPath, ...built.args].join(" ");
+    const command = `${prefix}${modelArg} "${promptPreview}"`;
 
     // Оценки: среднее по последним ESTIMATE_SAMPLE записям истории задачи.
     // PL-123: нет успешных прогонов задачи -> глобальная история с пометкой

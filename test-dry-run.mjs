@@ -510,6 +510,14 @@ try {
   check("T-7.2: явная модель пользователя не подменяется",
     recommendModelForTask("Аудит", "opencode/hy4-flash-free").recommended === false &&
     recommendModelForTask("Аудит", "opencode/hy4-flash-free").currentModel === "opencode/hy4-flash-free");
+  check("ST-65.6: локальная 0 USD-модель не меняется на платную с ценой «неизвестна»",
+    (() => {
+      const advice = recommendModelForTask("Проведи аудит безопасности", "ollama/qwen3-light:latest");
+      return advice.model === "ollama/qwen3-light:latest" &&
+        advice.recommended === false && advice.tier === "complex" &&
+        advice.reason.includes("ST-65.6") && advice.reason.includes("0 USD") &&
+        !advice.reason.includes("цена неизвестна");
+    })());
   check("T-7.1: worktree и уникальные cwd не дают ложного предупреждения",
     preflightSkipRiskWarnings([
       { name: "A", worktree: true, workingDirectory: sharedCwd },
