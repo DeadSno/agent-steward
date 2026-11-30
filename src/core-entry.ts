@@ -128,6 +128,24 @@ export {
   type RunArtifactGateVerdict,
   type RunArtifactInput,
 } from "./core/run-artifact.js";
+// ST-41: контракт crew-ролей и передача артефакта worker → reviewer.
+export {
+  CREW_MAX_ARTIFACTS,
+  CREW_MAX_OUTPUT_CHARS,
+  CREW_ROLES_FORMAT,
+  CREW_ROLES_METHODOLOGY_URL,
+  CREW_ROLES_VERSION,
+  CrewRoleError,
+  RESERVED_DECISION_KEYS,
+  ROLE_CAPABILITIES,
+  acceptReviewerHandoff,
+  assertCrewRoleAllowed,
+  assertNoRoleOverride,
+  buildWorkerHandoff,
+  crewHandoffKey,
+  type CrewAction,
+  type CrewHandoffArtifact,
+} from "./core/crew.js";
 // ST-46: схема cross-run памяти с TTL, затуханием и структурированными полями.
 export {
   CROSS_RUN_MEMORY_FORMAT,

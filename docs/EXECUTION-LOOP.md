@@ -186,6 +186,35 @@ PL-65, это warning, а не error: симуляция остаётся усп
 SCOPE не содержит `.ts`-модулей, предупреждения нет. Реестр ожидаемых команд —
 `REQUIRED_LINT_CHECKS` в `src/core/dry-run.ts`; регрессия — `test-dry-run.mjs`.
 
+<a id="crew-roles"></a>
+
+## 4.1 Crew-роли и handoff worker → reviewer (ST-41)
+
+Роль — это способ работы с артефактом шага, а не источник решений оркестратора.
+Контракт зафиксирован в `src/core/crew.ts` и доступен через `agent-steward/core`:
+
+| Роль | Разрешено | Запрещено |
+|---|---|---|
+| `worker` | `artifact.produce` | `artifact.review`, `gate.verdict`, `effect_intent.*` |
+| `reviewer` | `artifact.review` | `artifact.produce`, `gate.verdict`, `effect_intent.*` |
+| Оркестратор execution loop | `gate.verdict`, `effect_intent.record/apply` | — |
+
+`buildWorkerHandoff()` собирает детерминированный артефакт
+(`runId:stepName:handoff:attempt`) с отсортированными ключами артефактов прогона,
+усечённым по лимиту выводом и контрольной суммой. `acceptReviewerHandoff()`
+проверяет формат, версию, направление и identity шага перед передачей reviewer.
+`assertNoRoleOverride()` отклоняет вывод агента с зарезервированными ключами
+`gateVerdict`/`gate`/`verdict`/`effectIntents`/`effects`/`effectsAppliedAt` —
+гейт и отложенные эффекты остаются за оркестратором (§5).
+
+В `executeExecutionPlan` при `agentPolicies.roles !== false` после успешного
+`worker`-шага loop сам строит handoff из вывода и зарегистрированных ключей
+прогона; следующий `reviewer` получает его через `StepExecutionInput.handoff`,
+а ключ фиксируется в `ExecutedStep.handoffKey`. Проваленный `worker` артефакт
+не оставляет. `assertNoRoleOverride()` вызывается до `options.gate`, поэтому
+подмена вердикта или Effect Intent не доходит ни до гейта, ни до ledger
+намерений. Регрессия — `test-crew-roles.mjs` (13 проверок).
+
 ## 5. Отложенные внешние эффекты
 
 Worktree не защищает от сети/API/БД. Поэтому:

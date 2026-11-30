@@ -1353,6 +1353,16 @@ try {
 
   const traceA = [];
   const traceB = [];
+  // ST-41: runId в ключе handoff уникален для прогона — для сравнения двух
+  // транспортов нормализуем префикс, но сохраняем сам факт и identity handoff.
+  const handoffSuffix = (key) =>
+    typeof key === "string" ? key.replace(/^[^:]+:/, "") : null;
+  const comparableSteps = (steps) =>
+    steps.map((step) =>
+      step.handoffKey
+        ? { ...step, handoffKey: handoffSuffix(step.handoffKey) }
+        : step,
+    );
   const signature = (input) =>
     JSON.stringify({
       prompt: input.prompt,
@@ -1362,6 +1372,13 @@ try {
       target: input.step.route.target,
       role: input.agentRole ?? null,
       attempt: input.attempt ?? null,
+      handoff: input.handoff
+        ? {
+            stepName: input.handoff.stepName,
+            attempt: input.handoff.attempt,
+            key: handoffSuffix(input.handoff.key),
+          }
+        : null,
     });
 
   // Два разных транспорта: прямой OpenCode-исполнитель и обёртка с другим
@@ -1412,8 +1429,9 @@ try {
     "EX-1.3: одна миссия даёт одинаковый результат на двух транспортах",
     runA.status === "passed" &&
       runB.status === "passed" &&
-      JSON.stringify(runA.steps) === JSON.stringify(runB.steps),
-    JSON.stringify({ a: runA.steps, b: runB.steps }),
+      JSON.stringify(comparableSteps(runA.steps)) ===
+        JSON.stringify(comparableSteps(runB.steps)),
+    JSON.stringify({ a: comparableSteps(runA.steps), b: comparableSteps(runB.steps) }),
   );
   check(
     "EX-1.3: трассировки шагов побайтово совпадают",

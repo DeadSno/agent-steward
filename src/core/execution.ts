@@ -101,6 +101,12 @@ import {
   type AgentRole,
   type Postmortem,
 } from "./agents.js";
+import {
+  acceptReviewerHandoff,
+  assertNoRoleOverride,
+  buildWorkerHandoff,
+  type CrewHandoffArtifact,
+} from "./crew.js";
 
 /** Откуда пришёл запуск. Оба источника идут одним путём. */
 export type RunOrigin = "registered" | "ad-hoc";
@@ -690,6 +696,8 @@ export interface StepExecutionInput {
   agentRole?: AgentRole;
   /** EX-1.2: номер попытки исполнителя внутри шага. */
   attempt?: number;
+  /** ST-41: проверенный артефакт handoff от предыдущего worker. */
+  handoff?: CrewHandoffArtifact;
 }
 
 /** Результат исполнителя шага. */
@@ -764,6 +772,8 @@ export interface OpenCodeInvocation {
   /** EX-1.2: роль и попытка передаются исполнителю как часть контракта шага. */
   agentRole?: AgentRole;
   attempt?: number;
+  /** ST-41: handoff worker → reviewer, проверенный execution loop. */
+  handoff?: CrewHandoffArtifact;
 }
 
 export function createOpenCodeExecutor(
@@ -774,7 +784,7 @@ export function createOpenCodeExecutor(
     id,
     descriptor: { kind: "opencode" },
     supports: (route) => route.executor !== null,
-    async execute({ step, context, plan, compiledContext, reusedExampleKeys, agentRole, attempt }) {
+    async execute({ step, context, plan, compiledContext, reusedExampleKeys, agentRole, attempt, handoff }) {
       const output = await invoke({
         prompt: plan.context.prompt,
         cwd: plan.context.cwd,
@@ -787,6 +797,7 @@ export function createOpenCodeExecutor(
         ...(reusedExampleKeys ? { reusedExampleKeys } : {}),
         ...(agentRole ? { agentRole } : {}),
         ...(attempt === undefined ? {} : { attempt }),
+        ...(handoff ? { handoff } : {}),
       });
       return { output };
     },
@@ -1209,6 +1220,8 @@ export interface ExecutedStep {
   agentAttempts?: number;
   /** EX-1.2: разбор причины последней ошибки, даже если повтор не производился. */
   postmortem?: Postmortem;
+  /** ST-41: ключ принятого handoff, если шаг работал как reviewer. */
+  handoffKey?: string;
 }
 
 /** ARCH-7.2: параметры гейта ручных одобрений. */
@@ -1381,6 +1394,7 @@ async function executeStepWithEscalation(
   pick: (route: StepRoute) => StepExecutor | undefined,
   onOutcome: (outcome: EscalationOutcome) => void,
   agentRole?: AgentRole,
+  handoff?: CrewHandoffArtifact,
 ): Promise<EscalatedStepExecution> {
   const maxEscalations = Math.max(
     1,
@@ -1420,7 +1434,9 @@ async function executeStepWithEscalation(
       compiledContext,
       reusedExampleKeys: compiledContext?.examples.map((example) => example.outcomeKey) ?? [],
       ...(agentRole ? { agentRole } : {}),
+      ...(handoff ? { handoff } : {}),
     });
+    assertNoRoleOverride(agentRole ?? "worker", result.output);
     const agentExitCode =
       typeof result.exitCode === "number" ? result.exitCode : result.error ? 1 : 0;
     const workCompleted = result.output !== undefined;
@@ -1689,6 +1705,9 @@ export async function executeExecutionPlan(
   const stopOnError = options.stopOnError !== false;
   // EX-1.2: роль предыдущего шага — детерминированное чередование worker → reviewer.
   let previousRole: AgentRole | null = null;
+  // ST-41: артефакт последнего успешного worker-шага и его identity.
+  let workerHandoff: CrewHandoffArtifact | null = null;
+  let workerHandoffExpected: { stepName: string; attempt: number } | null = null;
 
   for (const step of plan.steps) {
     const executor =
@@ -1758,6 +1777,15 @@ export async function executeExecutionPlan(
       postmortem: null,
       agentAttempts: 1,
     };
+    // ST-41: reviewer получает только проверенный артефакт предыдущего worker.
+    const handoffForStep =
+      currentRole === "reviewer" && workerHandoff && workerHandoffExpected
+        ? acceptReviewerHandoff(workerHandoff, {
+          runId: run.id,
+          stepName: workerHandoffExpected.stepName,
+          attempt: workerHandoffExpected.attempt,
+        })
+        : undefined;
 
     try {
       const execution = await runStepStatefullyAsync(run.id, step.stepName, async () => {
@@ -1772,6 +1800,7 @@ export async function executeExecutionPlan(
               escalationState.outcome = outcome;
             },
             currentRole,
+            handoffForStep,
           );
           escalationState.executorId = escalated.executorId;
           escalationState.target = escalated.target;
@@ -1794,8 +1823,11 @@ export async function executeExecutionPlan(
             reusedExampleKeys:
               step.compiledContext?.examples.map((example) => example.outcomeKey) ?? [],
             ...(currentRole ? { agentRole: currentRole } : {}),
+            ...(handoffForStep ? { handoff: handoffForStep } : {}),
             attempt,
           });
+          // ST-41.3: вывод агента не может нести вердикт гейта или Effect Intent.
+          assertNoRoleOverride(currentRole ?? "worker", result.output);
           // PL-62: код выхода процесса агента — ещё не вердикт. Даже при
           // ненулевом коде запускаем гейт, если агент оставил артефакты/вывод.
           const agentExitCode =
@@ -1876,6 +1908,19 @@ export async function executeExecutionPlan(
           throw error;
         }
       }
+      // ST-41.2: успешный worker-шаг оставляет проверенный артефакт следующему
+      // reviewer-шагу. Ключи артефактов прогона берутся из зарегистрированного
+      // списка — агент не может передать их сам.
+      if (rolesEnabled && currentRole === "worker" && execution.result !== undefined) {
+        workerHandoff = buildWorkerHandoff({
+          runId: run.id,
+          stepName: step.stepName,
+          attempt: execution.attempt,
+          output: execution.result,
+          artifactKeys: artifacts.map((record) => record.path),
+        });
+        workerHandoffExpected = { stepName: step.stepName, attempt: execution.attempt };
+      }
       // ARCH-1.2: успех гейта пишется из того же пути, что и шаг.
       writeGateOutcome({
         context: plan.context,
@@ -1906,6 +1951,7 @@ export async function executeExecutionPlan(
         output: execution.result,
         ...(currentRole ? { role: currentRole } : {}),
         agentAttempts: policyState.agentAttempts,
+        ...(handoffForStep ? { handoffKey: handoffForStep.key } : {}),
       });
     } catch (error) {
       const message = errorMessage(error);
@@ -1917,6 +1963,11 @@ export async function executeExecutionPlan(
         if (aborted && !sagaResults.some((saga) => saga.outcomeKey === aborted.outcomeKey)) {
           sagaResults.push(aborted);
         }
+      }
+      // Проваленный worker не оставляет артефакт следующему reviewer.
+      if (currentRole === "worker") {
+        workerHandoff = null;
+        workerHandoffExpected = null;
       }
       firstError = firstError ?? message;
       const failedAttempt = getStep(run.id, step.stepName)?.attempt ?? 1;
@@ -1950,6 +2001,7 @@ export async function executeExecutionPlan(
         ...(currentRole ? { role: currentRole } : {}),
         agentAttempts: policyState.agentAttempts,
         ...(policyState.postmortem ? { postmortem: policyState.postmortem } : {}),
+        ...(handoffForStep ? { handoffKey: handoffForStep.key } : {}),
       });
       if (stopOnError) break;
     }
