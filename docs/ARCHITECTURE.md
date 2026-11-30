@@ -664,10 +664,13 @@ semantics:
   blocks over-limit daily/weekly spend and per-task `tokenBudget` at manual/tool/RPC
   entry points and on the OS-scheduler wrapper path since B-1.1 (PL-125).
 
-Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`), but cost
-forecasting, Grafana export and automatic enforcement of the efficiency score
-remain design items; the ledger schema (`SCHEMA_VERSION=15`)
-stores `tokens`/`cost` in `history`, not economic columns in `gate_outcomes`.
+Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`) on tool/RPC/manual
+and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JSON export
+(`buildGrafanaDashboard`, E-4.2) are implemented and exposed through metrics. The
+`tokenEfficiencyScore` KPI (E-3.1) is computed and reported, but automatic enforcement of
+that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=15`)
+stores `tokens`/`cost_usd` both in `history` and in economic columns of `gate_outcomes`
+(ST-60.1).
 
 ## Chains, retries and DAG
 
@@ -1009,7 +1012,7 @@ resume preparation, rejection of a repeated resume, end-to-end comment delivery 
 
 User-visible text lives in flat JSON catalogs: `locales/ru.json` (fallback),
 `locales/en.json`, `locales/zh.json` and `locales/tr.json` (A-5.1). All four catalogs
-carry the same 916 keys. Keys are dot-separated and grouped by surface —
+carry the same 941 keys. Keys are dot-separated and grouped by surface —
 `gui.*`, `notify.*`, `tool.*`, `dryRun.*`, `matrix.*`, `schedule.*` — and all catalogs
 must have the same key set with non-empty values.
 
@@ -1168,9 +1171,9 @@ after the agent with the user's privileges and are not filtered by tool policy.
 | New dashboard panel | Extend `server.ts` routes and the HTML template |
 | New matrix policy | Extend `MatrixConfig` in `task-transfer.ts` and the logic in `core/matrix.ts` |
 
-## Mission runtime и гибридные входы (план 38–40)
+## Mission runtime и гибридные входы (реализовано ARCH-1.1–1.3)
 
-> Статус: ad-hoc вход реализован (AB-8); internal-оркестрация и `gate_outcomes` — план 40. Что уже в коде — [CHANGELOG.md](../CHANGELOG.md).
+> Статус: ad-hoc вход реализован (AB-8); internal-оркестрация и `gate_outcomes` реализованы (ARCH-1.1/1.2/1.3, ST-58). Что уже в коде — [CHANGELOG.md](../CHANGELOG.md).
 
 Система гибридная: ядро (**mission runtime**) не знает про планировщик ОС.
 Планировщик — адаптер входа, регистрация опциональна.
@@ -1180,7 +1183,7 @@ after the agent with the user's privileges and are not filtered by tool policy.
 | Класс | Вход | Регистрация в ОС | Реализация |
 |---|---|---|---|
 | Ad-hoc | `run_mission` / CLI `run` / GUI / RPC | нет | есть: `core/mission.ts` (AB-8) |
-| Внутренний | chain / DAG / retry / escalation | нет | сейчас через `backend.runTask` + force-маркер; план 40 — напрямую в runtime |
+| Внутренний | chain / DAG / retry / escalation | нет | реализовано через runtime: `backend.runTask` + force-маркер для зарегистрированных задач, ad-hoc — `createAdHocRunContext`/`executeExecutionPlan` (ARCH-1.1) |
 | Registered | cron / once / file / git / mcp-event / webhook | да (cron/once) | есть: `core/scheduler/*`, `file-watcher`, `git-trigger`, `integrations` |
 
 ### Объекты
@@ -1190,7 +1193,7 @@ after the agent with the user's privileges and are not filtered by tool policy.
 | Миссия | цель + scope + gate-спека + safety + бюджет | `runs` metadata (AB-8); шаблон `missions` — план 38 |
 | Задача | миссия-шаблон + триггер | `tasks` (есть) |
 | Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 15) |
-| Исход гейта | вердикт + provenance + экономика | `gate_outcomes` (план 40) |
+| Исход гейта | вердикт + provenance + экономика | `gate_outcomes` реализовано (ARCH-1.2/1.3, ST-60.1: `tokens`/`cost_usd`) |
 
 ### Путь исполнения (целевой)
 
@@ -1200,8 +1203,8 @@ after the agent with the user's privileges and are not filtered by tool policy.
 ```
 
 Существующий путь планировщика (`wrapper → opencode run → record-history → history`)
-сохраняется для обратной совместимости; в 40 он подключается к runtime и создаёт
-durable-run, а исходы гейта пишутся в ledger.
+сохраняется для обратной совместимости и подключён к runtime: `recordRegisteredRun`
+создаёт durable-run, а `writeGateOutcome` пишет исходы гейта в ledger (ARCH-1.1/1.2, ST-58).
 
 ### Что переиспользуется
 
