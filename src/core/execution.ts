@@ -1821,21 +1821,31 @@ export async function executeExecutionPlan(
           escalationState.target = escalated.target;
           return escalated.output;
         }
+        // ST-42.3: бюджет перепроверяется перед ПОВТОРОМ. План и шаг уже
+        // прошли `exploreBudgetBlockReason` до вызова executor'а, поэтому
+        // первая попытка гейт не дёргает: EV-2.3 считает лимит по числу
+        // легальных прогонов, и досрочная проверка блокировала бы второй
+        // bandit-прогон с большим скомпилированным контекстом.
+        const retryBudgetDecision = (): { allowed: boolean; reason?: string } => {
+          const exploreBlock = exploreBudgetBlockReason(step.route);
+          return options.retryBudgetGate?.() ?? {
+            allowed: exploreBlock === null,
+            ...(exploreBlock ? { reason: exploreBlock } : {}),
+          };
+        };
         consumeExploreBudgetForStep(step, step.compiledContext);
         let attempt = 1;
         let correctionContext: CorrectionContext | null = null;
         for (;;) {
-          // ST-42.3: бюджет перепроверяется перед КАЖДОЙ попыткой, включая
-          // повторы. Повтор не может начаться после исчерпания бюджета.
-          const exploreBlock = exploreBudgetBlockReason(step.route);
-          const retryBudget = options.retryBudgetGate?.() ?? {
-            allowed: exploreBlock === null,
-            ...(exploreBlock ? { reason: exploreBlock } : {}),
-          };
-          if (!retryBudget.allowed) {
-            throw new Error(`ST-42: бюджетный гейт заблокировал попытку: ${retryBudget.reason ?? "бюджет исчерпан"}`);
+          if (attempt > 1) {
+            const retryBudget = retryBudgetDecision();
+            if (!retryBudget.allowed) {
+              throw new Error(
+                `ST-42: бюджетный гейт заблокировал повтор: ${retryBudget.reason ?? "бюджет исчерпан"}`,
+              );
+            }
+            consumeExploreBudgetForStep(step, step.compiledContext);
           }
-          if (attempt > 1) consumeExploreBudgetForStep(step, step.compiledContext);
           // EX-1.2: повтор — тот же StepExecutor, но с ролью следующего шага
           // и обновлённым номером попытки (agents.ts: retryWithPostmortem).
           const effectiveStep: PlannedStep = {
@@ -1941,6 +1951,7 @@ export async function executeExecutionPlan(
                   intent.reversibility === "irreversible" && intent.status === "applied",
               )
               .map((intent) => intent.id) ?? [];
+          const retryBudget = retryBudgetDecision();
           const selfCorrecting = planSelfCorrectingRetry(formalPostmortem, {
             attempt,
             maxAttempts: maxAgentAttempts,

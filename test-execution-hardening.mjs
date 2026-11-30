@@ -3454,13 +3454,16 @@ try {
         },
       ],
       agentPolicies: { retry: { enabled: true, maxAttempts: 3 } },
-      retryBudgetGate: () => ({ allowed: gateChecks++ === 0, reason: "budget-exhausted" }),
+      retryBudgetGate: () => {
+        gateChecks += 1;
+        return { allowed: false, reason: "budget-exhausted" };
+      },
     });
     check(
       "ST-42.3: повтор не обходит budget gate в execution loop",
       result.status === "failed" &&
         calls.length === 1 &&
-        gateChecks >= 2 &&
+        gateChecks >= 1 &&
         result.steps[0]?.postMortemArtifact?.artifact?.stepName ===
           result.steps[0]?.stepName,
       JSON.stringify({ status: result.status, calls, gateChecks, step: result.steps[0] })
