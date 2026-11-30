@@ -677,12 +677,6 @@ export const scheduleTaskSchema = z.object({
     .describe(
       "Shell command executed after a successful AI response (e.g. npm test). A non-zero exit code marks the run as a Quality Gate failure.",
     ),
-  answerExpect: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "ST-63.6: substrings that MUST appear in the agent's answer. If any is missing, the run is recorded as 'partial' even when the qualityGate passed. Prevents meta-answers from being reported as success.",
-    ),
   dependsOn: z
     .array(z.string())
     .optional()
@@ -2021,7 +2015,6 @@ const scheduleTaskExecute = wrapExecute<ScheduleArgs>(async (args) => {
     beforeScript,
     afterScript,
     qualityGate,
-    answerExpect,
     dependsOn,
     retryCount,
     retryDelay,
@@ -8026,16 +8019,6 @@ export async function schedulerCreateTask(
   const normalizedPriority = normalizePriority(priority);
   const normalizedBefore = beforeScript?.trim() || undefined;
   const normalizedAfter = afterScript?.trim() || undefined;
-  // ST-63.6: content-gate ответа. Ограничиваем размер, чтобы злонамеренный
-  // список не раздул .cmd-файл обёртки.
-  const normalizedAnswerExpect = Array.isArray(answerExpect)
-    ? answerExpect
-        .map((item) => String(item).trim())
-        .filter(Boolean)
-        .slice(0, 20)
-        .map((item) => item.slice(0, 200))
-    : [];
-  if (normalizedAnswerExpect.length === 0) normalizedAnswerExpect.length = 0;
   const normalizedTz = timezone?.trim() || undefined;
   const normalizedNotBefore = notBefore?.trim() || undefined;
   const normalizedNotAfter = notAfter?.trim() || undefined;
