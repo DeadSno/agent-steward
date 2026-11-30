@@ -112,8 +112,18 @@ console.log("\n=== Health Score ===");
 // roadmap-qa-01: реальные метрики должны быть реальными, а не score 0..100.
 {
   const records = [
-    createRecord({ durationMs: 120000, status: "success" }),
-    createRecord({ durationMs: 180000, status: "success" }),
+    createRecord({
+      durationMs: 120000,
+      status: "success",
+      startedAt: new Date(Date.now() - 120_000).toISOString(),
+      finishedAt: new Date().toISOString(),
+    }),
+    createRecord({
+      durationMs: 180000,
+      status: "success",
+      startedAt: new Date(Date.now() - 180_000).toISOString(),
+      finishedAt: new Date().toISOString(),
+    }),
   ];
   const report = buildAnalytics(records, { days: 14 });
   const health = calculateHealthScore(report);
