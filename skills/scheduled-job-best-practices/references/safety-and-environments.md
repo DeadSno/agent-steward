@@ -138,4 +138,10 @@ These rules come from repeated live probes in this repository (ST-42/59/60/61/62
    a missing remote model is a warning plus `modelAvailability` (`MODEL_UNAVAILABLE`).
    Read those fields before retrying: never loop on the same absent model, and do not
    claim a delegation ran when the provider was missing.
+6. **A silent sub-agent is a partial run (ST-65.29).** The wrapper scans the current-run
+   log for `completed without a text response` and `Response still truncated after two
+   output token limit continuations`. If either appears, the final verdict is `partial`
+   with the `ST-65.29` reason even when the Quality Gate passed. Do not spend more
+   continuations on an empty answer: switch to the main agent and record the exact
+   signature and sub-agent session id.
 

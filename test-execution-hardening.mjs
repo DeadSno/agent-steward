@@ -2418,6 +2418,7 @@ try {
     resolveWrapperRecordVerdict,
     formatWrapperFinalLog,
     verifyAnswerContent,
+    detectSilentDelegationDrop,
   } = await import("./dist/core/ps-wrapper.js");
   const pl128Verdict = resolveWrapperRecordVerdict({
     timedOut: true,
@@ -2535,6 +2536,81 @@ try {
     "ST-63.13: подсказка появляется только при провале content gate",
     !verifiedReason.includes("ST-63.13"),
     verifiedReason
+  );
+  // ST-65.29: молчаливая потеря ответа субагента не должна давать success.
+  const silentDrop = detectSilentDelegationDrop(
+    "\u001b[33m[subagent] completed without a text response\u001b[0m\n",
+  );
+  check(
+    "ST-65.29: `completed without a text response` распознан, ANSI не мешает",
+    silentDrop === "completed without a text response",
+    JSON.stringify(silentDrop)
+  );
+  const truncationDrop = detectSilentDelegationDrop(
+    'state:"error", Response still truncated after two output token limit continuations',
+  );
+  check(
+    "ST-65.29: обрыв по лимиту токенов распознан",
+    truncationDrop ===
+      "Response still truncated after two output token limit continuations",
+    JSON.stringify(truncationDrop)
+  );
+  check(
+    "ST-65.29: обычный текст без сигнатур не даёт ложного срабатывания",
+    detectSilentDelegationDrop("Агент ответил: отчёт во вложении") === null
+  );
+  const silentDelegationVerdict = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: true,
+    silentDelegation: "completed without a text response",
+  });
+  check(
+    "ST-65.29: gate=pass + молчаливый субагент — partial, а не success",
+    silentDelegationVerdict.status === "partial" &&
+      silentDelegationVerdict.reason.includes("ST-65.29") &&
+      silentDelegationVerdict.reason.includes(
+        "completed without a text response",
+      ) &&
+      silentDelegationVerdict.normalizedExitCode === 0,
+    JSON.stringify(silentDelegationVerdict)
+  );
+  const silentTakesPrecedence = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: true,
+    answerMismatch: "ST65-ANSWER",
+    silentDelegation: "completed without a text response",
+  });
+  check(
+    "ST-65.29: причина потери субагента приоритетнее content-gate",
+    silentTakesPrecedence.status === "partial" &&
+      silentTakesPrecedence.reason.startsWith("ST-65.29:") &&
+      !silentTakesPrecedence.reason.includes("ST-63.6"),
+    JSON.stringify(silentTakesPrecedence)
+  );
+  check(
+    "ST-65.29: PowerShell-вердикт получает и обрабатывает сигнатуру субагента",
+    psWrapperScript.includes("function Get-SilentDelegationDrop") &&
+      psWrapperScript.includes('[string]$SilentDelegation = ""') &&
+      psWrapperScript.includes("if ($SilentDelegation)") &&
+      psWrapperScript.includes(
+        "completed without a text response",
+      ) &&
+      psWrapperScript.includes(
+        "Response still truncated after two output token limit continuations",
+      ) &&
+      psWrapperScript.includes(
+        "-SilentDelegation $script:silentDelegation",
+      ) &&
+      psWrapperScript.includes(
+        "$script:silentDelegation = Get-SilentDelegationDrop -Text ([string]$quotaText)",
+      )
+  );
+  check(
+    "ST-65.29: сигнатура ищется в сегменте текущего прогона, а не во всём логе",
+    psQuotaBlock.includes("Get-SilentDelegationDrop") &&
+      !psQuotaBlock.includes("Get-Content -LiteralPath $LogFile -Tail 80")
   );
   const quotaVerdict = resolveWrapperRecordVerdict({
     timedOut: true,

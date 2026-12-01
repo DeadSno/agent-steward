@@ -678,6 +678,10 @@ written after the final record verdict, so its status matches `get_history`: `er
 `partial`, `timeout` and `success` are never reported as "успешно завершена" by
 mistake. In particular, a progress/idle watchdog with `code: 126` and a passed Quality
 Gate produces an error line with the watchdog reason (PL-149), not a success line.
+A run whose log contains `completed without a text response` or
+`Response still truncated after two output token limit continuations` is marked
+`partial` with the `ST-65.29` reason even when the Quality Gate passed: a
+sub-agent that returned no textual report did not complete the delegation.
 
 ### Dry run
 

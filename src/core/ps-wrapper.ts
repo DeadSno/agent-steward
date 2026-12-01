@@ -699,6 +699,21 @@ function Test-AnswerContent {
     return $missing
 }
 
+# ST-65.29: сигнатура молчаливой потери ответа субагента. Host tool может
+# завершить субагента со state=completed без текста или оборвать ответ по
+# лимиту токенов — оба случая означают, что делегирование не состоялось.
+function Get-SilentDelegationDrop {
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return "" }
+    if ($Text.Contains("completed without a text response")) {
+        return "completed without a text response"
+    }
+    if ($Text.Contains("Response still truncated after two output token limit continuations")) {
+        return "Response still truncated after two output token limit continuations"
+    }
+    return ""
+}
+
 # PL-128: единое место вердикта записи (эквивалент resolveWrapperRecordVerdict()
 # в TypeScript). Статус и причина history-записи определяются только здесь.
 function Get-RecordVerdict {
@@ -712,7 +727,8 @@ function Get-RecordVerdict {
         [bool]$IdleCompleted = $false,
         [bool]$WorkCompleted = $false,
         [bool]$StallDetected = $false,
-        [string]$AnswerMismatch = ""
+        [string]$AnswerMismatch = "",
+        [string]$SilentDelegation = ""
     )
     $killedByWatchdog = $TimedOut -or ($ExitCode -eq $WatchdogExitCode)
     # ST40-PLUGIN-1: тихий локальный агент — ошибка с внятной причиной, даже
@@ -747,6 +763,15 @@ function Get-RecordVerdict {
         return [pscustomobject]@{
             Status = "partial"
             Reason = "PL-134: артефакты сохранены, финализация прервана сторожем простоя"
+            NormalizedExitCode = 0
+        }
+    }
+    # ST-65.29: субагент не вернул текстовый отчёт или оборвался по лимиту
+    # токенов — partial даже при пройденном гейте. Делегирование не состоялось.
+    if ($SilentDelegation) {
+        return [pscustomobject]@{
+            Status = "partial"
+            Reason = "ST-65.29: субагент не вернул текстовый отчёт ($SilentDelegation); делегирование не засчитано — переключитесь на основного агента без повторных continuation."
             NormalizedExitCode = 0
         }
     }
@@ -1892,6 +1917,7 @@ try {
     $quotaChild = $false
     $quotaPartialLines = @()
     $quotaLine = @()
+    $script:silentDelegation = ""
     if ($LogFile -and (Test-Path -LiteralPath $LogFile)) {
         $quotaText = ""
         try {
@@ -1907,6 +1933,13 @@ try {
             } finally { $quotaStream.Dispose() }
         } catch {}
         if ($quotaText) {
+            # ST-65.29: молчаливая потеря ответа субагента видна в логе текущего
+            # прогона. Фиксируем сигнатуру до content gate, чтобы она попала и в
+            # историю, и в итоговый вердикт.
+            $script:silentDelegation = Get-SilentDelegationDrop -Text ([string]$quotaText)
+            if ($script:silentDelegation) {
+                Write-Log "[agent-steward] ST-65.29: субагент не вернул текстовый отчёт ($($script:silentDelegation)); делегирование не засчитано, переключаемся на основного агента без повторных continuation."
+            }
             $quotaSegments = @($quotaText -split "\r?\n")
             $quotaIndexes = @()
             for ($qi = 0; $qi -lt $quotaSegments.Count; $qi++) {
@@ -2230,7 +2263,7 @@ try {
     # PL-81, PL-114 и watchdog; --finish вызывается сразу после разблокировки
     # конвейера completion/idle-watcher'ом, без ожидания 900 с.
     $gateEvaluated = $null -ne $gatePassed
-    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled) -AnswerMismatch $script:answerMismatch
+    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled) -AnswerMismatch $script:answerMismatch -SilentDelegation $script:silentDelegation
     if ($quotaDetected) {
         $status = "error"
     } else {
@@ -3116,6 +3149,27 @@ export function verifyAnswerContent(
   );
 }
 
+/**
+ * ST-65.29: молчаливая потеря ответа субагента. Host tool может вернуть
+ * `completed` без текста или оборвать ответ по лимиту токенов; такой прогон
+ * нельзя считать успешным, даже если quality gate прошёл. Возвращаем точную
+ * сигнатуру из лога (для history/лога), иначе null.
+ */
+export function detectSilentDelegationDrop(logText: string): string | null {
+  const plain = String(logText ?? "").replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
+  if (plain.includes("completed without a text response")) {
+    return "completed without a text response";
+  }
+  if (
+    plain.includes(
+      "Response still truncated after two output token limit continuations",
+    )
+  ) {
+    return "Response still truncated after two output token limit continuations";
+  }
+  return null;
+}
+
 /** Вход канонического вердикта записи ( PL-81 / PL-114 / PL-128 ). */
 export interface WrapperRecordVerdictInput {
   /** Watchdog остановил дерево процесса. */
@@ -3140,6 +3194,8 @@ export interface WrapperRecordVerdictInput {
   stallDetected?: boolean;
   /** ST-63.6: ненайденные подстроки ответа; пусто/отсутствует — проверки не было. */
   answerMismatch?: string;
+  /** ST-65.29: сигнатура молчаливой потери ответа субагента из лога. */
+  silentDelegation?: string;
 }
 
 /** Результат вердикта записи: статус, причина и итоговый exit-код обёртки. */
@@ -3203,6 +3259,18 @@ export function resolveWrapperRecordVerdict(
     return {
       status: "partial",
       reason: "PL-134: артефакты сохранены, финализация прервана сторожем простоя",
+      normalizedExitCode: 0,
+    };
+  }
+  // ST-65.29: субагент не вернул текстовый отчёт или оборвался по лимиту
+  // токенов. Прогон partial при любом гейте: делегирование не состоялось, и
+  // повторные continuation на пустой результат не должны выглядеть успехом.
+  if (input.silentDelegation) {
+    return {
+      status: "partial",
+      reason:
+        `ST-65.29: субагент не вернул текстовый отчёт (${input.silentDelegation}); ` +
+        "делегирование не засчитано — переключитесь на основного агента без повторных continuation.",
       normalizedExitCode: 0,
     };
   }
