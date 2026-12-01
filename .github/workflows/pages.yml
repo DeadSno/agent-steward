@@ -5,6 +5,13 @@ name: Deploy documentation site
 # Publish through the official Pages artifact flow instead. In the repository
 # Settings > Pages select "GitHub Actions" as the source after this workflow
 # exists. Pushes to dev deploy a preview at the same Pages URL.
+#
+# ST-69.6/69.7: repository variables (Settings > Secrets and variables > Actions
+# > Variables) are optional; empty values keep the defaults:
+#   SITE_BASE  — canonical base URL, e.g. https://docs.example.com/
+#   SITE_CNAME — custom domain written to site/CNAME, e.g. docs.example.com
+#   SITE_URL   — URL for the post-deploy smoke check
+#   SITE_SMOKE — set to "false" to skip the smoke check
 on:
   push:
     branches: [main, dev]
@@ -38,6 +45,9 @@ jobs:
 
       - name: Build documentation site
         run: npm run docs:build
+        env:
+          SITE_BASE: ${{ vars.SITE_BASE }}
+          SITE_CNAME: ${{ vars.SITE_CNAME }}
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
@@ -58,3 +68,20 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+  verify:
+    needs: deploy
+    if: ${{ vars.SITE_SMOKE != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Smoke-check deployed site
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://deadsno.github.io/agent-steward/' }}
+        run: |
+          set -eu
+          for path in "" sitemap.xml robots.txt llms.txt; do
+            curl -fsSL --max-time 30 --retry 5 --retry-delay 5 --retry-connrefused \
+              "${SITE_URL%/}/$path" > /dev/null
+          done
+          echo "ST-69.6: smoke check passed for $SITE_URL"

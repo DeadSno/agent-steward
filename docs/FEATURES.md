@@ -17,6 +17,7 @@ Translations: [中文](FEATURES.zh.md).
 - [Platform support](#platform-support)
 - [Limits and non-goals](#limits-and-non-goals)
 - [Documentation site (GitHub Pages)](#documentation-site-github-pages)
+- [Site deployment: GitHub Pages and custom domain](#site-deployment-github-pages-and-custom-domain)
 
 ## Scheduling
 
@@ -1116,7 +1117,12 @@ to a missing file fails the build. English remains the primary source; ru/zh pag
 published only when a localized sibling exists, so the site never duplicates content.
 
 `SITE_BASE` overrides the default `https://deadsno.github.io/agent-steward/` (useful for
-a custom domain). `site/` is generated output and is not committed.
+a custom domain). `SITE_CNAME` writes the custom domain to `site/CNAME`, and files from
+the gitignored `deploy-verification/` directory are copied to the site root for
+Google Search Console, Yandex Webmaster and IndexNow verification. `site/` is generated
+output and is not committed. See
+[Site deployment: GitHub Pages and custom domain](./SITE-DEPLOYMENT.md) for the full
+runbook.
 
 Runbook:
 
@@ -1136,4 +1142,15 @@ Runbook:
    repository-side action that cannot be automated from the agent.
 3. After the first successful workflow run verify `https://<owner>.github.io/<repo>/`
    and the translated entry pages. Pushes to `main` and `dev` rebuild the site
-   automatically (a `dev` push deploys a preview to the same URL).
+   automatically (a `dev` push deploys a preview to the same URL). The `verify` job
+   smoke-checks `/`, `sitemap.xml`, `robots.txt` and `llms.txt`; set the repository
+   variable `SITE_SMOKE=false` only to skip it.
+4. For a custom domain, set the repository variables `SITE_CNAME` (bare hostname)
+   and `SITE_BASE` (its `https://` URL), add the DNS records and enable
+   **Settings → Pages → Custom domain → Enforce HTTPS**. The workflow passes both
+   variables to the generator, so no code change is needed when the domain changes.
+5. Put GSC/Yandex/IndexNow verification files into `deploy-verification/`
+   (gitignored) — the generator copies them into the site root. Then submit
+   `sitemap.xml` in Google Search Console and Yandex Webmaster and request
+   reindexing. Full step-by-step instructions are in
+   [SITE-DEPLOYMENT.md](./SITE-DEPLOYMENT.md).

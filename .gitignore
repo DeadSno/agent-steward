@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 site/
+deploy-verification/
 .tsbuildinfo
 gui-experimental.cjs
 gui-experimental.debug.cjs

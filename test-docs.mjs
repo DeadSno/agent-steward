@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import url from "node:url";
 
@@ -2048,6 +2049,100 @@ check(
   check(
     "ST-69.2: Markdown-конвертер экранирует HTML в code-блоках",
     site.markdownToHtml("```\n<script>alert(1)</script>\n```").includes("&lt;script&gt;"),
+  );
+}
+
+// ST-69.6/69.7 (подготовка): кастомный домен, файлы подтверждения, деплой-гейты.
+{
+  const site = await import("./scripts/build-site.mjs");
+  check(
+    "ST-69.7: normalizeCname принимает домен и убирает точку/регистр",
+    site.normalizeCname("Docs.Example.COM.") === "docs.example.com",
+  );
+  check(
+    "ST-69.7: normalizeCname отклоняет схему и путь",
+    (() => {
+      try {
+        site.normalizeCname("https://example.com/path");
+        return false;
+      } catch {
+        return true;
+      }
+    })(),
+  );
+  check(
+    "ST-69.7: normalizeBase отклоняет не-http(s)",
+    (() => {
+      try {
+        site.normalizeBase("ftp://example.com");
+        return false;
+      } catch {
+        return true;
+      }
+    })(),
+  );
+
+  const verifyDir = fs.mkdtempSync(path.join(os.tmpdir(), "st69-verify-"));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "st69-site-"));
+  try {
+    fs.writeFileSync(path.join(verifyDir, "google123.html"), "verify");
+    fs.writeFileSync(path.join(verifyDir, "indexnow-key.txt"), "key");
+    const custom = site.buildSite({
+      base: "https://docs.example.com",
+      out,
+      cname: "docs.example.com",
+      verifyDir,
+    });
+    check(
+      "ST-69.7: SITE_CNAME записан в site/CNAME",
+      fs.readFileSync(path.join(out, "CNAME"), "utf8").trim() === "docs.example.com",
+    );
+    check(
+      "ST-69.7: canonical и sitemap используют кастомный домен",
+      custom.base === "https://docs.example.com/" &&
+        custom.pages.every((page) => page.url.startsWith("https://docs.example.com/")),
+    );
+    check(
+      "ST-69.7: файлы подтверждения скопированы в корень site/",
+      custom.verificationFiles.join(",") === "google123.html,indexnow-key.txt" &&
+        fs.existsSync(path.join(out, "google123.html")) &&
+        fs.existsSync(path.join(out, "indexnow-key.txt")),
+    );
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+    fs.rmSync(verifyDir, { recursive: true, force: true });
+  }
+
+  const workflow = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
+  check(
+    "ST-69.6: workflow передаёт SITE_BASE/SITE_CNAME в сборку",
+    workflow.includes("SITE_BASE: ${{ vars.SITE_BASE }}") &&
+      workflow.includes("SITE_CNAME: ${{ vars.SITE_CNAME }}"),
+  );
+  check(
+    "ST-69.6: workflow smoke-проверяет деплой (/ sitemap robots llms)",
+    workflow.includes("verify:") &&
+      workflow.includes("curl -fsSL") &&
+      workflow.includes("sitemap.xml") &&
+      workflow.includes("llms.txt"),
+  );
+  check("ST-69.7: SITE_SMOKE может отключить проверку", workflow.includes("SITE_SMOKE != 'false'"));
+
+  const deployDocPath = path.join(docs, "SITE-DEPLOYMENT.md");
+  const deployDoc = fs.existsSync(deployDocPath) ? fs.readFileSync(deployDocPath, "utf8") : "";
+  check(
+    "ST-69.7: docs/SITE-DEPLOYMENT.md — полный runbook домена и консолей",
+    ["Google Search Console", "Yandex Webmaster", "IndexNow", "SITE_CNAME", "SITE_BASE", "Enforce HTTPS"].every(
+      (needle) => deployDoc.includes(needle),
+    ),
+  );
+  check(
+    "ST-69.7: FEATURES.md ссылается на runbook деплоя",
+    fs.readFileSync(path.join(docs, "FEATURES.md"), "utf8").includes("SITE-DEPLOYMENT.md"),
+  );
+  check(
+    "ST-69.7: deploy-verification/ исключён из git",
+    fs.readFileSync(path.join(root, ".gitignore"), "utf8").includes("deploy-verification/"),
   );
 }
 

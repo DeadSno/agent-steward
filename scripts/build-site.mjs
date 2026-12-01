@@ -23,6 +23,34 @@ export function normalizeBase(raw) {
   return value.endsWith("/") ? value : `${value}/`;
 }
 
+/** ST-69.7: домен для site/CNAME. Пусто = кастомный домен не настроен. */
+export function normalizeCname(raw) {
+  const value = String(raw ?? "").trim().toLowerCase().replace(/\.$/, "");
+  if (!value) return "";
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(value)) {
+    throw new Error(`SITE_CNAME должен быть hostname без схемы и пути: ${value}`);
+  }
+  return value;
+}
+
+/**
+ * ST-69.7: файлы подтверждения GSC / Яндекс.Вебмастер / IndexNow кладутся в
+ * deploy-verification/ (не коммитятся) и копируются в корень site/.
+ * Имена ограничены безопасным набором, чтобы исключить выход за пределы site/.
+ */
+export function collectVerificationFiles(dir = path.join(root, "deploy-verification")) {
+  if (!fs.existsSync(dir)) return [];
+  const files = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || entry.name.startsWith(".")) continue;
+    if (!/^[A-Za-z0-9._-]+$/.test(entry.name)) {
+      throw new Error(`Недопустимое имя файла подтверждения: ${entry.name}`);
+    }
+    files.push({ name: entry.name, abs: path.join(dir, entry.name) });
+  }
+  return files.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function toPosix(value) {
   return value.split(path.sep).join("/");
 }
@@ -420,8 +448,15 @@ Base URL: ${base}
 }
 
 /** Полная сборка: возвращает модель и записывает файлы в site/. */
-export function buildSite({ base = defaultBase, out = outDir } = {}) {
+export function buildSite({
+  base = defaultBase,
+  out = outDir,
+  cname = process.env.SITE_CNAME || "",
+  verifyDir = path.join(root, "deploy-verification"),
+} = {}) {
   const siteBase = normalizeBase(base);
+  const domain = normalizeCname(cname);
+  const verification = collectVerificationFiles(verifyDir);
   const sources = collectSources();
   const groups = groupSources(sources);
   const brokenLinks = [];
@@ -527,16 +562,32 @@ export function buildSite({ base = defaultBase, out = outDir } = {}) {
     for (const [name, sourcePath] of assets) fs.copyFileSync(sourcePath, path.join(out, "assets", name));
     const preview = path.join(docsDir, "social-preview.png");
     if (fs.existsSync(preview)) fs.copyFileSync(preview, path.join(out, "assets", "social-preview.png"));
+    if (domain) fs.writeFileSync(path.join(out, "CNAME"), `${domain}\n`, "utf8");
+    for (const file of verification) fs.copyFileSync(file.abs, path.join(out, file.name));
   }
 
-  return { base: siteBase, sources, groups, pages, brokenLinks, assets };
+  return {
+    base: siteBase,
+    sources,
+    groups,
+    pages,
+    brokenLinks,
+    assets,
+    cname: domain,
+    verificationFiles: verification.map((file) => file.name),
+  };
 }
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === url.fileURLToPath(import.meta.url);
 if (invokedDirectly) {
-  const model = buildSite({ base: process.env.SITE_BASE || defaultBase });
+  const model = buildSite({
+    base: process.env.SITE_BASE || defaultBase,
+    cname: process.env.SITE_CNAME || "",
+  });
   console.log(
     `ST-69: собрано ${model.pages.length} HTML-страниц, ${model.sources.length} md-источников, ` +
-      `${model.assets.size} ассетов; sitemap.xml / robots.txt / llms.txt → ${path.join(root, "site")}`,
+      `${model.assets.size} ассетов; sitemap.xml / robots.txt / llms.txt → ${path.join(root, "site")}` +
+      (model.cname ? `; CNAME: ${model.cname}` : "") +
+      (model.verificationFiles.length ? `; файлы подтверждения: ${model.verificationFiles.join(", ")}` : ""),
   );
 }
