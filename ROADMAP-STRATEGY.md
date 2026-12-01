@@ -36,7 +36,7 @@ Scheduler, уведомления, аналитика — триггеры и о
 
 **Выпущено в 0.0.5:** pipeline-as-code (`opencode.pipeline.yaml`: парсер, валидатор, CLI `validate|apply|export`, 3 инструмента, 51 тест) и worktree-изоляция с guard-условиями.
 
-**Чего ещё нет в релизе:** GUI-настройка runner (декларативное поле `runner` в схеме задачи, RPC и CLI `steward add --runner` работают с EX-1.1; выпадающий список в GUI и отображение fail-open — открытая ST-50), capability-карта с LoRA-адаптерами. Модули `src/core/runner*.ts` подключены к `AgentInvoker.invoke` с fail-open на `local`. Approvals, изоляция окружений, артефакты и четвёртая локаль `tr` уже реализованы (CHANGELOG A-1…A-5).
+**Чего ещё нет в релизе:** GUI-настройка runner (декларативное поле `runner` в схеме задачи, RPC и CLI `agent-steward run --runner` (ad-hoc) работают с EX-1.1; выпадающий список в GUI и отображение fail-open — открытая ST-50), capability-карта с LoRA-адаптерами. Модули `src/core/runner*.ts` подключены к `AgentInvoker.invoke` с fail-open на `local`. Approvals, изоляция окружений, артефакты и четвёртая локаль `tr` уже реализованы (CHANGELOG A-1…A-5).
 - P-1/P-2 реализованы и подтверждены кодом/тестами (`src/core-entry.ts`, `src/mcp.ts`, subpath exports, `test-watch-paths.mjs`, `test-mcp-adapter.mjs`), закрыты и перенесены в CHANGELOG; в dev-линии незакрытых регрессий нет.
 
 ---
@@ -131,7 +131,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 
 ### 8. Docker runner (P3) — декларативный выбор ✅ (GUI — ST-50)
 
-Локальный процесс, Docker, SSH-хост. Задача описывает *что* делать, runner — *где*. Изоляцию не изобретаем: Docker / Landstrip. Opt-in, по умолчанию выключен. Статус: модули `runner.ts`/`runner-docker.ts`/`runner-ssh.ts`/`runner-run.ts` и `resolveRunner` с fail-open на `local` подключены к execution-пути через `AgentInvoker.invoke` (P-3.2). С EX-1.1 выбор runner доступен пользователю декларативно: поле `runner` в схеме задачи и RPC `create_task`/`update_task`/`run_mission`, CLI `steward add --runner local|docker|ssh` и ad-hoc `--runner*`; для зарегистрированных задач выбор запекается в обёртку через `runner-run.js`. Неполная конфигурация деградирует в local (fail-open). Остаток — GUI-селектор runner и отображение fail-open (ST-50.1–50.3). Версия присваивается по факту релиза.
+Локальный процесс, Docker, SSH-хост. Задача описывает *что* делать, runner — *где*. Изоляцию не изобретаем: Docker / Landstrip. Opt-in, по умолчанию выключен. Статус: модули `runner.ts`/`runner-docker.ts`/`runner-ssh.ts`/`runner-run.ts` и `resolveRunner` с fail-open на `local` подключены к execution-пути через `AgentInvoker.invoke` (P-3.2). С EX-1.1 выбор runner доступен пользователю декларативно: поле `runner` в схеме задачи и RPC `create_task`/`update_task`/`run_mission`, CLI `agent-steward run --runner local|docker|ssh` (ad-hoc; подкоманды `add` в CLI нет); для зарегистрированных задач выбор запекается в обёртку через `runner-run.js`. Неполная конфигурация деградирует в local (fail-open). Остаток — GUI-селектор runner и отображение fail-open (ST-50.1–50.3). Версия присваивается по факту релиза.
 
 ### 9. Durable DAG (P1 для 0.1.0) — 0.0.3–0.0.4 ✅
 
@@ -145,7 +145,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 
 Ручное подтверждение перед деплоем, dev / staging / prod, отчёты и coverage как артефакты запуска, docs-сайт и 4 локали (en/ru/zh/tr).
 
-Статус по факту (DS-3.3): approvals ✅ (A-1, включая RPC/GUI и автоперезапуск PL-103), окружения ✅ (A-2), артефакты ✅ (A-3), docs-сайт ✅ runbook (A-4, сам деплой — внешнее действие), 4-я локаль `tr` ✅ (A-5, 941 ключ). Остаток Этапа 2 — универсальный слой исполнения: `runner*.ts` подключены к execution-пути через `AgentInvoker`, а с EX-1.1 выбор runner декларативен (поле `runner` в схеме задачи, RPC `create_task`/`update_task`/`run_mission`, CLI `steward add --runner local|docker|ssh`, для зарегистрированных задач — `runner-run.js`); `agents*.ts` остаются совместимым реэкспортом, а EX-1.2 подключает роли worker→reviewer+postmortem+retry к execution-пути. Это честно описано в `docs/ARCHITECTURE.md` и `ARCHITECTURE-DIAGRAMS.md`.
+Статус по факту (DS-3.3): approvals ✅ (A-1, включая RPC/GUI и автоперезапуск PL-103), окружения ✅ (A-2), артефакты ✅ (A-3), docs-сайт ✅ runbook (A-4, сам деплой — внешнее действие), 4-я локаль `tr` ✅ (A-5, 941 ключ). Остаток Этапа 2 — универсальный слой исполнения: `runner*.ts` подключены к execution-пути через `AgentInvoker`, а с EX-1.1 выбор runner декларативен (поле `runner` в схеме задачи, RPC `create_task`/`update_task`/`run_mission`, CLI `agent-steward run --runner local|docker|ssh` (ad-hoc), для зарегистрированных задач — `runner-run.js`); `agents*.ts` остаются совместимым реэкспортом, а EX-1.2 подключает роли worker→reviewer+postmortem+retry к execution-пути. Это честно описано в `docs/ARCHITECTURE.md` и `ARCHITECTURE-DIAGRAMS.md`.
 
 Это начало Этапа 2 стратегии (CONCEPT §13.2 — мультиагентная оркестрация с ролями и артефактами).
 

@@ -264,9 +264,11 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
   fail-open to local) is wired into the production path through the `AgentInvoker`
   seam (P-3.2): explicit invocations use `resolveRunner(...).runner.execute(...)`.
   Since EX-1.1 the runner is selectable declaratively — via the `runner` field of
-  the task schema / RPC `create_task`, `steward add --runner local|docker|ssh`
-  (with `--runner-image/--runner-host/--runner-user/--runner-opt-out`), and
-  `run_mission` / ad-hoc runs. The choice is baked into the registered OS-scheduler
+  the task schema / RPC `create_task`/`update_task`/`run_mission`; for ad-hoc runs
+  via `agent-steward run --runner local|docker|ssh`
+  (with `--runner-image/--runner-host/--runner-user/--runner-opt-out`). There is no
+  `add` CLI subcommand — registered tasks receive the runner through the schema/RPC/GUI.
+  The choice is baked into the registered OS-scheduler
   wrapper as an encoded `runner-run.js` bridge, so the scheduled run uses the same
   transport as the interactive one. Invalid, missing or unavailable runner config
   degrades to `local` (fail-open); `docker`/`ssh` additionally require the image/host
