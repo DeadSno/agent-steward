@@ -25,6 +25,8 @@ const {
   transferTasksSchema,
   emitEventSchema,
   emitEventCore,
+  emitEventSuccess,
+  emitEventPartial,
   resolveEventName,
   skippedRunSince,
   findNewSkipSince,
@@ -947,6 +949,23 @@ check(
       Array.isArray(empty.runs)
   );
 }
+// ST-65.38/65.39: success должен означать реальный старт, а не публикацию.
+check(
+  "ST-65.38: success только при старте или отсутствии подписчиков",
+  emitEventSuccess(0, 0) === true &&
+    emitEventSuccess(1, 0) === false &&
+    emitEventSuccess(1, 1) === true &&
+    emitEventPartial(2, 1, 1) === true &&
+    emitEventPartial(1, 0, 1) === false &&
+    emitEventPartial(1, 1, 0) === false
+);
+check(
+  "ST-65.38: start_failed/skipped без старта не выглядят успехом",
+  emitSource.includes("const success = emitEventSuccess(matched.length, triggered.length)") &&
+    emitSource.includes("const partial = emitEventPartial(") &&
+    emitSource.includes("partial,") &&
+    emitSource.includes("success,")
+);
 // ST-65.26: hot-reload может закрыть ворота выгрузки на 30 с, хотя активных
 // операций нет. emit_event раньше возвращал только общий текст — клиент не
 // понимал, это сбой подписчика или временное состояние плагина.

@@ -5048,6 +5048,8 @@ export interface EmitEventShutdown {
 interface EmitEventResult {
   success: boolean;
   code: EmitEventCode;
+  /** ST-65.38: часть подписчиков стартовала, часть пропущена/упала. */
+  partial: boolean;
   event: string;
   matched: string[];
   triggered: string[];
@@ -5236,6 +5238,25 @@ export function resolveEventName(input: {
   return input.eventName?.trim() || input.event?.trim() || undefined;
 }
 
+/**
+ * ST-65.38/65.39: success должен отражать реальный старт подписчиков, а не
+ * факт публикации события. Нет подписчиков — событие доставлено корректно;
+ * есть совпавшие, но ни один не стартовал (start_failed/skipped/дубль
+ * доставки) — клиент не должен видеть success:true.
+ */
+export function emitEventSuccess(matchedCount: number, triggeredCount: number): boolean {
+  return matchedCount === 0 || triggeredCount > 0;
+}
+
+/** ST-65.38: смешанный исход — часть совпавших подписчиков не стартовала. */
+export function emitEventPartial(
+  matchedCount: number,
+  triggeredCount: number,
+  notStartedCount: number,
+): boolean {
+  return matchedCount > 0 && triggeredCount > 0 && notStartedCount > 0;
+}
+
 export async function emitEventCore(
   rawEventName: string | undefined,
   payload: unknown,
@@ -5247,6 +5268,7 @@ export async function emitEventCore(
     return {
       success: false,
       code: "no_subscribers",
+      partial: false,
       event,
       matched: [],
       triggered: [],
@@ -5389,6 +5411,16 @@ export async function emitEventCore(
         : triggered.length === 0 && (skipped.length > 0 || deduplicated.length > 0)
           ? "skipped"
           : "ok";
+  // ST-65.38/65.39: клиент не должен принимать start_failed/skipped за успех.
+  const success = emitEventSuccess(matched.length, triggered.length);
+  const partial = emitEventPartial(
+    matched.length,
+    triggered.length,
+    failed.length + skipped.length + deduplicated.length,
+  );
+  const partialNote = partial
+    ? ` ST-65.38: частично — запущено ${triggered.length} из ${matched.length}.`
+    : "";
   const skipNote =
     skipped.length > 0 ? " " + t("tool.event.skipped", { count: skipped.length }) : "";
   // ST-65.12: без явного deferred-маркера вызывающий не отличает «запуск есть,
@@ -5412,13 +5444,14 @@ export async function emitEventCore(
     code === "no_subscribers"
       ? t("tool.event.none", { event })
       : code === "start_failed"
-        ? t("tool.event.startFailed", { count: failed.length }) + skipNote + shutdownNote
+        ? t("tool.event.startFailed", { count: failed.length }) + skipNote + shutdownNote + partialNote
         : code === "skipped"
           ? t("tool.event.skipped", { count: skipped.length })
-          : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote;
+          : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote + partialNote;
   return {
-    success: true,
+    success,
     code,
+    partial,
     event,
     matched: matched.map((def) => def.name),
     triggered,
