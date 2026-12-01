@@ -1252,6 +1252,17 @@ export interface OneShotCleanupDeps {
  * и задача вообще не создаётся. Поэтому чистим после запуска вручную.
  * На Linux/macOS очистка не нужна: `at` и launchd убирают one-shot сами.
  */
+/**
+ * ST-65.21: ONCE-задачу снимаем из Планировщика ОС только когда запуск
+ * действительно состоялся. Status `skipped` означает, что обёртка не
+ * стартовала (например, PL-121: в чек-ауте уже идёт другая задача), а nextRun
+ * остался прежним — удаление ОС-записи в этом случае безвозвратно теряет
+ * запланированный запуск.
+ */
+export function shouldCleanupOneShotOnCompletion(status: Status): boolean {
+  return status !== "skipped";
+}
+
 export async function cleanupWindowsOneShotTask(
   taskName: string,
   deps: OneShotCleanupDeps = {},
@@ -1321,7 +1332,11 @@ async function handleCompletion(
   // P2-27: Windows не удаляет ONCE-задачи сам, а флаг schtasks `/z` на
   // практике ломает создание задачи («task XML ... EndBoundary»).
   // Поэтому снимаем отработавшую one-shot задачу из Планировщика здесь.
-  await cleanupWindowsOneShotTask(taskName);
+  // ST-65.21: skipped-запуск не отрабатывал — ОС-запись должна жить
+  // до исходного runAt, иначе запланированный запуск теряется безвозвратно.
+  if (shouldCleanupOneShotOnCompletion(st)) {
+    await cleanupWindowsOneShotTask(taskName);
+  }
 
   // Matrix (Спринт 15): клон завершился — двигаем sequential-цепочку или
   // очередь concurrency-лимита (Спринт 17), а когда все клоны готовы —

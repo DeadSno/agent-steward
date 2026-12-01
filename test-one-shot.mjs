@@ -18,7 +18,10 @@ const {
   buildLaunchdOneShotCleanup,
   buildOneShotGuardCommand,
 } = await import("./dist/core/one-shot.js");
-const { cleanupWindowsOneShotTask } = await import("./dist/core/record-history.js");
+const {
+  cleanupWindowsOneShotTask,
+  shouldCleanupOneShotOnCompletion,
+} = await import("./dist/core/record-history.js");
 const { initDb, closeDb } = await import("./dist/db/index.js");
 const {
   saveTaskDefinition,
@@ -208,6 +211,29 @@ try {
           throw new Error("schtasks недоступен");
         },
       })) === false,
+    );
+
+    // ST-65.21: живой зонд показал, что PL-121-skipped удалял ОС-задачу
+    // (ST65-OS-PROBE исчезал из schtasks /query).
+    check(
+      "ST-65.21: skipped не удаляет ОС-задачу",
+      shouldCleanupOneShotOnCompletion("skipped") === false,
+    );
+    for (const status of ["success", "error", "timeout", "partial"]) {
+      check(
+        `ST-65.21: ${status} удаляет отработавшую ОС-задачу`,
+        shouldCleanupOneShotOnCompletion(status) === true,
+      );
+    }
+    const recorderSource = fs.readFileSync(
+      new URL("./src/core/record-history.ts", import.meta.url),
+      "utf8",
+    );
+    check(
+      "ST-65.21: handleCompletion guarding cleanup by status",
+      /if \(shouldCleanupOneShotOnCompletion\(st\)\)\s*\{\s*await cleanupWindowsOneShotTask\(taskName\);/s.test(
+        recorderSource,
+      ),
     );
 
     // P2-12.T2: guard от раннего запуска и повторной годовщины launchd.
