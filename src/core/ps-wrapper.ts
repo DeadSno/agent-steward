@@ -741,10 +741,13 @@ function Get-RecordVerdict {
     }
     # ST-63.6: content-gate не подтверждён — прогон partial даже при пройденном
     # qualityGate. Мета-ответ агента больше не выдаётся за успешное выполнение.
+    # ST-63.13: причина содержит actionable-рекомендацию (крупнее модель /
+    # structured output), чтобы отличать «модель не справилась» от «прогон не
+    # состоялся» и подсказывать, как устранить不完ное совпадение токена.
     if ($AnswerMismatch) {
         return [pscustomobject]@{
             Status = "partial"
-            Reason = "ST-63.6: ответ агента не подтверждён content gate: $AnswerMismatch"
+            Reason = "ST-63.6: ответ агента не подтверждён content gate: $AnswerMismatch; ST-63.13: для точных токенов answerExpect используйте модель покрупнее или structured output (либо добавьте повтор с ужесточённым промптом)."
             NormalizedExitCode = 0
         }
     }
@@ -1927,7 +1930,7 @@ try {
         $missingExpected = @(Test-AnswerContent -Text $answerText -Expected $AnswerExpect)
         if ($missingExpected.Count -gt 0) {
             $script:answerMismatch = ($missingExpected -join ", ")
-            Write-Log "[agent-steward] ST-63.6: ответ агента не подтверждён content gate: $($script:answerMismatch)"
+            Write-Log "[agent-steward] ST-63.6: ответ агента не подтверждён content gate: $($script:answerMismatch); ST-63.13: используйте модель покрупнее или structured output для точных токенов answerExpect."
         }
     }
 
@@ -3180,10 +3183,15 @@ export function resolveWrapperRecordVerdict(
     };
   }
   // ST-63.6: content-gate не подтверждён — partial даже при пройденном гейте.
+  // ST-63.13: добавляем actionable-подсказку. Легкая модель часто отвечает
+  // несвязанным текстом; пользователю нужно понимать, что это не сбой прогона,
+  // а несовпадение текста, и знать, как устранить причину.
   if (input.answerMismatch) {
     return {
       status: "partial",
-      reason: `ST-63.6: ответ агента не подтверждён content gate: ${input.answerMismatch}`,
+      reason:
+        `ST-63.6: ответ агента не подтверждён content gate: ${input.answerMismatch}; ` +
+        "ST-63.13: для точных токенов answerExpect используйте модель покрупнее или structured output (либо добавьте повтор с ужесточённым промптом).",
       normalizedExitCode: 0,
     };
   }

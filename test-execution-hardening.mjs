@@ -2403,6 +2403,23 @@ try {
       unverifiedAnswerVerdict.normalizedExitCode === 0,
     JSON.stringify(unverifiedAnswerVerdict)
   );
+  check(
+    "ST-63.13: причина content-gate содержит рекомендацию модели покрупнее / structured output",
+    unverifiedAnswerVerdict.reason.includes("ST-63.13") &&
+      unverifiedAnswerVerdict.reason.includes("модель покрупнее") &&
+      unverifiedAnswerVerdict.reason.includes("structured output"),
+    JSON.stringify(unverifiedAnswerVerdict)
+  );
+  const verifiedReason = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: true,
+  }).reason;
+  check(
+    "ST-63.13: подсказка появляется только при провале content gate",
+    !verifiedReason.includes("ST-63.13"),
+    verifiedReason
+  );
   const quotaVerdict = resolveWrapperRecordVerdict({
     timedOut: true,
     exitCode: 126,
@@ -2626,6 +2643,12 @@ try {
       psWrapperScript.includes("function Test-AnswerContent") &&
       psWrapperScript.includes("ST-63.6: ответ агента не подтверждён content gate"),
     "wrapper markers"
+  );
+  check(
+    "ST-63.13: PS-обёртка даёт ту же рекомендацию при провале content gate",
+    psWrapperScript.includes("ST-63.13: для точных токенов answerExpect используйте модель покрупнее") &&
+      psWrapperScript.includes("ST-63.13: используйте модель покрупнее или structured output"),
+    "wrapper hint markers"
   );
 
   const wrapperAbs = path.join(tempRoot, "wrapper-parse-check.ps1");
