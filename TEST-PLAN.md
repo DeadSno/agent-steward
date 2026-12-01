@@ -45,7 +45,7 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 146 файлов test-*.mjs (135 npm-скриптов), полный регресс
+npm test               # 147 файлов test-*.mjs (135 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -66,7 +66,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | HTTP-эндпоинтов | 19 | Приложение C |
 | Файлов test-*.mjs | 146 | корень репозитория |
 | npm-скриптов test* | 135 | package.json |
-| Покрытие в §5 | 146 | TEST-PLAN §5 |
+| Покрытие в §5 | 147 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 15 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 146 файлов `test-*.mjs` (135 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 147 файлов `test-*.mjs` (135 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -859,6 +859,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test-runner-selection.mjs` | D16 (EX-1.1: выбор runner local/docker/ssh, fail-open) |
 | `test-native-scheduler.mjs` | D16 (AD-1.1: режим nativeScheduler, host-capability и fallback) |
 | `test-external-contract.mjs` | D16 (AD-1.2: версионируемый внешний контракт, golden-проверка и паритет планов) |
+| `test-surface-contract.mjs` | D16 (ST-56.3: guard 34 инструментов / 63 RPC, SCHEMA_VERSION, внешний контракт, версии Node/OpenCode V1/V2/MCP и allowlist host-импортов) |
 
 > Исторические мета-задачи аудита плана закрыты и зафиксированы в `CHANGELOG.md`:
 > TP-1 (корректность счётчиков), TP-2 (полнота §5) и TP-3–TP-6 (верификация
