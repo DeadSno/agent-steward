@@ -36,7 +36,7 @@ Scheduler, уведомления, аналитика — триггеры и о
 
 **Выпущено в 0.0.5:** pipeline-as-code (`opencode.pipeline.yaml`: парсер, валидатор, CLI `validate|apply|export`, 3 инструмента, 51 тест) и worktree-изоляция с guard-условиями.
 
-**Чего ещё нет в релизе:** GUI-настройка runner (декларативное поле `runner` в схеме задачи, RPC и CLI `agent-steward run --runner` (ad-hoc) работают с EX-1.1; выпадающий список в GUI и отображение fail-open — открытая ST-50), capability-карта с LoRA-адаптерами. Модули `src/core/runner*.ts` подключены к `AgentInvoker.invoke` с fail-open на `local`. Approvals, изоляция окружений, артефакты и четвёртая локаль `tr` уже реализованы (CHANGELOG A-1…A-5).
+**Чего ещё нет в релизе:** выпадающий список runner в GUI и отображение fail-open (ST-50), capability-карта с LoRA-адаптерами. Декларативный выбор runner **уже выпущен** (EX-1.1): поле `runner` в схеме задачи, RPC `create_task`/`update_task`/`run_mission` и CLI `agent-steward run --runner` (ad-hoc) работают; модули `src/core/runner*.ts` подключены к `AgentInvoker.invoke` с fail-open на `local`. Пользовательская настройка runner, таким образом, доступна без GUI — в GUI остаётся только визуальный селектор. Approvals, изоляция окружений, артефакты и четвёртая локаль `tr` уже реализованы (CHANGELOG A-1…A-5).
 - P-1/P-2 реализованы и подтверждены кодом/тестами (`src/core-entry.ts`, `src/mcp.ts`, subpath exports, `test-watch-paths.mjs`, `test-mcp-adapter.mjs`), закрыты и перенесены в CHANGELOG; в dev-линии незакрытых регрессий нет.
 
 ---
