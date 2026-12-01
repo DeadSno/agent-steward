@@ -26,6 +26,23 @@ for (const file of files) {
   check(`docs/${file}: есть оглавление ссылками`, /\]\(#/.test(text));
 }
 
+const maintPath = path.join(docs, "MAINTAINERS.md");
+const maintText = fs.existsSync(maintPath) ? fs.readFileSync(maintPath, "utf8") : "";
+check("docs/MAINTAINERS.md существует", maintText.length > 0);
+for (const section of [
+  "## Maintainer roles",
+  "## Recorded bottlenecks",
+  "## Bus-factor reduction plan",
+  "## Becoming a maintainer",
+]) {
+  check(`MAINTAINERS: раздел «${section}»`, maintText.includes(section));
+}
+const contributing = fs.readFileSync(path.join(root, "CONTRIBUTING.md"), "utf8");
+check(
+  "CONTRIBUTING: ссылается на docs/MAINTAINERS.md",
+  contributing.includes("docs/MAINTAINERS.md")
+);
+
 const arch = fs.readFileSync(path.join(docs, "ARCHITECTURE.md"), "utf8");
 check(
   "ARCHITECTURE: описывает модель исполнения (входы → ядро → обёртка)",

@@ -9,6 +9,12 @@ Thanks for taking the time to contribute! This project is MIT-licensed and free 
 - **Docs and recipes** — English docs are primary; Russian docs live in `docs/README.ru.md` and must stay in sync.
 - **Code** — see below.
 
+## Maintainers
+
+Ownership, current bus-factor bottlenecks and the plan to distribute them are
+documented in [docs/MAINTAINERS.md](docs/MAINTAINERS.md). If you want to become
+a co-maintainer for a specific area, start with a `Maintainer: <area>` issue.
+
 ## Development setup
 
 ```bash
