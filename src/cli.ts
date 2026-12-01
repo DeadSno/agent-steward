@@ -52,6 +52,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward recipes verify [id] [--json]
   agent-steward chat verify <file.json> [--json]
   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]
+  agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--json]
   agent-steward mcp
   agent-steward serve [--port <number>]
 
@@ -64,6 +65,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   recipes   библиотека gate-passed рецептов и проверка их доказательств (S-4)
   chat      верифицированный ответ только с гейтом/источником (S-5)
   scaffold  развернуть проект из gate-passed рецепта одной командой (S-6)
+  run       ad-hoc миссия без регистрации в ОС; единственный CLI-путь к --runner (AB-8.2)
   mcp       поднять 34 инструмента как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
 
@@ -75,6 +77,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   --out         файл для export или каталог проекта для scaffold
   --force       перезаписать существующие файлы при scaffold
   --task-type   фильтр рецептов по типу задачи (recipes list)
+  --runner      транспорт local|docker|ssh для команды run (ST-65.33)
   --debug       подробные диагностические логи в stderr (без секретов)
 `;
 

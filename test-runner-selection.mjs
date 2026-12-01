@@ -98,6 +98,15 @@ check("EX-1.1: CLI выставляет --runner и параметры тран�
   assert.ok(cli.includes("normalizeRunnerConfig"));
 });
 
+check("ST-65.33: USAGE перечисляет ad-hoc команду run и --runner", () => {
+  const usage = read("src/cli.ts").match(/const USAGE = `([\s\S]*?)`;/)?.[1] ?? "";
+  assert.match(usage, /agent-steward run <prompt>/, "в USAGE нет команды run");
+  assert.match(usage, /--runner local\|docker\|ssh/, "в USAGE нет выбора транспорта");
+  assert.match(usage, /^\s{2}run\s{2,}/m, "в списке команд нет run");
+  const cliSource = read("src/cli.ts");
+  assert.match(cliSource, /if \(group === "run"\)/, "main() не диспетчеризует run");
+});
+
 check("EX-1.1: задача и transfer сохраняют runner", () => {
   assert.ok(read("src/task-transfer.ts").includes("runner?: RunnerConfig"));
   const transfer = read("src/task-transfer.ts");
