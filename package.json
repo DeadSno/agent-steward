@@ -201,6 +201,7 @@
     "test:scaffold": "node test-scaffold.mjs",
     "test:tool-specs": "node test-tool-specs.mjs",
     "test:mcp-adapter": "node test-mcp-adapter.mjs",
+    "test:mcp-event": "node test-mcp-event.mjs",
     "test:invokers": "node test-invokers.mjs",
     "test:runner-selection": "node test-runner-selection.mjs",
     "test:dsh-adapter": "node test-dsh-adapter.mjs",

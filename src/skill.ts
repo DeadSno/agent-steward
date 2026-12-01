@@ -38,6 +38,8 @@ const FALLBACK_CONTENT = [
   "verify every reported path/symbol with `glob`/`read` in the main agent before relying on it:",
   "a claimed created file that is absent, or any write in a read-only delegation, is a contract",
   "violation — record it and redo the work yourself; a follow-up may invent paths (ST-65.34).",
+  "ST-65.46: a general sub-agent on a weak local model may return `completed` with empty text;",
+  "treat it as partial, use a stronger model or require a structured report file (ST-65.46).",
 ].join("\n");
 
 export interface SchedulerSkill {

@@ -2624,6 +2624,60 @@ try {
     "ST-65.29: обычный текст без сигнатур не даёт ложного срабатывания",
     detectSilentDelegationDrop("Агент ответил: отчёт во вложении") === null
   );
+  // ST-65.46: пустой `completed` general-субагента на слабой локальной модели.
+  const emptyCompleted = detectSilentDelegationDrop(
+    "[subagent] general/ses_65_46 completed: empty result",
+  );
+  check(
+    "ST-65.46: completed с empty result распознан как потеря отчёта",
+    typeof emptyCompleted === "string" && emptyCompleted.includes("completed: empty result"),
+    JSON.stringify(emptyCompleted)
+  );
+  const emptyCompletedRussian = detectSilentDelegationDrop(
+    "[субагент] completed, пустой результат",
+  );
+  check(
+    "ST-65.46: русская сигнатура пустого завершения распознаётся",
+    typeof emptyCompletedRussian === "string" && emptyCompletedRussian.includes("пустой результат"),
+    JSON.stringify(emptyCompletedRussian)
+  );
+  const emptyVerdict = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: true,
+    silentDelegation: emptyCompleted ?? undefined,
+  });
+  check(
+    "ST-65.46: пустое завершение субагента — partial даже при gate=pass",
+    emptyVerdict.status === "partial" && emptyVerdict.reason.includes("ST-65.29"),
+    JSON.stringify(emptyVerdict)
+  );
+  check(
+    "ST-65.46: PowerShell-детектор знает сигнатуру пустого completed",
+    psWrapperScript.includes("ST-65.46") &&
+      psWrapperScript.includes("empty (?:result|output|text)"),
+    "Get-SilentDelegationDrop source"
+  );
+  const st65SkillText = fs.readFileSync(
+    path.resolve("skills/scheduled-job-best-practices/SKILL.md"), "utf8");
+  const st65SkillCopyText = fs.readFileSync(
+    path.resolve(".agents/skills/agent-steward/SKILL.md"), "utf8");
+  const st65FallbackText = fs.readFileSync(path.resolve("src/skill.ts"), "utf8");
+  const st65LocalAiText = fs.readFileSync(path.resolve("src/core/local-ai.ts"), "utf8");
+  check(
+    "ST-65.46: правило пустого completed в обеих копиях SKILL.md",
+    st65SkillText.includes("ST-65.46") &&
+      st65SkillCopyText.includes("ST-65.46") &&
+      st65SkillText.includes("Such a run is `partial`, never") &&
+      st65SkillCopyText.includes("Such a run is `partial`, never")
+  );
+  check(
+    "ST-65.46: правило продублировано в fallback и локальном агенте",
+    st65FallbackText.includes("ST-65.46") &&
+      st65FallbackText.includes("structured report file") &&
+      st65LocalAiText.includes("ST-65.46") &&
+      st65LocalAiText.includes("empty `completed` on a weak local model")
+  );
   const silentDelegationVerdict = resolveWrapperRecordVerdict({
     timedOut: false,
     exitCode: 0,

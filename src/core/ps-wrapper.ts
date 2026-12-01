@@ -751,6 +751,11 @@ function Get-SilentDelegationDrop {
     if ($Text.Contains("Response still truncated after two output token limit continuations")) {
         return "Response still truncated after two output token limit continuations"
     }
+    # ST-65.46: general-субагент на слабой локальной модели завершился
+    # completed с пустым текстом (empty result / пустой результат).
+    if ($Text -match '(?i)(?:\\[subagent\\]|subagent|субагент)[^\\r\\n]{0,120}(?:completed|заверш)[^\\r\\n]{0,120}(?:empty (?:result|output|text)|no (?:text|output)|пуст(?:ой|ое)\\s+(?:результат|ответ|текст)|без\\s+(?:текста|вывода|ответа))') {
+        return $Matches[0]
+    }
     return ""
 }
 
@@ -761,8 +766,8 @@ function Get-MetaAnswer {
     if ([string]::IsNullOrWhiteSpace($Text)) { return "empty agent answer (no text in run log)" }
     $lines = @($Text -split "\\r?\\n" | ForEach-Object { $_.Trim() } | Where-Object {
         $_ -and
-        $_ -notlike '[agent-steward]*' -and
-        $_ -notlike '[role-scoped]*' -and
+        $_ -notmatch '^\\[agent-steward\\]' -and
+        $_ -notmatch '^\\[role-scoped\\]' -and
         $_ -notlike '=== Run started*' -and
         $_ -notmatch '^\\d{4}-\\d{2}-\\d{2}' -and
         $_ -notmatch '^\\{\\s*"name"\\s*:' -and
@@ -3271,6 +3276,9 @@ export function verifyAnswerContent(
  * нельзя считать успешным, даже если quality gate прошёл. Возвращаем точную
  * сигнатуру из лога (для history/лога), иначе null.
  */
+const EMPTY_SUBAGENT_RE =
+  /(?:\[subagent\]|subagent|субагент)[^\r\n]{0,120}(?:completed|заверш)[^\r\n]{0,120}(?:empty (?:result|output|text)|no (?:text|output)|пуст(?:ой|ое)\s+(?:результат|ответ|текст)|без\s+(?:текста|вывода|ответа))/i;
+
 export function detectSilentDelegationDrop(logText: string): string | null {
   const plain = String(logText ?? "").replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
   if (plain.includes("completed without a text response")) {
@@ -3283,6 +3291,10 @@ export function detectSilentDelegationDrop(logText: string): string | null {
   ) {
     return "Response still truncated after two output token limit continuations";
   }
+  // ST-65.46: живой general-субагент на qwen3-light вернул `completed` с
+  // пустым текстом. Сигнатура из лога фиксируется как partial-делегирование.
+  const emptyCompletion = EMPTY_SUBAGENT_RE.exec(plain);
+  if (emptyCompletion) return emptyCompletion[0];
   return null;
 }
 

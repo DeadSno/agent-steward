@@ -45,7 +45,7 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 147 файлов test-*.mjs (135 npm-скриптов), полный регресс
+npm test               # 148 файлов test-*.mjs (136 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -66,7 +66,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | HTTP-эндпоинтов | 19 | Приложение C |
 | Файлов test-*.mjs | 146 | корень репозитория |
 | npm-скриптов test* | 135 | package.json |
-| Покрытие в §5 | 147 | TEST-PLAN §5 |
+| Покрытие в §5 | 148 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 15 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 147 файлов `test-*.mjs` (135 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 148 файлов `test-*.mjs` (136 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -844,6 +844,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test-prod-install.mjs` | D16.1.6 |
 | `test-tool-specs.mjs` | D04 (снимок 34 инструментов, паритет с RPC) |
 | `test-mcp-adapter.mjs` | D04 (MCP stdio: 34 инструмента и SKILL.md) |
+| `test-mcp-event.mjs` | D04 (ST-65.43/65.47: deferred при занятом чек-ауте, PL-121/PL-106) |
 | `test-invokers.mjs` | D04 (инвокеры, usage, harness) |
 | `test-dsh-adapter.mjs` | D04 (defineTool ×34, SKILL, версия dsh) |
 | `test-portability-exports.mjs` | D16 (serve и subpath exports) |

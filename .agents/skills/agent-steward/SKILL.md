@@ -99,6 +99,10 @@ the `test` chain, TEST-PLAN §5 and all counters immediately (PL-67).
   contract violation, not a success. Verify every path, symbol and line from a
   sub-agent with `glob`/`read` before relying on it; if a second prompt returns
   invented paths, record that and redo the work in the main agent.
+- ST-65.46: a `general` sub-agent on a weak local model (`qwen3-light`) may finish
+  with status `completed` and an empty text. Such a run is `partial`, never
+  `completed`: for research use a stronger model or require a written structured
+  report (`FINDING:`/`VERDICT:` in a file) and verify the file before accepting it.
 - A fresh worktree has no `node_modules`/`dist`: create junctions or run `npm ci`
   before building (PL-109).
 
