@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_ERROR_STREAK_PAUSE,
+  extractCreateIntentPaths,
   runTaskNow,
   shouldPauseAfterConsecutiveErrors,
 } from "./scheduler/run-now.js";
@@ -25,6 +26,7 @@ import { recordGateVerdict } from "../db/capability-repo.js";
 import { markInterruptedRunWithPartialEdits } from "../db/run-journal.js";
 import { deleteSetting, decrementCounterSetting } from "../db/settings-repo.js";
 import { getTask, listTasks } from "../db/tasks-repo.js";
+import { getWorkspace } from "../workspaces.js";
 import { loadSettings } from "../settings.js";
 import {
   BUDGET_GATE_SKIP_EXIT_CODE,
@@ -59,6 +61,40 @@ import { catalogPricePerMillion } from "./opencode-models.js";
 import { estimateRunUsage } from "./usage-surface.js";
 
 type Status = "success" | "error" | "timeout" | "partial" | "skipped";
+
+/**
+ * ST-65.32: файлы, которые промпт прямо просит создать, но которых нет на
+ * диске после успешного прогона. Раньше success означал только «агент
+ * завершился с кодом 0», поэтому задача на запись отчёта могла не создать
+ * артефакт и всё равно выглядеть успешной. Используем тот же разбор
+ * create-intent, что и pre-flight SCOPE, чтобы не расходиться с планировщиком.
+ */
+export function missingCreatedArtifacts(prompt: string, cwd: string): string[] {
+  const root = cwd.trim() ? path.resolve(cwd) : process.cwd();
+  return extractCreateIntentPaths(prompt).filter((item) => {
+    const resolved = path.isAbsolute(item) ? item : path.resolve(root, item);
+    return !fs.existsSync(resolved);
+  });
+}
+
+/**
+ * ST-65.32: успешный прогон с отсутствующим ожидаемым файлом понижается до
+ * partial. Так ответ агента «готово» не подменяет фактическое состояние
+ * рабочей директории, а причина остаётся в истории запуска.
+ */
+function verifyCreatedArtifacts(
+  definition: TaskDefinition | undefined,
+  st: Status,
+  error: string | null,
+): { status: Status; error: string | null } {
+  if (st !== "success" || !definition) return { status: st, error };
+  const workspace = definition.workspaceId ? getWorkspace(definition.workspaceId) : undefined;
+  const cwd = workspace?.path || definition.workingDirectory || definition.workdir || process.cwd();
+  const missing = missingCreatedArtifacts(definition.prompt, cwd);
+  if (missing.length === 0) return { status: st, error };
+  const note = `ST-65.32: ожидаемые файлы не найдены: ${missing.join(", ")}`;
+  return { status: "partial", error: error ? `${error}; ${note}` : note };
+}
 
 /**
  * Диагностика рекордера пишется в runs.jsonl: цепочки, DAG, повторы и
@@ -1060,7 +1096,7 @@ async function main() {
       process.exit(1);
     }
     const durationMs = Number(fifth) || 0;
-    const error = normalizeErrorText(sixth);
+    let error = normalizeErrorText(sixth);
     // 12-й аргумент — путь к лог-файлу задачи (добавлен в T-08 / D-08).
     const logFile = twelfth;
     const tokens = parseOptionalNumber(seventh);
@@ -1098,10 +1134,11 @@ async function main() {
     // ST-63.6: 'partial' — легальный статус (src/history.ts). Раньше обёртка
     // передавала partial (PL-134/ST-63.6), а рекордер молча превращал его в
     // error, из-за чего частичный успех выглядел как жёсткая ошибка.
-    const st: Status =
+    let st: Status =
       status === "success" ? "success" : status === "timeout" ? "timeout" : status === "partial" ? "partial" : status === "skipped" ? "skipped" : "error";
 
     const definition = getTask(taskName);
+    ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
     const chainTarget =
       st === "success"
         ? definition?.nextTaskOnSuccess || null
@@ -1159,7 +1196,7 @@ async function main() {
 
   const startedAt = third ?? new Date().toISOString();
   const durationMs = Number(fourth) || 0;
-  const error = normalizeErrorText(fifth);
+  let error = normalizeErrorText(fifth);
 
   // Токены и стоимость приходят из PowerShell-обёртки (ps-wrapper.ts).
   // "-" означает «данных нет» (openCode не печатал usage в лог).
@@ -1195,10 +1232,11 @@ async function main() {
   const preFlightStatus = parseHookStatus(ninth);
   const postFlightStatus = parseHookStatus(tenth);
 
-  const st: Status =
+  let st: Status =
     status === "success" ? "success" : status === "timeout" ? "timeout" : status === "partial" ? "partial" : status === "skipped" ? "skipped" : "error";
 
   const definition = getTask(taskName);
+  ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
   const chainTarget =
     st === "success"
       ? definition?.nextTaskOnSuccess || null

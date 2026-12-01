@@ -119,6 +119,8 @@ const {
   shouldPauseAfterConsecutiveErrors,
   DEFAULT_ERROR_STREAK_PAUSE,
 } = await import("./dist/core/scheduler/run-now.js");
+// ST-65.32: проверка фактически созданных артефактов после успешного прогона.
+const { missingCreatedArtifacts } = await import("./dist/core/record-history.js");
 // A-6: команды Telegram-бота. Никаких сетевых вызовов — только панель и БД.
 const { parseTelegramCommand, handleTelegramCommand } = await import(
   "./dist/core/telegram.js"
@@ -319,15 +321,17 @@ check(
 const recorder = path.resolve("dist/core/record-history.js");
 
 async function prepareTask(spec) {
+  const prompt = spec.prompt || "Скажи hello";
   saveTask({
     name: spec.name,
     schedule: "0 9 * * *",
-    prompt: "Скажи hello",
+    prompt,
+    workingDirectory: spec.workingDirectory,
     timeoutSeconds: spec.timeoutSeconds,
     retryCount: spec.retryCount,
     retryDelay: spec.retryDelay,
   });
-  const promptFile = await writePromptFile(spec.name, "Скажи hello");
+  const promptFile = await writePromptFile(spec.name, prompt);
   const logFile = path.join(pluginDir, "logs", `${spec.name}.log`);
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const wrapperPath = await writeWrapperCmd(
@@ -443,6 +447,73 @@ function readLog(file) {
   check(
     "лог содержит вывод opencode",
     readLog(logFile).includes("FAKE-OPENCODE-OK")
+  );
+}
+
+// --- ST-65.32: success без созданного артефакта понижается до partial ---
+{
+  const artifactDir = path.join(tempRoot, "st65-32-artifacts");
+  fs.mkdirSync(artifactDir, { recursive: true });
+
+  const missingFile = "missing-report.md";
+  const missingPath = path.join(artifactDir, missingFile);
+  fs.rmSync(missingPath, { force: true });
+  const missingSpec = {
+    name: "Exec Hardening ST65-32 Missing",
+    sanitized: "exec-hardening-st65-32-missing",
+    timeoutSeconds: 60,
+    prompt: `Создай файл ${missingFile} и ответь FAKE-OPENCODE-OK`,
+    workingDirectory: artifactDir,
+  };
+  const { wrapperPath: missingWrapper } = await prepareTask(missingSpec);
+  runWrapper(missingWrapper, { FAKE_MODE: "ok" });
+  const [missingRecord] = getHistory(missingSpec.name, 5);
+  check(
+    "ST-65.32: success без ожидаемого файла — partial",
+    missingRecord?.status === "partial",
+    JSON.stringify(missingRecord)
+  );
+  check(
+    "ST-65.32: причина с отсутствующим файлом в error",
+    String(missingRecord?.error || "").includes("ST-65.32") &&
+      String(missingRecord?.error || "").includes(missingFile),
+    `error=${missingRecord?.error}`
+  );
+  check(
+    "ST-65.32: helper видит отсутствующий файл",
+    missingCreatedArtifacts(`Создай файл ${missingFile}`, artifactDir).includes(missingFile)
+  );
+
+  const presentFile = "present-report.md";
+  fs.writeFileSync(path.join(artifactDir, presentFile), "report", "utf8");
+  check(
+    "ST-65.32: helper не считает ошибкой созданный файл",
+    missingCreatedArtifacts(`Создай файл ${presentFile}`, artifactDir).length === 0
+  );
+  const presentSpec = {
+    name: "Exec Hardening ST65-32 Present",
+    sanitized: "exec-hardening-st65-32-present",
+    timeoutSeconds: 60,
+    prompt: `Создай файл ${presentFile} и ответь FAKE-OPENCODE-OK`,
+    workingDirectory: artifactDir,
+  };
+  const { wrapperPath: presentWrapper } = await prepareTask(presentSpec);
+  runWrapper(presentWrapper, { FAKE_MODE: "ok" });
+  const [presentRecord] = getHistory(presentSpec.name, 5);
+  check(
+    "ST-65.32: success с созданным файлом остаётся success",
+    presentRecord?.status === "success" && !presentRecord?.error,
+    JSON.stringify(presentRecord)
+  );
+
+  const recordHistorySource = fs.readFileSync("src/core/record-history.ts", "utf8");
+  const verificationCalls =
+    recordHistorySource.match(/\(\{ status: st, error \} = verifyCreatedArtifacts\(definition, st, error\)\);/g)
+      ?.length ?? 0;
+  check(
+    "ST-65.32: обе точки финализации применяют проверку артефактов",
+    verificationCalls === 2,
+    `calls=${verificationCalls}`
   );
 }
 
