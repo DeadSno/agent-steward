@@ -106,6 +106,7 @@
     "lint:baseline": "node scripts/check-eslint-baseline.mjs",
     "lint:baseline:update": "node scripts/check-eslint-baseline.mjs --update",
     "build:gui": "vite build",
+    "docs:build": "node scripts/build-site.mjs",
     "build:debug": "npm run build && vite build --mode debug",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "demo": "node scripts/demo-dashboard.mjs",

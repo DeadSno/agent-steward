@@ -1105,25 +1105,32 @@ For Docker, `--workdir` is only a container path — pass `volumes` (for example
 
 ## Documentation site (GitHub Pages)
 
-The `docs/` tree is plain Markdown; the repository has no dedicated site generator yet,
-so publishing is an external GitHub-side action, not something the plugin or its test
-suites do. English remains the primary source; keep the ru/zh pairs in sync — the
-`test-docs.mjs` meta-gate checks h2/code-fence parity and the README suite counter.
+`npm run docs:build` (alias: `node scripts/build-site.mjs`) renders the `docs/` tree and
+the root `README*.md` into a static `site/` directory without external dependencies or
+Jekyll. The generator emits one page per source and locale with a unique `<title>` and
+`<meta name="description">`, a canonical URL, Open Graph/Twitter cards, `hreflang`
+alternates for existing ru/zh pairs, JSON-LD (`SoftwareSourceCode` on the landing page,
+`SoftwareApplication` on the one-command install page), plus `sitemap.xml`, `robots.txt`
+and `llms.txt`. Local Markdown links are resolved and checked during the build: a link
+to a missing file fails the build. English remains the primary source; ru/zh pages are
+published only when a localized sibling exists, so the site never duplicates content.
+
+`SITE_BASE` overrides the default `https://deadsno.github.io/agent-steward/` (useful for
+a custom domain). `site/` is generated output and is not committed.
 
 Runbook:
 
-1. Validate the source locally before publishing:
+1. Validate the source and build the site locally:
 
    ```sh
    npm run build
-   node test-docs.mjs        # docs/meta-gate: parity, counters, ROADMAP rules
+   node test-docs.mjs        # docs/meta-gate: parity, counters, ROADMAP rules, SEO gates
+   npm run docs:build        # writes site/ and checks local links
    ```
 
-2. In the GitHub repository open **Settings → Pages → Build and deployment**, choose
-   **Deploy from a branch**, then select the branch (`main`) and the `/docs` folder —
-   or a `gh-pages` branch containing the published files.
-3. Pages renders Markdown with Jekyll. If pages are served as raw text, add a
-   `docs/_config.yml` with a Pages-supported theme and YAML front matter on entry
-   pages; re-run `node test-docs.mjs` after any documentation edit.
-4. After the push verify `https://<owner>.github.io/<repo>/` and the translated entry
+2. Enabling Pages is a repository-side action and is not automated yet. Publish the
+   generated `site/` folder with a GitHub Actions Pages workflow (upload it through
+   `actions/upload-pages-artifact`) or copy it to a `gh-pages` branch: "Deploy from a
+   branch" supports only `/` or `/docs`, not `/site`.
+3. After the push verify `https://<owner>.github.io/<repo>/` and the translated entry
    pages. Pages rebuilds automatically on every push to the selected branch.

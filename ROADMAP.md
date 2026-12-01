@@ -69,11 +69,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-69 — Генератор сайта и SEO-разметка
 
-- [ ] ST-69.1 ⬜ — `docs/FEATURES.md:1105` прямо фиксирует: «no dedicated site generator yet», Pages не включён (`has_pages: false`), workflow и sitemap/robots/llms.txt отсутствуют. Action: выбрать генератор (MkDocs Material / Docusaurus / Node-скрипт) и добавить `npm run docs:build`, не меняя ядро и SCHEMA_VERSION.
-- [ ] ST-69.2 ⬜ — У ~39 markdown-документов нет уникальных `<title>`, `<meta description>`, canonical и og:image. Action: шаблон генератора + тест-гейт в `test-docs.mjs` на уникальность title/canonical.
-- [ ] ST-69.3 ⬜ — EN — основной источник; ru/zh-пары есть не для всех файлов. Action: отдельные URL `/en/…`, `/ru/…`, `hreflang`, языковая карта в `test-docs.mjs`, без дублей контента.
-- [ ] ST-69.4 ⬜ — Нет `sitemap.xml`, `robots.txt`, `llms.txt`. Action: добавить генерацию в `scripts/` и проверку битых ссылок в CI.
-- [ ] ST-69.5 ⬜ — Нет структурированных данных для поисковиков и ИИ-ассистентов. Action: JSON-LD `SoftwareApplication`/`SoftwareSourceCode` на главной и странице one-command install (`README.md:86–110`), проверить валидатором разметки.
 - [ ] ST-69.6 ⏸️ — Включить GitHub Pages и задеплоить сайт. Action: Settings → Pages → Deploy from a branch, проверить `https://deadsno.github.io/agent-steward/`.
 - [ ] ST-69.7 ⏸️ — Свой домен, GSC, Яндекс.Вебмастер, IndexNow, ручная переиндексация. Action: только после ST-69.6; canonical указывает на свой домен.
 
@@ -144,6 +139,10 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 #### Задача ST-82 — Находки живой проверки ST-79 (01.12.2026)
 
 - [ ] ST-82.1 ⬜ — ОС-привязанная делегированная задача `ST79-LIGHT-OS` на локальной модели `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` (`model`, `timeoutSeconds:300`, `allowedTools:["read","grep","glob","write"]`, `answerExpect` с фиксированными ключами, `filesCreate`) запущена через `run_task_now` (run 1018) и завершилась только по сторожу прогресса: `durationMs:252183`, `status:"error"`, `error:"ST40-PLUGIN-1: лог агента не менялся 180 с — запуск остановлен (model stall) ... (код=1)"`, `tokens:467`, `costUsd:0`. Модель выдала 467 токенов и замолчала; `timeoutSeconds:300` не сработал, content gate `ST-63.6` не подтвердил `FINDING1:/FINDING2:/VERDICT:`, файл `reports/st79-delegate-findings.md` не создан, частичного результата нет. То есть watchdog отработал по проекту (180 с), но делегирование на слабой локальной модели остаётся недиагностируемым: пользователь ждёт 4+ минуты и получает общий `ST40-PLUGIN-1` без `partial`. Это четвёртый вариант отказа делегирования: не пустой `completed` (ST-65.46), не обрыв по токенам (ST-80.1), не off-topic (ST-81.1), а stall модели с поздним watchdog-срабатыванием. Действие: для локальных моделей сократить порог тишины (60–90 с) или добавить preflight-пробу живости, при stall писать `partial` с причиной и уже собранным выводом, а также явно помечать провал делегирования в логе; добавить регрессию. P2.
+
+#### Находка ST-83 — доработки плагина (01.12.2026)
+
+- [ ] ST-83.1 ⬜ — Слой git в профиле `default` экспонирует 14 инструментов (`add`, `commit`, `branch`, `diff`, `log`, `merge`, `remote`, `reset`, `show`, `status` и др.), но не `push`. Замкнуть цикл «коммит → пуш» из агента нельзя: пуш приходится делать через `shell`, в обход единого git-слоя и его проверок. Action: добавить `git_push` (обязательные `remote`/`branch`, отказ на force-push по умолчанию, вывод запушенного SHA) либо явно задокументировать, что push вне контракта плагина. P3.
 
 ---
 

@@ -1960,6 +1960,85 @@ check(
     roadmapSkillText.includes("costUsd")
 );
 
+// ST-69.1–69.5: генератор сайта, SEO-разметка, языковые пары и sitemap/robots/llms.
+{
+  const generatorPath = path.join(root, "scripts/build-site.mjs");
+  check("ST-69.1: scripts/build-site.mjs существует", fs.existsSync(generatorPath));
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  check(
+    "ST-69.1: npm run docs:build зарегистрирован",
+    pkg.scripts?.["docs:build"] === "node scripts/build-site.mjs",
+  );
+
+  const site = await import("./scripts/build-site.mjs");
+  const model = site.buildSite({ out: null });
+  const pages = model.pages;
+  check("ST-69.1: генератор собрал страницы из docs/ и README", pages.length >= 40);
+  check("ST-69.2: локальные md-ссылки не битые", model.brokenLinks.length === 0);
+
+  const titles = pages.map((page) => page.title);
+  const canonicals = pages.map((page) => page.url);
+  check(
+    "ST-69.2: <title> уникален на каждой странице",
+    new Set(titles).size === titles.length && titles.every((title) => title.length > 0),
+  );
+  check(
+    "ST-69.2: canonical уникален на каждой странице",
+    new Set(canonicals).size === canonicals.length,
+  );
+  check(
+    "ST-69.2: у каждой страницы есть description, canonical, og:image и hreflang x-default",
+    pages.every(
+      (page) =>
+        page.html.includes('<meta name="description" content="') &&
+        page.html.includes('<link rel="canonical" href="') &&
+        page.html.includes('<meta property="og:image" content="') &&
+        page.html.includes('hreflang="x-default"'),
+    ),
+  );
+  const enIndex = pages.find((page) => page.url.endsWith("/en/index.html"));
+  const ruIndex = pages.find((page) => page.url.endsWith("/ru/index.html"));
+  const zhIndex = pages.find((page) => page.url.endsWith("/zh/index.html"));
+  check(
+    "ST-69.3: английская главная содержит hreflang ru/zh",
+    Boolean(enIndex) && enIndex.html.includes('hreflang="ru"') && enIndex.html.includes('hreflang="zh"'),
+  );
+  check("ST-69.3: локализованные главные собраны отдельными URL", Boolean(ruIndex && zhIndex));
+  check(
+    "ST-69.3: страница без языковой пары не публикуется дважды",
+    pages.filter((page) => page.url.endsWith("/ru/features.html")).length === 0,
+  );
+
+  const landing = pages.find((page) => page.url === model.base);
+  const install = pages.find((page) => page.url.endsWith("/en/install.html"));
+  check(
+    "ST-69.5: JSON-LD SoftwareSourceCode на главной",
+    Boolean(landing) && landing.html.includes('"@type": "SoftwareSourceCode"'),
+  );
+  check(
+    "ST-69.5: JSON-LD SoftwareApplication на странице one-command install",
+    Boolean(install) && install.html.includes('"@type": "SoftwareApplication"'),
+  );
+
+  const sitemap = site.renderSitemap(pages);
+  const sitemapUrls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  check(
+    "ST-69.4: sitemap.xml содержит все страницы без дублей",
+    sitemapUrls.length === pages.length && new Set(sitemapUrls).size === sitemapUrls.length,
+  );
+  const robots = site.renderRobots(model.base);
+  check("ST-69.4: robots.txt разрешает обход и ссылается на sitemap", robots.includes("Allow: /") && robots.includes(`${model.base}sitemap.xml`));
+  const llms = site.renderLlms(pages, model.base);
+  check(
+    "ST-69.4: llms.txt перечисляет английскую, русскую и китайскую документацию",
+    llms.includes("English documentation") && llms.includes("Russian documentation") && llms.includes("Chinese documentation"),
+  );
+  check(
+    "ST-69.2: Markdown-конвертер экранирует HTML в code-блоках",
+    site.markdownToHtml("```\n<script>alert(1)</script>\n```").includes("&lt;script&gt;"),
+  );
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDocs: ${results.length - failed.length}/${results.length} проверок пройдено.`);
 process.exit(failed.length > 0 ? 1 : 0);

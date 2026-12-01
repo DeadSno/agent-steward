@@ -58,6 +58,11 @@ jobs:
       - name: Verify package contents
         run: npm pack --dry-run
 
+      # ST-69.4: генератор сайта также проверяет локальные md-ссылки,
+      # robots.txt/sitemap.xml/llms.txt и SEO-разметку страниц.
+      - name: Build documentation site
+        run: npm run docs:build
+
       - name: Test
         run: npm run test:parallel
 
