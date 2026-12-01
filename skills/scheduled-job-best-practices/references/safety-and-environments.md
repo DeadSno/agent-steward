@@ -130,4 +130,12 @@ These rules come from repeated live probes in this repository (ST-42/59/60/61/62
 4. **Record the outcome honestly.** A truncated, empty or invented report means the main
    agent redid the work; the report must say so, name the sub-agent session id, the exact
    failure text and that the Quality Gate was still run unchanged.
+5. **Validate the model before a run, not after `Model unavailable` (ST-65.25).** Run
+   `opencode models` (or pass `OPENCODE_SCHEDULER_AVAILABLE_MODELS`) and compare the
+   provider. `schedule_task`/`update_task` now reject a local provider
+   (`ollama`/`lmstudio`/`llamacpp`/`vllm`/`local`) with no installed model using
+   `code:"MODEL_PROVIDER_UNAVAILABLE"`, `fallbackModel`, `availableModels` and `hint`;
+   a missing remote model is a warning plus `modelAvailability` (`MODEL_UNAVAILABLE`).
+   Read those fields before retrying: never loop on the same absent model, and do not
+   claim a delegation ran when the provider was missing.
 

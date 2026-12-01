@@ -146,6 +146,71 @@ try {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
+const { isLocalModelProvider, modelAvailabilityIssue } = await import(
+  "./dist/core/opencode-cli.js"
+);
+
+// ST-65.25: структурированный диагноз недоступной модели.
+assert.strictEqual(isLocalModelProvider("ollama"), true);
+assert.strictEqual(isLocalModelProvider(" LMStudio "), true);
+assert.strictEqual(isLocalModelProvider("llamacpp"), true);
+assert.strictEqual(isLocalModelProvider("vllm"), true);
+assert.strictEqual(isLocalModelProvider("local"), true);
+assert.strictEqual(isLocalModelProvider("opencode"), false);
+assert.strictEqual(isLocalModelProvider("anthropic"), false);
+assert.strictEqual(isLocalModelProvider(""), false);
+
+const available = ["opencode/hy4-flash-free", "deepseek/deepseek-flash"];
+assert.strictEqual(
+  modelAvailabilityIssue("opencode/hy4-flash-free", available),
+  null,
+  "ST-65.25: доступная модель не даёт диагноза"
+);
+assert.strictEqual(
+  modelAvailabilityIssue("ollama/qwen3-light:latest", []),
+  null,
+  "ST-65.25: пустой список моделей — fail-open"
+);
+assert.strictEqual(
+  modelAvailabilityIssue("ollama", available, "npm test"),
+  null,
+  "ST-65.25: неверный формат проверяет PL-74/PL-88, не этот хелпер"
+);
+
+const localMissing = modelAvailabilityIssue("ollama/qwen3-light:latest", available, "npm test");
+assert.ok(localMissing, "ST-65.25: отсутствующий локальный провайдер диагностируется");
+assert.strictEqual(localMissing.code, "MODEL_PROVIDER_UNAVAILABLE");
+assert.strictEqual(localMissing.provider, "ollama");
+assert.strictEqual(localMissing.fallbackModel, "opencode/hy4-flash-free");
+assert.strictEqual(localMissing.retryable, true);
+assert.ok(localMissing.message.includes("ST-65.25"));
+assert.ok(localMissing.message.includes("opencode/hy4-flash-free"));
+assert.ok(localMissing.hint.includes("ollama"));
+assert.ok(localMissing.hint.includes("npm test"), "Quality Gate сохраняется в подсказке");
+assert.ok(localMissing.availableModels.includes("deepseek/deepseek-flash"));
+
+const localModelMissing = modelAvailabilityIssue(
+  "ollama/qwen3:32b",
+  ["ollama/qwen3-light:latest", "opencode/hy4-flash-free"]
+);
+assert.ok(localModelMissing, "ST-65.25: модель отсутствует, но локальный провайдер есть");
+assert.strictEqual(localModelMissing.code, "MODEL_UNAVAILABLE");
+assert.strictEqual(localModelMissing.fallbackModel, "ollama/qwen3-light:latest");
+
+const remoteMissing = modelAvailabilityIssue("deepseek/deepseek-v9", [
+  "deepseek/deepseek-flash",
+  "opencode/hy4-flash-free",
+]);
+assert.ok(remoteMissing, "ST-65.25: отсутствующая удалённая модель диагностируется");
+assert.strictEqual(remoteMissing.code, "MODEL_UNAVAILABLE");
+assert.strictEqual(remoteMissing.fallbackModel, "deepseek/deepseek-flash");
+assert.ok(remoteMissing.message.includes("Модель сохранена"));
+
+console.log(
+  `ST-65.25: модель — ${localMissing.code}/${remoteMissing.code}, fallback ` +
+    `${localMissing.fallbackModel}; локальные провайдеры и fail-open проверены.`
+);
+
 console.log(
   `Model validation: ${valid.length + invalid.length + 2} базовых проверок + PL-74/PL-88 (формат provider/model) и base64-обёртка пройдены.`
 );

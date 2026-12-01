@@ -168,6 +168,115 @@ export function modelAvailabilityWarning(
   );
 }
 
+/** ST-65.25: провайдеры, которые работают только при локальном сервере. */
+const LOCAL_MODEL_PROVIDERS: ReadonlySet<string> = new Set([
+  "ollama",
+  "lmstudio",
+  "llamacpp",
+  "vllm",
+  "local",
+]);
+
+/** ST-65.25: локальный ли провайдер модели. */
+export function isLocalModelProvider(provider: string | null | undefined): boolean {
+  return LOCAL_MODEL_PROVIDERS.has((provider ?? "").trim().toLowerCase());
+}
+
+/**
+ * ST-65.25: структурированный диагноз недоступной модели.
+ *
+ * `MODEL_PROVIDER_UNAVAILABLE` — локальный провайдер (ollama/lmstudio/…)
+ * отсутствует целиком: создавать задачу бессмысленно, запуск гарантированно
+ * упрётся в `Model unavailable`. `MODEL_UNAVAILABLE` — не найдена конкретная
+ * модель, но провайдер доступен (или удалённый): создание не блокируем,
+ * возвращаем предупреждение с запасной моделью.
+ *
+ * Fail-open: пустой список доступных моделей или неверный формат (его
+ * проверяет PL-74/PL-88 отдельно) не считаются проблемой доступности.
+ */
+export interface ModelAvailabilityIssue {
+  code: "MODEL_PROVIDER_UNAVAILABLE" | "MODEL_UNAVAILABLE";
+  model: string;
+  provider: string;
+  fallbackModel: string | null;
+  availableModels: string[];
+  hint: string;
+  message: string;
+  retryable: true;
+}
+
+export function modelAvailabilityIssue(
+  model: string | null | undefined,
+  available: readonly string[],
+  qualityGate?: string | null,
+): ModelAvailabilityIssue | null {
+  if (!model?.trim()) return null;
+  if (validateModelReference(model)) return null;
+  if (available.length === 0) return null;
+
+  const requested = model.trim();
+  const key = normalizeModelKey(requested);
+  if (available.some((candidate) => normalizeModelKey(candidate) === key)) return null;
+
+  const provider = key.split("/", 1)[0] ?? "";
+  const providerModels = available.filter((candidate) =>
+    normalizeModelKey(candidate).startsWith(`${provider}/`),
+  );
+  const fallback = chooseFallbackModel(requested, available);
+  const gate = typeof qualityGate === "string" && qualityGate.trim()
+    ? ` Сохраните qualityGate без изменений: «${qualityGate.trim()}».`
+    : " Сохраните qualityGate задачи без изменений.";
+  const listed = available
+    .map((candidate) => candidate.trim())
+    .filter(Boolean)
+    .slice(0, 10)
+    .join(", ");
+  const more = available.length > 10 ? ` и ещё ${available.length - 10}` : "";
+  const fallbackNote = fallback
+    ? ` Запасная модель: «${fallback}».`
+    : " Запасных моделей в списке доступных нет.";
+
+  if (isLocalModelProvider(provider) && providerModels.length === 0) {
+    return {
+      code: "MODEL_PROVIDER_UNAVAILABLE",
+      model: requested,
+      provider,
+      fallbackModel: fallback,
+      availableModels: [...available],
+      hint:
+        `Локальный провайдер «${provider}» отсутствует в \`opencode models\`. ` +
+        "Укажите model из availableModels или установите/запустите провайдер, " +
+        "иначе задача завершится ошибкой «Model unavailable» ещё до старта." +
+        gate,
+      message:
+        `ST-65.25: модель «${requested}» недоступна — локальный провайдер ` +
+        `«${provider}» не найден. Доступные модели: ${listed}${more}.` +
+        fallbackNote +
+        gate,
+      retryable: true,
+    };
+  }
+
+  return {
+    code: "MODEL_UNAVAILABLE",
+    model: requested,
+    provider,
+    fallbackModel: fallback,
+    availableModels: [...available],
+    hint:
+      `Модель «${requested}» не найдена в \`opencode models\`. ` +
+      "Укажите model из availableModels или проверьте имя модели." +
+      gate,
+    message:
+      `ST-65.25: модель «${requested}» не найдена в opencode models. ` +
+      `Доступные модели: ${listed}${more}.` +
+      fallbackNote +
+      " Модель сохранена, но запуск может завершиться «Model unavailable»." +
+      gate,
+    retryable: true,
+  };
+}
+
 /**
  * Запускает OpenCode CLI и ждёт завершения. Никогда не бросает.
  * `timeoutMs` защищает от зависшего процесса: CLI не должен держать ротацию.

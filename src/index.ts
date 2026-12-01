@@ -2106,6 +2106,29 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   const modelChoice = applyModelRecommendation(prompt, model ?? null, autoSelectModel === true);
   const effectiveModel = modelChoice.model ?? undefined;
 
+  // ST-65.25: локальный провайдер, отсутствующий в `opencode models`, гарантирует
+  // «Model unavailable» при запуске. Такую задачу не создаём — возвращаем
+  // структурированную ошибку с запасной моделью и списком доступных.
+  const modelIssue = effectiveModel
+    ? modelAvailabilityIssue(effectiveModel, await availableModelsForValidation(), qualityGate)
+    : null;
+  if (modelIssue?.code === "MODEL_PROVIDER_UNAVAILABLE") {
+    return {
+      content: JSON.stringify({
+        success: false,
+        code: modelIssue.code,
+        error: modelIssue.message,
+        message: modelIssue.message,
+        model: modelIssue.model,
+        provider: modelIssue.provider,
+        fallbackModel: modelIssue.fallbackModel,
+        availableModels: modelIssue.availableModels,
+        hint: modelIssue.hint,
+        retryable: modelIssue.retryable,
+      }),
+    };
+  }
+
   let effectiveRunAt: string | undefined;
   if ((triggerType ?? "cron") === "once") {
     const normalized = normalizeOneShotRunAt({ runAt, delaySeconds });
@@ -2227,11 +2250,14 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
       // B-2.1: предупреждение о неявной модели попадает в результат инструмента.
       warnings: [
         ...(modelChoice.warning ? [modelChoice.warning] : []),
+        ...(modelIssue ? [modelIssue.message] : []),
         ...(installationWarning ? [installationWarning.message] : []),
         ...(osStub ? [osStub.note] : []),
       ],
       // DEEP-3.3: машиночитаемое предупреждение дублируется отдельным полем.
       ...(installationWarning ? { installationWarning } : {}),
+      // ST-65.25: недоступная модель провайдера — структурированное поле.
+      ...(modelIssue ? { modelAvailability: modelIssue } : {}),
       model: effectiveModel ?? null,
       autoSelected: modelChoice.autoSelected,
       task: {
@@ -2871,6 +2897,15 @@ async function updateTaskFromInput(
   autoSelected?: boolean;
   /** V009-PLUGIN-1: определение отсутствовало в SQLite и поднято из ОС. */
   definitionRecovered?: boolean;
+  /** ST-65.25: локальный провайдер модели отсутствует — обновление отклонено. */
+  code?: ModelAvailabilityIssue["code"];
+  provider?: string;
+  fallbackModel?: string | null;
+  availableModels?: string[];
+  hint?: string;
+  retryable?: true;
+  /** ST-65.25: недоступная модель, но обновление не заблокировано. */
+  modelAvailability?: ModelAvailabilityIssue;
 }> {
   const name = input.name?.trim();
   if (!name) {
@@ -3041,6 +3076,28 @@ async function updateTaskFromInput(
       };
     }
   }
+  // ST-65.25: та же проверка провайдера, что и при создании. Отсутствующий
+  // локальный провайдер блокирует обновление, удалённый — только предупреждает.
+  const modelIssue = effectiveModel
+    ? modelAvailabilityIssue(
+      effectiveModel,
+      await availableModelsForValidation(),
+      clearableString(input.qualityGate, previous.qualityGate),
+    )
+    : null;
+  if (modelIssue?.code === "MODEL_PROVIDER_UNAVAILABLE") {
+    return {
+      success: false,
+      code: modelIssue.code,
+      message: modelIssue.message,
+      model: modelIssue.model,
+      provider: modelIssue.provider,
+      fallbackModel: modelIssue.fallbackModel,
+      availableModels: modelIssue.availableModels,
+      hint: modelIssue.hint,
+      retryable: modelIssue.retryable,
+    };
+  }
 
   let previousDeleted = false;
   try {
@@ -3162,7 +3219,10 @@ async function updateTaskFromInput(
       warnings: [
         ...(resolved.fromOs ? [t("tool.warn.osOnlyDefinition", { name })] : []),
         ...(modelChoice.warning ? [modelChoice.warning] : []),
+        ...(modelIssue ? [modelIssue.message] : []),
       ],
+      // ST-65.25: недоступная модель провайдера — структурированное поле.
+      ...(modelIssue ? { modelAvailability: modelIssue } : {}),
       model: effectiveModel ?? null,
       autoSelected: modelChoice.autoSelected,
     };
@@ -3567,8 +3627,12 @@ const restoreDbExecute = wrapExecute<{ file: string; sha256?: string }>(async (a
  * `OPENCODE_SCHEDULER_AVAILABLE_MODELS` — явный список через запятую (тесты/CI,
  * чтобы не дёргать CLI); иначе `opencode models` с кэшем в opencode-models.ts.
  */
-async function availableModelsForDryRun(definitions: Awaited<ReturnType<typeof loadTaskDefinitions>>): Promise<string[]> {
-  if (!definitions.some((definition) => definition.model?.trim())) return [];
+/**
+ * ST-65.25: доступные модели для проверки на write-пути (schedule_task /
+ * update_task). Env-оверрайд нужен тестам и CI; иначе `opencode models`.
+ * Любая ошибка CLI — fail-open (пустой список).
+ */
+async function availableModelsForValidation(): Promise<string[]> {
   const override = (process.env.OPENCODE_SCHEDULER_AVAILABLE_MODELS ?? "")
     .split(",")
     .map((model) => model.trim())
@@ -3579,6 +3643,11 @@ async function availableModelsForDryRun(definitions: Awaited<ReturnType<typeof l
   } catch {
     return [];
   }
+}
+
+async function availableModelsForDryRun(definitions: Awaited<ReturnType<typeof loadTaskDefinitions>>): Promise<string[]> {
+  if (!definitions.some((definition) => definition.model?.trim())) return [];
+  return availableModelsForValidation();
 }
 
 /** PL-74/PL-76/PL-88: проверить формат и доступность модели каждой задачи отчёта. */

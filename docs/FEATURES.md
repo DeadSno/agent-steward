@@ -284,6 +284,16 @@ dependents.
 omitting it uses the OpenCode default. `priority` is `0..10` and is passed through to
 the scheduler entry.
 
+`schedule_task` and `update_task` check the model against `opencode models`
+(ST-65.25). When the provider is local (`ollama`, `lmstudio`, `llamacpp`, `vllm`,
+`local`) and no model from it is installed, the call fails with
+`code:"MODEL_PROVIDER_UNAVAILABLE"` plus `provider`, `fallbackModel`,
+`availableModels`, `hint` and `retryable:true` instead of creating a task that
+would die with `Model unavailable`. A missing remote model does not block the
+call: it is returned as a `modelAvailability` object (`code:"MODEL_UNAVAILABLE"`)
+and a warning, with a free fallback where possible. An empty model list (CLI
+unavailable) fails open. `dry_run` keeps the earlier `PL-76` warning behaviour.
+
 ### Tool restrictions
 
 The baseline comes from `permissions.defaultPolicy`: `hybrid` (default) allows

@@ -1434,6 +1434,12 @@ check(
   backend.listTasks = async () => [...created].map((taskName) => ({ taskName }));
   backend.deleteTask = async (name) => { created.delete(name); };
 
+  // ST-65.25: фиксируем список моделей, чтобы проверки B-2 не зависели от
+  // реального `opencode models` на машине.
+  const previousAvailableModels = process.env.OPENCODE_SCHEDULER_AVAILABLE_MODELS;
+  process.env.OPENCODE_SCHEDULER_AVAILABLE_MODELS =
+    "anthropic/claude-3-5-sonnet,opencode/hy4-flash-free";
+
   check(
     "B-2.1: обе core/full-схемы принимают autoSelectModel и отвергают не-boolean",
     Object.keys(scheduleTaskSchema.shape).includes("autoSelectModel") &&
@@ -1516,7 +1522,41 @@ check(
         updExplicit.model === "anthropic/claude-3-5-sonnet" &&
         updExplicit.autoSelected === false && (updExplicit.warnings ?? []).length === 0
     );
+
+    const localBlocked = JSON.parse((await handlers.schedule_task({
+      name: "ST65-LocalUnavailable", schedule: "0 9 * * *", prompt: "x",
+      model: "ollama/qwen3-light:latest",
+    })).content);
+    check(
+      "ST-65.25: отсутствующий локальный провайдер блокирует создание со структурированной ошибкой",
+      localBlocked.success === false &&
+        localBlocked.code === "MODEL_PROVIDER_UNAVAILABLE" &&
+        localBlocked.provider === "ollama" &&
+        localBlocked.retryable === true &&
+        typeof localBlocked.fallbackModel === "string" &&
+        localBlocked.availableModels.includes("opencode/hy4-flash-free") &&
+        localBlocked.hint.includes("ollama") &&
+        localBlocked.message.includes("ST-65.25") &&
+        created.has("ST65-LocalUnavailable") === false
+    );
+
+    const remoteMissing = JSON.parse((await handlers.schedule_task({
+      name: "ST65-RemoteMissing", schedule: "0 9 * * *", prompt: "x",
+      model: "deepseek/not-in-list",
+    })).content);
+    check(
+      "ST-65.25: отсутствующая удалённая модель создаёт задачу с предупреждением",
+      remoteMissing.success === true &&
+        remoteMissing.modelAvailability?.code === "MODEL_UNAVAILABLE" &&
+        remoteMissing.modelAvailability?.fallbackModel === "opencode/hy4-flash-free" &&
+        (remoteMissing.warnings ?? []).some((w) => w.includes("ST-65.25"))
+    );
   } finally {
+    if (previousAvailableModels === undefined) {
+      delete process.env.OPENCODE_SCHEDULER_AVAILABLE_MODELS;
+    } else {
+      process.env.OPENCODE_SCHEDULER_AVAILABLE_MODELS = previousAvailableModels;
+    }
     backend.createTask = originalBackend.createTask;
     backend.listTasks = originalBackend.listTasks;
     backend.deleteTask = originalBackend.deleteTask;
