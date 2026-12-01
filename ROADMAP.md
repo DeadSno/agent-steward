@@ -69,7 +69,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-69 — Генератор сайта и SEO-разметка
 
-- [ ] ST-69.6 ⏸️ — Включить GitHub Pages и задеплоить сайт. Агентская подготовка **выполнена**: workflow `.github/workflows/pages.yml` собирает `site/` через `npm run docs:build`, публикует артефакт и дополнительной задачей `verify` после `deploy` проверяет главную, `sitemap.xml`, `robots.txt` и `llms.txt` (переменные репозитория `SITE_BASE`, `SITE_CNAME`, `SITE_URL`, `SITE_SMOKE`); подробности в `docs/SITE-DEPLOYMENT.md`. Action (только вручную): Settings → Pages → Build and deployment → Source: **GitHub Actions** (не `Deploy from a branch`: поддерживает только `/` и `/docs`, а не `site/`), затем проверить `https://deadsno.github.io/agent-steward/`. Остаток задачи — подтверждение деплоя пользователем.
 - [ ] ST-69.7 ⏸️ — Свой домен, GSC, Яндекс.Вебмастер, IndexNow, ручная переиндексация. Агентская подготовка **выполнена**: `normalizeCname()` и копирование файлов проверки из `deploy-verification/` в корень `site/` в `scripts/build-site.mjs`, переменные `SITE_CNAME`/`SITE_BASE`, пошаговый runbook в `docs/SITE-DEPLOYMENT.md`. Action (только вручную): только после ST-69.6 — DNS-записи домена, включая `www`, `SITE_CNAME`, Enforce HTTPS, загрузка файлов подтверждения в GSC / Яндекс.Вебмастер / IndexNow и запрос переиндексации sitemap; canonical укажет на свой домен автоматически.
 
 ### Деталь 4.3 — Внешние каталоги и открытые PR
