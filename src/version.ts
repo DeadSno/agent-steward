@@ -41,6 +41,21 @@ interface PackageIdentity {
   version?: string;
 }
 
+/** ST-65.24: идентичность пакета, участвующая в сравнении. */
+export interface PackageIdentityRef {
+  name: string | null;
+  version: string | null;
+  /** Корень пакета для загруженной копии / путь к manifest для workspace. */
+  path: string;
+}
+
+/** ST-65.24: машиночитаемое уточнение причины staleInstallation. */
+export type StaleDetail =
+  | "none"
+  | "version-mismatch"
+  | "name-mismatch"
+  | "outside-workspace-no-manifest";
+
 function readPackage(root: string): PackageIdentity | null {
   try {
     const raw = fs.readFileSync(path.join(root, "package.json"), "utf8");
@@ -103,6 +118,24 @@ export interface PluginDiagnostics {
   staleInstallation: boolean;
   /** Машиночитаемая причина: "ok" | "identity-mismatch" | "no-workspace-manifest". */
   reason: "ok" | "identity-mismatch" | "no-workspace-manifest";
+  /**
+   * ST-65.24: ожидаемая идентичность — манифест загруженного плагина рядом с dist.
+   */
+  expectedIdentity: PackageIdentityRef;
+  /**
+   * ST-65.24: фактическая идентичность — манифест в рабочем каталоге,
+   * `null`, если workspace не является чек-аутом пакета.
+   */
+  actualIdentity: PackageIdentityRef | null;
+  /** ST-65.24: путь к проверенному manifest рабочего каталога, если он есть. */
+  identityPath: string | null;
+  /**
+   * ST-65.24: было ли явное сравнение двух манифестов. `false` означает,
+   * что `staleInstallation:true` — fail-open (QA-DEEP4-1), а не найденное расхождение версий.
+   */
+  identityCompared: boolean;
+  /** ST-65.24: уточнение причины staleInstallation для живых зондов. */
+  staleDetail: StaleDetail;
 }
 
 /**
@@ -150,6 +183,34 @@ export function getPluginDiagnostics(
       workspacePkg.name === loadedPkg.name);
   const sameIdentity = workspaceIsCheckout && workspacePkg?.version === version;
 
+  // ST-65.24: фиксируем обе стороны сравнения, чтобы живой зонд отличал
+  // реальное расхождение версий от fail-open вне чек-аута (QA-DEEP4-1).
+  const identityPath = workspacePkg ? path.join(workspaceRoot, "package.json") : null;
+  const expectedIdentity: PackageIdentityRef = {
+    name: loadedPkg?.name ?? null,
+    version: loadedPkg?.version ?? version,
+    path: packageRoot,
+  };
+  let actualIdentity: PackageIdentityRef | null = null;
+  if (workspacePkg && identityPath) {
+    actualIdentity = {
+      name: workspacePkg.name ?? null,
+      version: workspacePkg.version ?? null,
+      path: identityPath,
+    };
+  }
+  const identityCompared = workspacePkg !== null && loadedPkg !== null;
+  const staleDetail: StaleDetail =
+    workspacePkg === null
+      ? failOpenStale
+        ? "outside-workspace-no-manifest"
+        : "none"
+      : sameIdentity
+        ? "none"
+        : workspacePkg.name !== loadedPkg?.name
+          ? "name-mismatch"
+          : "version-mismatch";
+
   return {
     version,
     modulePath,
@@ -168,6 +229,11 @@ export function getPluginDiagnostics(
         : sameIdentity
           ? "ok"
           : "identity-mismatch",
+    expectedIdentity,
+    actualIdentity,
+    identityPath,
+    identityCompared,
+    staleDetail,
   };
 }
 

@@ -1657,6 +1657,15 @@ check(
         staleDiag.workspaceVersion === "0.0.0-stale" &&
         staleDiag.version !== staleDiag.workspaceVersion
     );
+    check(
+      "ST-65.24: явное сравнение identity даёт version-mismatch и ожидаемую/фактическую версию",
+      staleDiag.identityCompared === true &&
+        staleDiag.staleDetail === "version-mismatch" &&
+        staleDiag.expectedIdentity?.version === staleDiag.version &&
+        staleDiag.actualIdentity?.version === "0.0.0-stale" &&
+        staleDiag.identityPath === path.join(staleRoot, "package.json"),
+      JSON.stringify(staleDiag)
+    );
     // DEEP-3.3: fail-open preflight — предупреждение есть в ответе, но
     // создание задачи и попытка запуска не блокируются.
     const scheduled = JSON.parse((await handlers.schedule_task({
@@ -1675,6 +1684,14 @@ check(
         installationWarning: scheduled.installationWarning,
         warnings: scheduled.warnings,
       })
+    );
+    check(
+      "ST-65.24: installationWarning несёт структурированную identity",
+      scheduled.installationWarning?.identity?.compared === true &&
+        scheduled.installationWarning?.identity?.detail === "version-mismatch" &&
+        scheduled.installationWarning?.identity?.expected?.version === staleDiag.version &&
+        scheduled.installationWarning?.identity?.actual?.version === "0.0.0-stale",
+      JSON.stringify(scheduled.installationWarning?.identity)
     );
     const started = JSON.parse((await handlers.run_task_now({
       name: "__deep3_missing_task__",
@@ -1706,6 +1723,16 @@ check(
       dashOutside.plugin?.staleInstallation === true &&
         dashOutside.plugin?.reason === "identity-mismatch"
     );
+    check(
+      "ST-65.24: fail-open вне чек-аута честно помечает отсутствие сравнения identity",
+      outsideDiag.identityCompared === false &&
+        outsideDiag.staleDetail === "outside-workspace-no-manifest" &&
+        outsideDiag.actualIdentity === null &&
+        outsideDiag.expectedIdentity?.version === outsideDiag.version &&
+        dashOutside.plugin?.identityCompared === false &&
+        dashOutside.plugin?.staleDetail === "outside-workspace-no-manifest",
+      JSON.stringify({ outsideDiag, plugin: dashOutside.plugin })
+    );
   } finally {
     process.chdir(originalCwd);
     fs.rmSync(outsideRoot, { recursive: true, force: true });
@@ -1714,6 +1741,13 @@ check(
   check(
     "QA-PLUGIN-DIAG: свой чек-аут не помечается как stale",
     ownDiag.reason === "ok" && ownDiag.staleInstallation === false
+  );
+  check(
+    "ST-65.24: свой чек-аут — identity сравнены, staleDetail none",
+    ownDiag.identityCompared === true &&
+      ownDiag.staleDetail === "none" &&
+      ownDiag.actualIdentity?.version === ownDiag.version &&
+      ownDiag.expectedIdentity?.path === ownDiag.packageRoot
   );
 
   // PL-146: cwd харнесса может не быть чек-аутом — рабочий каталог задачи важнее.

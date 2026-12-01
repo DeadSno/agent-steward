@@ -18,6 +18,16 @@ export interface InstallationDiagnosticsInput {
   staleInstallation?: boolean;
   /** Машиночитаемая причина из само-диагностики плагина. */
   reason?: string | null;
+  /** ST-65.24: было ли явное сравнение манифестов (fail-open != расхождение). */
+  identityCompared?: boolean;
+  /** ST-65.24: уточнение причины, например outside-workspace-no-manifest. */
+  staleDetail?: string | null;
+  /** ST-65.24: ожидаемая identity загруженного плагина. */
+  expectedIdentity?: unknown;
+  /** ST-65.24: фактическая identity рабочего каталога (null, если манифеста нет). */
+  actualIdentity?: unknown;
+  /** ST-65.24: путь к проверенному manifest рабочего каталога. */
+  identityPath?: string | null;
 }
 
 export type InstallationWarningReason = "identity-mismatch" | "stale-installation";
@@ -30,6 +40,14 @@ export interface InstallationWarning {
   loadedFrom: string;
   workspaceRoot: string;
   message: string;
+  /** ST-65.24: структурированное описание рассогласования identity. */
+  identity?: {
+    expected: unknown;
+    actual: unknown;
+    path: string | null;
+    compared: boolean;
+    detail: string | null;
+  };
 }
 
 /**
@@ -63,5 +81,12 @@ export function buildInstallationWarning(
     loadedFrom: diagnostics.modulePath,
     workspaceRoot: diagnostics.workspaceRoot,
     message,
+    identity: {
+      expected: diagnostics.expectedIdentity ?? null,
+      actual: diagnostics.actualIdentity ?? null,
+      path: diagnostics.identityPath ?? null,
+      compared: diagnostics.identityCompared === true,
+      detail: diagnostics.staleDetail ?? null,
+    },
   };
 }
