@@ -661,6 +661,45 @@ check(
   unlistedSuites.length === 0 && suiteFilesOnDisk.length > 0
 );
 
+// ST-65.31: покрытие §5 TEST-PLAN и его счётчики проверяются в общем docs-гейте,
+// а не только в отдельной сюите test-test-plan.mjs. Новый test-*.mjs не должен
+// попадать в dev без синхронного обновления матрицы и шапки плана.
+const planCoverageSrc = fs.readFileSync(path.join(root, "TEST-PLAN.md"), "utf8");
+const planCoverageFrom = planCoverageSrc.indexOf("## 5. Матрица покрытия автотестами");
+const planCoverageTo = planCoverageSrc.indexOf("## 6.", planCoverageFrom);
+const planCoverageText =
+  planCoverageFrom >= 0 && planCoverageTo > planCoverageFrom
+    ? planCoverageSrc.slice(planCoverageFrom, planCoverageTo)
+    : "";
+const planMentionedSuites = [
+  ...new Set([...planCoverageText.matchAll(/^\|\s*`([^`]+\.mjs)`/gm)].map((m) => m[1])),
+];
+const planMissingSuites = suiteFilesOnDisk.filter((f) => !planMentionedSuites.includes(f));
+const planPhantomSuites = planMentionedSuites.filter((f) => !suiteFilesOnDisk.includes(f));
+const planNpmScripts = Object.keys(pkgJson.scripts ?? {}).filter((k) => k.startsWith("test")).length;
+const planD16From = planCoverageSrc.indexOf("### D16.");
+const planD16To = planCoverageSrc.indexOf("### D17.", planD16From);
+const planD16Text =
+  planD16From >= 0 && planD16To > planD16From
+    ? planCoverageSrc.slice(planD16From, planD16To)
+    : "";
+
+check(
+  `TEST-PLAN §5: все ${suiteFilesOnDisk.length} test-*.mjs на диске упомянуты (пропущено: ${planMissingSuites.length})`,
+  planCoverageText.length > 0 && planMissingSuites.length === 0
+);
+check(
+  `TEST-PLAN §5: все ${planMentionedSuites.length} упомянутых файлов существуют (лишних: ${planPhantomSuites.length})`,
+  planMentionedSuites.length > 0 && planPhantomSuites.length === 0
+);
+check(
+  `TEST-PLAN: счётчики шапки/D16 = ${suiteFilesOnDisk.length} файлов / ${planNpmScripts} npm-скриптов`,
+  planCoverageSrc.includes(`${suiteFilesOnDisk.length} файлов`) &&
+    planD16Text.includes(
+      `${suiteFilesOnDisk.length} файлов \`test-*.mjs\` (${planNpmScripts} npm-скриптов)`
+    )
+);
+
 // PL-44: счётчики tools/RPC/сюит во всех локальных SKILL.md сверяются с кодом.
 const rpcMethodsBlock = (rpcSrc.match(/methods:\s*\{([\s\S]*?)\n\s*\},\n\s*events:/) || [])[1] || "";
 const rpcCountForSkills = [...rpcMethodsBlock.matchAll(/^\s{4}[a-z_]+:\s*\{/gm)].length;
