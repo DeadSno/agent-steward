@@ -26,7 +26,7 @@ const EXPECTED_HASHES = {
   "backup_db": "73be63e5b6f4cad3f0506862685fe11272d43e86cae164e1d5ad44959f253b8b",
   "cleanup_history": "e0d8444307eee168d08818ceb0e36ce87b76be33e9594a346720a1b11cf5fac9",
   "delete_task": "77272ebbe2d4bca7ec82ce966d5f8ecd7a78f561c40c239569d225fdb53536a8",
-  "dry_run": "67b796bae3827c90edd3876793fcc642c1e10aad8c12fed6e36dbc1e74888214",
+  "dry_run": "cb6c647106e4ace38bf5bcc1789e6ad655aa0ea2f0c96421f539a1faf3f3c59b",
   "emit_event": "704354c4a4d7519f23dc9548bdff695fbdfbf173e6b05a4f5bab88ad8c475c4d",
   "get_analytics": "670d13b7fa742830125f7858cadd7b2b0c5b5c891d430bca5503104f7fabfeaa",
   "get_audit_log": "941d5f39efa358bf77deb3e139650b2417de344c4322cc6cf98eae45f5cfaccf",

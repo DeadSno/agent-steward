@@ -228,7 +228,7 @@ const B31_BASELINE = {
   adminTokens: 16500,
   manageTokens: 3809,
   manageChars: 2859,
-  coreDigest: "7382bf5f4845fcf4295f4868ca564c4422d9adbbec3da426441166fd3765d79f",
+  coreDigest: "f969e0f9d35f2f134b923470b661d2245868f72fe325c55dce72798c40cb7b81",
 };
 const MANAGE_NAMES = [
   "manage_workspaces",
