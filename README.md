@@ -7,6 +7,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](package.json)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.11-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
 Translations: [Russian](docs/README.ru.md) · [中文](docs/README.zh.md).
 

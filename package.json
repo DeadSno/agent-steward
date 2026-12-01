@@ -32,7 +32,10 @@
     "matrix-builds",
     "quality-gates",
     "observability",
-    "local-first"
+    "local-first",
+    "mcp-server",
+    "automation",
+    "llm"
   ],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
