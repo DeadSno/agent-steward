@@ -333,6 +333,31 @@ check(
   psWrapper.includes("--force-file") && psWrapper.includes("requestImmediateRun")
 );
 
+// ST-65.35: живой зонд показал, что run_task_now возвращал только message.
+// Теперь старт связывается с runId/status/startedAt новой записи истории.
+check(
+  "ST-65.35: run_task_now возвращает runId/status из снимка истории",
+  dist.includes("const beforeRows = historyRunSnapshot(name)") &&
+    dist.includes("findNewRunSince(beforeRows, historyRunSnapshot(name), name)") &&
+    dist.includes("runId: runInfo.runId") &&
+    dist.includes("status: runInfo.status") &&
+    dist.includes("runIdDeferred: true")
+);
+check(
+  "ST-65.35: findNewRunSince отдаёт startedAt новой записи",
+  (() => {
+    const found = findNewRunSince(
+      [{ id: 1, taskName: "T", status: "success", startedAt: "old" }],
+      [
+        { id: 2, taskName: "T", status: "running", startedAt: "new" },
+        { id: 1, taskName: "T", status: "success", startedAt: "old" },
+      ],
+      "T"
+    );
+    return found?.runId === 2 && found.status === "running" && found.startedAt === "new";
+  })()
+);
+
 // PL-6.1: подсказка про явный exit 0 в обеих обёртках.
 const bashWrapper = fs.readFileSync(
   new URL("./dist/core/wrappers/bash.js", import.meta.url),

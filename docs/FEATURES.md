@@ -188,7 +188,10 @@ timestamps in the history record.
 ### Manual runs and pause
 
 - `run_task_now` starts a task immediately, through the same wrapper (timeout, lock,
-  hooks, Quality Gate).
+  hooks, Quality Gate). The response includes `runId`, `status` and `startedAt` of the
+  new history record (ST-65.35), so `get_history` / `get_task_logs` can be called for
+  that exact run instead of polling by task name. If the wrapper has not written the
+  record within the short wait window, the response carries `runIdDeferred: true`.
 - `pause_task` / `resume_task` disable and re-enable the OS entry. For a matrix parent
   every clone is paused.
 

@@ -2783,6 +2783,8 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   let skipped = false;
   let skipReason: string | undefined;
   let recreatedOsTask = false;
+  // ST-65.35: снимок до старта нужен, чтобы вернуть id конкретного запуска.
+  const beforeRows = historyRunSnapshot(name);
   try {
     const result = await runTaskEntry(name);
     alreadyRunning = result.alreadyRunning;
@@ -2798,6 +2800,17 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
         ...(installationWarning ? { installationWarning } : {}),
       }),
     };
+  }
+
+  // ST-65.35: планировщик ОС возвращается до того, как обёртка допишет
+  // history. Ищем новую запись по числовому id тем же окном, что и emit_event.
+  let runInfo: ReturnType<typeof findNewRunSince> = null;
+  if (!skipped) {
+    runInfo = findNewRunSince(beforeRows, historyRunSnapshot(name), name);
+    for (let attempt = 0; attempt < EVENT_RUN_POLL_ATTEMPTS && !runInfo; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, EVENT_RUN_POLL_INTERVAL_MS));
+      runInfo = findNewRunSince(beforeRows, historyRunSnapshot(name), name);
+    }
   }
 
   // QA-D316-8: пропущенный запуск (PL-99 / отсутствующее задание ОС после
@@ -2824,6 +2837,15 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
         // ST-63.9: успешный запуск после потери ОС-записи честно сообщает о
         // восстановлении — это не «уже сработавшая» once-задача.
         (recreatedOsTask ? " Задание планировщика ОС пересоздано." : ""),
+      // ST-65.35: runId/status/startedAt позволяют сразу звать get_history и
+      // get_task_logs без опроса по имени (неоднозначного при параллельных запусках).
+      ...(runInfo
+        ? {
+          runId: runInfo.runId,
+          status: runInfo.status,
+          ...(runInfo.startedAt ? { startedAt: runInfo.startedAt } : {}),
+        }
+        : { runIdDeferred: true }),
       ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
       ...(warning ? { warning } : {}),
       ...(installationWarning ? { installationWarning } : {}),
@@ -5119,13 +5141,19 @@ export function findNewRunSince(
   before: readonly StoredHistoryRecord[],
   after: readonly StoredHistoryRecord[],
   taskName: string,
-): { runId: number; status: string } | null {
+): { runId: number; status: string; startedAt?: string } | null {
   const seen = new Set(
     before.map((record) => record.id).filter((id): id is number => id !== undefined),
   );
   for (const record of after) {
     if (record.id === undefined || record.taskName !== taskName || seen.has(record.id)) continue;
-    return { runId: record.id, status: record.status };
+    // ST-65.35: startedAt нужен вызывающим run_task_now, чтобы связать ответ с
+    // конкретной записью без опроса по имени задачи.
+    return {
+      runId: record.id,
+      status: record.status,
+      ...(record.startedAt ? { startedAt: record.startedAt } : {}),
+    };
   }
   return null;
 }
