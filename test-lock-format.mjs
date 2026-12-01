@@ -213,7 +213,12 @@ try {
     console.log("skip - PS: powershell.exe доступен только на Windows");
   }
 
-  const bashProbe = spawnSync("bash", ["-c", "exit 0"], { encoding: "utf8" });
+  // ST-53.8: без timeout зависший WSL bash (bash.exe из System32) подвешивал
+  // всю сюиту и параллельный прогон до лимита раннера. Проба — короткая.
+  const bashProbe = spawnSync("bash", ["-c", "exit 0"], {
+    encoding: "utf8",
+    timeout: 30000,
+  });
   if (bashProbe.status === 0) {
     const cases = tokens
       .map(([text, want]) => `check '${text}' '${want}'`)
@@ -238,6 +243,7 @@ try {
     const syntax = spawnSync("bash", ["-n", "-s"], {
       input: bashScript,
       encoding: "utf8",
+      timeout: 60000,
     });
     check(
       syntax.status === 0,

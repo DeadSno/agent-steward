@@ -851,7 +851,6 @@ check(
     skillFallbackText.includes("read-only delegation") &&
     skillFallbackText.includes("ST-65.34")
 );
-
 // ROADMAP: закрытые подзадачи удаляются отсюда, остаются только открытые.
 // QA-A2.5/A2.6 закрыты по факту (QV-7) и больше не должны встречаться в роадмапе.
 const roadmapText = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
@@ -1094,6 +1093,15 @@ check(
       runner.indexOf("spawnSync(") < runner.indexOf("let suites = pkg.scripts.test") &&
       smoke.includes("consumeExploreUsage") &&
       smoke.includes("dist/core/execution.js")
+  );
+  check(
+    "ST-53.8: параллельные сюиты получают изолированный temp root",
+    runner.includes('mkdtempSync(path.join(os.tmpdir(), "st-"))') &&
+      runner.includes("TEMP: tempDir") &&
+      runner.includes("TMP: tempDir") &&
+      runner.includes("TMPDIR: tempDir") &&
+      runner.includes("removeTempDir(parallelRoot)") &&
+      runner.includes("maxRetries: 20, retryDelay: 250")
   );
 }
 

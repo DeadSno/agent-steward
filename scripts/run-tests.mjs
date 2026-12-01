@@ -70,6 +70,29 @@ function parseArgs(argv) {
 
 const options = parseArgs(process.argv.slice(2));
 
+// ST-53.8: каждый набор получает собственный temp root. Сюиты создают
+// temp-каталоги через os.tmpdir() (TEMP/TMP на Windows, TMPDIR на POSIX),
+// поэтому общий корень давал гонку за gate-snapshots PL-59 между воркерами.
+// Имена намеренно короткие: путь уходит в schtasks /tr, где лимит 261 символ
+// (QA-CI-261 в test-execution-hardening.mjs), — длинный префикс его пробивает.
+const parallelRoot = fs.mkdtempSync(path.join(os.tmpdir(), "st-"));
+
+function suiteTempDir(index) {
+  const dir = path.join(parallelRoot, String(index));
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function removeTempDir(dir) {
+  try {
+    // ST-53.7/ST-65.25: SQLite на Windows может ненадолго удерживать каталог
+    // после выхода процесса; ретраи переживают transient EPERM.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } catch (error) {
+    console.error(`ST-53.8: не удалось удалить ${dir}: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
 // QA-DIST: до старта сюит убеждаемся, что dist не рассинхронизирован между
 // worktree (иначе падение при загрузке модуля маскируется как провал теста).
 const distCheck = spawnSync(process.execPath, [path.join(root, "scripts/check-dist-coherence.mjs")], {
@@ -110,10 +133,20 @@ function formatDuration(ms) {
 function runSuite(suite, index) {
   return new Promise((resolve) => {
     const suiteStartedAt = Date.now();
+    const tempDir = suiteTempDir(index);
+    let tempRemoved = false;
+    const cleanup = () => {
+      if (tempRemoved) return;
+      tempRemoved = true;
+      removeTempDir(tempDir);
+    };
     const child = spawn(process.execPath, [suite], {
       cwd: root,
       env: {
         ...process.env,
+        TEMP: tempDir,
+        TMP: tempDir,
+        TMPDIR: tempDir,
         ...(options.locale ? { OPENCODE_SCHEDULER_LOCALE: options.locale } : {}),
       },
       windowsHide: true,
@@ -138,6 +171,7 @@ function runSuite(suite, index) {
 
     child.on("error", (error) => {
       clearTimeout(timer);
+      cleanup();
       const result = {
         suite,
         index,
@@ -154,6 +188,7 @@ function runSuite(suite, index) {
 
     child.on("close", (code) => {
       clearTimeout(timer);
+      cleanup();
       const result = {
         suite,
         index,
@@ -221,6 +256,7 @@ async function main() {
   });
 
   await Promise.all(workers);
+  removeTempDir(parallelRoot);
 
   const durationMs = Date.now() - startedAt;
   const failedSuites = results.filter((result) => !result.ok);

@@ -69,8 +69,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-53 — Версия и секреты
 
-- [ ] ST-53.8 ⬜ — [найдено `npm run test:parallel`, P2] параллельный прогон дал 136/137 наборов: упал `test-execution-hardening.mjs` (в логах PL-59 про отсутствующий worktree-snapshot), хотя одиночный `node test-execution-hardening.mjs` сразу после этого прошёл 492/492. Вероятная причина — гонка за общие temp-каталоги/gate-snapshots между рабочими. Действие: дать каждому воркеру изолированный temp root и/или ретраить PL-59 snapshot, подтвердить зелёный `npm run test:parallel` несколько прогонов подряд.
-
 ### Деталь 4.1 — Метаданные и discoverability репозитория/пакета
 
 #### Задача ST-66 — Поисковое состояние GitHub About и topics
