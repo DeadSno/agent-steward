@@ -211,11 +211,53 @@ const COMPLEX_TASK_PATTERN =
 const ROUTINE_MODEL = "opencode/hy4-flash-free";
 const COMPLEX_MODEL = "anthropic/claude-3-5-sonnet";
 
+// ST-65.44: живой ОС-зонд с qwen3-light отвечал по-английски на русский
+// structured-output промпт. Для таких запросов рекомендуем более сильную
+// локальную модель, сохраняя локальность и нулевую стоимость.
+export const RUSSIAN_STRUCTURED_MODEL = "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M";
+
+const WEAK_LOCAL_MODEL_RE = /(?:qwen3-light|1\.7b)/i;
+const STRUCTURED_OUTPUT_RE = /FINDING:|VERDICT:|структурирован|structured\s+output|\bJSON\b/i;
+
+export function isRussianStructuredPrompt(prompt: string | null | undefined): boolean {
+  const text = typeof prompt === "string" ? prompt : "";
+  return /[\u0400-\u04FF]/.test(text) && STRUCTURED_OUTPUT_RE.test(text);
+}
+
+export function weakLocalModelRussianWarning(
+  model: string | null | undefined,
+  prompt: string | null | undefined,
+): string | null {
+  const name = typeof model === "string" ? model.trim() : "";
+  if (!WEAK_LOCAL_MODEL_RE.test(name) || !isRussianStructuredPrompt(prompt)) return null;
+  return (
+    `ST-65.44: модель "${name}" слабая для русскоязычного структурированного вывода: ` +
+    "живой зонд отвечал не на том языке и не в формате FINDING:. " +
+    `Рекомендуем ${RUSSIAN_STRUCTURED_MODEL} (локальная, структурированный вывод на русском).`
+  );
+}
+
 export function recommendModelForTask(prompt: string, currentModel?: string | null): ModelRecommendation {
   const text = typeof prompt === "string" ? prompt : "";
   const complex = COMPLEX_TASK_PATTERN.test(text) || text.length > 1200;
   const explicit = typeof currentModel === "string" && currentModel.trim().length > 0;
   const current = explicit ? currentModel.trim() : null;
+  // ST-65.44: русский structured output — отдельный маршрут, дешёвая локальная
+  // 1.7B-модель его не выдерживает. Явную модель пользователя не подменяем.
+  const russianStructured = isRussianStructuredPrompt(text);
+  if (russianStructured) {
+    const keepExplicit = explicit && !WEAK_LOCAL_MODEL_RE.test(current ?? "");
+    return {
+      tier: "complex",
+      model: keepExplicit && current ? current : RUSSIAN_STRUCTURED_MODEL,
+      reason: keepExplicit
+        ? `ST-65.44: явная модель "${current}" для русского структурированного вывода не подменяется.`
+        : "ST-65.44: русскоязычный структурированный вывод (FINDING:/VERDICT:) — " +
+          `${RUSSIAN_STRUCTURED_MODEL}, локальная модель (Q4_K_M) с лучшим следованием инструкциям.`,
+      currentModel: current,
+      recommended: !explicit,
+    };
+  }
   const model = complex ? COMPLEX_MODEL : ROUTINE_MODEL;
   const price = catalogPricePerMillion(model);
 
@@ -1242,6 +1284,9 @@ export async function simulatePipeline(
       def.model, def.answerExpect, def.qualityGate,
     );
     if (noGateWarning) taskWarnings.push(noGateWarning);
+    // ST-65.44: русский structured output на слабой локальной модели.
+    const russianWarning = weakLocalModelRussianWarning(def.model, def.prompt);
+    if (russianWarning) taskWarnings.push(russianWarning);
 
     // Проверяем опасные паттерны в промпте и хуках.
     const scanned = [def.prompt, def.beforeScript, def.afterScript, def.qualityGate]

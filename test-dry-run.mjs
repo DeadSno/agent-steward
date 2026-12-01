@@ -23,6 +23,7 @@ const {
   recommendModelForTask, applyModelRecommendation, preflightSkipRiskWarnings,
   weakLocalModelAnswerWarning, recommendModelForTaskWithAvailability,
   isReadOnlyTaskDefinition, weakLocalModelMissingGateWarning,
+  RUSSIAN_STRUCTURED_MODEL, isRussianStructuredPrompt, weakLocalModelRussianWarning,
 } = await import("./dist/core/dry-run.js");
 const {
   modelAvailabilityWarning,
@@ -603,6 +604,42 @@ try {
   check("ST-65.41: dry_run предупреждает, что мета-ответ без гейта станет success",
     noGateReport.warnings.some((w) => w.includes("ST-65.41:") &&
       w.includes("qualityGate") && w.includes("success")));
+
+  // ST-65.44: русский structured output маршрутизируется на Qwen3-4B.
+  const ruPrompt = "Разбери §3 ROADMAP-STRATEGY и верни FINDING: и VERDICT: на русском";
+  check("ST-65.44: русский structured prompt распознаётся",
+    isRussianStructuredPrompt(ruPrompt) === true &&
+    isRussianStructuredPrompt("Configure the MCP server") === false);
+  check("ST-65.44: слабой локальной модели рекомендуется Qwen3-4B",
+    (() => {
+      const advice = recommendModelForTask(ruPrompt, "ollama/qwen3-light:latest");
+      return advice.model === RUSSIAN_STRUCTURED_MODEL &&
+        advice.reason.includes("ST-65.44") && advice.recommended === false;
+    })());
+  check("ST-65.44: без явной модели рекомендация активна",
+    (() => {
+      const advice = recommendModelForTask(ruPrompt, null);
+      return advice.model === RUSSIAN_STRUCTURED_MODEL && advice.recommended === true;
+    })());
+  check("ST-65.44: явная сильная модель не подменяется",
+    recommendModelForTask(ruPrompt, "anthropic/claude-3-5-sonnet").model ===
+      "anthropic/claude-3-5-sonnet");
+  check("ST-65.44: предупреждение для слабой локальной модели на русском",
+    weakLocalModelRussianWarning("ollama/qwen3-light:latest", ruPrompt)
+      ?.includes(RUSSIAN_STRUCTURED_MODEL) === true &&
+    weakLocalModelRussianWarning("ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", ruPrompt) === null);
+  await saveTask({
+    name: "ST65-44-RU-STRUCTURED",
+    schedule: "0 9 * * *",
+    prompt: ruPrompt,
+    model: "ollama/qwen3-light:latest",
+    answerExpect: ["FINDING:", "VERDICT:"],
+    workingDirectory: sharedCwd,
+  });
+  const ruReport = await simulatePipeline("ST65-44-RU-STRUCTURED");
+  check("ST-65.44: dry_run рекомендует Qwen3-4B для русского structured output",
+    ruReport.warnings.some((w) => w.includes("ST-65.44:") &&
+      w.includes(RUSSIAN_STRUCTURED_MODEL)));
 
   // B-2: actionable model routing — чистая функция применения рекомендации.
   const explicitModel = "opencode/hy4-flash-free";

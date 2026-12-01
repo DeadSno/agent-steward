@@ -76,6 +76,7 @@ const { SHUTDOWN_STALE_GATE_MS } = await import("./dist/core/shutdown.js");
 const {
   detectMetaAnswer,
   resolveWrapperRecordVerdict,
+  verifyAnswerContent,
 } = await import("./dist/core/ps-wrapper.js");
 const { loadTemplates, saveTemplate, deleteTemplate } = await import("./dist/templates.js");
 const { saveTask, getTask } = await import("./dist/db/tasks-repo.js");
@@ -2203,6 +2204,45 @@ check(
       wrapperSource.includes("-MetaAnswer $script:metaAnswer") &&
       wrapperSource.includes("if ($MetaAnswer -and -not $GateEvaluated)"),
     "Get-MetaAnswer / Get-RecordVerdict wiring"
+  );
+}
+
+// ST-65.44: русский structured-output промпт на слабой локальной модели:
+// с answerExpect -> partial, без гейта не-мета-ответ остаётся success
+// (ST-65.41 ловит только явные приветствия и пустой лог).
+{
+  const liveEnglishMcp =
+    "=== Run started 1006 ===\nTo configure the MCP server, add the following settings to your config file...";
+  const expected = ["FINDING:", "EX-1.1", "ST-50"];
+  const missing = verifyAnswerContent(liveEnglishMcp, expected);
+  check(
+    "ST-65.44: живой английский MCP-ответ не содержит ожидаемых токенов",
+    missing.length === expected.length,
+    missing
+  );
+  const gated = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: false,
+    gateEvaluated: true,
+    answerMismatch: missing.join(", "),
+  });
+  check(
+    "ST-65.44: с answerExpect нерелевантный ответ даёт partial",
+    gated.status === "partial" && gated.reason.includes("ST-63.6"),
+    gated
+  );
+  const ungated = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: false,
+    gateEvaluated: false,
+    metaAnswer: detectMetaAnswer(liveEnglishMcp),
+  });
+  check(
+    "ST-65.44: без гейта не-мета-ответ остаётся success (база для маршрутизации)",
+    ungated.status === "success",
+    ungated
   );
 }
 
