@@ -821,6 +821,19 @@ check(
   localAiText.includes("without a textual report is not valid delegation") &&
     localAiText.includes("verify every reported path with glob/read")
 );
+// ST-65.34: отчёт без запрошенных секций невалиден; «файл создан» проверяется,
+// а запись в read-only делегировании считается нарушением контракта.
+check(
+  "ST-65.34: FINDING/VERDICT и проверка file created в обеих копиях SKILL.md",
+  skillSourceText.includes("a result missing any of them is invalid") &&
+    skillCopyText.includes("a result missing any of them is invalid") &&
+    skillSourceText.includes("any file-write command is a") &&
+    skillCopyText.includes("any file-write command is a") &&
+    skillSourceText.includes("ST-65.17/65.34") &&
+    skillFallbackText.includes("`FINDING:`/`VERDICT:`") &&
+    skillFallbackText.includes("read-only delegation") &&
+    skillFallbackText.includes("ST-65.34")
+);
 
 // ROADMAP: закрытые подзадачи удаляются отсюда, остаются только открытые.
 // QA-A2.5/A2.6 закрыты по факту (QV-7) и больше не должны встречаться в роадмапе.

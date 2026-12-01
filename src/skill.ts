@@ -34,8 +34,10 @@ const FALLBACK_CONTENT = [
   "path into its prompt/config and require absolute paths or `cd` there before reading files",
   "(ST-57.2).",
   "A sub-agent with status `completed` but no textual report is NOT valid delegation: require",
-  "a concrete report and verify every reported path/symbol with `glob`/`read` in the main agent",
-  "before relying on it; a follow-up may invent paths — redo the work yourself (ST-65.17).",
+  "the exact sections asked for (`FINDING:`/`VERDICT:`); a missing section is invalid (ST-65.17).",
+  "verify every reported path/symbol with `glob`/`read` in the main agent before relying on it:",
+  "a claimed created file that is absent, or any write in a read-only delegation, is a contract",
+  "violation — record it and redo the work yourself; a follow-up may invent paths (ST-65.34).",
 ].join("\n");
 
 export interface SchedulerSkill {
