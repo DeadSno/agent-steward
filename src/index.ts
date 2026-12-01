@@ -9353,6 +9353,58 @@ export function shouldReapStaleRun(input: {
   return now - reference >= limitMs;
 }
 
+/**
+ * ST-65.23: timeoutSeconds — жёсткий лимит от старта запуска, а не только
+ * тишина лога. Живой зонд с `timeoutSeconds:90` продолжал писать ответ модели
+ * в лог и висел >90 с, поэтому `shouldReapStaleRun` (ориентир на mtime лога)
+ * его не снимал. Возвращает true, когда лимит истёк независимо от свежести лога.
+ */
+export function shouldReapTimedOutRun(input: {
+  startedAt: string;
+  nowMs?: number;
+  timeoutSeconds?: number;
+}): boolean {
+  const now = input.nowMs ?? Date.now();
+  const started = Date.parse(input.startedAt);
+  if (!Number.isFinite(started)) return false;
+  const timeout = input.timeoutSeconds;
+  if (timeout === undefined || !Number.isFinite(timeout) || timeout <= 0) {
+    return false;
+  }
+  return now - started >= timeout * 1000;
+}
+
+/**
+ * ST-65.23: диагностика PL-138 с фактическими секундами вместо фиксированных
+ * 180 с. Для тихого запуска показываем простой лога и лимит, для истёкшего
+ * timeoutSeconds — прошедшее время и сам лимит (лог может быть свежим).
+ */
+export function describeReapedRunIdle(input: {
+  startedAt: string;
+  logMtimeMs: number;
+  nowMs?: number;
+  timeoutSeconds?: number;
+  staleSeconds?: number;
+}): string {
+  const now = input.nowMs ?? Date.now();
+  const started = Date.parse(input.startedAt);
+  if (!Number.isFinite(started)) return "время старта неизвестно";
+  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0
+    ? input.staleSeconds!
+    : 180;
+  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0
+    ? input.timeoutSeconds!
+    : stale;
+  if (shouldReapTimedOutRun({ startedAt: input.startedAt, nowMs: now, timeoutSeconds: input.timeoutSeconds })) {
+    const elapsed = Math.max(0, Math.floor((now - started) / 1000));
+    return `прошло ${elapsed} с при timeoutSeconds=${timeout} с`;
+  }
+  const reference =
+    Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
+  const idle = Math.max(0, Math.floor((now - reference) / 1000));
+  return `лог не обновлялся ${idle} с при лимите ${Math.min(stale, timeout)} с`;
+}
+
 async function reapStaleRuns(): Promise<number> {
   const configuredSec = Number(process.env.AGENT_STEWARD_STALE_RUN_LOG_SEC);
   const staleSec =
@@ -9360,6 +9412,7 @@ async function reapStaleRuns(): Promise<number> {
   const hostname = os.hostname();
   let reaped = 0;
   const definitions = await loadTaskDefinitions();
+  const nowMs = Date.now();
 
   for (const rec of listRunningRecords()) {
     let mtimeMs: number;
@@ -9373,10 +9426,20 @@ async function reapStaleRuns(): Promise<number> {
     const staleDefinition = definitions.find(
       (def) => def.name.toLowerCase() === rec.taskName.toLowerCase(),
     );
+    // ST-65.23: два независимых основания — тишина лога PL-138 и жёсткий
+    // timeoutSeconds от старта. Второе нужно, когда агент продолжает писать
+    // лог, но превысил лимит задачи (живой зонд timeoutSeconds:90 висел >90 с).
+    const timedOut = shouldReapTimedOutRun({
+      startedAt: rec.startedAt,
+      nowMs,
+      timeoutSeconds: staleDefinition?.timeoutSeconds,
+    });
     if (
+      !timedOut &&
       !shouldReapStaleRun({
         startedAt: rec.startedAt,
         logMtimeMs: mtimeMs,
+        nowMs,
         timeoutSeconds: staleDefinition?.timeoutSeconds,
         staleSeconds: staleSec,
       })
@@ -9402,8 +9465,15 @@ async function reapStaleRuns(): Promise<number> {
       }
     }
 
-    const reason = `PL-138: осиротевший запуск (агент/обёртка не отвечают, лог не обновлялся ${staleSec} с); требуется явный повтор`;
-    const durationMs = Date.now() - Date.parse(rec.startedAt);
+    const idle = describeReapedRunIdle({
+      startedAt: rec.startedAt,
+      logMtimeMs: mtimeMs,
+      nowMs,
+      timeoutSeconds: staleDefinition?.timeoutSeconds,
+      staleSeconds: staleSec,
+    });
+    const reason = `PL-138: осиротевший запуск (агент/обёртка не отвечают, ${idle}); требуется явный повтор`;
+    const durationMs = nowMs - Date.parse(rec.startedAt);
     if (finishRun(rec.id, "error", durationMs, reason, null, 0, 0, undefined, "skipped", "skipped")) {
       console.error(`[agent-steward] ${reason} Задача: ${rec.taskName}, run #${rec.id}.`);
       releaseNonIsolatedRun(

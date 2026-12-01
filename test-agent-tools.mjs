@@ -30,6 +30,8 @@ const {
   findNewSkipSince,
   findNewRunSince,
   shouldReapStaleRun,
+  shouldReapTimedOutRun,
+  describeReapedRunIdle,
   startStaleRunReaper,
   describeOsStub,
   matchesMcpEventSubscription,
@@ -768,6 +770,47 @@ check(
       timeoutSeconds: 150,
       staleSeconds: 180,
     }) === false
+);
+// ST-65.23: timeoutSeconds должен снимать запуск даже при свежем логе, а
+// сообщение PL-138 — называть фактические секунды, а не фиксированные 180.
+const timedStart = "2026-12-01T05:53:15.802Z";
+check(
+  "ST-65.23: жёсткий timeout от старта не зависит от свежести лога",
+  shouldReapTimedOutRun({ startedAt: timedStart, nowMs: Date.parse(timedStart) + 91_000, timeoutSeconds: 90 }) === true &&
+    shouldReapTimedOutRun({ startedAt: timedStart, nowMs: Date.parse(timedStart) + 89_000, timeoutSeconds: 90 }) === false &&
+    shouldReapTimedOutRun({ startedAt: timedStart, nowMs: Date.parse(timedStart) + 200_000 }) === false &&
+    shouldReapTimedOutRun({ startedAt: "bad", nowMs: 1, timeoutSeconds: 90 }) === false
+);
+check(
+  "ST-65.23: PL-138 сообщает фактическое время простоя и лимит",
+  describeReapedRunIdle({
+    startedAt: timedStart,
+    logMtimeMs: Date.parse(timedStart) + 70_000,
+    nowMs: Date.parse(timedStart) + 107_000,
+    timeoutSeconds: 90,
+    staleSeconds: 180,
+  }) === "прошло 107 с при timeoutSeconds=90 с" &&
+    describeReapedRunIdle({
+      startedAt: timedStart,
+      logMtimeMs: Date.parse(timedStart),
+      nowMs: Date.parse(timedStart) + 160_000,
+      timeoutSeconds: 200,
+      staleSeconds: 180,
+    }) === "лог не обновлялся 160 с при лимите 180 с" &&
+    describeReapedRunIdle({
+      startedAt: timedStart,
+      logMtimeMs: Date.parse(timedStart),
+      nowMs: Date.parse(timedStart) + 160_000,
+      timeoutSeconds: 150,
+      staleSeconds: 180,
+    }) === "прошло 160 с при timeoutSeconds=150 с"
+);
+const reaperSource = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
+check(
+  "ST-65.23: дозор применяет timeoutSeconds и фактический простой в причине",
+  reaperSource.includes("shouldReapTimedOutRun(") &&
+    reaperSource.includes("describeReapedRunIdle(") &&
+    !reaperSource.includes("лог не обновлялся ${staleSec} с")
 );
 const reaper = startStaleRunReaper(60_000);
 check("ST-65.7: фоновый дозор запускается и останавливается", typeof reaper.dispose === "function");
