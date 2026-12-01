@@ -66,12 +66,53 @@ const restored = createCapabilityRouter({}, snapshot); // обучение пр�
 Снимок имеет `version: 1` (`CAPABILITY_ROUTER_SNAPSHOT_VERSION`); чужая версия
 или несовпадение порогов отклоняется явной ошибкой.
 
+## Адаптеры в capability map (ST-51)
+
+LoRA-адаптер хранится в той же таблице `capability_map` под ключом
+`adapter:<adapterId>`, а его веса адресуются символической ссылкой
+`offline://adapter/<adapterId>`. Метрики eval раскладываются в существующие
+колонки карты: `runs_total = cases`, `runs_passed = round(successRate × cases)`,
+`first_pass_count = round(firstPassRate × cases)`, поэтому схема БД не меняется.
+
+```js
+import {
+  decideCapabilityRouteWithLora,
+  recordLoraAdapterCapability,
+} from "agent-steward/db";
+
+recordLoraAdapterCapability({
+  adapterId: "abc123",
+  metrics: { successRate: 0.92, firstPassRate: 0.81, netEconomyUsd: 3.5, cases: 40 },
+});
+
+const route = decideCapabilityRouteWithLora("run_tests", {
+  adapterId: "abc123",
+  evalResult, // LoraAdapterEval из core/self-analysis
+});
+route.base.target;        // обычное решение карты — не меняется
+route.adapter.shadow;     // true только при положительном eval-lift
+route.adapter.trafficShare; // всегда 0 в shadow
+```
+
+`eval-lift` (`computeLoraEvalLift`) считает прирост success rate, first-pass rate
+и net-экономии относительно эталона. Адаптер подключается к маршрутизации
+**только в shadow**: базовая цель (`local`/`cloud`/`review`/`explore`) остаётся
+прежней, доля трафика — 0. Причины отказа видны в `route.adapter.reason`:
+`no-adapter`, `eval-missing`, `eval-failed`, `adapter-mismatch`, `no-lift`.
+
+Выход из shadow в canary проходит через `gateLoraCanary` и
+`advanceLoraRollout`: нужен проваленный в ноль shadow-трафик, положительное
+решение, сравнение с `next: "canary"` и `canaryShare: 0.05`. Любая проваленная
+проверка не пропускает 5% трафика, а `advanceLoraRollout` возвращает откат —
+доли обнуляются, команда возврата эталона сохраняется.
+
 ## Проверка
 
 ```bash
 npm run build
 npm run test:router          # формулы, flywheel, снимки, статические правила
 npm run test:capability-map  # регрессия SQLite-карты после выноса формул
+npm run test:lora-capability  # ST-51: адаптеры, shadow-only и canary-гейт
 npm run test:docs
 ```
 

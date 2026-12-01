@@ -315,7 +315,7 @@ Tasks are **interactive only** by default: Task Scheduler starts them only while
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 136 test suites, 600+ checks
+npm test             # 137 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

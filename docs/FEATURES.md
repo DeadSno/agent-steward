@@ -495,6 +495,24 @@ Pure helpers in `src/core/agents-advanced.ts` (also re-exported from
 - `suggestRecipe` derives a deterministic pipeline configuration from past
   run metrics and falls back to a balanced default on empty history.
 
+### LoRA adapter capability map (ST-51)
+
+`src/core/lora-capability.ts` and the durable capability map connect staged
+adapters to routing without training weights in this repository:
+
+- adapter entries are stored as `adapter:<id>` with the symbolic weights
+  reference `offline://adapter/<id>`; eval metrics fill the existing capability
+  columns, so the database schema is unchanged;
+- `computeLoraEvalLift` measures success rate, first-pass rate and net economy
+  gains against the baseline; `decideCapabilityRouteWithLora` exposes them only
+  as `shadow` metadata with 0% traffic — the base target stays unchanged;
+- `gateLoraCanary` / `advanceLoraRollout` allow the 5% canary only after a
+  passing shadow comparison, and roll back to zero shares with the baseline
+  restore command on any failed check.
+
+See `docs/ROUTER.md` for the API and `npm run test:lora-capability` for the
+regression suite.
+
 ## Multi-repository workspaces
 
 A workspace is a named directory: id, name, path, optional git remote and color.

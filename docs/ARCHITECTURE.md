@@ -300,7 +300,12 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
   rollout metadata: shadow activation has zero traffic share, canary is limited
   to 5% and requires a passing shadow comparison, rollback zeroes both shares and
   restores the baseline snapshot. No adapter was routed to full traffic in the
-  measured run. Measured baseline snapshot (2026-11-25): 183 rows, 122 cases,
+  measured run. ST-51 connects that rollout to the durable capability map:
+   adapter entries live under `adapter:<id>` with `offline://adapter/<id>` as the
+   model reference, and eval lift reaches routing only through shadow (base
+   target unchanged, traffic share 0). Promotion to the 5% canary is guarded by
+   `gateLoraCanary`/`advanceLoraRollout`; a failed comparison rolls back to zero
+   shares and keeps the baseline restore command. Measured baseline snapshot (2026-11-25): 183 rows, 122 cases,
   success rate 0.2593, first pass rate 0.4208, net economy 2.3389 USD
   (verification cost $0.244 included; ST-60.4).
 
@@ -504,6 +509,7 @@ SQLite-карта, и публичный сабпат `agent-steward/router`, к
 | `src/db/` | SQLite access: schema, migrations, repositories, recovery; `runs-repo.ts` keeps durable `runs`/`run_steps` state, `run-journal.ts` writes transitions around each step, `run-resume.ts` continues a crashed chain, `step-idempotency.ts` replays steps by key, `run-dlq.ts` parks deterministically failed steps |
 | `src/core/router/rules.ts` | Router layer 1: static rules task type → transport + executor, normalization, no imports (0 tokens) |
 | `src/db/capability-repo.ts` | Router layer 2: Capability Map - gate outcomes per task type, cumulative and decayed success_rate, first_pass_rate, moving averages, last 10 runs, threshold decision |
+| `src/core/lora-capability.ts` | ST-51 LoRA adapters in the capability map: `adapter:<id>` records with `offline://adapter/<id>`, eval-lift calculation, shadow-only routing (0% traffic), canary 5% gate and rollback |
 | `src/core/router/planner.ts` | Router layer 3: mission decomposition (model once per mission) and heuristic fallback, steps carry type only, routing stays in layers 1-2 |
 | `src/core/router/dispatch.ts` | Router assembly: `routeStep` runs layer 1 then layer 2 and returns transport/executor, never imports the planner |
 | `src/core/router/escalation.ts` | Gate failure escalation `local → cloud → review → blocked` by pure transition table, no DB, no model |

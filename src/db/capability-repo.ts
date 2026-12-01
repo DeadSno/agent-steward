@@ -19,6 +19,17 @@ import { getDb, withTransaction } from "./index.js";
 import { getSetting, setSetting } from "./settings-repo.js";
 import { safeStringify } from "../text.js";
 import { recordGateOutcome } from "./runs-repo.js";
+import {
+  LORA_ADAPTER_TASK_PREFIX,
+  isLoraAdapterTaskType,
+  loraAdapterIdFromTaskType,
+  loraAdapterRef,
+  loraAdapterTaskType,
+  routeLoraAdapterThroughShadow,
+  type LoraAdapterCapability,
+  type LoraShadowRoute,
+} from "../core/lora-capability.js";
+import type { LoraAdapterEval, LoraEvalMetrics } from "../core/self-analysis.js";
 
 /**
  * Capability Map — слой 2 роутера (Спринт 36.5.b).
@@ -80,6 +91,8 @@ export interface CapabilityRecord {
   avgTimeMs: number;
   /** Последние исходы, старые слева, новые справа, максимум 10. */
   last10Runs: number[];
+  /** ST-51: для строки адаптера — `offline://adapter/<id>`, иначе null. */
+  adapterRef: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -176,8 +189,9 @@ function rowToRecord(row: Record<string, unknown>): CapabilityRecord {
   const last10Runs = parseRecentRuns(row.last_10_runs);
   const decayed =
     last10Runs.length > 0 ? decayedSuccessRate(last10Runs) : successRate;
+  const taskType = String(row.task_type);
   return {
-    taskType: String(row.task_type),
+    taskType,
     model: safeStringify(row.model ?? DEFAULT_MODEL),
     runsTotal,
     runsPassed,
@@ -189,6 +203,7 @@ function rowToRecord(row: Record<string, unknown>): CapabilityRecord {
     avgCostUsd: Number(row.avg_cost_usd) || 0,
     avgTimeMs: Number(row.avg_time_ms) || 0,
     last10Runs,
+    adapterRef: isLoraAdapterTaskType(taskType) && typeof row.model === "string" ? row.model : null,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -374,6 +389,173 @@ export function decideCapabilityRoute(
     firstPassRate,
     runsTotal: capability.runsTotal,
     capability,
+  };
+}
+
+/**
+ * ST-51.1: записывает адаптер и его eval-оценки в capability_map.
+ *
+ * Строка живая: повторная запись заменяет агрегат, а не накапливает его,
+ * потому что eval — это снимок метрик, а не очередной исход гейта. Имя
+ * задачи — `adapter:<id>`, ссылка на веса — `offline://adapter/<id>`.
+ */
+export interface LoraAdapterCapabilityInput {
+  adapterId: string;
+  metrics: LoraEvalMetrics;
+  /** Необязательная стоимость инференса адаптера для карты. */
+  costUsd?: number;
+  /** Необязательное время инференса адаптера для карты. */
+  timeMs?: number;
+}
+
+export function recordLoraAdapterCapability(input: LoraAdapterCapabilityInput): CapabilityRecord {
+  if (!input || typeof input !== "object") {
+    throw new Error("LORA_CAPABILITY_INPUT_REQUIRED: нужен объект оценки адаптера.");
+  }
+  const adapterId = input.adapterId.trim();
+  if (adapterId === "") {
+    throw new Error("LORA_ADAPTER_ID_REQUIRED: нужен непустой adapterId.");
+  }
+  const metrics = input.metrics;
+  if (
+    !metrics ||
+    typeof metrics !== "object" ||
+    !Number.isFinite(metrics.successRate) ||
+    !Number.isFinite(metrics.firstPassRate) ||
+    !Number.isInteger(metrics.cases) ||
+    metrics.cases <= 0 ||
+    metrics.successRate < 0 ||
+    metrics.successRate > 1 ||
+    metrics.firstPassRate < 0 ||
+    metrics.firstPassRate > 1
+  ) {
+    throw new Error("LORA_METRICS_INVALID: нужны successRate/firstPassRate в [0,1] и cases > 0.");
+  }
+  const cost = input.costUsd === undefined ? 0 : requireNonNegative(input.costUsd, "costUsd");
+  const time = input.timeMs === undefined ? 0 : requireNonNegative(input.timeMs, "timeMs");
+  const key = loraAdapterTaskType(adapterId);
+  const runsTotal = Math.max(1, Math.round(metrics.cases));
+  const runsPassed = Math.min(runsTotal, Math.round(metrics.successRate * runsTotal));
+  const firstPassCount = Math.min(runsTotal, Math.round(metrics.firstPassRate * runsTotal));
+  const model = loraAdapterRef(adapterId);
+
+  return withTransaction(() => {
+    const db = getDb();
+    const timestamp = nowIso();
+    const existing = getCapability(key);
+    if (!existing) {
+      db.prepare(
+        `INSERT INTO capability_map (
+           task_type, model, runs_total, runs_passed, first_pass_count, success_rate,
+           avg_cost_usd, avg_time_ms, last_10_runs, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+      ).run(
+        key,
+        model,
+        runsTotal,
+        runsPassed,
+        firstPassCount,
+        metrics.successRate,
+        cost,
+        time,
+        timestamp,
+        timestamp,
+      );
+    } else {
+      db.prepare(
+        `UPDATE capability_map
+            SET model = ?, runs_total = ?, runs_passed = ?, first_pass_count = ?,
+                success_rate = ?, avg_cost_usd = ?, avg_time_ms = ?, last_10_runs = '[]',
+                updated_at = ?
+          WHERE task_type = ?`,
+      ).run(
+        model,
+        runsTotal,
+        runsPassed,
+        firstPassCount,
+        metrics.successRate,
+        cost,
+        time,
+        timestamp,
+        key,
+      );
+    }
+    const record = getCapability(key);
+    if (!record) {
+      throw new Error(`Capability Map: запись адаптера ${adapterId} не сохранилась.`);
+    }
+    return record;
+  });
+}
+
+/** Читает запись адаптера из capability map; null, если её ещё нет. */
+export function getLoraAdapterCapability(adapterId: string): LoraAdapterCapability | null {
+  const id = adapterId.trim();
+  if (id === "") return null;
+  const record = getCapability(loraAdapterTaskType(id));
+  if (!record) return null;
+  return {
+    adapterId: id,
+    adapterRef: record.adapterRef ?? loraAdapterRef(id),
+    capability: record,
+  };
+}
+
+/** Все адаптеры в capability map, сначала недавно обновлённые. */
+export function listLoraAdapterCapabilities(limit = 100): LoraAdapterCapability[] {
+  const capped = Math.max(1, Math.floor(limit));
+  const rows = getDb()
+    .prepare(
+      "SELECT * FROM capability_map WHERE task_type LIKE ? ORDER BY updated_at DESC, task_type ASC LIMIT ?",
+    )
+    .all(`${LORA_ADAPTER_TASK_PREFIX}%`, capped) as Record<string, unknown>[];
+  const entries: LoraAdapterCapability[] = [];
+  for (const record of rows.map(rowToRecord)) {
+    const adapterId = loraAdapterIdFromTaskType(record.taskType);
+    if (!adapterId) continue;
+    entries.push({
+      adapterId,
+      adapterRef: record.adapterRef ?? loraAdapterRef(adapterId),
+      capability: record,
+    });
+  }
+  return entries;
+}
+
+export interface LoraRouteOptions {
+  /** Адаптер, чью запись читаем из capability map. */
+  adapterId?: string;
+  /** Результат офлайн-eval; без него shadow не включается. */
+  evalResult?: LoraAdapterEval | null;
+  thresholds?: CapabilityThresholds;
+}
+
+export interface CapabilityRouteWithLora {
+  /** Существующее решение слоя 2 по обычной задаче. */
+  base: CapabilityDecision;
+  /** Только shadow-подсказка; реальная цель остаётся base.target. */
+  adapter: LoraShadowRoute;
+}
+
+/**
+ * ST-51.2: обычный маршрут + теневой маршрут адаптера.
+ *
+ * Адаптер не меняет `base.target` и не получает трафик: решение несёт лишь
+ * `shadow: true` и eval-lift, если офлайн-оценка прошла и дала прирост.
+ */
+export function decideCapabilityRouteWithLora(
+  taskType: string,
+  options: LoraRouteOptions = {},
+): CapabilityRouteWithLora {
+  const base = decideCapabilityRoute(taskType, options.thresholds);
+  const adapter = options.adapterId ? getLoraAdapterCapability(options.adapterId) : null;
+  return {
+    base,
+    adapter: routeLoraAdapterThroughShadow({
+      baseTarget: base.target,
+      adapter,
+      evalResult: options.evalResult ?? null,
+    }),
   };
 }
 
