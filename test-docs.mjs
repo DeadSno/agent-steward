@@ -1807,15 +1807,15 @@ check(
   }
 }
 
-// ST-65.18: cleanup temp-каталога устойчив к transient EPERM на Windows.
-for (const fileName of ["test-user-version.mjs", "test-dlq-gui.mjs"]) {
+// ST-65.18/25/26: cleanup temp-каталога устойчив к transient EPERM на Windows.
+for (const fileName of ["test-user-version.mjs", "test-dlq-gui.mjs", "test-run-dlq.mjs", "test-step-idempotency.mjs"]) {
   const src = fs.readFileSync(path.join(root, fileName), "utf8");
   check(
-    `ST-65.18: ${fileName}: closeDb() перед cleanup`,
+    `ST-65.18/25/26: ${fileName}: closeDb() перед cleanup`,
     src.indexOf("closeDb();") < src.indexOf("fs.rmSync(tempRoot"),
   );
   check(
-    `ST-65.18: ${fileName}: rmSync(tempRoot) с maxRetries/retryDelay`,
+    `ST-65.18/25/26: ${fileName}: rmSync(tempRoot) с maxRetries/retryDelay`,
     /fs\.rmSync\(tempRoot,\s*\{[^}]*maxRetries:\s*[1-9]\d*[^}]*retryDelay:\s*\d+[^}]*\}\)/.test(src),
   );
 }

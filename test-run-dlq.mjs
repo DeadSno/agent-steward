@@ -215,6 +215,8 @@ repo.finishRun(legacyRun.id, "failed");
 assert(dlq.scanDeadLetters({ runId: legacyRun.id }).length === 1, "очередь работает в мигрированной БД");
 
 closeDb();
-fs.rmSync(tempRoot, { recursive: true, force: true });
+// ST-65.25/65.26: SQLite-дескриптор на Windows может удерживать temp-каталог
+// сразу после closeDb(); ретраи переживают transient EPERM, не маскируя реальный отказ.
+fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 console.log("DLQ: проверки завершены.");
 
