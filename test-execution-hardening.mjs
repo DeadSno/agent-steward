@@ -110,6 +110,8 @@ const {
   ensureHiddenLauncher,
   buildWindowsHiddenTaskCommand,
   WINDOWS_SCHTASKS_TR_LIMIT,
+  SHORT_HIDDEN_LAUNCHER_FILENAME,
+  HIDDEN_LAUNCHER_FILENAME,
 } = await import("./dist/core/ps-wrapper.js");
 const { buildBashWrapperScript } = await import("./dist/core/wrappers/bash.js");
 // ARCH-4: отложенные эффекты и saga-компенсация.
@@ -176,6 +178,29 @@ check(
     longTaskCommand.includes('"run-DEEP3-Preflight.cmd"') &&
     longTaskCommand.split(longWrapperDir).length === 2,
   `${longTaskCommand.length} chars`,
+);
+// ST-65.48: на windows-latest полный путь давал 262 символа — на один больше
+// лимита. Гоняем заведомо слишком длинный путь и проверяем короткий алиас.
+const ciLauncher = path.join(
+  path.dirname(hiddenLauncherPath),
+  "z".repeat(100),
+  HIDDEN_LAUNCHER_FILENAME,
+);
+const ciWrapper = path.join(path.dirname(ciLauncher), "run-DEEP3-Preflight.cmd");
+const ciCommand = buildWindowsHiddenTaskCommand(ciWrapper, ciLauncher);
+check(
+  "ST-65.48: при >261 символов /tr переключается на короткий алиас лаунчера",
+  ciCommand.length <= WINDOWS_SCHTASKS_TR_LIMIT &&
+    ciCommand.includes(`${SHORT_HIDDEN_LAUNCHER_FILENAME}"`) &&
+    ciCommand.includes('"run-DEEP3-Preflight.cmd"') &&
+    ciCommand.split(path.dirname(ciLauncher)).length === 2,
+  `${ciCommand.length} chars`,
+);
+check(
+  "ST-65.48: ensureHiddenLauncher создаёт и полный, и короткий лаунчер",
+  fs.existsSync(path.join(path.dirname(hiddenLauncherPath), SHORT_HIDDEN_LAUNCHER_FILENAME)) &&
+    fs.readFileSync(path.join(path.dirname(hiddenLauncherPath), SHORT_HIDDEN_LAUNCHER_FILENAME), "ascii") ===
+      fs.readFileSync(hiddenLauncherPath, "ascii"),
 );
 check(
   "QA-CI-261: VBS-лаунчер резолвит basename относительно своего каталога",

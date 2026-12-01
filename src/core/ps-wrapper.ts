@@ -2455,6 +2455,11 @@ exit $script:exitCode
  * как раньше.
  */
 export const HIDDEN_LAUNCHER_FILENAME = "run-hidden.vbs";
+// ST-65.48: на windows-latest (/tr = 262 символа) не хватало одного символа
+// даже после того, как basename .cmd перестал дублировать WRAPPER_DIR.
+// Короткий алиас в том же каталоге экономит 9 символов и не ломает старые
+// задачи: оригинальный run-hidden.vbs продолжает существовать.
+export const SHORT_HIDDEN_LAUNCHER_FILENAME = "h.vbs";
 export const WINDOWS_SCHTASKS_TR_LIMIT = 261;
 
 export const HIDDEN_LAUNCHER_SCRIPT = `' agent-steward: hidden console launcher for Windows Task Scheduler
@@ -2480,6 +2485,12 @@ export async function ensureHiddenLauncher(): Promise<string> {
   await fs.mkdir(WRAPPER_DIR, { recursive: true });
   const launcherPath = path.join(WRAPPER_DIR, HIDDEN_LAUNCHER_FILENAME);
   await fs.writeFile(launcherPath, HIDDEN_LAUNCHER_SCRIPT, "ascii");
+  // ST-65.48: алиас для /tr, когда полный путь не укладывается в 261 символ.
+  await fs.writeFile(
+    path.join(WRAPPER_DIR, SHORT_HIDDEN_LAUNCHER_FILENAME),
+    HIDDEN_LAUNCHER_SCRIPT,
+    "ascii",
+  );
   return launcherPath;
 }
 
@@ -2508,6 +2519,17 @@ export function buildWindowsHiddenTaskCommand(
   const target = sameDir ? path.basename(command) : command;
   const tr = `wscript.exe //B //Nologo "${launcherPath}" "${target}"`;
   if (tr.length > WINDOWS_SCHTASKS_TR_LIMIT) {
+    // ST-65.48: fallback только для нашего лаунчера — короткий алиас в том же
+    // каталоге. VBS резолвит basename .cmd относительно ScriptFullName, поэтому
+    // поведение идентично; старые задачи с полным путём продолжают работать.
+    if (path.basename(launcherPath) === HIDDEN_LAUNCHER_FILENAME) {
+      const shortLauncherPath = path.join(
+        path.dirname(launcherPath),
+        SHORT_HIDDEN_LAUNCHER_FILENAME,
+      );
+      const shortTr = `wscript.exe //B //Nologo "${shortLauncherPath}" "${target}"`;
+      if (shortTr.length <= WINDOWS_SCHTASKS_TR_LIMIT) return shortTr;
+    }
     throw new Error(
       `QA-CI-261: schtasks /tr exceeds ${WINDOWS_SCHTASKS_TR_LIMIT} chars (${tr.length}); ` +
         "use a shorter profile/task path or a wrapper next to the launcher",

@@ -218,8 +218,11 @@ same pair before the task is registered.
 On Windows, Task Scheduler used to receive a bare `.cmd` path in `/tr`, so every registered
 run flashed a black `cmd.exe` window on the desktop. New tasks are now registered with a
 windowless WSH shim: `/tr` is `wscript.exe //B //Nologo "<launcher>" "<command>"`, where
-`run-hidden.vbs` starts the wrapper with window style 0 and waits for its exit code. The
-PowerShell wrapper and hook shims use `-WindowStyle Hidden` as well. A one-time startup
+`run-hidden.vbs` starts the wrapper with window style 0 and waits for its exit code. When the
+full launcher path would exceed the 261-character `/tr` limit (long CI checkout), the same
+shim is also written as short `h.vbs` alias and `/tr` switches to that alias; existing tasks
+keep working with the original name. The PowerShell wrapper and hook shims use
+`-WindowStyle Hidden` as well. A one-time startup
 migration rewrites the `/tr` of tasks registered by older builds (trigger and settings are
 left untouched), so existing schedules stop flashing too. `windowsHide: true` is passed to
 every spawned helper process on Windows; on Linux/macOS there is no console window to hide,
