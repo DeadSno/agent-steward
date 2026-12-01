@@ -86,6 +86,23 @@ the first step of any task that runs in a worktree (the W-1 class of tasks).
 
 Reproduced once more on 23.11.2026 in this repository: an explicit `explore` sub-agent refused to start with the exact `Free usage limit reached` error, while the main agent completed the same SCOPE and the Quality Gate was unchanged. Treat sub-agents as optional on Free tiers and record the attempt in `reports/steward-b2.md` (PL-108).
 
+### 4.2.1 Inspecting worktrees when the session is outside the repository (ST-65.19)
+
+`opencode.worktree_list()` and `opencode.worktree_create()` operate on the project
+directory of the current OpenCode session. If the session lives in a parent folder
+that is not a git repository (a common layout with several linked worktrees), the
+list is empty and create fails with only `Unable to create worktree`. Use the plugin
+helper instead — it accepts an explicit repository path and also sees worktrees
+created manually with `git worktree add`:
+
+```cmd
+node dist/core/worktree-run.js list --repo <repo-dir> --json
+```
+
+The result contains `path`, `head`, `branch`, `detached`, `bare`, `locked` and
+`prunable` for every entry of `git worktree list --porcelain`. On create failure the
+helper prints the git stderr and this command as the next diagnostic step.
+
 ### 4.3 Delegation output budget and validation (ST-65.3/65.4/65.5)
 
 A sub-agent report is evidence only when it has bounded output and verifiable content.

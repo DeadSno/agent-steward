@@ -334,6 +334,16 @@ Cleanup only touches paths under the worktree root that have a sidecar and an
 deleted. A worktree does not isolate network, API or database access, and Quality
 Gates still run with your user privileges.
 
+ST-65.19: the helper CLI can also inspect a repository without relying on the
+OpenCode session directory — run
+`node dist/core/worktree-run.js list --repo <repo-dir> --json`.
+It returns `{ ok, repoRoot, worktrees[] }` with `path`, `head`, `branch`,
+`detached`, `bare`, `locked` and `prunable` for every worktree registered by
+`git worktree list --porcelain`, including ones created manually in a shell.
+`create` failures include the git stderr and point at this command; it is the
+reliable alternative when `opencode.worktree_list()` is empty because the
+session project is not the repository itself.
+
 ### Guard conditions (W-3)
 
 Set `guards` on a task to require conditions before it runs: an optional shell

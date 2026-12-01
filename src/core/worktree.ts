@@ -105,6 +105,111 @@ export async function isGitRepository(dir: string): Promise<string | null> {
   return result.stdout;
 }
 
+/** Одна запись `git worktree list --porcelain`. */
+export interface RepositoryWorktree {
+  /** Абсолютный путь рабочей копии. */
+  path: string;
+  /** Коммит, на который указывает worktree. */
+  head?: string;
+  /** Короткое имя ветки (`refs/heads/` отброшен); нет при detached HEAD. */
+  branch?: string;
+  /** HEAD не указывает на ветку. */
+  detached: boolean;
+  /** «Голый» репозиторий без рабочей копии. */
+  bare: boolean;
+  /** Worktree заблокирован (`git worktree lock`). */
+  locked: boolean;
+  /** Запись устарела: каталога нет, поможет `git worktree prune`. */
+  prunable: boolean;
+}
+
+export type ListWorktreesResult =
+  | { ok: true; repoRoot: string; worktrees: RepositoryWorktree[] }
+  | { ok: false; error: string };
+
+/**
+ * ST-65.19: разбирает вывод `git worktree list --porcelain` в структуру.
+ * Чистая функция — формат git проверяется тестом без запуска процессов.
+ */
+export function parseWorktreePorcelain(stdout: string): RepositoryWorktree[] {
+  const worktrees: RepositoryWorktree[] = [];
+  let current: RepositoryWorktree | null = null;
+  const flush = (): void => {
+    if (current) worktrees.push(current);
+    current = null;
+  };
+
+  for (const raw of String(stdout ?? "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      flush();
+      continue;
+    }
+    if (line.startsWith("worktree ")) {
+      flush();
+      current = {
+        path: line.slice("worktree ".length).trim(),
+        detached: false,
+        bare: false,
+        locked: false,
+        prunable: false,
+      };
+      continue;
+    }
+    if (!current) continue;
+    if (line.startsWith("HEAD ")) {
+      current.head = line.slice("HEAD ".length).trim();
+    } else if (line.startsWith("branch ")) {
+      current.branch = line
+        .slice("branch ".length)
+        .trim()
+        .replace(/^refs\/heads\//, "");
+    } else if (line === "detached") {
+      current.detached = true;
+    } else if (line === "bare") {
+      current.bare = true;
+    } else if (line.startsWith("locked")) {
+      current.locked = true;
+    } else if (line.startsWith("prunable")) {
+      current.prunable = true;
+    }
+  }
+  flush();
+  return worktrees;
+}
+
+/**
+ * ST-65.19: все git-worktree репозитория, включая созданные вручную.
+ *
+ * В отличие от `opencode.worktree_list()` (инструмент ядра OpenCode, который
+ * смотрит только проект текущей сессии), эта функция принимает явный каталог
+ * репозитория и потому работает из любого места. Никогда не бросает:
+ * отсутствие репозитория/недоступный git возвращаются как `{ok:false,error}`.
+ */
+export async function listRepositoryWorktrees(
+  repoDir: string,
+): Promise<ListWorktreesResult> {
+  const dir = repoDir?.trim();
+  if (!dir) return { ok: false, error: "Не задана рабочая директория." };
+
+  const repoRoot = await isGitRepository(dir);
+  if (!repoRoot) {
+    return {
+      ok: false,
+      error: `Рабочая директория «${dir}» не является git-репозиторием.`,
+    };
+  }
+
+  const result = await git(repoRoot, ["worktree", "list", "--porcelain"]);
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: `git worktree list завершился ошибкой: ${result.stderr || "неизвестная ошибка"}`,
+    };
+  }
+  return { ok: true, repoRoot, worktrees: parseWorktreePorcelain(result.stdout) };
+}
+
 /** Уникальный суффикс: время + случайные байты, чтобы параллельные запуски не совпали. */
 function uniqueSuffix(): string {
   const stamp = new Date()

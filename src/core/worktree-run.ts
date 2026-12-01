@@ -22,10 +22,11 @@ import {
   cleanupStaleWorktrees,
   createRunWorktree,
   DEFAULT_STALE_AFTER_MS,
+  listRepositoryWorktrees,
   removeRunWorktree,
 } from "./worktree.js";
 
-type Mode = "create" | "cleanup";
+type Mode = "create" | "cleanup" | "list";
 
 interface HelperArgs {
   mode: Mode;
@@ -45,7 +46,7 @@ function parseArgs(argv: string[]): { args: HelperArgs; error?: string } {
   let index = 0;
 
   // Подкоманда необязательна: старые обёртки вызывают помощник без неё.
-  if (argv[0] === "create" || argv[0] === "cleanup") {
+  if (argv[0] === "create" || argv[0] === "cleanup" || argv[0] === "list") {
     args.mode = argv[0];
     index = 1;
   }
@@ -101,6 +102,7 @@ function usage(): string {
     "  worktree-run.js --repo <dir> --task <name> [--root <dir>] [--json]  (легаси, подкоманда необязательна)",
     "  worktree-run.js cleanup --path <worktree> [--repo <root>] [--root <dir>] [--keep-branch] [--json]",
     "  worktree-run.js cleanup --stale [--root <dir>] [--max-age-hours <n>] [--json]",
+    "  worktree-run.js list --repo <dir> [--json]  (все worktree репозитория, включая созданные вручную)",
   ].join("\n");
 }
 
@@ -123,8 +125,14 @@ async function runCreate(args: HelperArgs): Promise<number> {
     // PL-126: обёртка пишет stderr в лог задачи — причина должна быть
     // понятной и в логе, и в истории (которую пишет обёртка через --skip).
     process.stderr.write(
-      `[worktree] PL-126: не удалось создать worktree для задачи "${args.task}", репозиторий ${args.repo}: ${result.error}\n`,
+      `[worktree] PL-126: не удалось создать worktree для задачи "${args.task}", репозиторий ${args.repo}: ${result.error} ` +
+        `(проверьте репозиторий и существующие worktree: worktree-run.js list --repo "${args.repo}" --json)\n`,
     );
+    if (args.json) {
+      process.stdout.write(
+        `${JSON.stringify({ ok: false, repo: args.repo, task: args.task, error: result.error })}\n`,
+      );
+    }
     return 1;
   }
 
@@ -180,6 +188,43 @@ async function runCleanup(args: HelperArgs): Promise<number> {
   return 0;
 }
 
+/** ST-65.19: list — все worktree репозитория, включая созданные вручную. */
+async function runList(args: HelperArgs): Promise<number> {
+  if (!args.repo) {
+    process.stderr.write(`[worktree] ${usage()}\n`);
+    return 1;
+  }
+  const result = await listRepositoryWorktrees(args.repo);
+  if (!result.ok) {
+    if (args.json) {
+      process.stdout.write(
+        `${JSON.stringify({ ok: false, repo: args.repo, error: result.error })}\n`,
+      );
+    }
+    process.stderr.write(`[worktree] ${result.error}\n`);
+    return 1;
+  }
+  if (args.json) {
+    process.stdout.write(
+      `${JSON.stringify({ ok: true, repoRoot: result.repoRoot, worktrees: result.worktrees })}\n`,
+    );
+    return 0;
+  }
+  for (const worktree of result.worktrees) {
+    const flags = [
+      worktree.detached ? "detached" : "",
+      worktree.bare ? "bare" : "",
+      worktree.locked ? "locked" : "",
+      worktree.prunable ? "prunable" : "",
+    ].filter(Boolean);
+    const suffix = flags.length > 0 ? ` [${flags.join(", ")}]` : "";
+    process.stdout.write(
+      `${worktree.path}\t${worktree.branch ?? "(detached)"}${suffix}\n`,
+    );
+  }
+  return 0;
+}
+
 /** Точка входа для тестов: возвращает exit code, ничего не завершает. */
 export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
   const parsed = parseArgs(argv);
@@ -187,7 +232,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     process.stderr.write(`[worktree] ${parsed.error}\n`);
     return 1;
   }
-  return parsed.args.mode === "cleanup" ? runCleanup(parsed.args) : runCreate(parsed.args);
+  if (parsed.args.mode === "cleanup") return runCleanup(parsed.args);
+  if (parsed.args.mode === "list") return runList(parsed.args);
+  return runCreate(parsed.args);
 }
 
 // QA-PORT-12: в свежем worktree `dist/` — junction на основной чек-аут. Без

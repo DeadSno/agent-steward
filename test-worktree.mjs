@@ -22,6 +22,8 @@ const {
   WORKTREE_ROOT_DIR,
   DEFAULT_STALE_AFTER_MS,
   linkRuntimeDependencies,
+  listRepositoryWorktrees,
+  parseWorktreePorcelain,
 } = await import("./dist/core/worktree.js");
 const { parseImportJson } = await import("./dist/task-transfer.js");
 const {
@@ -784,6 +786,65 @@ let disposable;
   check(
     "W-1: probeGit игнорирует пользовательский хук",
     Boolean(probe) && probe.head === git(hookRepo, ["rev-parse", "HEAD"]),
+  );
+}
+
+// 16. ST-65.19: структурированный список всех git-worktree репозитория.
+{
+  const parsed = parseWorktreePorcelain(
+    [
+      "worktree C:/repo",
+      "HEAD aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "branch refs/heads/main",
+      "",
+      "worktree C:/wt-dev",
+      "HEAD bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch refs/heads/dev",
+      "locked",
+      "",
+      "worktree C:/bare",
+      "HEAD cccccccccccccccccccccccccccccccccccccccc",
+      "bare",
+      "",
+    ].join("\n"),
+  );
+  check("ST-65.19: parseWorktreePorcelain — 3 записи", parsed.length === 3);
+  check(
+    "ST-65.19: parseWorktreePorcelain — refs/heads/ сокращён",
+    parsed[0]?.branch === "main" && parsed[1]?.branch === "dev",
+  );
+  check("ST-65.19: parseWorktreePorcelain — locked/bare разобраны", parsed[1]?.locked === true && parsed[2]?.bare === true);
+  check("ST-65.19: parseWorktreePorcelain — detached по умолчанию false", parsed[0]?.detached === false);
+
+  const listed = await listRepositoryWorktrees(repo);
+  check("ST-65.19: listRepositoryWorktrees — ok", listed.ok === true);
+  if (listed.ok) {
+    check(
+      "ST-65.19: список видит основной репозиторий",
+      listed.worktrees.some((item) => samePath(item.path, repo)),
+    );
+    check(
+      "ST-65.19: список видит созданный ранее worktree",
+      Boolean(first?.ok) && listed.worktrees.some((item) => samePath(item.path, first.worktree.path)),
+    );
+    check("ST-65.19: repoRoot определён", gitRoot(listed.repoRoot) === gitRoot(repo));
+  }
+
+  const outside = await listRepositoryWorktrees(notRepo);
+  check(
+    "ST-65.19: не-репозиторий → структурированная ошибка",
+    outside.ok === false && outside.error.includes("не является git-репозиторием"),
+  );
+  check(
+    "ST-65.19: пустой путь → структурированная ошибка",
+    (await listRepositoryWorktrees("")).ok === false,
+  );
+
+  check("ST-65.19: CLI list --repo → exit 0", (await worktreeMain(["list", "--repo", repo, "--json"])) === 0);
+  check("ST-65.19: CLI list без --repo → exit 1", (await worktreeMain(["list"])) === 1);
+  check(
+    "ST-65.19: CLI list не-репозиторий → exit 1",
+    (await worktreeMain(["list", "--repo", notRepo, "--json"])) === 1,
   );
 }
 
