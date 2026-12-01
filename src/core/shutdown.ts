@@ -14,7 +14,9 @@
  */
 
 /** Порог «зависших» ворот; переопределяется для тестов через env. */
-const STALE_GATE_MS = Number(process.env.AGENT_STEWARD_SHUTDOWN_STALE_MS ?? 30_000);
+export const SHUTDOWN_STALE_GATE_MS = Number(
+  process.env.AGENT_STEWARD_SHUTDOWN_STALE_MS ?? 30_000,
+);
 
 export interface ShutdownWaitResult {
   timedOut: boolean;
@@ -73,7 +75,7 @@ export function createShutdownGate(): ShutdownGate {
       !shuttingDown ||
       active.size !== 0 ||
       startedAtMs === null ||
-      Date.now() - startedAtMs < STALE_GATE_MS
+      Date.now() - startedAtMs < SHUTDOWN_STALE_GATE_MS
     ) {
       return;
     }

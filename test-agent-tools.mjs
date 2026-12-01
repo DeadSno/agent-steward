@@ -32,6 +32,8 @@ const {
   shouldReapStaleRun,
   shouldReapTimedOutRun,
   describeReapedRunIdle,
+  describeEventShutdownFailure,
+  PluginShutdownError,
   startStaleRunReaper,
   describeOsStub,
   matchesMcpEventSubscription,
@@ -68,6 +70,7 @@ const { executeBatchCalls, BATCH_CALL_LIMIT } = await import(
   "./dist/shared/batch-call.js"
 );
 const { LOCK_DIR, LOG_DIR, sanitizeName } = await import("./dist/types.js");
+const { SHUTDOWN_STALE_GATE_MS } = await import("./dist/core/shutdown.js");
 const { loadTemplates, saveTemplate, deleteTemplate } = await import("./dist/templates.js");
 const { saveTask, getTask } = await import("./dist/db/tasks-repo.js");
 const { removeTaskDefinition } = await import("./dist/task-transfer.js");
@@ -906,6 +909,50 @@ check(
       Array.isArray(empty.deferred) &&
       empty.deferred.length === 0 &&
       Array.isArray(empty.runs)
+  );
+}
+// ST-65.26: hot-reload может закрыть ворота выгрузки на 30 с, хотя активных
+// операций нет. emit_event раньше возвращал только общий текст — клиент не
+// понимал, это сбой подписчика или временное состояние плагина.
+{
+  const startedAt = new Date(Date.now() - 10_000).toISOString();
+  const state = {
+    shuttingDown: true,
+    reason: "plugin unload",
+    startedAt,
+    pid: process.pid,
+    activeCount: 0,
+    unloadCompleted: false,
+    lastAutoReset: null,
+  };
+  const shutdownError = new PluginShutdownError(
+    "Плагин выгружается: новые запуски не принимаются.",
+    "Повторите после перезапуска плагина.",
+    state
+  );
+  const parsed = describeEventShutdownFailure(
+    shutdownError,
+    Date.parse(startedAt) + 10_000
+  );
+  check(
+    "ST-65.26: shutdown-ошибка отдаёт код, состояние ворот и retryAfterMs",
+    parsed?.code === "PLUGIN_SHUTTING_DOWN" &&
+      parsed.state.shuttingDown === true &&
+      parsed.state.activeCount === 0 &&
+      parsed.retryable === true &&
+      parsed.hint.includes("Повторите") &&
+      parsed.retryAfterMs === Math.max(0, SHUTDOWN_STALE_GATE_MS - 10_000)
+  );
+  check(
+    "ST-65.26: обычная ошибка не маскируется под shutdown",
+    describeEventShutdownFailure(new Error("boom")) === null
+  );
+  check(
+    "ST-65.26: emitEventCore кладёт shutdown в failed и в корень ответа",
+    emitSource.includes("describeEventShutdownFailure(err)") &&
+      emitSource.includes("...(shutdown ? { shutdown } : {})") &&
+      emitSource.includes("ST-65.26:") &&
+      emitSource.includes("retryAfterMs")
   );
 }
 // ST-65.11: без workingDirectory локальный агент стартовал из домашнего

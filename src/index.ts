@@ -99,7 +99,11 @@ import {
   syncMatrixFamily,
 } from "./core/matrix.js";
 import { normalizeWatchPath, validateWatchGlobs } from "./core/watch-paths.js";
-import { createShutdownGate, type ShutdownGateState } from "./core/shutdown.js";
+import {
+  createShutdownGate,
+  SHUTDOWN_STALE_GATE_MS,
+  type ShutdownGateState,
+} from "./core/shutdown.js";
 import { CHILD_RUN_ENV, isChildRunMode } from "./core/run-mode.js";
 import { SchedulerRpc } from "./rpc.js";
 import {
@@ -4937,6 +4941,15 @@ interface EmitEventRun {
   /** Статус новой записи (обычно `running` сразу после старта). */
   status?: string;
 }
+/** ST-65.26: структурированная причина отказа старта во время выгрузки. */
+export interface EmitEventShutdown {
+  code: string;
+  hint: string;
+  retryable: boolean;
+  state: ShutdownGateState;
+  /** Миллисекунды до автосброса ворот при `activeCount===0`; null если время старта неизвестно. */
+  retryAfterMs: number | null;
+}
 interface EmitEventResult {
   success: boolean;
   code: EmitEventCode;
@@ -4945,7 +4958,7 @@ interface EmitEventResult {
   triggered: string[];
   /** ST40-PLUGIN-2: подписчики, чей запуск был пропущен (например, PL-121). */
   skipped: { name: string; reason: string }[];
-  failed: { name: string; error: string }[];
+  failed: { name: string; error: string; shutdown?: EmitEventShutdown }[];
   /** ST-65.1: runId и статус по новой записи истории (дополнение к `triggered`). */
   runs: EmitEventRun[];
   /** ST-65.12: задачи, у которых запись history ещё не появилась в окне ожидания. */
@@ -4953,6 +4966,8 @@ interface EmitEventResult {
   /** ST-45.3: подписчики, пропущенные как дубль доставки события. */
   deduplicated: string[];
   message: string;
+  /** ST-65.26: первая shutdown-ошибка среди подписчиков (для быстрой проверки клиентом). */
+  shutdown?: EmitEventShutdown;
 }
 
 /**
@@ -5154,7 +5169,7 @@ export async function emitEventCore(
 
   const triggered: string[] = [];
   const skipped: { name: string; reason: string }[] = [];
-  const failed: { name: string; error: string }[] = [];
+  const failed: { name: string; error: string; shutdown?: EmitEventShutdown }[] = [];
   const runs: EmitEventRun[] = [];
   const deferred: string[] = [];
   const deduplicated: string[] = [];
@@ -5257,7 +5272,10 @@ export async function emitEventCore(
       if (runInfo) runs.push({ name: def.name, ...runInfo });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      failed.push({ name: def.name, error });
+      // ST-65.26: shutdown — не обычная ошибка подписчика: клиенту нужны код,
+      // состояние ворот и срок повтора, иначе hot-reload выглядит как поломка.
+      const shutdown = describeEventShutdownFailure(err);
+      failed.push({ name: def.name, error, ...(shutdown ? { shutdown } : {}) });
       console.error(`[agent-steward] emit_event: не удалось запустить ${def.name}: ${error}`);
     }
   }
@@ -5279,11 +5297,21 @@ export async function emitEventCore(
     deferred.length > 0
       ? ` ST-65.12: deferred — запуск ${deferred.join(", ")} подтверждён планировщиком, но запись history ещё недоступна.`
       : "";
+  // ST-65.26: одна shutdown-ошибка на ответ — клиенту достаточно кода и
+  // состояния ворот, остальные подписчики всё равно не стартовали по той же
+  // причине. Поле аддитивное, старые читатели content не ломаются.
+  const shutdown = failed.find((entry) => entry.shutdown)?.shutdown;
+  const shutdownNote = shutdown
+    ? ` ST-65.26: ${shutdown.code}: ${shutdown.hint}` +
+      (shutdown.retryAfterMs !== null
+        ? ` Повтор возможен через ~${Math.ceil(shutdown.retryAfterMs / 1000)} с.`
+        : "")
+    : "";
   const message =
     code === "no_subscribers"
       ? t("tool.event.none", { event })
       : code === "start_failed"
-        ? t("tool.event.startFailed", { count: failed.length }) + skipNote
+        ? t("tool.event.startFailed", { count: failed.length }) + skipNote + shutdownNote
         : code === "skipped"
           ? t("tool.event.skipped", { count: skipped.length })
           : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote;
@@ -5299,6 +5327,7 @@ export async function emitEventCore(
     deferred,
     deduplicated,
     message,
+    ...(shutdown ? { shutdown } : {}),
   };
 }
 
@@ -9283,6 +9312,30 @@ export class PluginShutdownError extends Error {
     this.hint = hint;
     this.state = state;
   }
+}
+
+/**
+ * ST-65.26: переводит отказ запуска во время выгрузки в структурированный
+ * payload для `emit_event`. Раньше catch в `emitEventCore` превращал
+ * `PluginShutdownError` в строку, и клиент видел только общий текст
+ * «Плагин выгружается» без кода, состояния ворот и подсказки о повторе.
+ */
+export function describeEventShutdownFailure(
+  err: unknown,
+  nowMs: number = Date.now(),
+): EmitEventShutdown | null {
+  if (!(err instanceof PluginShutdownError)) return null;
+  const started = err.state.startedAt ? Date.parse(err.state.startedAt) : NaN;
+  const retryAfterMs = Number.isFinite(started)
+    ? Math.max(0, started + SHUTDOWN_STALE_GATE_MS - nowMs)
+    : null;
+  return {
+    code: err.code,
+    hint: err.hint,
+    retryable: err.retryable,
+    state: err.state,
+    retryAfterMs,
+  };
 }
 
 /**
