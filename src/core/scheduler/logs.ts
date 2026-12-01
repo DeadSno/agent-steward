@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { LOG_DIR, sanitizeName } from "../../types.js";
 import { listTasks } from "../../db/tasks-repo.js";
-import { extractLastRunLog, readTaskLogTail } from "../mission.js";
+import { extractLastRunLog, extractPreFlightLogLines, readTaskLogTail } from "../mission.js";
 
 /** Codes returned by Windows/PowerShell while a log file is still held by the writer. */
 export function isRetriableLogReadError(code: unknown): boolean {
@@ -155,7 +155,12 @@ export async function getTaskLogs(
     // PowerShell 5.1 пишет UTF-8 с BOM — убираем его, чтобы GUI не показывал мусор.
     // Лог дописывается между запусками: показываем только последний прогон.
     // BN-3: длинные запуски не должны заставлять get_task_logs читать весь файл.
-    const content = extractLastRunLog(await readLogTailWithRetry(logPath));
+    // ST-65.36: маркер Run started пишется после pre-flight — возвращаем
+    // hook/stdout хуков вместе с основным сегментом последнего прогона.
+    const tail = await readLogTailWithRetry(logPath);
+    const content = [extractPreFlightLogLines(tail), extractLastRunLog(tail)]
+      .filter(Boolean)
+      .join("\n");
     const lines = content.split(/\r?\n/).filter((line) => line.trim());
     if (lines.length === 0) {
       return {

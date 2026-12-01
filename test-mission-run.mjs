@@ -9,7 +9,7 @@ process.env.OPENCODE_SCHEDULER_DB = dbPath;
 
 const { initDb, closeDb, getDb } = await import("./dist/db/index.js");
 const { listRuns, listRunSteps, createRun } = await import("./dist/db/runs-repo.js");
-const { runMission, normalizeMissionSpec, formatLogRunMarker, extractLastRunLog } = await import("./dist/core/mission.js");
+const { runMission, normalizeMissionSpec, formatLogRunMarker, extractLastRunLog, extractPreFlightLogLines } = await import("./dist/core/mission.js");
 const { createRegisteredRunContext, createAdHocRunContext } = await import("./dist/core/execution.js");
 const { compilePermissionPolicy, RISK_CLASSES } = await import("./dist/core/permissions.js");
 
@@ -275,6 +275,40 @@ initDb(dbPath);
   check(
     "лог: getTaskLogs и парсер токенов используют extractLastRunLog",
     logsSource.includes("extractLastRunLog(") && recorderSource.includes("extractLastRunLog("),
+  );
+  // ST-65.36: get_task_logs должен показывать вывод beforeScript, который
+  // обёртка пишет до маркера Run started.
+  const preFlightLog = [
+    "[agent-steward] === Task prepared 2026-12-01T07:59:00.000Z (st65) ===\n",
+    "[10:59:16] [stage:run][run:990] старый прогон\n",
+    "[agent-steward] === Run started 2026-12-01T07:59:01.000Z (st65-old) ===\n",
+    "[hook] OLD_AFTER_LINE\n",
+    "[11:04:56] [stage:preFlight][run:998] Pre-flight: echo BEFORE_LINE\n",
+    "[hook] ST65_PROBE_OS_BEFORE_LINE\n",
+    "[agent-steward] Pre-flight stdout: ST65_PROBE_OS_BEFORE_LINE\n",
+    "[agent-steward] Pre-flight успешно завершён.\n",
+    "[agent-steward] === Run started 2026-12-01T08:04:56.000Z (st65) ===\n",
+    "свежий вывод\n",
+  ].join("");
+  check(
+    "лог ST-65.36: pre-flight строки возвращаются перед последним прогоном",
+    extractPreFlightLogLines(preFlightLog) ===
+      [
+        "[11:04:56] [stage:preFlight][run:998] Pre-flight: echo BEFORE_LINE",
+        "[hook] ST65_PROBE_OS_BEFORE_LINE",
+        "[agent-steward] Pre-flight stdout: ST65_PROBE_OS_BEFORE_LINE",
+        "[agent-steward] Pre-flight успешно завершён.",
+      ].join("\n"),
+    JSON.stringify(extractPreFlightLogLines(preFlightLog)),
+  );
+  check(
+    "лог ST-65.36: без маркера запуска pre-flight не добавляется",
+    extractPreFlightLogLines("старый лог без маркеров\n") === "",
+  );
+  check(
+    "лог ST-65.36: getTaskLogs склеивает pre-flight и последний прогон",
+    logsSource.includes("extractPreFlightLogLines(tail)") &&
+      logsSource.includes("extractLastRunLog(tail)"),
   );
   const wrapperSource = fs.readFileSync("src/core/ps-wrapper.ts", "utf8");
   check(

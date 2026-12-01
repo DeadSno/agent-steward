@@ -109,8 +109,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - [ ] ST-65.35 ⬜ — [найдено живой проверкой ST-65.29, P2] `run_task_now` для зондов 994–996 вернул только `{"success":true,"message":"…запущена."}` без `runId`/`status`, поэтому связать запуск с `get_history` и `get_task_logs` можно лишь опросом по имени задачи, а при нескольких параллельных запусках — с неоднозначностью. Действие: возвращать `runId` (и, желательно, `status`/`startedAt`) в ответе `run_task_now` либо добавить опцию ожидания вердикта; закрыть регрессией в `test-agent-tools.mjs`.
 
-- [ ] ST-65.36 ⬜ — [найдено живой проверкой ST-65.29, P2] вывод `beforeScript` не попадает в `logs/<task>.log`: у run 995 `preFlightStatus:"success"`, но `echo completed without a text response` в `get_task_logs` отсутствует, хотя вывод Quality Gate и агента логируется. Отладка pre-flight возможна только по косвенным признакам. Действие: писать stdout/stderr хуков (или их хвост) в лог задачи/структурированные поля истории, не смешивая с ответом агента для content-gate, и покрыть регрессией.
-
 - [ ] ST-65.38 ⬜ — [найдено живой проверкой ST-65 в этой сессии, P2] `emit_event` сообщает `{"success":true,"code":"start_failed","triggered":[],"failed":[{"name":"ST65-PROBE-EVENT","error":"PL-106: уже запущена другая задача без worktree в этом чек-ауте…"}],"message":"Не удалось запустить задач: 1."}` — успешный статус при полном провале старта; зонд вообще не попал в историю, а клиент по `success:true` делает вид, что событие обработано. Действие: при `code:"start_failed"` и непустом `failed` возвращать `success:false` (или явный `partial` с причиной), сохранив структуру `failed`/`skipped/triggered`, и покрыть регрессией в `test-agent-tools.mjs`.
 
 

@@ -176,6 +176,43 @@ export function extractLastRunLog(content: string): string {
   return lines.slice(start).join("\n");
 }
 
+/**
+ * ST-65.36: `extractLastRunLog()` начинает последний прогон с маркера
+ * `Run started`, который пишется ПОСЛЕ pre-flight. Поэтому вывод beforeScript
+ * присутствовал в файле лога, но отсутствовал в ответе `get_task_logs`.
+ * Возвращаем непрерывный блок hook/pre-flight строк сразу перед маркером,
+ * не переходя границу предыдущего прогона.
+ */
+export function extractPreFlightLogLines(content: string): string {
+  const lines = content.replace(/^\uFEFF/, "").split(/\r?\n/);
+  let start = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\[agent-steward\] === (Run|Mission) started /.test(lines[i])) {
+      start = i;
+    }
+  }
+  if (start <= 0) return "";
+  // Якоримся на [stage:preFlight] последнего прогона: [hook] строк может
+  // предшествовать и предыдущий post-flight, если между запусками не было
+  // маркера Task prepared.
+  let preStart = -1;
+  for (let i = start - 1; i >= 0; i -= 1) {
+    if (lines[i].startsWith("[agent-steward] === ")) break;
+    if (lines[i].includes("[stage:preFlight]")) {
+      preStart = i;
+      break;
+    }
+  }
+  if (preStart < 0) return "";
+  const pre: string[] = [];
+  for (let i = preStart; i < start; i += 1) {
+    if (/\[stage:preFlight\]|\[hook\]|Pre-flight (stdout|stderr|успешно|причина|script)/.test(lines[i])) {
+      pre.push(lines[i]);
+    }
+  }
+  return pre.join("\n");
+}
+
 /** AB-8.1: спецификация ad-hoc миссии (цель + safety-контракт). */
 export interface MissionSpec {
   /** Цель миссии — тот же промпт, что получил бы OpenCode. */

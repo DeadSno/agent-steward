@@ -347,9 +347,20 @@ check(
 check(
   "PL-69: pre-flight лог содержит команду, код выхода и stderr",
   psWrapper.includes("Pre-flight причина: command=$BeforeScript; exitCode=$preCode") &&
-    psWrapper.includes("Pre-flight stderr: $line") &&
-    psWrapper.includes("Pre-flight stdout: $line") &&
+    psWrapper.includes('Write-HookLogLines -Label "Pre-flight"') &&
+    psWrapper.includes("$Label stderr: $line") &&
+    psWrapper.includes("$Label stdout: $line") &&
     psWrapper.includes("stderr=$preStderrText")
+);
+
+// ST-65.36: вывод beforeScript должен быть в логе задачи и при успехе.
+check(
+  "ST-65.36: stdout/stderr beforeScript логируются и при preFlightStatus=success",
+  psWrapper.includes("function Write-HookLogLines") &&
+    (psWrapper.match(/Write-HookLogLines -Label "Pre-flight"/g) ?? []).length === 2 &&
+    psWrapper.includes('$script:preFlightStatus = "success"') &&
+    bashWrapper.includes('cat "$out" >> "$LOG_FILE"') &&
+    bashWrapper.includes('cat "$err" >> "$LOG_FILE"')
 );
 
 // PL-7.2: обе обёртки пишут разделённые stdout/stderr через hook-output.js.

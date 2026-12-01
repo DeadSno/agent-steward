@@ -635,6 +635,19 @@ function Write-HookStructuredOutput {
     }
 }
 
+# ST-65.36: вывод хуков пишется в лог задачи при любом исходе — Write-Log
+# идёт только в LogFile и никогда не попадает в ответ агента/content-gate.
+# bash-обёртка делает то же через cat "$out"/"$err" >> "$LOG_FILE".
+function Write-HookLogLines {
+    param([string]$Label, [string[]]$StdoutLines, [string[]]$StderrLines)
+    foreach ($line in $StdoutLines) {
+        if ($line) { Write-Log "[agent-steward] $Label stdout: $line" }
+    }
+    foreach ($line in $StderrLines) {
+        if ($line) { Write-Log "[agent-steward] $Label stderr: $line" }
+    }
+}
+
 # Hotfix 1.5.3.1: запуск opencode с реальным таймаутом.
 # Раньше TimeoutSeconds принимался, но нигде не использовался — задача работала
 # до конца, а статус 'timeout' не выставлялся никогда. Теперь параллельно
@@ -1744,12 +1757,7 @@ try {
                 Write-Log "[agent-steward] ОШИБКА: Pre-flight script failed (код $preCode). Завершите хук явным 'exit 0' (например: if (Test-Path -LiteralPath '<path>') { Remove-Item -LiteralPath '<path>' -Force }; exit 0)."
                 # PL-69: реальная причина должна быть видна в get_task_logs, а не только общая фраза.
                 Write-Log "[agent-steward] Pre-flight причина: command=$BeforeScript; exitCode=$preCode"
-                foreach ($line in $preErrorLines) {
-                    Write-Log "[agent-steward] Pre-flight stderr: $line"
-                }
-                foreach ($line in $preStdoutLines) {
-                    Write-Log "[agent-steward] Pre-flight stdout: $line"
-                }
+                Write-HookLogLines -Label "Pre-flight" -StdoutLines $preStdoutLines -StderrLines $preErrorLines
                 $script:errorMessage = "Pre-flight script failed (command=$BeforeScript, exitCode=$preCode; stderr=$preStderrText)"
                 $script:exitCode = 1
             }
@@ -1757,6 +1765,8 @@ try {
             $script:skipMainTask = $true
         } else {
             $script:preFlightStatus = "success"
+            # ST-65.36: удачный pre-flight тоже оставляет stdout/stderr в логе задачи.
+            Write-HookLogLines -Label "Pre-flight" -StdoutLines $preStdoutLines -StderrLines $preErrorLines
             Write-Log "[agent-steward] Pre-flight успешно завершён."
         }
     }

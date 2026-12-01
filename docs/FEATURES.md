@@ -272,6 +272,11 @@ from overlapping; the second start exits immediately and is recorded as `skipped
 | `qualityGate` | after a successful response | run is marked as a Quality Gate failure (error) |
 | `afterScript` | after the run, even on failure | reported in history, does not rewrite a success |
 
+Hook stdout and stderr are written to `logs/<task>.log` on **both** success and failure
+(ST-65.36) and to the structured `preFlight*`/`postFlight*`/`qualityGate*` history fields.
+Hook output is diagnostic only — it never becomes part of the agent's answer used by
+the content gate.
+
 ### Retries
 
 `retryCount` and `retryDelay` (seconds) retry a failed run. Retry state is persisted,
