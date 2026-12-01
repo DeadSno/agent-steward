@@ -359,6 +359,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 - [docs/FEATURES.md](docs/FEATURES.md) — full feature catalog with examples.
 - [docs/FAQ.md](docs/FAQ.md) — recovery scenarios, webhook replay, operational answers.
 - [docs/MIGRATION.md](docs/MIGRATION.md) — moving from cron, systemd, launchd or Task Scheduler.
+- [docs/migrate-from-cron.md](docs/migrate-from-cron.md) — standalone migration walkthrough with verification steps.
+- [docs/opencode-scheduler.md](docs/opencode-scheduler.md) — OpenCode built-in scheduler vs native OS scheduling.
+- [docs/agent-steward-vs-dagu.md](docs/agent-steward-vs-dagu.md) — honest comparison with Dagu, with sources.
 - [docs/PIPELINE.md](docs/PIPELINE.md) — pipeline-as-code: file format, CLI, idempotent apply.
 - [docs/SAVINGS.md](docs/SAVINGS.md) — how the "Saved $" estimate is calculated.
 - [docs/RELIABILITY.md](docs/RELIABILITY.md) — public scorecard of objective gates and saved tokens (S-3).
@@ -422,7 +425,7 @@ Use `manage_secrets` (or the **🔐 Secrets** panel in the sidebar) to create an
 Yes. The audit log (`get_audit_log` tool, **Audit log** panel, `GET /api/audit`) records every mutation — task create/update/delete/run, settings, templates, profiles, workspaces, secrets, import, history cleanup — with actor (mcp/gui/http), source, timestamp and redacted details. Retention defaults to 90 days / 10 000 records.
 
 **How is this different from `experimental.schedules`?**
-The built-in scheduler runs jobs while OpenCode is open. This plugin uses the native OS scheduler and adds DAG pipelines, matrix builds, quality gates, webhooks and observability.
+OpenCode's built-in scheduler is opt-in and runs automations while its server is running. This plugin registers `cron` and `once` tasks with the native OS scheduler, so they also run when OpenCode is closed, and adds DAG pipelines, matrix builds, quality gates, webhooks and a SQLite run history. See [the full comparison](docs/opencode-scheduler.md).
 
 **Can jobs run in other repositories?**
 Yes. Workspaces point at project paths, and a matrix build runs one template across several workspaces at once.

@@ -4,6 +4,9 @@ How to move existing automation into `agent-steward` (plugin id
 `opencode-windows-scheduler`) from cron, systemd
 timers, launchd, Windows Task Scheduler, or another scheduler plugin.
 
+For a shorter step-by-step walkthrough with verification commands, see
+[Migrate from cron, systemd, launchd or Task Scheduler](migrate-from-cron.md).
+
 - [Before you start](#before-you-start)
 - [From cron / crontab](#from-cron--crontab)
 - [From systemd timers](#from-systemd-timers)
