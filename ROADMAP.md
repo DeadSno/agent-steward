@@ -69,7 +69,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-53 — Версия и секреты
 
-- [ ] ST-53.4 ⬜ — `redactSecretsInText()`: общий шаблон `AUTH`/`TOKEN` маскирует префикс `Bearer` в `Authorization: Bearer ${secret:NAME}` в путях логов и артефактов (`src/core/audit.ts:86`, `src/core/run-artifact.ts:171/230`, `src/db/run-context.ts:151/173`) — P2. Action: применять `{ genericPatterns: false }` для строк со ссылками и зафиксировать регрессией в `test-secrets.mjs`.
 - [ ] ST-53.5 ⬜ — B-2.1 рекомендует недоступную модель `anthropic/claude-3-5-sonnet` при `schedule_task`/`update_task` без `model` (`src/index.ts`, каталог автоподбора) — P2. Action: брать кандидатов только из реально доступных провайдеров (`opencode models` / `availableModelsForValidation`, как в ST-65.25) или явно помечать рекомендацию как «не установлено в этой сессии». Найдено в ходе проверки работоспособности самого плагина.
 
 ### Деталь 3.31 — Риски и синхронизация стратегии

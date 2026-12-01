@@ -229,6 +229,37 @@ check(
     definitionSample.prompt.includes("123456:ABCdefGhIJKlmNopQRSTUVWX"),
 );
 
+// --- 5.2 ST-53.4: Bearer в логах и артефактах --------------------------------
+const bearerRef = "Authorization: Bearer ${secret:telegram_token}";
+check(
+  "ST-53.4: redactSecretsInText сохраняет Bearer перед ссылкой",
+  redactSecretsInText(bearerRef) === bearerRef,
+);
+const mixedRef = `${bearerRef}; TOKEN=123456:ABCdefGhIJKlmNopQRSTUVWX`;
+const mixedRedacted = redactSecretsInText(mixedRef);
+check(
+  "ST-53.4: известное значение маскируется рядом со ссылкой",
+  mixedRedacted.includes("TOKEN=***") &&
+    mixedRedacted.includes(bearerRef) &&
+    !mixedRedacted.includes("123456:ABCdefGhIJKlmNopQRSTUVWX"),
+);
+const artifactJson = JSON.stringify({
+  headers: { Authorization: "Bearer ${secret:telegram_token}" },
+  note: "PASSWORD=hunter2",
+});
+const artifactRedacted = redactSecretsInText(artifactJson);
+check(
+  "ST-53.4: JSON-артефакт сохраняет Bearer, но маскирует шаблонный пароль",
+  artifactRedacted.includes('Bearer ${secret:telegram_token}') &&
+    artifactRedacted.includes("PASSWORD=***") &&
+    !artifactRedacted.includes("hunter2"),
+);
+check(
+  "ST-53.4: явный genericPatterns:true принудительно маскирует",
+  redactSecretsInText("TOKEN=abc123; ref=${secret:api_key}", { genericPatterns: true }) ===
+    "TOKEN=***; ref=${secret:api_key}",
+);
+
 // --- 6. Зашифрованный файл не содержит plaintext -----------------------------
 const secretsFile = path.join(process.env.OPENCODE_SCHEDULER_HOME, "secrets.json");
 const keyFile = path.join(process.env.OPENCODE_SCHEDULER_HOME, "secrets.key");

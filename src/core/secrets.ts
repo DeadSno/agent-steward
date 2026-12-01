@@ -569,9 +569,27 @@ export function redactSecretsInText(
   const source = typeof text === "string" ? text : safeStringify(text ?? "");
   if (!source) return source;
   let result = source;
+  const genericPatterns = options?.genericPatterns !== false;
 
-  // Защищаем ссылки ${secret:NAME} от общих правил маскировки: слово "secret"
-  // попадает под чувствительные ключи и ломало бы ссылки.
+  // ST-53.4: целиком защищаем присваивания, значение которых — ссылка на
+  // секрет (`Authorization: Bearer ${secret:NAME}`, `TOKEN=${secret:NAME}`).
+  // Общий шаблон `AUTH`/`TOKEN` хватал следующее слово: `Bearer` заменялся
+  // на `***`, а в логах и артефактах терялся осмысленный префикс. Защита
+  // фрагмента, а не всей строки, сохраняет маскировку остальных секретов.
+  const protectedFragments: string[] = [];
+  if (genericPatterns) {
+    result = result.replace(
+      /(["']?)\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|APIKEY|CREDENTIAL|AUTH)[A-Za-z0-9_]*)\b\1(\s*[=:]\s*)(["']?)(?:([^\s"',;]+)\s+)?(\$\{secret:[A-Za-z0-9_.-]{1,64}\})\4/gi,
+      (match: string) => {
+        const placeholder = `\u0000REF_FRAGMENT_${protectedFragments.length}\u0000`;
+        protectedFragments.push(match);
+        return placeholder;
+      },
+    );
+  }
+
+  // Защищаем оставшиеся ссылки ${secret:NAME} от общих правил маскировки:
+  // слово "secret" попадает под чувствительные ключи и ломало бы ссылки.
   const protectedRefs: string[] = [];
   result = result.replace(SECRET_REF_RE, (_match: string, name: string) => {
     const placeholder = `\u0000SECRET_REF_${protectedRefs.length}\u0000`;
@@ -584,9 +602,7 @@ export function redactSecretsInText(
     result = result.split(value).join("***");
   }
 
-  // ST-53.2: общие правила отключаются для строк со ссылками на секреты —
-  // иначе `Authorization: Bearer ${secret:NAME}` испортилось бы до `***`.
-  if (options?.genericPatterns !== false) {
+  if (genericPatterns) {
     result = result.replace(
       /(["']?)\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|APIKEY|CREDENTIAL|AUTH)[A-Za-z0-9_]*)\b\1(\s*[=:]\s*)(["']?)([^\s"',;]+)\4/gi,
       (_match: string, openQuote: string, key: string, sep: string, quote: string) =>
@@ -594,9 +610,12 @@ export function redactSecretsInText(
     );
   }
 
-  // Восстанавливаем защищённые ссылки.
+  // Восстанавливаем защищённые ссылки и фрагменты со ссылками.
   for (let i = 0; i < protectedRefs.length; i++) {
     result = result.split(`\u0000SECRET_REF_${i}\u0000`).join(protectedRefs[i]);
+  }
+  for (let i = 0; i < protectedFragments.length; i++) {
+    result = result.split(`\u0000REF_FRAGMENT_${i}\u0000`).join(protectedFragments[i]);
   }
 
   return result;
@@ -612,10 +631,10 @@ export function redactSecretsInText(
  */
 export function redactTaskDefinitionSecrets<T>(value: T): T {
   if (typeof value === "string") {
-    // В промпте со ссылкой маскируем только известные значения: общий
-    // шаблон `AUTH: <слово>` ломает осмысленный префикс `Bearer`.
-    const hasRef = /\$\{secret:[A-Za-z0-9_.-]{1,64}\}/.test(value);
-    return redactSecretsInText(value, { genericPatterns: !hasRef }) as T;
+    // ST-53.4: решение о отключении общего шаблона принимается внутри
+    // redactSecretsInText() по наличию ссылки — единая логика для storage,
+    // логов и артефактов. Известные значения всё равно маскируются.
+    return redactSecretsInText(value) as T;
   }
   if (Array.isArray(value)) {
     const items: unknown[] = value as unknown[];
