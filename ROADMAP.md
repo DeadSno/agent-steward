@@ -71,7 +71,87 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - [ ] ST-53.8 ⬜ — [найдено `npm run test:parallel`, P2] параллельный прогон дал 136/137 наборов: упал `test-execution-hardening.mjs` (в логах PL-59 про отсутствующий worktree-snapshot), хотя одиночный `node test-execution-hardening.mjs` сразу после этого прошёл 492/492. Вероятная причина — гонка за общие temp-каталоги/gate-snapshots между рабочими. Действие: дать каждому воркеру изолированный temp root и/или ретраить PL-59 snapshot, подтвердить зелёный `npm run test:parallel` несколько прогонов подряд.
 
-### Деталь 3.38 — Находки живой проверки плагина (ST-42 / установка одной командой)
+### Деталь 4.1 — Метаданные и discoverability репозитория/пакета
+
+#### Задача ST-66 — Поисковое состояние GitHub About и topics
+
+- [ ] ST-66.1 ⬜ — GitHub topics уже заполнены (20/20) и содержат `mcp`/`model-context-protocol`, но нет `mcp-server`/`automation`; `opencode-v1`/`launchd` дают меньше поискового выигрыша. Action: заменить `opencode-v1` → `mcp-server`, `launchd` → `automation`, сохранить `opencode`, `opencode-plugin`, `opencode-v2`, `mcp`, `model-context-protocol` и лимит 20 меток.
+- [ ] ST-66.2 ⬜ — GitHub About уже MCP-first, но `package.json:4` и GitHub description расходятся; npm обрезает описание до «…The same core is». Action: зафиксировать единый канонический текст в `docs/ANNOUNCEMENTS.md` и синхронизировать оба описания: OpenCode scheduler + local-first orchestration, cron/DAG/matrix/gates, MCP server + CLI, SQLite, MIT, no telemetry.
+- [ ] ST-66.3 ⏸️ — Применить description/topics через Settings GitHub и подтвердить API-ответом. Action: `GET https://api.github.com/repos/DeadSno/agent-steward` → сверить description, topics, homepage.
+
+#### Задача ST-67 — Упаковка и визуальная карточка проекта
+
+- [ ] ST-67.1 ⬜ — В npm keywords (19 штук, `package.json:16–36`) нет `mcp-server`, `automation`, `llm`. Action: добавить три ключевых слова, не трогая имя пакета и legacy-шим; проверить `registry.npmjs.org/agent-steward/latest`.
+- [ ] ST-67.2 ⬜ — В `README.md:5–9` уже есть CI/npm version/npm downloads/license/node, но нет бейджа официального MCP Registry. Action: добавить бейдж со ссылкой на `https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward` (запись `io.github.DeadSno/agent-steward` v0.0.11 активна).
+- [ ] ST-67.3 ⏸️ — Сейчас отдаётся автогенерируемая карточка GitHub. Action: подготовить ассет `docs/social-preview.png` и включить его в Settings → Social preview; проверить превью в соцсетях/мессенджерах.
+
+### Деталь 4.2 — Сайт документации как SEO-актив
+
+#### Задача ST-68 — Публикация актуального состояния перед SEO-работой
+
+- [ ] ST-68.1 ⬜ — Локальная ветка отставала от `origin/dev` на 16 коммитов: часть «старого снапшота» объясняется рассинхроном, а не только индексацией. Action: перед любыми внешними правками сверять `git status --short --branch` и `git log --oneline origin/dev..HEAD`, публиковать только после синхронизации.
+
+#### Задача ST-69 — Генератор сайта и SEO-разметка
+
+- [ ] ST-69.1 ⬜ — `docs/FEATURES.md:1105` прямо фиксирует: «no dedicated site generator yet», Pages не включён (`has_pages: false`), workflow и sitemap/robots/llms.txt отсутствуют. Action: выбрать генератор (MkDocs Material / Docusaurus / Node-скрипт) и добавить `npm run docs:build`, не меняя ядро и SCHEMA_VERSION.
+- [ ] ST-69.2 ⬜ — У ~39 markdown-документов нет уникальных `<title>`, `<meta description>`, canonical и og:image. Action: шаблон генератора + тест-гейт в `test-docs.mjs` на уникальность title/canonical.
+- [ ] ST-69.3 ⬜ — EN — основной источник; ru/zh-пары есть не для всех файлов. Action: отдельные URL `/en/…`, `/ru/…`, `hreflang`, языковая карта в `test-docs.mjs`, без дублей контента.
+- [ ] ST-69.4 ⬜ — Нет `sitemap.xml`, `robots.txt`, `llms.txt`. Action: добавить генерацию в `scripts/` и проверку битых ссылок в CI.
+- [ ] ST-69.5 ⬜ — Нет структурированных данных для поисковиков и ИИ-ассистентов. Action: JSON-LD `SoftwareApplication`/`SoftwareSourceCode` на главной и странице one-command install (`README.md:86–110`), проверить валидатором разметки.
+- [ ] ST-69.6 ⏸️ — Включить GitHub Pages и задеплоить сайт. Action: Settings → Pages → Deploy from a branch, проверить `https://deadsno.github.io/agent-steward/`.
+- [ ] ST-69.7 ⏸️ — Свой домен, GSC, Яндекс.Вебмастер, IndexNow, ручная переиндексация. Action: только после ST-69.6; canonical указывает на свой домен.
+
+### Деталь 4.3 — Внешние каталоги и открытые PR
+
+#### Задача ST-70 — Довести до мерджа два открытых PR
+
+- [ ] ST-70.1 ⬜ — PR `awesome-opencode/awesome-opencode#1063` и `anomalyco/opencode#65334` открыты, но содержат v0.0.9; `review_comments: 0`, все 3 комментария в #1063 — от автора. Action: обновить тела до v0.0.11 и единой MCP-first формулировки из `docs/ANNOUNCEMENTS.md:5`.
+- [ ] ST-70.2 ⏸️ — Вежливый пинг мейнтейнерам по одному комментарию с конкретным вопросом о формате записи. Action: указать mergeable clean и отсутствие review-замечаний, без спама.
+
+#### Задача ST-71 — Каталоги с учётом реальных блокеров
+
+- [ ] ST-71.1 ⬜ — `docs/ANNOUNCEMENTS.md:32–37` устарел: PulseMCP приостановил приём заявок (страница `/submit`), Smithery `/new` отдаёт 404, mcp.so недоступен. Action: переписать статусы на ⛔/⏸️ и указать Official Registry как канонический источник.
+- [ ] ST-71.2 ⏸️ — Подтвердить заявку в Glama (`glama.json` уже добавлен). Action: вход в аккаунт DeadSno и подтверждение записи.
+- [ ] ST-71.3 ⏸️ — После Glama подать PR в `punkpeye/awesome-mcp-servers` с бейджем/обратной ссылкой. Action: сверить критерии каталога, один PR.
+- [ ] ST-71.4 ⏸️ — Обновить версию в OpenDock/opencode.im (сейчас v0.0.8) по шаблону `docs/ANNOUNCEMENTS.md:50–52`. Action: v0.0.11 + MCP-first описание.
+
+### Деталь 4.4 — Контент и long-tail страницы
+
+#### Задача ST-72 — Анонсы
+
+- [ ] ST-72.1 ⬜ — Готовые драфты Show HN/Reddit/DEV/Lobsters/Product Hunt/Habr/Telegram уже лежат в `docs/ANNOUNCEMENTS.md`, но помечены 🟡. Action: обновить версию до v0.0.11 и добавить 3618 npm downloads за ноябрь 2026 с указанием источника (`api.npmjs.org/downloads/point/last-month/agent-steward`).
+- [ ] ST-72.2 ⬜ — Демо-гифки нет, есть только `docs/dashboard.png` (`README.md:43`). Action: записать короткий цикл install → cron → dashboard → DAG и положить ассет в `docs/`.
+- [ ] ST-72.3 ⏸️ — Опубликовать посты: Show HN, r/LocalLLaMA, r/ChatGPTCoding, dev.to, Хабр, Telegram. Action: одна публикация с гифкой, ссылками на npm и `DeadSno/agent-steward`.
+
+#### Задача ST-73 — Сравнения под long-tail запросы
+
+- [ ] ST-73.1 ⬜ — `README.md:423–424` содержит только короткий FAQ про `experimental.schedules`. Action: отдельная страница с таблицей OpenCode open / native OS scheduler / DAG / matrix / gates / history.
+- [ ] ST-73.2 ⬜ — `docs/MIGRATION.md` покрывает cron/systemd/launchd/Task Scheduler, но нет отдельной SEO-страницы. Action: переиспользовать материал, добавить canonical и внутренние ссылки.
+- [ ] ST-73.3 ⬜ — Нет сравнения с Dagu. Action: честная страница «agent-steward vs Dagu» с методикой рядом (§4.9), без преувеличений.
+
+### Деталь 4.5 — Сигналы живого проекта
+
+#### Задача ST-74 — Оживить Discussions
+
+- [ ] ST-74.1 ⬜ — Discussions включены 26.11.2026, есть #12 и #13, но 0 комментариев и 0 реакций. Action: добавить конкретные вопросы и pin-пост с one-command install.
+- [ ] ST-74.2 ⬜ — В `README.md:15–20` нет CTA «Watch → Discussions → Issues». Action: добавить явный призыв в «Community and discovery».
+
+#### Задача ST-75 — Good first issues
+
+- [ ] ST-75.1 ⬜ — Открытых issues 0. Action: создать 3–5 good first issue с воспроизведением и criteria готовности (обновление каталогов, демо-гифка, comparison page, i18n-пара, llms.txt-тест).
+- [ ] ST-75.2 ⬜ — Нет лейблов `good first issue`/`help wanted` и шаблона issue. Action: завести лейблы и шаблон, проверить, что issue действительно открыты.
+
+### Деталь 4.6 — Честность и измерение результата
+
+#### Задача ST-76 — Устранить дрейф фактов
+
+- [ ] ST-76.1 ⬜ — `docs/ANNOUNCEMENTS.md:7` утверждает «~204 репозитория», GitHub API даёт 73 (на 01.12.2026). Action: заменить число и добавить дату/источник рядом с оценкой (§4.9).
+- [ ] ST-76.2 ⬜ — В PR и каталогах встречаются v0.0.6/v0.0.8/v0.0.9. Action: grep по `docs/`, телам PR и внешним страницам, сверить с v0.0.11.
+- [ ] ST-76.3 ⬜ — Нет базовых метрик до работ. Action: зафиксировать в отчёте: 5 stars, 0 watchers, 0 issues, 3618 downloads/мес, 2 пустых discussion, 0 merged внешних PR.
+
+#### Задача ST-77 — Периодический контроль
+
+- [ ] ST-77.1 ⏸️ — Через 30 дней повторить замер и сравнить с базой. Action: `gh api`, `api.npmjs.org/downloads`, websearch `site:github.com/DeadSno/agent-steward`; вывести, какие задачи дали прирост, а какие нет.
 
 ---
 
