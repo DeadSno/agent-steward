@@ -79,7 +79,7 @@ Scheduler, уведомления, аналитика — триггеры и о
 
 Универсальный фреймворк, совместимый с любым агентом через MCP или стандартные API. Контекстные артефакты, роли (worker → reviewer), self-correcting retry, model fallback chain, A/B tournament, CEP, входящие внешние события, cross-run memory.
 
-Спринты 40–47 (Context artifacts, Crew / роли, Self-correcting retry, Model fallback, Tournament, CEP, входящие события, Cross-run memory, Smart recipes): 40/41/42/43/44/46 закрыты (CHANGELOG), 45/47 остаются открытыми в [ROADMAP.md](./ROADMAP.md).
+Спринты 40–47 (Context artifacts, Crew / роли, Self-correcting retry, Model fallback, Tournament, CEP, входящие события, Cross-run memory, Smart recipes): 40/41/42/43/45/46/47 закрыты (CHANGELOG), 44 остаётся открытым в [ROADMAP.md](./ROADMAP.md).
 
 ---
 
@@ -162,7 +162,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 | 44 | Tournament: A/B моделей и промптов | 0.2.4 | ✅ закрыт (ST-44, CHANGELOG) |
 | 45 | CEP и входящие события | 0.2.5 | ⬜ открыт (ST-45) |
 | 46 | Cross-run memory | 0.2.6 | ✅ закрыт (CHANGELOG ST-46.1–46.3) |
-| 47 | Smart recipes / self-configuring pipelines | 0.2.7 | ⬜ открыт (ST-47) |
+| 47 | Smart recipes / self-configuring pipelines | 0.2.7 | ✅ закрыт (ST-47, CHANGELOG) |
 
 ---
 

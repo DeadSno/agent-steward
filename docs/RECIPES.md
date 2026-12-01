@@ -70,6 +70,30 @@ New recipes are added with a real gate result from a merged change, plus a test
 in `test-recipes.mjs` that exercises both the happy path and a tampered copy.
 `test-docs.mjs` keeps the suite counters and module lists in sync.
 
-Verified by `test-recipes.mjs` (44 checks): YAML validity, gate/command
-identity, evidence fields, immutability, deterministic output, tamper cases and
-the CLI contract.
+## Smart recipes / self-configuring pipelines (ST-47)
+
+Selection and generation are pure and opt-in. Nothing is written to the
+scheduler, database or OS: the result of `generateSmartRecipePipeline()` is a
+`PipelineApplyPlan` from `planPipelineApply()`, so the caller sees exactly which
+tasks **would** be created/updated before deciding to apply them.
+
+- `recipeSelectionCriteria(history)` derives `first_pass_rate` only from runs
+  with an explicit first-attempt signal (`firstPass`, or `success` plus
+  `attempts`/`retries`). With no such data the field is `null` (not zero) and
+  honest reasons explain the fallback. It accepts a plain array or `RunMemory`.
+- `smartRecipeConfig(history)` adapts `RecipeConfig`: high first-pass rate
+  (`>= 0.9`, sample `>= 3`) selects `fast`, low (`< 0.5`) selects `thorough`.
+  The chosen strategy drives timeout, retries and priority in `defaults`.
+- `selectSmartRecipe(history, { taskType })` considers only gate-passed recipes
+  and breaks ties by id, so the result is deterministic. Unknown task types
+  return `ok: false` with a reason instead of silently inventing a recipe.
+- `buildPipelineFromRecipe(recipe, config)` re-serializes the recipe YAML with
+  the new defaults and **keeps every `qualityGate` untouched**, so the recorded
+  gate evidence remains applicable. The generated YAML is round-tripped through
+  `parsePipelineYaml()` before it is returned.
+- `generateSmartRecipePipeline()` chains selection → build → dry_run and
+  returns `reasons` for every stage. It never calls `executePipelineApply()`.
+
+Verified by `test-recipes.mjs` (60 checks): YAML validity, gate/command
+identity, evidence fields, immutability, deterministic output, tamper cases,
+the CLI contract, first-pass selection and idempotent dry-run replay.

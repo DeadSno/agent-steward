@@ -686,7 +686,11 @@ function metricValues(entries: readonly RecipeHistoryEntry[], key: string): numb
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") continue;
     const metrics = entry.metrics && typeof entry.metrics === "object" ? entry.metrics : null;
-    const raw = key === "success" && metrics && !("success" in metrics) ? entry.success : metrics?.[key];
+    // ST-65.30: метрики могут лежать прямо в записи (без вложенного metrics).
+    // Раньше в этом случае raw был undefined и history молча игнорировалась.
+    const raw = metrics && Object.prototype.hasOwnProperty.call(metrics, key)
+      ? metrics[key]
+      : (entry as Record<string, unknown>)[key];
     if (typeof raw === "boolean") values.push(raw ? 1 : 0);
     else {
       const value = finiteOrNull(raw);

@@ -26,13 +26,19 @@ const assert = (message, cond) => {
 const recipes = await import("./dist/core/recipes.js");
 const core = await import("./dist/core-entry.js");
 const { parsePipelineYaml } = await import("./dist/core/pipeline-io.js");
+const { suggestRecipe } = await import("./dist/core/agents-advanced.js");
 const {
   RECIPE_LIBRARY_FORMAT,
   RECIPE_LIBRARY_VERSION,
   RECIPES_METHODOLOGY_URL,
+  buildPipelineFromRecipe,
+  generateSmartRecipePipeline,
   getRecipe,
   getRecipeLibrary,
   listRecipes,
+  recipeSelectionCriteria,
+  selectSmartRecipe,
+  smartRecipeConfig,
   verifyAllRecipes,
   verifyRecipe,
   verifyRecipeById,
@@ -239,6 +245,145 @@ assert("CLI recipes verify human: OK в выводе", humanCli.status === 0 && 
 
 const noSubcommand = cli(["recipes"]);
 assert("CLI recipes без подкоманды: exit 2", noSubcommand.status === 2);
+
+// ST-47: smart recipes / self-configuring pipelines (0.2.7).
+const emptyCriteria = recipeSelectionCriteria([]);
+assert(
+  "ST-47.1: пустая история даёт first_pass_rate=null и balanced",
+  emptyCriteria.kind === "recipe-selection-criteria" &&
+    emptyCriteria.sampleSize === 0 &&
+    emptyCriteria.firstPassRate === null &&
+    emptyCriteria.successRate === null &&
+    emptyCriteria.strategy === "balanced" &&
+    emptyCriteria.confidence === 0 &&
+    emptyCriteria.reasons.some((r) => r.includes("Нет объективных данных")),
+);
+
+const highHistory = Array.from({ length: 6 }, () => ({
+  success: true,
+  retries: 0,
+  attempts: 1,
+  score: 0.95,
+  durationMs: 1200,
+}));
+const lowHistory = [
+  { success: true, retries: 0, attempts: 1 },
+  { success: true, retries: 0, attempts: 1 },
+  { success: false, retries: 5, attempts: 6 },
+  { success: false, retries: 5, attempts: 6 },
+];
+const highCriteria = recipeSelectionCriteria(highHistory);
+const lowCriteria = recipeSelectionCriteria(lowHistory);
+assert(
+  "ST-47.1: first_pass_rate считается по первой попытке",
+  highCriteria.firstPassRate === 1 &&
+    highCriteria.successRate === 1 &&
+    lowCriteria.firstPassRate === 0.5 &&
+    lowCriteria.sampleSize === 4 &&
+    Math.abs((lowCriteria.retriesAvg ?? 0) - 2.5) < 1e-9,
+);
+assert(
+  "ST-47.1: высокая first-pass доля → fast, низкая → thorough",
+  highCriteria.strategy === "fast" &&
+    lowCriteria.strategy === "thorough" &&
+    smartRecipeConfig(lowHistory).strategy === "thorough",
+);
+const topLevelSuggestion = suggestRecipe(lowHistory);
+assert(
+  "ST-65.30: suggestRecipe читает метрики без вложенного metrics",
+  topLevelSuggestion.strategy === "thorough" &&
+    topLevelSuggestion.maxAttempts === 4 &&
+    topLevelSuggestion.model === "fallback",
+);
+const memorySelection = selectSmartRecipe({ entries: highHistory, limit: 10, totalRuns: 6 });
+assert(
+  "ST-47.1: RunMemory принимается наравне с массивом",
+  memorySelection.ok && memorySelection.criteria.firstPassRate === 1,
+);
+
+const anySelection = selectSmartRecipe([]);
+assert(
+  "ST-47.1: без истории выбран детерминированный gate-passed рецепт",
+  anySelection.ok &&
+    anySelection.recipe?.id === "capability-router" &&
+    anySelection.config.strategy === "balanced",
+);
+const routingSelection = selectSmartRecipe([], { taskType: "routing" });
+assert(
+  "ST-47.1: фильтр по типу задачи",
+  routingSelection.ok && routingSelection.recipe?.id === "capability-router",
+);
+const unknownSelection = selectSmartRecipe([], { taskType: "unknown-type" });
+assert(
+  "ST-47.1: нет рецепта под тип — честный ok:false без рецепта",
+  !unknownSelection.ok &&
+    unknownSelection.recipe === null &&
+    unknownSelection.reasons.some((r) => r.includes("не найден")),
+);
+assert(
+  "ST-47.1: выбор детерминирован",
+  JSON.stringify(selectSmartRecipe(lowHistory, { taskType: "pipeline-spec" })) ===
+    JSON.stringify(selectSmartRecipe(lowHistory, { taskType: "pipeline-spec" })),
+);
+
+const thoroughConfig = smartRecipeConfig(lowHistory);
+const built = buildPipelineFromRecipe(getRecipe("open-spec"), thoroughConfig);
+assert(
+  "ST-47.2: pipeline собран и проходит валидацию",
+  built.ok &&
+    built.yaml !== undefined &&
+    built.spec?.name === "open-spec-smart" &&
+    built.spec?.steps.length === 1 &&
+    built.errors.length === 0,
+);
+assert(
+  "ST-47.2: конфиг применён к defaults, гейт preserved",
+  built.spec?.defaults?.timeoutSeconds === 600 &&
+    built.spec?.defaults?.retryCount === 3 &&
+    built.spec?.defaults?.priority === 3 &&
+    built.spec?.steps[0].qualityGate === "node test-open-spec.mjs",
+);
+const regenerated = verifyRecipe({ ...getRecipe("open-spec"), yaml: built.yaml });
+assert(
+  "ST-47.2: сгенерированный YAML сохраняет gate-passed доказательство",
+  regenerated.ok && regenerated.verifiedGates === 1,
+);
+assert(
+  "ST-47.3: генерация и dry_run доступны в публичном API",
+  typeof core.generateSmartRecipePipeline === "function" &&
+    typeof core.selectSmartRecipe === "function",
+);
+
+const plan = generateSmartRecipePipeline(lowHistory, {
+  taskType: "pipeline-spec",
+  existingTasks: [],
+});
+assert(
+  "ST-47.3: план содержит валидный YAML и dry_run без применённых изменений",
+  plan.ok &&
+    plan.selection.ok &&
+    plan.build.ok &&
+    plan.dryRun !== null &&
+    plan.dryRun.creates.length === 1 &&
+    plan.dryRun.updates.length === 0 &&
+    plan.reasons.some((r) => r.includes("изменений не применено")),
+);
+const existing = structuredClone(plan.dryRun.creates[0]);
+const replay = generateSmartRecipePipeline(lowHistory, {
+  taskType: "pipeline-spec",
+  existingTasks: [existing],
+});
+assert(
+  "ST-47.3: повторный dry_run идемпотентен",
+  replay.ok &&
+    replay.dryRun?.creates.length === 0 &&
+    replay.dryRun?.unchanged.length === 1,
+);
+const badPlan = generateSmartRecipePipeline([], { taskType: "unknown-type" });
+assert(
+  "ST-47.3: при отсутствии рецепта план честно ok:false и не применяется",
+  !badPlan.ok && badPlan.dryRun === null && !badPlan.build.ok,
+);
 
 console.log(`\nИтого: ${passed} OK, ${failed} FAIL`);
 if (failed > 0) process.exitCode = 1;

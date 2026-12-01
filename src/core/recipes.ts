@@ -7,6 +7,15 @@
  * Проверка рецепта — это сверка трёх фактов: YAML валиден, объявленный гейт
  * есть в шаге pipeline, а доказательство этого гейта помечено objective/passed.
  */
+import { stringify as stringifyYaml } from "yaml";
+import { suggestRecipe } from "./agents-advanced.js";
+import type {
+  RecipeConfig,
+  RecipeHistoryEntry,
+  RunMemory,
+} from "./agents-advanced.js";
+import type { TaskDefinition } from "../task-transfer.js";
+import { planPipelineApply, type PipelineApplyPlan } from "./pipeline-apply.js";
 import { parsePipelineYaml } from "./pipeline-io.js";
 import type { PipelineIssue, PipelineSpec } from "./pipeline-spec.js";
 
@@ -341,4 +350,351 @@ export function verifyRecipeById(id: string): RecipeVerification | undefined {
 /** Проверка всей библиотеки; результат детерминирован по id рецептов. */
 export function verifyAllRecipes(): RecipeVerification[] {
   return listRecipes().map((recipe) => verifyRecipe(recipe));
+}
+
+/* ------------------------------------------------------------------------- *
+ * ST-47: smart recipes / self-configuring pipelines.
+ *
+ * Все функции чистые: history приходит аргументом, БД/диск/планировщик ОС не
+ * трогаются. Генерация заканчивается dry_run (planPipelineApply) и никогда не
+ * вызывает executePipelineApply — применение остаётся явным действием.
+ * ------------------------------------------------------------------------- */
+
+/** Метрики, по которым выбирается рецепт и конфиг конвейера. */
+export interface RecipeSelectionCriteria {
+  kind: "recipe-selection-criteria";
+  /** Число записей с аппаратной метрикой success. */
+  sampleSize: number;
+  /** Доля успешных прогонов с первой попытки; null — данных нет. */
+  firstPassRate: number | null;
+  /** Доля успешных прогонов независимо от числа попыток. */
+  successRate: number | null;
+  retriesAvg: number | null;
+  durationMsAvg: number | null;
+  strategy: RecipeConfig["strategy"];
+  /** 0…1: доверие к выбору растёт с размером выборки. */
+  confidence: number;
+  reasons: string[];
+}
+
+export interface SmartRecipeSelection {
+  kind: "smart-recipe-selection";
+  ok: boolean;
+  /** null, когда нет gate-passed рецепта под заданный тип задачи. */
+  recipe: GatePassedRecipe | null;
+  config: RecipeConfig;
+  criteria: RecipeSelectionCriteria;
+  reasons: string[];
+}
+
+export interface SmartPipelineBuild {
+  kind: "smart-pipeline-build";
+  ok: boolean;
+  spec?: PipelineSpec;
+  /** Канонический YAML, который проходит parsePipelineYaml. */
+  yaml?: string;
+  errors: PipelineIssue[];
+  reasons: string[];
+}
+
+export interface SmartPipelinePlan {
+  kind: "smart-pipeline-plan";
+  ok: boolean;
+  selection: SmartRecipeSelection;
+  build: SmartPipelineBuild;
+  /** Только diff create/update/unchanged/stale; никаких записей в БД/ОС. */
+  dryRun: PipelineApplyPlan | null;
+  reasons: string[];
+}
+
+export interface SmartRecipeOptions {
+  /** Тип задачи из recipe.taskType; без него выбирается любой gate-passed рецепт. */
+  taskType?: string;
+  /** Имя pipeline в сгенерированном YAML (по умолчанию `<id>-smart`). */
+  name?: string;
+  /** Существующие задачи для dry_run. */
+  existingTasks?: TaskDefinition[];
+  resolveWorkspaceId?: (value: string) => string | undefined;
+}
+
+function historyEntries(
+  history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined,
+): readonly RecipeHistoryEntry[] {
+  if (Array.isArray(history)) return history as readonly RecipeHistoryEntry[];
+  if (history && typeof history === "object") {
+    const entries = (history as RunMemory).entries;
+    if (Array.isArray(entries)) return entries as unknown as readonly RecipeHistoryEntry[];
+  }
+  return [];
+}
+
+function numericMetric(entry: RecipeHistoryEntry, ...keys: string[]): number | null {
+  if (!entry || typeof entry !== "object") return null;
+  const metrics = entry.metrics && typeof entry.metrics === "object" ? entry.metrics : null;
+  for (const key of keys) {
+    const raw = entry[key] ?? metrics?.[key];
+    if (typeof raw === "boolean") return raw ? 1 : 0;
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  }
+  return null;
+}
+
+function mean(values: readonly number[]): number | null {
+  return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/**
+ * ST-47.1: критерии выбора по истории прогонов и first_pass_rate.
+ *
+ * first_pass_rate считается только по записям, где есть success и либо
+ * firstPass, либо retries/attempts. При отсутствии таких данных поле равно
+ * null и честно не участвует в выборе (fail-open, без выдуманных метрик).
+ */
+export function recipeSelectionCriteria(
+  history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined,
+): RecipeSelectionCriteria {
+  const entries = historyEntries(history);
+  const reasons: string[] = [];
+  const successes: number[] = [];
+  const firstPasses: number[] = [];
+  const retries: number[] = [];
+  const durations: number[] = [];
+
+  for (const entry of entries) {
+    const success = numericMetric(entry, "success");
+    if (success !== null) {
+      successes.push(success);
+      const direct = numericMetric(entry, "firstPass");
+      const attempts = numericMetric(entry, "attempts");
+      const retryCount = numericMetric(entry, "retries");
+      if (direct !== null) {
+        firstPasses.push(direct);
+      } else if (retryCount !== null) {
+        firstPasses.push(success === 1 && retryCount === 0 ? 1 : 0);
+      } else if (attempts !== null) {
+        firstPasses.push(success === 1 && attempts <= 1 ? 1 : 0);
+      }
+    }
+    const retryCount = numericMetric(entry, "retries");
+    if (retryCount !== null) retries.push(retryCount);
+    const duration = numericMetric(entry, "durationMs", "duration");
+    if (duration !== null) durations.push(duration);
+  }
+
+  const successRate = mean(successes);
+  const firstPassRate = mean(firstPasses);
+  const sampleSize = successes.length;
+  const base = suggestRecipe(history);
+  let strategy = base.strategy;
+
+  if (firstPassRate !== null && sampleSize >= 3) {
+    if (firstPassRate < 0.5) {
+      strategy = "thorough";
+      reasons.push(
+        `first_pass_rate ${firstPassRate.toFixed(2)} < 0.5 — выбран конфиг thorough.`,
+      );
+    } else if (firstPassRate >= 0.9) {
+      strategy = "fast";
+      reasons.push(
+        `first_pass_rate ${firstPassRate.toFixed(2)} >= 0.9 — выбран конфиг fast.`,
+      );
+    } else {
+      reasons.push(`first_pass_rate ${firstPassRate.toFixed(2)} — сохранён конфиг ${strategy}.`);
+    }
+  } else {
+    reasons.push(
+      firstPassRate === null
+        ? "Нет объективных данных о первой попытке — first_pass_rate не применялся."
+        : "Мало прогонов для вывода по first_pass_rate — использованы остальные метрики.",
+    );
+  }
+
+  return {
+    kind: "recipe-selection-criteria",
+    sampleSize,
+    firstPassRate,
+    successRate,
+    retriesAvg: mean(retries),
+    durationMsAvg: mean(durations),
+    strategy,
+    confidence: Math.min(1, sampleSize / 10),
+    reasons,
+  };
+}
+
+/** Конфиг конвейера с учётом first_pass_rate (совместим с suggestRecipe). */
+export function smartRecipeConfig(
+  history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined,
+): RecipeConfig {
+  const criteria = recipeSelectionCriteria(history);
+  const base = suggestRecipe(history);
+  if (criteria.strategy === base.strategy) return base;
+  return { ...base, strategy: criteria.strategy };
+}
+
+/**
+ * ST-47.1: выбирает gate-passed рецепт по истории прогонов и first_pass_rate.
+ * Детерминированно: сначала оценка, затем id в алфавитном порядке.
+ */
+export function selectSmartRecipe(
+  history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined,
+  options: SmartRecipeOptions = {},
+): SmartRecipeSelection {
+  const criteria = recipeSelectionCriteria(history);
+  const config = smartRecipeConfig(history);
+  const reasons = [...criteria.reasons];
+  const wanted = options.taskType?.trim().toLowerCase() ?? "";
+  const verified = listRecipes().filter((recipe) => verifyRecipe(recipe).ok);
+
+  let candidates = verified;
+  if (wanted) {
+    candidates = verified.filter(
+      (recipe) =>
+        recipe.taskType.toLowerCase() === wanted ||
+        recipe.tags.some((tag) => tag.toLowerCase() === wanted),
+    );
+  }
+  if (candidates.length === 0) {
+    reasons.push(
+      wanted
+        ? `Gate-passed рецепт для типа задачи «${options.taskType}» не найден.`
+        : "В библиотеке нет gate-passed рецептов.",
+    );
+    return {
+      kind: "smart-recipe-selection",
+      ok: false,
+      recipe: null,
+      config,
+      criteria,
+      reasons,
+    };
+  }
+
+  const strategyBonus = { fast: 2, balanced: 1, thorough: 3 } as const;
+  const scored = candidates
+    .map((recipe) => {
+      let score = strategyBonus[config.strategy];
+      if (wanted && recipe.taskType.toLowerCase() === wanted) score += 4;
+      if (wanted && recipe.tags.some((tag) => tag.toLowerCase() === wanted)) score += 1;
+      if (criteria.firstPassRate !== null && criteria.firstPassRate < 0.5) {
+        score += config.strategy === "thorough" ? 1 : 0;
+      }
+      return { recipe, score };
+    })
+    .sort((a, b) => b.score - a.score || a.recipe.id.localeCompare(b.recipe.id));
+
+  const selected = scored[0];
+  reasons.push(
+    `Выбран рецепт «${selected.recipe.id}» (тип ${selected.recipe.taskType}, оценка ${selected.score}, кандидатов ${scored.length}).`,
+  );
+  return {
+    kind: "smart-recipe-selection",
+    ok: true,
+    recipe: selected.recipe,
+    config,
+    criteria,
+    reasons,
+  };
+}
+
+const STRATEGY_TIMEOUT: Record<RecipeConfig["strategy"], number> = {
+  fast: 180,
+  balanced: 300,
+  thorough: 600,
+};
+const STRATEGY_PRIORITY: Record<RecipeConfig["strategy"], number> = {
+  fast: 8,
+  balanced: 5,
+  thorough: 3,
+};
+
+/**
+ * ST-47.2: собирает pipeline-as-code из рецепта и конфига прогонов.
+ * qualityGate шагов не меняется — доказательства рецепта остаются применимыми.
+ * Результат обязательно проходит parsePipelineYaml до возврата.
+ */
+export function buildPipelineFromRecipe(
+  recipe: GatePassedRecipe,
+  config: RecipeConfig,
+  options: SmartRecipeOptions = {},
+): SmartPipelineBuild {
+  const errors: PipelineIssue[] = [];
+  const reasons: string[] = [];
+  const parsed = parsePipelineYaml(recipe.yaml);
+  if (!parsed.ok || !parsed.spec) {
+    return {
+      kind: "smart-pipeline-build",
+      ok: false,
+      errors: [...parsed.errors],
+      reasons: ["Исходный YAML рецепта невалиден."],
+    };
+  }
+
+  const spec = JSON.parse(JSON.stringify(parsed.spec)) as PipelineSpec;
+  spec.name = options.name?.trim() || `${recipe.id}-smart`;
+  spec.description =
+    `${recipe.description} [ST-47: strategy=${config.strategy}, ` +
+    `model=${config.model}, maxAttempts=${config.maxAttempts}, parallelism=${config.parallelism}]`;
+  spec.defaults = {
+    ...(spec.defaults ?? {}),
+    timeoutSeconds: STRATEGY_TIMEOUT[config.strategy],
+    retryCount: config.maxAttempts - 1,
+    priority: STRATEGY_PRIORITY[config.strategy],
+    model: config.model === "fallback" ? "deepseek/deepseek-flash" : "opencode/hy4-flash-free",
+  };
+
+  const yaml = stringifyYaml(spec);
+  const roundTrip = parsePipelineYaml(yaml);
+  if (!roundTrip.ok || !roundTrip.spec) {
+    return {
+      kind: "smart-pipeline-build",
+      ok: false,
+      errors: [...roundTrip.errors],
+      reasons: ["Сгенерированный YAML не прошёл валидацию."],
+    };
+  }
+  for (const warning of roundTrip.warnings) {
+    reasons.push(`warning: ${warning.path}: ${warning.message}`);
+  }
+  reasons.push(
+    `Конвейер «${spec.name}»: ${roundTrip.spec.steps.length} шагов, gate-команды сохранены.`,
+  );
+  return { kind: "smart-pipeline-build", ok: true, spec: roundTrip.spec, yaml, errors, reasons };
+}
+
+/**
+ * ST-47.3: полный путь «история → рецепт → YAML → dry_run» без применения.
+ * Возвращает честный ok:false на любом этапе, причины собраны в reasons.
+ */
+export function generateSmartRecipePipeline(
+  history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined,
+  options: SmartRecipeOptions = {},
+): SmartPipelinePlan {
+  const selection = selectSmartRecipe(history, options);
+  const reasons: string[] = [...selection.reasons];
+  const emptyBuild: SmartPipelineBuild = {
+    kind: "smart-pipeline-build",
+    ok: false,
+    errors: [],
+    reasons: [],
+  };
+  if (!selection.ok || !selection.recipe) {
+    return { kind: "smart-pipeline-plan", ok: false, selection, build: emptyBuild, dryRun: null, reasons };
+  }
+
+  const build = buildPipelineFromRecipe(selection.recipe, selection.config, options);
+  reasons.push(...build.reasons);
+  if (!build.ok || !build.spec) {
+    return { kind: "smart-pipeline-plan", ok: false, selection, build, dryRun: null, reasons };
+  }
+
+  const dryRun = planPipelineApply(build.spec, options.existingTasks ?? [], {
+    resolveWorkspaceId: options.resolveWorkspaceId,
+  });
+  reasons.push(
+    `dry_run: create=${dryRun.creates.length}, update=${dryRun.updates.length}, ` +
+      `unchanged=${dryRun.unchanged.length}, stale=${dryRun.stale.length} (изменений не применено).`,
+  );
+  reasons.push(...dryRun.warnings.map((warning) => `warning: ${warning}`));
+  return { kind: "smart-pipeline-plan", ok: true, selection, build, dryRun, reasons };
 }
