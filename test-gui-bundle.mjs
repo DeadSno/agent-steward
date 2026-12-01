@@ -50,6 +50,15 @@ check(
   "BN-8: tsc использует инкрементальный tsbuildinfo",
   /"incremental"\s*:\s*true/.test(tsconfig) && tsconfig.includes("tsBuildInfoFile")
 );
+// ST-65.20: tsbuildinfo должен быть локальным для чек-аута, иначе junction
+// node_modules в worktree делит кэш с основным репозиторием и dist бывает неполным.
+const gitignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
+check(
+  "ST-65.20: tsbuildinfo не живёт внутри node_modules",
+  tsconfig.includes('"tsBuildInfoFile": "./.tsbuildinfo"') &&
+    !tsconfig.includes("node_modules/.cache/tsconfig.tsbuildinfo") &&
+    /(^|\n)\.tsbuildinfo(\r?\n|$)/.test(gitignore)
+);
 check(
   "BN-8: Vite использует постоянный cacheDir",
   /cacheDir\s*:\s*["']node_modules\/\.cache\/vite["']/.test(viteConfig)

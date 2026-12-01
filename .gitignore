@@ -3,6 +3,7 @@ node_modules/
 
 # Build output
 dist/
+.tsbuildinfo
 gui-experimental.cjs
 gui-experimental.debug.cjs
 gui-experimental.debug.cjs.map
