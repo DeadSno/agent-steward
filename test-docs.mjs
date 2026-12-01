@@ -1944,6 +1944,22 @@ check(
   markdownWithConflicts.length === 0,
 );
 
+// ST-79.1: скилл роадмапа обязан предупреждать, что analytics-инструменты
+// доступны только в профиле `all`, и давать рабочий fallback для профиля `core`.
+const roadmapSkillText = fs.readFileSync(
+  path.join(root, ".opencode/skills/roadmap-plugin-workflow/SKILL.md"),
+  "utf8",
+);
+check(
+  "ST-79.1: SKILL.md объясняет профиль all для get_analytics/get_metrics и fallback на core",
+  roadmapSkillText.includes("ST-79.1") &&
+    roadmapSkillText.includes("AGENT_STEWARD_TOOL_PROFILE=all") &&
+    roadmapSkillText.includes("get_dashboard_info().profile") &&
+    roadmapSkillText.includes("Unknown tool 'get_analytics'") &&
+    roadmapSkillText.includes("get_history") &&
+    roadmapSkillText.includes("costUsd")
+);
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDocs: ${results.length - failed.length}/${results.length} проверок пройдено.`);
 process.exit(failed.length > 0 ? 1 : 0);

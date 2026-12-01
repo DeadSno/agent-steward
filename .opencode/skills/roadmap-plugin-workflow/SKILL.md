@@ -39,7 +39,15 @@ project: agent-steward
 ## 3. Поиск багов через плагин
 
 - `get_analytics` / `get_metrics` — искать расхождения счётчиков, `tokens=0`, `costUsd=0`,
-  аномальные модели (`skipped`, `(default)`).
+  аномальные модели (`skipped`, `(default)`). **Доступность (ST-79.1):** оба инструмента
+  зарегистрированы в полном реестре, но входят только в профиль `all`; в стандартном
+  профиле `core` (переменная `AGENT_STEWARD_TOOL_PROFILE` не задана) они отфильтровываются,
+  и вызов даёт `Unknown tool 'get_analytics'. Did you mean tools.browser.files.get?`.
+  Перед диагностикой проверьте `get_dashboard_info().profile`: если он не `all`, либо
+  перезапустите сессию с `AGENT_STEWARD_TOOL_PROFILE=all`, либо используйте доступный
+  в `core` запасной путь — `get_history` (поля `tokens` / `costUsd` в записях) и
+  `get_dashboard_info` (общее здоровье плагина). Не делайте вывод «инструмент сломан»,
+  пока не проверен профиль.
 - `get_history` — одна запись с `error "-"`, `durationMs` > 300000, `status=skipped` —
   повод проверить wrapper и запись usage. Сигнатура ровно: `taskName` (или псевдоним
   `name`), `status`, `limit`, `compact`. Неизвестные ключи теперь отклоняются,
