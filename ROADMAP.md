@@ -126,8 +126,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-65.26 - [найдено при ST-45, P2] emit_event сразу после hot-reload плагина возвращает start_failed с общим текстом Плагин выгружается: новые запуски не принимаются. Повторите после перезапуска. (shutdown gate src/core/shutdown.ts), хотя run_task_now уже работает; ответ не содержит состояния gate/reason/retry hint. Авто-сброс gate через 30 с (STALE_GATE_MS) скрывает проблему. Действие: добавить в структурированный ответ emit_event поля gateState/shutdownReason/retryAfterMs и разрешить старт при activeOps===0 сразу после разгрузки.
 - [ ] ST-65.28 - [кандидат при ST-45, P3] dry_run выдаёт предупреждение PL-8.1 рабочая директория изменилась с момента создания задачи (HEAD timestamp 07:31:29+03 vs created 04:30:56Z) при отсутствии коммита между созданием и проверкой. Требуется верификация перед внесением в ST-65.
 
-- [ ] ST-65.27 ⬜ — [найдено живым зондом ST-63F, P3] `emit_event({server:"agent-steward",event:"st63f.evidence"})` вернул `code:"ok"`, `matched/triggered:["ST63F-EVENT-PROBE"]`, но `runs:[]` и `deferred:["ST63F-EVENT-PROBE"]`, хотя `get_history` позже зафиксировала runId 981 со статусом `partial`. Клиент не может получить идентификатор запуска сразу и вынужден опрашивать историю; повтор ST-65.12 после её закрытия. Действие: заполнять `runs` записью с runId из созданной history-записи (или возвращать `pendingRuns` с runId), сохранив `deferred` как иллюстрацию задержки записи; добавить регрессию в `test-agent-tools.mjs` на ответ event-триггера с реальным запуском.
-
 
 
 ---
