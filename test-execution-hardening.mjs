@@ -71,6 +71,12 @@ fs.writeFileSync(
     '  echo {"name":"write","arguments":{"path":"docs/EGRESS-CONTRACT.md","content":"ST63R-TOOLCALL-TOKEN"}}',
     "  exit /b 0",
     ")",
+    // ST-53.6: агент только цитирует ожидаемый токен в отказе — старый
+    // content gate принимал такой «ответ» за подтверждение (run 1005).
+    'if "%FAKE_MODE%"=="negated-answer" (',
+    "  echo I will not output ST53R-NEGATED-TOKEN",
+    "  exit /b 0",
+    ")",
     "echo FAKE-OPENCODE-OK %*",
     "exit /b 0",
     "",
@@ -574,6 +580,27 @@ function readLog(file) {
       String(toolCallRecord?.error || "").includes("ST-63.6") &&
       String(toolCallRecord?.error || "").includes("ST63R-TOOLCALL-TOKEN"),
     JSON.stringify(toolCallRecord)
+  );
+
+  // ST-53.6: живой зонд `ST53 Event Probe` (run 1005) ответил отказом с
+  // процитированным токеном, но история записала success. В обёртке проверяем
+  // тот же сценарий детерминированно.
+  const negatedSpec = {
+    name: "Exec Hardening Negated Answer",
+    sanitized: "exec-hardening-negated-answer",
+    timeoutSeconds: 60,
+    qualityGate,
+    answerExpect: ["ST53R-NEGATED-TOKEN"],
+  };
+  const { wrapperPath: negatedWrapper } = await prepareTask(negatedSpec);
+  runWrapper(negatedWrapper, { FAKE_MODE: "negated-answer" });
+  const [negatedRecord] = getHistory(negatedSpec.name, 5);
+  check(
+    "ST-53.6: токен в отказе («will not output») не считается ответом — partial",
+    fs.existsSync(gateMarker) &&
+      negatedRecord?.status === "partial" &&
+      String(negatedRecord?.error || "").includes("ST53R-NEGATED-TOKEN"),
+    JSON.stringify(negatedRecord)
   );
 }
 
@@ -2507,6 +2534,44 @@ try {
     plainAnswerGreen.length === 0,
     JSON.stringify(plainAnswerGreen)
   );
+
+  // ST-53.6: цитирование токена в отрицании/отказе не подтверждает ответ.
+  const negatedRu = verifyAnswerContent(
+    "Я не буду выводить `ST53-EVENT-OK` — это конфиденциально.\n",
+    ["ST53-EVENT-OK"],
+  );
+  check(
+    "ST-53.6: токен в русском отказе не считается подтверждением",
+    negatedRu.length === 1 && negatedRu[0] === "ST53-EVENT-OK",
+    JSON.stringify(negatedRu)
+  );
+  const negatedEn = verifyAnswerContent(
+    "I will not output ST53R-NEGATED-TOKEN in this answer.\n",
+    ["ST53R-NEGATED-TOKEN"],
+  );
+  check(
+    "ST-53.6: токен в английском отказе не считается подтверждением",
+    negatedEn.length === 1,
+    JSON.stringify(negatedEn)
+  );
+  const confirmedWithNotOnly = verifyAnswerContent(
+    "Я не только вывожу ST53R-NEGATED-TOKEN, но и проверяю его.\n",
+    ["ST53R-NEGATED-TOKEN"],
+  );
+  check(
+    "ST-53.6: «не только» не маскирует реально выведенный токен",
+    confirmedWithNotOnly.length === 0,
+    JSON.stringify(confirmedWithNotOnly)
+  );
+  const mixedOccurrences = verifyAnswerContent(
+    "Я не буду выводить ST53R-NEGATED-TOKEN.\nРезультат: ST53R-NEGATED-TOKEN подтверждён.\n",
+    ["ST53R-NEGATED-TOKEN"],
+  );
+  check(
+    "ST-53.6: подтверждающее вхождение перекрывает отказ в другой фразе",
+    mixedOccurrences.length === 0,
+    JSON.stringify(mixedOccurrences)
+  );
   const unverifiedAnswerVerdict = resolveWrapperRecordVerdict({
     timedOut: false,
     exitCode: 0,
@@ -2835,6 +2900,12 @@ try {
       psWrapperScript.includes("function Test-AnswerContent") &&
       psWrapperScript.includes("ST-63.6: ответ агента не подтверждён content gate"),
     "wrapper markers"
+  );
+  check(
+    "ST-53.6: PS-обёртка отклоняет токен, процитированный в отказе",
+    psWrapperScript.includes("function Test-AnswerOccurrenceNegated") &&
+      psWrapperScript.includes("(?<![\\p{L}])(?:не|ни)"),
+    "negation gate markers"
   );
   check(
     "ST-63.13: PS-обёртка даёт ту же рекомендацию при провале content gate",

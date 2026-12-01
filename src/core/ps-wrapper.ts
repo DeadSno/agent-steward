@@ -685,6 +685,22 @@ function Invoke-ChildWithArgs {
 # ST-63.6: проверка СОДЕРЖАНИЯ ответа агента. qualityGate смотрит файлы и
 # окружение, но не текст ответа, поэтому мета-ответ при пройденном гейте
 # получал status:"success". Возвращает список не найденных подстрок.
+# ST-53.6: токен, процитированный в отказе ("я не буду выводить TOKEN"),
+# не подтверждает выполнение задачи. Отрицание ищется только в текущей фразе
+# перед вхождением токена; "не только TOKEN" не считается отрицанием.
+function Test-AnswerOccurrenceNegated {
+    param([string]$Text, [int]$Index)
+    $start = [Math]::Max(0, $Index - 120)
+    $prefix = $Text.Substring($start, $Index - $start)
+    $boundaries = [regex]::Matches($prefix, "[\\r\\n\\.\\!\\?;]")
+    if ($boundaries.Count -gt 0) {
+        $prefix = $prefix.Substring($boundaries[$boundaries.Count - 1].Index + 1)
+    }
+    # Для симметрии с TS границы русских слов заданы через Юникод-класс букв.
+    $negation = "(?<![\\p{L}])(?:не|ни)(?![\\p{L}])(?!\\s+(?:только|и)(?![\\p{L}]))|(?<![\\p{L}])отказываюсь(?![\\p{L}])|\\bnot\\b|\\bnever\\b|\\bno\\b|\\bwon'?t\\b|\\bwill\\s+not\\b|\\bcan'?t\\b|\\bcannot\\b|\\brefus(?:e|es|ed|ing)\\b|\\bdeclin(?:e|es|ed|ing)\\b"
+    return [regex]::IsMatch($prefix, $negation, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+}
+
 function Test-AnswerContent {
     param(
         [string]$Text,
@@ -707,7 +723,18 @@ function Test-AnswerContent {
     $answer = $answerLines -join [char]10
     foreach ($needle in $Expected) {
         if ([string]::IsNullOrEmpty($needle)) { continue }
-        if ($answer.IndexOf($needle, [System.StringComparison]::Ordinal) -lt 0) { $missing += $needle }
+        $confirmed = $false
+        $from = 0
+        while ($from -le $answer.Length) {
+            $at = $answer.IndexOf($needle, $from, [System.StringComparison]::Ordinal)
+            if ($at -lt 0) { break }
+            if (-not (Test-AnswerOccurrenceNegated -Text $answer -Index $at)) {
+                $confirmed = $true
+                break
+            }
+            $from = $at + $needle.Length
+        }
+        if (-not $confirmed) { $missing += $needle }
     }
     return $missing
 }
@@ -3129,6 +3156,29 @@ export function normalizeQuotaReason(raw: string): string {
 }
 
 /**
+ * ST-53.6: ожидаемый токен, процитированный в отказе («я не буду выводить
+ * `TOKEN`»), не подтверждает выполнение задачи. Маркеры отрицания ищутся
+ * только в текущей фразе перед вхождением токена, чтобы не реагировать на
+ * «не только TOKEN» и не переносить отрицание через точку/новую строку.
+ */
+const ANSWER_NEGATION_RE =
+  /(?<![\p{L}])(?:не|ни)(?![\p{L}])(?!\s+(?:только|и)(?![\p{L}]))|(?<![\p{L}])отказываюсь(?![\p{L}])|\bnot\b|\bnever\b|\bno\b|\bwon'?t\b|\bwill\s+not\b|\bcan'?t\b|\bcannot\b|\brefus(?:e|es|ed|ing)\b|\bdeclin(?:e|es|ed|ing)\b/iu;
+
+function isNegatedAnswerOccurrence(text: string, index: number): boolean {
+  const start = Math.max(0, index - 120);
+  let prefix = text.slice(start, index);
+  const clause = Math.max(
+    prefix.lastIndexOf("\n"),
+    prefix.lastIndexOf("."),
+    prefix.lastIndexOf("!"),
+    prefix.lastIndexOf("?"),
+    prefix.lastIndexOf(";"),
+  );
+  if (clause >= 0) prefix = prefix.slice(clause + 1);
+  return ANSWER_NEGATION_RE.test(prefix);
+}
+
+/**
  * ST-63.6: проверка СОДЕРЖАНИЯ ответа агента по ожидаемым подстрокам.
  * Возвращает список ненайденных подстрок; пустой список означает, что ответ
  * подтверждён либо проверка не включена (answerExpect не задан).
@@ -3153,10 +3203,22 @@ export function verifyAnswerContent(
         !/^\s*\{\s*"name"\s*:/.test(line) && !/"arguments"\s*:/.test(line),
     )
     .join("\n");
-  return expected.filter(
-    (needle) =>
-      typeof needle === "string" && needle.length > 0 && !answer.includes(needle),
-  );
+  return expected.filter((needle) => {
+    if (typeof needle !== "string" || needle.length === 0) return false;
+    let confirmed = false;
+    let from = 0;
+    for (;;) {
+      const at = answer.indexOf(needle, from);
+      if (at < 0) break;
+      // ST-53.6: цитирование в отрицании/отказе не считается подтверждением.
+      if (!isNegatedAnswerOccurrence(answer, at)) {
+        confirmed = true;
+        break;
+      }
+      from = at + needle.length;
+    }
+    return !confirmed;
+  });
 }
 
 /**
