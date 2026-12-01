@@ -65,6 +65,12 @@ fs.writeFileSync(
     "  echo Free usage limit reached",
     "  exit /b 1",
     ")",
+    // ST-63.24: агент «отвечает» только JSON tool-call; ожидаемый токен лежит
+    // в поле content аргументов инструмента write, файл не меняется.
+    'if "%FAKE_MODE%"=="tool-call" (',
+    '  echo {"name":"write","arguments":{"path":"docs/EGRESS-CONTRACT.md","content":"ST63R-TOOLCALL-TOKEN"}}',
+    "  exit /b 0",
+    ")",
     "echo FAKE-OPENCODE-OK %*",
     "exit /b 0",
     "",
@@ -476,6 +482,27 @@ function readLog(file) {
     "ST-63.6: ожидаемая подстрока в ответе сохраняет success",
     positiveRecord?.status === "success",
     JSON.stringify(positiveRecord)
+  );
+
+  // ST-63.24: токен в JSON tool-call — это НЕ ответ агента. Живой зонд
+  // ST63E-OS-PROBE (runId 974) получал success, хотя агент не ответил ни слова.
+  const toolCallSpec = {
+    name: "Exec Hardening Tool Call Answer",
+    sanitized: "exec-hardening-toolcall-answer",
+    timeoutSeconds: 60,
+    qualityGate,
+    answerExpect: ["ST63R-TOOLCALL-TOKEN"],
+  };
+  const { wrapperPath: toolCallWrapper } = await prepareTask(toolCallSpec);
+  runWrapper(toolCallWrapper, { FAKE_MODE: "tool-call" });
+  const [toolCallRecord] = getHistory(toolCallSpec.name, 5);
+  check(
+    "ST-63.24: токен в JSON tool-call не считается ответом — partial",
+    fs.existsSync(gateMarker) &&
+      toolCallRecord?.status === "partial" &&
+      String(toolCallRecord?.error || "").includes("ST-63.6") &&
+      String(toolCallRecord?.error || "").includes("ST63R-TOOLCALL-TOKEN"),
+    JSON.stringify(toolCallRecord)
   );
 }
 
@@ -2390,6 +2417,24 @@ try {
     "ST-63.6: пустой answerExpect оставляет проверку отключённой",
     verifyAnswerContent("произвольный ответ", []).length === 0
   );
+  const toolCallMismatch = verifyAnswerContent(
+    '[run] вызов инструмента\n{"name":"write","arguments":{"path":"docs/x.md","content":"ST63R-TOOLCALL-TOKEN"}}\n',
+    ["ST63R-TOOLCALL-TOKEN"],
+  );
+  check(
+    "ST-63.24: токен внутри JSON tool-call не подтверждает ответ",
+    toolCallMismatch.length === 1 && toolCallMismatch[0] === "ST63R-TOOLCALL-TOKEN",
+    JSON.stringify(toolCallMismatch)
+  );
+  const plainAnswerGreen = verifyAnswerContent(
+    "Ответ агента: ST63R-TOOLCALL-TOKEN\n",
+    ["ST63R-TOOLCALL-TOKEN"],
+  );
+  check(
+    "ST-63.24: тот же токен в обычном тексте по-прежнему подтверждает ответ",
+    plainAnswerGreen.length === 0,
+    JSON.stringify(plainAnswerGreen)
+  );
   const unverifiedAnswerVerdict = resolveWrapperRecordVerdict({
     timedOut: false,
     exitCode: 0,
@@ -2649,6 +2694,12 @@ try {
     psWrapperScript.includes("ST-63.13: для точных токенов answerExpect используйте модель покрупнее") &&
       psWrapperScript.includes("ST-63.13: используйте модель покрупнее или structured output"),
     "wrapper hint markers"
+  );
+  check(
+    "ST-63.24: PS-обёртка отбрасывает JSON tool-call перед поиском токенов",
+    psWrapperScript.includes('$_ -notmatch \'^\\s*\\{\\s*"name"\\s*:\'') &&
+      psWrapperScript.includes('$_ -notmatch \'"arguments"\\s*:\''),
+    "wrapper tool-call filter"
   );
 
   const wrapperAbs = path.join(tempRoot, "wrapper-parse-check.ps1");

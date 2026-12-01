@@ -681,9 +681,20 @@ function Test-AnswerContent {
     if (-not $Expected -or $Expected.Count -eq 0) { return $missing }
     # ANSI-коды из вывода opencode мешают точному совпадению.
     $plain = [System.Text.RegularExpressions.Regex]::Replace($Text, "\\x1b\\[[0-9;?]*[a-zA-Z]", "")
+    # ST-63.24: JSON tool-call — это не текстовый ответ агента. В живом зонде
+    # ST63E-OS-PROBE токен answerExpect лежал в поле "content" аргументов
+    # инструмента write, а файл остался неизменённым; старый код считал такой
+    # прогон success. Отбрасываем строки вызова инструмента до поиска токенов,
+    # сохраняя обычный текст и structured output без полей name/arguments.
+    $answerLines = @(
+        $plain -split "\r?\n" | Where-Object {
+            $_ -notmatch '^\\s*\\{\\s*"name"\\s*:' -and $_ -notmatch '"arguments"\\s*:'
+        }
+    )
+    $answer = $answerLines -join [char]10
     foreach ($needle in $Expected) {
         if ([string]::IsNullOrEmpty($needle)) { continue }
-        if ($plain.IndexOf($needle, [System.StringComparison]::Ordinal) -lt 0) { $missing += $needle }
+        if ($answer.IndexOf($needle, [System.StringComparison]::Ordinal) -lt 0) { $missing += $needle }
     }
     return $missing
 }
@@ -3086,9 +3097,22 @@ export function verifyAnswerContent(
 ): string[] {
   if (!Array.isArray(expected) || expected.length === 0) return [];
   const plain = String(logText ?? "").replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
+  // ST-63.24: JSON tool-call — это не ответ агента. Если токен answerExpect
+  // лежит в поле `content` аргументов инструмента (как в живом зонде
+  // ST63E-OS-PROBE), старый код считал прогон success, хотя агент не ответил
+  // ни слова и файл остался неизменённым. Отбрасываем строки вызова инструмента
+  // до поиска, сохраняя обычный текст и structured output без полей
+  // `name`/`arguments`.
+  const answer = plain
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        !/^\s*\{\s*"name"\s*:/.test(line) && !/"arguments"\s*:/.test(line),
+    )
+    .join("\n");
   return expected.filter(
     (needle) =>
-      typeof needle === "string" && needle.length > 0 && !plain.includes(needle),
+      typeof needle === "string" && needle.length > 0 && !answer.includes(needle),
   );
 }
 
