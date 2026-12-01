@@ -17,6 +17,7 @@ import { isValidSessionId } from "./core/session.js";
 import { normalizeTaskGuards, type TaskGuards } from "./core/guard.js";
 import { HARNESS_VALUES, type HarnessName } from "./invokers/agent-invoker.js";
 import { normalizeRunnerConfig, type RunnerConfig } from "./core/runner.js";
+import { redactTaskDefinitionSecrets } from "./core/secrets.js";
 
 /** Триггер задачи по событию из MCP-шины. */
 export interface McpEventTrigger {
@@ -312,7 +313,8 @@ export async function loadTaskDefinitions(): Promise<TaskDefinition[]> {
 
 /** Добавляет или обновляет определение задачи (сравнение по имени без учёта регистра). */
 export async function saveTaskDefinition(definition: TaskDefinition): Promise<void> {
-  saveTask(definition);
+  // ST-53.2: не сохраняем plaintext-токены, набранные в промпте или хуках.
+  saveTask(redactTaskDefinitionSecrets(definition));
 }
 
 /** Удаляет определение задачи из хранилища. */
@@ -487,13 +489,17 @@ export async function buildExportJson(
     });
   }
 
+  // ST-53.2: экспорт — последняя граница, где определение покидает хранилище.
+  // Маскируем все строковые поля (включая промпт из prompts/*.txt), не меняя
+  // структуру задачи и не трогая ссылки ${secret:NAME}.
+  const safeExported = exported.map((item) => redactTaskDefinitionSecrets(item));
   const payload = {
     version: 1,
     exportedAt: new Date().toISOString(),
-    tasks: exported,
+    tasks: safeExported,
   };
 
-  return { data: JSON.stringify(payload, null, 2), count: exported.length };
+  return { data: JSON.stringify(payload, null, 2), count: safeExported.length };
 }
 
 export interface ParsedImport {

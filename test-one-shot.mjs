@@ -29,6 +29,8 @@ const {
   parseImportJson,
 } = await import("./dist/task-transfer.js");
 const { simulatePipeline } = await import("./dist/core/dry-run.js");
+const { setSecret, resetSecretsCache } = await import("./dist/core/secrets.js");
+const { getTask } = await import("./dist/db/tasks-repo.js");
 
 let passed = 0;
 let failed = 0;
@@ -296,6 +298,43 @@ try {
   check("round-trip сохраняет runAt", importedTask?.runAt === futureRunAt);
   check("round-trip сохраняет prompt", importedTask?.prompt === definition.prompt);
   check("round-trip сохраняет tokenBudget (QA-P0.1)", importedTask?.tokenBudget === 1234);
+
+  section("ST-53.2: хранилище и экспорт не содержат plaintext-токенов");
+  resetSecretsCache();
+  setSecret("st53_probe_token", "st53-secret-value-987654");
+  const leaky = {
+    name: "ST53 Leak Probe",
+    schedule: "",
+    prompt: "TOKEN=st53-secret-value-987654; ref=${secret:st53_probe_token}",
+    triggerType: "once",
+    runAt: futureRunAt,
+    beforeScript: "export PASSWORD=hunter2",
+  };
+  await saveTaskDefinition(leaky);
+  const stored = getTask(leaky.name);
+  check(
+    "ST-53.2: definition_json не содержит известный секрет",
+    !!stored?.prompt &&
+      !stored.prompt.includes("st53-secret-value-987654") &&
+      !stored.beforeScript?.includes("hunter2"),
+  );
+  const leakyExport = await buildExportJson([
+    {
+      taskName: `\\OpenCode\\windows-scheduler\\${leaky.name}`,
+      nextRunTime: null,
+      status: "ready",
+    },
+  ]);
+  check(
+    "ST-53.2: экспорт не содержит ни известного, ни шаблонного токена",
+    !leakyExport.data.includes("st53-secret-value-987654") &&
+      !leakyExport.data.includes("hunter2"),
+  );
+  check(
+    "ST-53.2: ссылка ${secret:NAME} переживает storage/export",
+    (stored?.prompt ?? "").includes("${secret:st53_probe_token}") &&
+      leakyExport.data.includes("${secret:st53_probe_token}"),
+  );
 
   const delayedImport = parseImportJson(JSON.stringify({
     version: 1,

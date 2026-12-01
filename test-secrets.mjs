@@ -26,6 +26,7 @@ const {
   expandSecretRefs,
   resolveSecretRefs,
   redactSecretsInText,
+  redactTaskDefinitionSecrets,
   SECRET_REF_RE,
   resetSecretsCache,
 } = secrets;
@@ -183,6 +184,50 @@ check("redactSecretsInText не трогает ${secret:NAME}", redacted === "US
 setSecret("short", "abc");
 redacted = redactSecretsInText("short=abc");
 check("redactSecretsInText короткое значение не маскируется", redacted === "short=abc");
+
+// --- 5.1 ST-53.2: маскировка определения задачи перед storage/export ----------
+const definitionSample = {
+  name: "ST53-secret-audit",
+  prompt:
+    'curl -H "Authorization: Bearer ${secret:telegram_token}" && TOKEN=123456:ABCdefGhIJKlmNopQRSTUVWX',
+  beforeScript: "export API_KEY=s3cr3t_k3y",
+  matrix: {
+    workspaceIds: ["a", "b"],
+    overrides: [{ prompt: "PASSWORD=hunter2" }],
+  },
+  timeoutSeconds: 90,
+  paused: false,
+};
+const safeDefinition = redactTaskDefinitionSecrets(definitionSample);
+check(
+  "ST-53.2: известное значение секрета маскируется в prompt",
+  safeDefinition.prompt.includes("TOKEN=***") &&
+    !safeDefinition.prompt.includes("123456:ABCdefGhIJKlmNopQRSTUVWX"),
+);
+check(
+  "ST-53.2: ссылка ${secret:NAME} и Bearer префикс не повреждены",
+  safeDefinition.prompt.includes("Authorization: Bearer ${secret:telegram_token}"),
+);
+check(
+  "ST-53.2: известное значение маскируется в beforeScript",
+  safeDefinition.beforeScript === "export API_KEY=***",
+);
+check(
+  "ST-53.2: общий шаблон маскируется во вложенных overrides",
+  safeDefinition.matrix.overrides[0].prompt === "PASSWORD=***",
+);
+check(
+  "ST-53.2: нестроковые поля и массив workspaceIds сохраняются",
+  safeDefinition.timeoutSeconds === 90 &&
+    safeDefinition.paused === false &&
+    safeDefinition.name === "ST53-secret-audit" &&
+    JSON.stringify(safeDefinition.matrix.workspaceIds) === '["a","b"]',
+);
+check(
+  "ST-53.2: исходное определение не мутирует",
+  definitionSample.beforeScript === "export API_KEY=s3cr3t_k3y" &&
+    definitionSample.prompt.includes("123456:ABCdefGhIJKlmNopQRSTUVWX"),
+);
 
 // --- 6. Зашифрованный файл не содержит plaintext -----------------------------
 const secretsFile = path.join(process.env.OPENCODE_SCHEDULER_HOME, "secrets.json");

@@ -74,7 +74,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-53 — Версия и секреты
 
-- [ ] ST-53.2 ⬜ — Аудит `tasks.json` на отсутствие plaintext-токенов и доступов.
+- [ ] ST-53.3 ⬜ — Прямые `saveTask()` минуют маскировку ST-53.2: `src/index.ts:3220/3410`, `src/core/matrix.ts`, `src/core/session.ts`, `src/db/tasks-repo.ts:172` пишут `definition_json` дословно — P2. Action: перенести `redactTaskDefinitionSecrets()` в `src/db/tasks-repo.ts:saveTask()` как единственную границу хранения и прогнать регрессию storage/export.
+- [ ] ST-53.4 ⬜ — `redactSecretsInText()`: общий шаблон `AUTH`/`TOKEN` маскирует префикс `Bearer` в `Authorization: Bearer ${secret:NAME}` в путях логов и артефактов (`src/core/audit.ts:86`, `src/core/run-artifact.ts:171/230`, `src/db/run-context.ts:151/173`) — P2. Action: применять `{ genericPatterns: false }` для строк со ссылками и зафиксировать регрессией в `test-secrets.mjs`.
 
 ### Деталь 3.30 — Рост и дистрибуция
 

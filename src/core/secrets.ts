@@ -562,7 +562,10 @@ function knownSecretValues(): string[] {
  * Вырезает из произвольного текста известные значения секретов и типовые
  * присваивания вида `TOKEN=...` / `password: ...`.
  */
-export function redactSecretsInText(text: unknown): string {
+export function redactSecretsInText(
+  text: unknown,
+  options?: { genericPatterns?: boolean },
+): string {
   const source = typeof text === "string" ? text : safeStringify(text ?? "");
   if (!source) return source;
   let result = source;
@@ -581,11 +584,15 @@ export function redactSecretsInText(text: unknown): string {
     result = result.split(value).join("***");
   }
 
-  result = result.replace(
-    /(["']?)\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|APIKEY|CREDENTIAL|AUTH)[A-Za-z0-9_]*)\b\1(\s*[=:]\s*)(["']?)([^\s"',;]+)\4/gi,
-    (_match: string, openQuote: string, key: string, sep: string, quote: string) =>
-      `${openQuote}${key}${openQuote}${sep}${quote}***${quote}`,
-  );
+  // ST-53.2: общие правила отключаются для строк со ссылками на секреты —
+  // иначе `Authorization: Bearer ${secret:NAME}` испортилось бы до `***`.
+  if (options?.genericPatterns !== false) {
+    result = result.replace(
+      /(["']?)\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|APIKEY|CREDENTIAL|AUTH)[A-Za-z0-9_]*)\b\1(\s*[=:]\s*)(["']?)([^\s"',;]+)\4/gi,
+      (_match: string, openQuote: string, key: string, sep: string, quote: string) =>
+        `${openQuote}${key}${openQuote}${sep}${quote}***${quote}`,
+    );
+  }
 
   // Восстанавливаем защищённые ссылки.
   for (let i = 0; i < protectedRefs.length; i++) {
@@ -593,6 +600,35 @@ export function redactSecretsInText(text: unknown): string {
   }
 
   return result;
+}
+
+/**
+ * ST-53.2: рекурсивная маскировка определения задачи перед сохранением и
+ * экспортом. `tasks.json`/`definition_json` и экспортный JSON — единственные
+ * места, куда пользовательский промпт и хуки попадают дословно; маскировка на
+ * этом границе не даёт plaintext-токену осесть в хранилище или уйти в файл.
+ * Ссылки `${secret:NAME}` сохраняются: `redactSecretsInText()` защищает их
+ * отдельно, поэтому runtime-подстановка секретов не ломается.
+ */
+export function redactTaskDefinitionSecrets<T>(value: T): T {
+  if (typeof value === "string") {
+    // В промпте со ссылкой маскируем только известные значения: общий
+    // шаблон `AUTH: <слово>` ломает осмысленный префикс `Bearer`.
+    const hasRef = /\$\{secret:[A-Za-z0-9_.-]{1,64}\}/.test(value);
+    return redactSecretsInText(value, { genericPatterns: !hasRef }) as T;
+  }
+  if (Array.isArray(value)) {
+    const items: unknown[] = value as unknown[];
+    return items.map((item) => redactTaskDefinitionSecrets(item)) as T;
+  }
+  if (value && typeof value === "object" && !(value instanceof Date)) {
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      result[key] = redactTaskDefinitionSecrets(item);
+    }
+    return result as T;
+  }
+  return value;
 }
 
 /** Сбрасывает кэши (для тестов и после ручного изменения файлов). */
