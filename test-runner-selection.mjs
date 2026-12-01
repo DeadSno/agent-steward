@@ -15,10 +15,17 @@ import {
   resolveRunner,
 } from "./dist/core/runner.js";
 import {
+  createToolSpecs,
   runnerTaskSchema,
   scheduleTaskSchema,
   updateTaskSchema,
 } from "./dist/index.js";
+import { SchedulerRpc } from "./dist/rpc.js";
+import {
+  buildRunnerPayload,
+  runnerFormIssue,
+  shouldShowRunnerIssue,
+} from "./dist/shared/runner-form.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
@@ -145,6 +152,57 @@ await checkAsync("EX-1.1: runner-run.js отклоняет битый токен
   const result = spawnSync(process.execPath, [path.join(root, "dist/core/runner-run.js"), "broken-token", "noop"], { encoding: "utf8" });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /runner|Runner/);
+});
+
+check("ST-50.1: форма GUI собирает payload runner", () => {
+  assert.equal(buildRunnerPayload({ kind: "local" }), null);
+  assert.deepEqual(
+    buildRunnerPayload({ kind: "docker", image: "  alpine:3  ", host: "ignored", optOut: false }),
+    { kind: "docker", image: "alpine:3" }
+  );
+  assert.deepEqual(
+    buildRunnerPayload({ kind: "ssh", host: " build@10.0.0.5 ", user: " deploy " }),
+    { kind: "ssh", host: "build@10.0.0.5", user: "deploy" }
+  );
+  assert.deepEqual(buildRunnerPayload({ kind: "local", optOut: true }), { kind: "local", optOut: true });
+});
+
+check("ST-50.2: форма честно сообщает о fail-open", () => {
+  assert.equal(runnerFormIssue({ kind: "docker" }), "docker-image-missing");
+  assert.equal(runnerFormIssue({ kind: "docker", image: "  " }), "docker-image-missing");
+  assert.equal(runnerFormIssue({ kind: "ssh" }), "ssh-host-missing");
+  assert.equal(runnerFormIssue({ kind: "ssh", host: "srv" }), null);
+  assert.equal(runnerFormIssue({ kind: "docker", image: "alpine", optOut: true }), "opt-out");
+  assert.equal(shouldShowRunnerIssue({ kind: "local" }), false);
+});
+
+check("ST-50.1/50.2: GUI связан с RPC и показывает подсказку", () => {
+  const gui = read("src/gui.tsx");
+  for (const token of [
+    "gui.runnerLabel",
+    "gui.runnerLocal",
+    "gui.runnerDocker",
+    "gui.runnerSsh",
+    "setRunnerKind",
+    "runnerPayload()",
+    "runnerIssueText()",
+    "gui.runnerIssueDockerMissing",
+    "gui.runnerIssueSshMissing",
+  ]) {
+    assert.ok(gui.includes(token), `gui.tsx: нет ${token}`);
+  }
+  assert.equal((gui.match(/runner: runnerPayload\(\)/g) || []).length, 2, "payload в create_task и update_task");
+  assert.ok(gui.includes("job.runner"), "startEditing читает runner из задачи");
+});
+
+check("ST-50.1/50.3: контракт не расширен — runner в задаче и view, RPC-методы те же", () => {
+  const rpc = read("src/rpc.ts");
+  const index = read("src/index.ts");
+  assert.equal((rpc.match(/runner: RunnerSchema/g) || []).length >= 4, true);
+  assert.ok(index.includes("runner: def?.runner ?? null"));
+  // Поверхность не расширена: 34 инструмента и 63 RPC-метода.
+  assert.equal(createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" }).length, 34);
+  assert.equal(Object.keys(SchedulerRpc.methods).length, 63);
 });
 
 check("EX-1.1: docs больше не обещают «только программно»", () => {

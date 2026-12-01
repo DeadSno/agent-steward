@@ -6,6 +6,7 @@ import { buildAuditFilename, formatAuditCsv } from "./shared/audit-csv.js"
 import { buildProfileBundle, parseProfileBundle, profileSettingsPatch, serializeProfileBundle } from "./shared/profile-transfer.js"
 import { selectImportTasks } from "./shared/task-import-select.js"
 import { filterJobs, isJobFilterActive, JOB_FILTER_STATUSES } from "./shared/job-filter.js"
+import { buildRunnerPayload, runnerFormIssue, shouldShowRunnerIssue, type RunnerFormKind } from "./shared/runner-form.js"
 import { DEFAULT_LOCALE, DEFAULT_LOCALE_MODE, normalizeLocale, normalizeLocaleMode, registerCatalog, setLocale, t, type LocaleMode, type TranslateParams, type Locale } from "./i18n.js"
 // Каталоги встраиваются в бандл на этапе сборки: в webview OpenCode нет
 // доступа к файлам пакета, поэтому ленивый fs-загрузчик из i18n.ts не работает.
@@ -154,6 +155,14 @@ interface Job {
   prompt?: string
   /** LLM-модель задачи (undefined — модель OpenCode по умолчанию). */
   model?: string
+  /** ST-50.1: транспорт исполнения (null/undefined — local). */
+  runner?: {
+    kind?: RunnerFormKind | null
+    image?: string | null
+    host?: string | null
+    user?: string | null
+    optOut?: boolean | null
+  } | null
   /** Приоритет задачи 0..10 (10 — наивысший). */
   priority?: number
   /** Pre-flight команда (undefined — не задана). */
@@ -1510,6 +1519,45 @@ export default Plugin.define({
     const [model, setModel] = createSignal("")
     const [priority, setPriority] = createSignal(DEFAULT_PRIORITY)
 
+    // ST-50.1: среда выполнения (EX-1.1). local — штатный режим; docker/ssh
+    // требуют образа/хоста, иначе сервер деградирует до local (fail-open).
+    const [runnerKind, setRunnerKind] = createSignal<RunnerFormKind>("local")
+    const [runnerImage, setRunnerImage] = createSignal("")
+    const [runnerHost, setRunnerHost] = createSignal("")
+    const [runnerUser, setRunnerUser] = createSignal("")
+    const [runnerOptOut, setRunnerOptOut] = createSignal(false)
+
+    function resetRunnerForm(): void {
+      setRunnerKind("local")
+      setRunnerImage("")
+      setRunnerHost("")
+      setRunnerUser("")
+      setRunnerOptOut(false)
+    }
+
+    /** Payload для RPC: null очищает runner в update_task и означает local. */
+    function runnerPayload() {
+      return buildRunnerPayload({
+        kind: runnerKind(),
+        image: runnerImage(),
+        host: runnerHost(),
+        user: runnerUser(),
+        optOut: runnerOptOut(),
+      })
+    }
+
+    /** ST-50.2: честная подсказка о degrade-to-local (fail-open). */
+    function runnerIssueText(): string {
+      if (!shouldShowRunnerIssue({ kind: runnerKind(), image: runnerImage(), host: runnerHost(), user: runnerUser(), optOut: runnerOptOut() })) {
+        return ""
+      }
+      const issue = runnerFormIssue({ kind: runnerKind(), image: runnerImage(), host: runnerHost(), user: runnerUser(), optOut: runnerOptOut() })
+      if (issue === "docker-image-missing") return gt("gui.runnerIssueDockerMissing")
+      if (issue === "ssh-host-missing") return gt("gui.runnerIssueSshMissing")
+      if (issue === "opt-out") return gt("gui.runnerIssueOptOut")
+      return ""
+    }
+
     // Quality Gate и DAG-зависимости
     const [qualityGate, setQualityGate] = createSignal("")
     const [dependsOn, setDependsOn] = createSignal<string[]>([])
@@ -2255,6 +2303,7 @@ export default Plugin.define({
           qualityGate: t.qualityGate ?? undefined,
           dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn : undefined,
           model: t.model ?? undefined,
+          runner: (t as any).runner ?? null,
           priority: typeof t.priority === "number" ? t.priority : DEFAULT_PRIORITY,
           beforeScript: t.beforeScript ?? undefined,
           afterScript: t.afterScript ?? undefined,
@@ -2354,6 +2403,7 @@ export default Plugin.define({
           schedule: (schedule() || "").trim(),
           prompt: (prompt() || "").trim(),
           model: (model() || "").trim(),
+          runner: runnerPayload(),
           priority: priority(),
           retryCount: retryCount(),
           retryDelay: retryDelay(),
@@ -2414,6 +2464,7 @@ export default Plugin.define({
         setDependsOn([])
         setModel("")
         setPriority(DEFAULT_PRIORITY)
+        resetRunnerForm()
         setBeforeScript("")
         setAfterScript("")
         setTriggerType("cron")
@@ -2625,6 +2676,7 @@ export default Plugin.define({
           newSchedule: (schedule() || "").trim(),
           newPrompt: (prompt() || "").trim(),
           model: (model() || "").trim(),
+          runner: runnerPayload(),
           priority: priority(),
           retryCount: retryCount(),
           retryDelay: retryDelay(),
@@ -2678,6 +2730,7 @@ export default Plugin.define({
         setDependsOn([])
         setModel("")
         setPriority(DEFAULT_PRIORITY)
+        resetRunnerForm()
         setBeforeScript("")
         setAfterScript("")
         setTriggerType("cron")
@@ -2718,6 +2771,12 @@ export default Plugin.define({
       setSchedule(job.schedule)
       setPrompt(job.prompt ?? "")
       setModel(job.model ?? "")
+      const runner = job.runner
+      setRunnerKind(runner?.kind === "docker" || runner?.kind === "ssh" ? runner.kind : "local")
+      setRunnerImage(runner?.image ?? "")
+      setRunnerHost(runner?.host ?? "")
+      setRunnerUser(runner?.user ?? "")
+      setRunnerOptOut(runner?.optOut === true)
       setPriority(typeof job.priority === "number" ? job.priority : DEFAULT_PRIORITY)
       setRetryCount(job.retryCount ?? 0)
       setRetryDelay(job.retryDelay ?? 60)
@@ -5946,6 +6005,59 @@ export default Plugin.define({
               </div>
 
               <div style="display:block;width:100%;margin-bottom:12px">
+                <label style="display:block;margin-bottom:8px;font-size:12px;color:#b0b0b0;font-weight:500">{gt("gui.runnerLabel")}</label>
+                <select
+                  value={runnerKind()}
+                  onChange={(e) => setRunnerKind(e.currentTarget.value as RunnerFormKind)}
+                  style="display:block;width:100%;box-sizing:border-box;padding:8px;background:#1e1e1e;border:1px solid #333;border-radius:6px;color:#fff;font-size:13px;outline:none"
+                >
+                  <option value="local">{gt("gui.runnerLocal")}</option>
+                  <option value="docker">{gt("gui.runnerDocker")}</option>
+                  <option value="ssh">{gt("gui.runnerSsh")}</option>
+                </select>
+                {runnerKind() === "docker" && (
+                  <input
+                    type="text"
+                    value={runnerImage()}
+                    onInput={(e) => setRunnerImage(e.currentTarget.value)}
+                    placeholder={gt("gui.runnerImagePlaceholder")}
+                    style="display:block;width:100%;box-sizing:border-box;padding:8px;background:#1e1e1e;border:1px solid #333;border-radius:6px;color:#fff;font-size:13px;outline:none;margin-top:8px"
+                  />
+                )}
+                {runnerKind() === "ssh" && (
+                  <input
+                    type="text"
+                    value={runnerHost()}
+                    onInput={(e) => setRunnerHost(e.currentTarget.value)}
+                    placeholder={gt("gui.runnerHostPlaceholder")}
+                    style="display:block;width:100%;box-sizing:border-box;padding:8px;background:#1e1e1e;border:1px solid #333;border-radius:6px;color:#fff;font-size:13px;outline:none;margin-top:8px"
+                  />
+                )}
+                {runnerKind() === "ssh" && (
+                  <input
+                    type="text"
+                    value={runnerUser()}
+                    onInput={(e) => setRunnerUser(e.currentTarget.value)}
+                    placeholder={gt("gui.runnerUserPlaceholder")}
+                    style="display:block;width:100%;box-sizing:border-box;padding:8px;background:#1e1e1e;border:1px solid #333;border-radius:6px;color:#fff;font-size:13px;outline:none;margin-top:8px"
+                  />
+                )}
+                {runnerKind() !== "local" && (
+                  <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#b0b0b0">
+                    <input
+                      type="checkbox"
+                      checked={runnerOptOut()}
+                      onChange={(e) => setRunnerOptOut(e.currentTarget.checked)}
+                    />
+                    {gt("gui.runnerOptOutLabel")}
+                  </label>
+                )}
+                {runnerIssueText() !== "" && (
+                  <div style="font-size:11px;color:#e8a33d;margin-top:8px;line-height:1.4">{runnerIssueText()}</div>
+                )}
+              </div>
+
+              <div style="display:block;width:100%;margin-bottom:12px">
                 <label style="display:block;margin-bottom:8px;font-size:12px;color:#b0b0b0;font-weight:500">{gt("gui.priorityLabel")}</label>
                 <select
                   value={String(priority())}
@@ -6173,7 +6285,7 @@ export default Plugin.define({
                 </button>
                 {isEditing && (
                   <button
-                    onClick={() => { setEditingJob(null); setName(""); setSchedule("* * * * *"); setPrompt(""); setModel(""); setPriority(DEFAULT_PRIORITY); setRetryCount(0); setRetryDelay(60); setQualityGate(""); setDependsOn([]); setBeforeScript(""); setAfterScript(""); setTriggerType("cron"); setWatchPath(""); setRunAt(""); setDelaySeconds(""); setSession("new"); setSessionMaxRuns(""); setRunWhenLoggedOff(false); setTimezone(""); setNotBefore(""); setNotAfter(""); setMcpServer(""); setMcpEventName(""); setMcpFilter(""); setWorkingDirectory(""); setWorkspaceId(""); setAllowedTools([]); setDeniedTools([]); resetMatrixForm(); setCronPreset("* * * * *"); setCronError("") }}
+                    onClick={() => { setEditingJob(null); setName(""); setSchedule("* * * * *"); setPrompt(""); setModel(""); setPriority(DEFAULT_PRIORITY); resetRunnerForm(); setRetryCount(0); setRetryDelay(60); setQualityGate(""); setDependsOn([]); setBeforeScript(""); setAfterScript(""); setTriggerType("cron"); setWatchPath(""); setRunAt(""); setDelaySeconds(""); setSession("new"); setSessionMaxRuns(""); setRunWhenLoggedOff(false); setTimezone(""); setNotBefore(""); setNotAfter(""); setMcpServer(""); setMcpEventName(""); setMcpFilter(""); setWorkingDirectory(""); setWorkspaceId(""); setAllowedTools([]); setDeniedTools([]); resetMatrixForm(); setCronPreset("* * * * *"); setCronError("") }}
                     style="background:transparent;border:1px solid #333;border-radius:6px;padding:8px 16px;color:#ff3b30;cursor:pointer;font-size:13px;width:100%"
                   >
                       {gt("gui.cancel")}

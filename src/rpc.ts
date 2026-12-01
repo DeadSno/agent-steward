@@ -75,6 +75,8 @@ const TaskItem = {
     nextRun: { type: ["string", "null"] },
     /** LLM-модель задачи (null — модель OpenCode по умолчанию). */
     model: { type: ["string", "null"] },
+    /** ST-50.1: транспорт исполнения задачи (null — local по умолчанию). */
+    runner: RunnerSchema,
     /** Приоритет задачи 0..10 (10 — наивысший). */
     priority: { type: ["number", "null"] },
     /** Количество повторов при ошибке (опционально). */

@@ -70,7 +70,11 @@ import {
   sanitizedConflictMessage,
   validateModelReference,
 } from "./core/task-name.js";
-import { modelAvailabilityWarning } from "./core/opencode-cli.js";
+import {
+  modelAvailabilityIssue,
+  modelAvailabilityWarning,
+  type ModelAvailabilityIssue,
+} from "./core/opencode-cli.js";
 import {
   eventDeliveryKey,
   isDuplicateEventDelivery,
@@ -9999,6 +10003,8 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       sessionMaxRuns: def?.sessionMaxRuns ?? null,
       sessionRunCount: def?.sessionRunCount ?? 0,
       model: def?.model ?? null,
+      /** ST-50.1: runner из определения задачи — GUI показывает его в форме. */
+      runner: def?.runner ?? null,
       priority: def?.priority ?? 5,
       beforeScript: def?.beforeScript ?? null,
       afterScript: def?.afterScript ?? null,
