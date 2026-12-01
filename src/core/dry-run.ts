@@ -15,6 +15,7 @@ import { expandMatrixTask } from "./matrix.js";
 import { nextRun, activeWindowState, assessCronWindowFeasibility, needsPollMode, windowFeasibilityReasonText } from "./schedule-v2.js";
 import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel } from "./opencode-models.js";
+import { isLocalModelProvider } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
@@ -245,6 +246,29 @@ export function recommendModelForTask(prompt: string, currentModel?: string | nu
     currentModel: current,
     recommended: !explicit,
   };
+}
+
+/**
+ * ST-65.40: живой зонд ST-51 показал, что малая локальная модель
+ * (`ollama/qwen3-light:latest`) может проигнорировать инструкции и вернуть
+ * посторонний текст, а content gate даст `partial`. Предупреждаем до запуска,
+ * пока пользователь ещё может сменить модель или добавить структурированный вывод.
+ */
+export function weakLocalModelAnswerWarning(
+  model: string | null | undefined,
+  answerExpect: string[] | undefined,
+): string | null {
+  const expected = (answerExpect ?? []).filter(
+    (item): item is string => typeof item === "string" && item.trim().length > 0,
+  ).length;
+  if (expected === 0) return null;
+  const provider = (model ?? "").split("/")[0]?.trim().toLowerCase() ?? "";
+  if (!provider || !isLocalModelProvider(provider)) return null;
+  return (
+    `ST-65.40: модель "${model}" локальная, а answerExpect содержит ${expected} ` +
+    "строк(и): малая локальная модель может проигнорировать инструкции, и content gate " +
+    "даст partial. Используйте структурированный вывод (FINDING:/VERDICT:) или модель сильнее."
+  );
 }
 
 /**
@@ -1094,6 +1118,10 @@ export async function simulatePipeline(
           "(история платных прогонов к ней неприменима)",
       );
     }
+
+    // ST-65.40: слабая локальная модель + answerExpect — риск partial.
+    const weakModelWarning = weakLocalModelAnswerWarning(def.model, def.answerExpect);
+    if (weakModelWarning) taskWarnings.push(weakModelWarning);
 
     // Проверяем опасные паттерны в промпте и хуках.
     const scanned = [def.prompt, def.beforeScript, def.afterScript, def.qualityGate]

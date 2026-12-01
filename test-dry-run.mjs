@@ -21,6 +21,7 @@ const {
   qualityGateLintWarning, REQUIRED_LINT_CHECKS,
   qualityGateDocsScopeWarning, roadmapDuplicateIds,
   recommendModelForTask, applyModelRecommendation, preflightSkipRiskWarnings,
+  weakLocalModelAnswerWarning,
 } = await import("./dist/core/dry-run.js");
 const {
   modelAvailabilityWarning,
@@ -538,6 +539,27 @@ try {
       { name: "A", worktree: true, workingDirectory: sharedCwd },
       { name: "B", workingDirectory: path.join(sharedCwd, "b") },
     ]).length === 0);
+  check("ST-65.40: предупреждение только для локальной модели с непустым answerExpect",
+    (() => {
+      const weak = weakLocalModelAnswerWarning("ollama/qwen3-light:latest", ["FINDING:"]);
+      return typeof weak === "string" && weak.includes("ST-65.40:") &&
+        weak.includes("answerExpect") && weak.includes("FINDING:/VERDICT:") &&
+        weakLocalModelAnswerWarning("opencode/hy4-flash-free", ["FINDING:"]) === null &&
+        weakLocalModelAnswerWarning("ollama/qwen3-light:latest", []) === null &&
+        weakLocalModelAnswerWarning("ollama/qwen3-light:latest", ["  "]) === null &&
+        weakLocalModelAnswerWarning(null, ["FINDING:"]) === null;
+    })());
+  await saveTask({
+    name: "ST65-40-Weak",
+    schedule: "0 9 * * *",
+    prompt: "read-only probe: верни FINDING:",
+    model: "ollama/qwen3-light:latest",
+    answerExpect: ["FINDING:"],
+    workingDirectory: sharedCwd,
+  });
+  const weakReport = await simulatePipeline("ST65-40-Weak");
+  check("ST-65.40: dry_run показывает риск partial для локальной модели с answerExpect",
+    weakReport.warnings.some((w) => w.includes("ST-65.40:") && w.includes("answerExpect")));
 
   // B-2: actionable model routing — чистая функция применения рекомендации.
   const explicitModel = "opencode/hy4-flash-free";
