@@ -151,6 +151,21 @@ try {
   check("PL-8.1: предупреждение при HEAD новее createdAt", typeof drift === "string" && drift.includes("PL-8.1"));
   check("PL-8.1: без createdAt предупреждения нет", workingDirectoryDriftWarning({ ...driftDef, createdAt: "" }, gitRoot) === null);
 
+  // ST-65.28: граница ровно на HEAD и отсутствие ложного срабатывания,
+  // когда createdAt совпадает с коммитом или позже него.
+  const headIso = execFileSync("git", ["-C", gitRoot, "log", "-1", "--format=%cI"], {
+    encoding: "utf8",
+  }).trim();
+  const headMs = Date.parse(headIso);
+  check("PL-8.1: createdAt == HEAD — предупреждения нет",
+    workingDirectoryDriftWarning({ ...driftDef, createdAt: headIso }, gitRoot) === null);
+  check("PL-8.1: createdAt позже HEAD — предупреждения нет",
+    workingDirectoryDriftWarning({ ...driftDef, createdAt: new Date(headMs + 60_000).toISOString() }, gitRoot) === null);
+  const beforeHead = workingDirectoryDriftWarning(
+    { ...driftDef, createdAt: new Date(headMs - 1_000).toISOString() }, gitRoot);
+  check("PL-8.1: createdAt на 1 с раньше HEAD — предупреждение с реальным HEAD",
+    typeof beforeHead === "string" && beforeHead.includes(headIso));
+
   // 11. QV-9: частый cron + тяжёлый промпт — антипаттерн.
   check("QV-9: '* * * * *' — частый cron", isFrequentCron("* * * * *") === true);
   check("QV-9: '*/5 * * * *' — частый cron", isFrequentCron("*/5 * * * *") === true);
