@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { requestImmediateRun } from "../ps-wrapper.js";
 import { isProcessAlive, parseLockToken } from "../lock.js";
-import { LOCK_DIR, STALE_LOCK_MAX_AGE_MS } from "../../types.js";
+import { LOCK_DIR, STALE_LOCK_MAX_AGE_MS, sanitizeName } from "../../types.js";
 import { getTask } from "../../db/tasks-repo.js";
 import { createSchedulerBackend } from "./index.js";
 import type { RunTaskResult, SchedulerBackend } from "./types.js";
@@ -346,6 +346,81 @@ async function checkStaleTaskBeforeRun(
 export function checkoutLockPath(checkoutRoot: string): string {
   const key = createHash("sha256").update(checkoutRoot, "utf8").digest("hex").slice(0, 16);
   return path.join(LOCK_DIR, `checkout-${key}.lock`);
+}
+
+/**
+ * ST-65.22: окно, в котором lock без разобранного токена считается только что
+ * созданным другим воркером и не трогается (между create и записью PID есть
+ * короткое окно с пустым содержимым).
+ */
+const LOCK_TOKEN_GRACE_MS = 5_000;
+
+/**
+ * ST-65.22: физически снимает lock-артефакты осиротевшего запуска.
+ *
+ * PL-138 финализирует запись и убивает дерево процесса, но файловый лок задачи
+ * и общий checkout-lock PL-121 остаются на диске. Если PID-владелец мёртв (или
+ * совпадает с владельцем снятого запуска), обёртка при следующем запуске видит
+ * существующий файл и пропускает задачу — даже после явного `run_task_now`.
+ * Удаление делается через атомарный rename в уникальное `.stale-…` имя, чтобы
+ * не снести lock, который успел захватить другой живой запуск.
+ */
+export async function releaseOrphanedRunLocks(input: {
+  taskName: string;
+  checkoutRoot?: string | null;
+  ownerPid?: number | null;
+}): Promise<string[]> {
+  const stem = sanitizeName(input.taskName);
+  const candidates = [
+    path.join(LOCK_DIR, `${stem}.lock`),
+    path.join(LOCK_DIR, `${stem}.lock.d`),
+  ];
+  const checkoutRoot = input.checkoutRoot?.trim();
+  if (checkoutRoot) {
+    const checkout = checkoutLockPath(checkoutRoot);
+    candidates.push(checkout, `${checkout}.d`);
+  }
+  const released: string[] = [];
+  for (const lockPath of candidates) {
+    const isDir = lockPath.endsWith(".lock.d");
+    let stat: fsSync.Stats;
+    try {
+      stat = await fs.stat(lockPath);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile() && !stat.isDirectory()) continue;
+    let content = "";
+    try {
+      content = await fs.readFile(
+        isDir ? path.join(lockPath, "pid") : lockPath,
+        "utf8",
+      );
+    } catch {
+      // Нет токена — решение принимаем по времени изменения файла.
+    }
+    const token = parseLockToken(content);
+    if (token.pid !== null) {
+      const ownPid =
+        typeof input.ownerPid === "number" && input.ownerPid > 0 &&
+        token.pid === input.ownerPid;
+      // Чужой живой владелец — не трогаем его критическую секцию.
+      if (!ownPid && isProcessAlive(token.pid)) continue;
+    } else if (Date.now() - stat.mtimeMs < LOCK_TOKEN_GRACE_MS) {
+      // Только что созданный lock, токен ещё может быть не записан.
+      continue;
+    }
+    const stalePath = `${lockPath}.stale-${process.pid}-${Date.now()}-${released.length}`;
+    try {
+      await fs.rename(lockPath, stalePath);
+    } catch {
+      // Другой воркер вытеснил lock первым — его решение имеет приоритет.
+      continue;
+    }
+    await fs.rm(stalePath, { recursive: true, force: true }).catch(() => undefined);
+    released.push(lockPath);
+  }
+  return released;
 }
 
 /** QA-D316-18: активный checkout-lock и причина пропуска. */

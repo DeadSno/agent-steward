@@ -51,6 +51,10 @@ const {
   isChildRunMode,
 } = await import("./dist/core/run-mode.js");
 const { getTaskLogs } = await import("./dist/core/scheduler/logs.js");
+const {
+  checkoutLockPath,
+  releaseOrphanedRunLocks,
+} = await import("./dist/core/scheduler/run-now.js");
 const { runOpencode, quoteCmdArg, opencodeCommandFor } = await import("./dist/core/opencode-cli.js");
 const {
   validateCmdLineText,
@@ -63,7 +67,7 @@ const { resolveDeleteNames, summarizeBatchDelete } = await import(
 const { executeBatchCalls, BATCH_CALL_LIMIT } = await import(
   "./dist/shared/batch-call.js"
 );
-const { LOG_DIR, sanitizeName } = await import("./dist/types.js");
+const { LOCK_DIR, LOG_DIR, sanitizeName } = await import("./dist/types.js");
 const { loadTemplates, saveTemplate, deleteTemplate } = await import("./dist/templates.js");
 const { saveTask, getTask } = await import("./dist/db/tasks-repo.js");
 const { removeTaskDefinition } = await import("./dist/task-transfer.js");
@@ -815,6 +819,49 @@ check(
 const reaper = startStaleRunReaper(60_000);
 check("ST-65.7: фоновый дозор запускается и останавливается", typeof reaper.dispose === "function");
 reaper.dispose();
+{
+  // ST-65.22: осиротевший PL-138-запуск оставляет лок задачи и checkout-lock
+  // с мёртвым PID; следующий запуск получает PL-121. Чужой живой lock трогать
+  // нельзя — это критическая секция другой задачи.
+  const lockDir = LOCK_DIR;
+  fs.mkdirSync(lockDir, { recursive: true });
+  const taskName = "ST65-22-Orphan";
+  const foreignName = "ST65-22-Foreign";
+  const deadPid = 987654321;
+  const ownerLock = path.join(lockDir, `${sanitizeName(taskName)}.lock`);
+  const foreignLock = path.join(lockDir, `${sanitizeName(foreignName)}.lock`);
+  const checkoutRoot = path.join(tempRoot, "st65-22-checkout");
+  const checkout = checkoutLockPath(checkoutRoot);
+  const token = `${deadPid}-2026-01-01T00:00:00.000Z`;
+  fs.writeFileSync(ownerLock, token);
+  fs.writeFileSync(foreignLock, `${process.pid}-2026-01-01T00:00:00.000Z`);
+  fs.writeFileSync(checkout, token);
+  const released = await releaseOrphanedRunLocks({
+    taskName,
+    checkoutRoot,
+    ownerPid: deadPid,
+  });
+  check(
+    "ST-65.22: мёртвые локи задачи и чек-аута снимаются, живой чужой остаётся",
+    released.includes(ownerLock) &&
+      released.includes(checkout) &&
+      !fs.existsSync(ownerLock) &&
+      !fs.existsSync(checkout) &&
+      fs.existsSync(foreignLock)
+  );
+  check("ST-65.22: снято ровно два осиротевших lock-артефакта", released.length === 2);
+  const runNowSource = fs.readFileSync(
+    new URL("./dist/core/scheduler/run-now.js", import.meta.url),
+    "utf8"
+  );
+  check(
+    "ST-65.22: PL-138-дозор вызывает снятие физических локов",
+    reaperSource.includes("releaseOrphanedRunLocks({") &&
+      reaperSource.includes("ST-65.22: сняты lock'ы") &&
+      runNowSource.includes("export async function releaseOrphanedRunLocks")
+  );
+  fs.rmSync(foreignLock, { force: true });
+}
 // ST-65.2: QV-1-заглушка ОС должна быть явно раскрыта в ответе schedule_task.
 check(
   "ST-65.2: не-cron триггер раскрывает OS-заглушку, cron/once — нет",

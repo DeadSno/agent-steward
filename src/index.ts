@@ -59,6 +59,7 @@ import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
 import { getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
 import {
   activeCheckoutLock,
+  releaseOrphanedRunLocks,
   extractScopePaths,
   planParallelExecution,
   planRuntimeIsolation,
@@ -9463,6 +9464,21 @@ async function reapStaleRuns(): Promise<number> {
           // Best-effort: обёртка могла уже умереть.
         }
       }
+    }
+
+    // ST-65.22: PL-138 убил дерево процесса, но файловый лок задачи и общий
+    // checkout-lock PL-121 остаются на диске. Без снятия следующий run_task_now
+    // получает «в чек-ауте уже идёт другая задача» даже после явного повтора.
+    // Чужие живые lock'ы хелпер не трогает (проверка PID-владельца).
+    const releasedLocks = await releaseOrphanedRunLocks({
+      taskName: rec.taskName,
+      checkoutRoot: staleDefinition?.workingDirectory?.trim() || process.cwd(),
+      ownerPid: rec.ownerPid,
+    });
+    if (releasedLocks.length > 0) {
+      console.error(
+        `[agent-steward] ST-65.22: сняты lock'ы осиротевшего запуска ${rec.taskName}: ${releasedLocks.join(", ")}`,
+      );
     }
 
     const idle = describeReapedRunIdle({
