@@ -67,12 +67,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 ### Деталь 4.1 — Метаданные и discoverability репозитория/пакета
 
-#### Задача ST-66 — Поисковое состояние GitHub About и topics
-
-- [ ] ST-66.1 ⬜ — GitHub topics уже заполнены (20/20) и содержат `mcp`/`model-context-protocol`, но нет `mcp-server`/`automation`; `opencode-v1`/`launchd` дают меньше поискового выигрыша. Action: заменить `opencode-v1` → `mcp-server`, `launchd` → `automation`, сохранить `opencode`, `opencode-plugin`, `opencode-v2`, `mcp`, `model-context-protocol` и лимит 20 меток.
-- [ ] ST-66.2 ⬜ — GitHub About уже MCP-first, но `package.json:4` и GitHub description расходятся; npm обрезает описание до «…The same core is». Action: зафиксировать единый канонический текст в `docs/ANNOUNCEMENTS.md` и синхронизировать оба описания: OpenCode scheduler + local-first orchestration, cron/DAG/matrix/gates, MCP server + CLI, SQLite, MIT, no telemetry.
-- [ ] ST-66.3 ⏸️ — Применить description/topics через Settings GitHub и подтвердить API-ответом. Action: `GET https://api.github.com/repos/DeadSno/agent-steward` → сверить description, topics, homepage.
-
 #### Задача ST-67 — Упаковка и визуальная карточка проекта
 
 - [ ] ST-67.1 ⬜ — В npm keywords (19 штук, `package.json:16–36`) нет `mcp-server`, `automation`, `llm`. Action: добавить три ключевых слова, не трогая имя пакета и legacy-шим; проверить `registry.npmjs.org/agent-steward/latest`.
@@ -146,6 +140,13 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 #### Задача ST-77 — Периодический контроль
 
 - [ ] ST-77.1 ⏸️ — Через 30 дней повторить замер и сравнить с базой. Action: `gh api`, `api.npmjs.org/downloads`, websearch `site:github.com/DeadSno/agent-steward`; вывести, какие задачи дали прирост, а какие нет.
+
+### Деталь 4.7 — Находки живой проверки плагина (01.12.2026)
+
+#### Задача ST-78 — Регрессии живых зондов ST-66
+
+- [ ] ST-78.1 ⬜ — `run_task_now` ОС-привязанной задачи (`triggerType:"once"`, `workingDirectory` чек-аута) завершается `error` «Error formatting a string: Input string was not in a correct format.» ещё до ответа модели — подтверждено `get_history` (run 1011, 2693 мс) и `get_task_logs` на зонде `ST66-PROBE-OS`; второй зонд с простым промптом (`ST66-PROBE-OS2`) воспроизвёл ту же ошибку. Причина: в `src/core/ps-wrapper.ts:675` (и в собранном `dist/core/ps-wrapper.js:669`) форматная строка `$childCode` содержит блок `{ $_.Name -match "^OPENCODE_SESSION" }` и к ней применяется `-f`: PowerShell/.NET принимает блок за форматный элемент и падает. Это ломает все ОС-привязанные запуски после ST-65.45. Действие: экранировать фигурные скобки (`{{`/`}}`) или собирать `$childCode` без `-f`, добавить регрессию в `test-execution-hardening.mjs` с реальным `run_task_now`. P1.
+- [ ] ST-78.2 ⬜ — `dry_run({})` без `taskName` прогоняет все 48 архивных задач (PL146/PL148/PL149/PL150/QVER-*/ST40-* и др.) и почти для каждой выдаёт PL-8.1 «рабочая директория ушла вперёд…»: шум в отчёте и риск массового dry-run. Действие: требовать `taskName` или явный `all:true` для режима «все задачи». P2.
 
 ---
 

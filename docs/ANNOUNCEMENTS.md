@@ -6,11 +6,21 @@
 
 > Важно: в PyPI есть unrelated-пакет `agent-steward`, а на GitHub — ~204 репозитория с таким именем. Всегда указывайте `DeadSno/agent-steward` и ссылку на https://www.npmjs.com/package/agent-steward.
 
+## Каноническое описание (GitHub About / npm) — ST-66, 01.12.2026
+
+Единый текст для GitHub About и `package.json.description` (215 символов — короче порога обрезки npm, раньше карточка обрывалась на «…The same core is»):
+
+> `Local-first agent orchestration framework and OpenCode scheduler: cron, one-shot, DAG, matrix builds and quality gates. MCP stdio server + CLI, SQLite history and dashboard. MIT, no telemetry. npm i -g agent-steward`
+
+Обязательные термины в каноне: OpenCode scheduler, local-first orchestration, cron, DAG, matrix, quality gates, MCP server, CLI, SQLite, MIT, no telemetry. GitHub About и npm-описание синхронизированы 01.12.2026 через GitHub API и `.steward-dev`. Homepage в GitHub — https://www.npmjs.com/package/agent-steward, в `package.json` — https://github.com/DeadSno/agent-steward#readme: это разные адреса по назначению (карточка пакета и исходный код), а не расхождение About.
+
+GitHub topics (20/20) после ST-66: `agent-orchestration`, `ai-agents`, `automation`, `cron`, `dag`, `local-first`, `mcp`, `mcp-server`, `matrix-builds`, `model-context-protocol`, `observability`, `opencode`, `opencode-plugin`, `opencode-v2`, `quality-gates`, `scheduler`, `task-scheduler`, `typescript`, `windows-task-scheduler`, `workflow-automation`. Замены: `opencode-v1` → `mcp-server`, `launchd` → `automation`; `mcp`, `model-context-protocol`, `opencode`, `opencode-plugin` и `opencode-v2` сохранены, лимит 20 не превышен. Упоминания `launchd` в метаданных npm-пакета (`package.json:keywords`) и в README как бэкенда ОС намеренно не трогаются — это отдельная задача ST-67.1.
+
 ## Карта каналов
 
 | Канал | Где | Статус | Следующее действие |
 |---|---|---|---|
-| GitHub About / topics | https://github.com/DeadSno/agent-steward | ✅ | Описание переведено на MCP-first формулировку: framework с MCP-сервером и OpenCode V1/V2-плагином как точками входа; 20 topical-меток, включая `mcp` и `model-context-protocol` |
+| GitHub About / topics | https://github.com/DeadSno/agent-steward | ✅ | 01.12.2026: About и npm синхронизированы с каноном ST-66 (OpenCode scheduler, MCP server + CLI, SQLite, MIT, no telemetry); topics 20/20, `opencode-v1` → `mcp-server`, `launchd` → `automation`, `mcp`/`model-context-protocol` сохранены; подтверждено `GET /repos/DeadSno/agent-steward` |
 | GitHub Discussions | https://github.com/DeadSno/agent-steward/discussions | ✅ | Включены 26.11.2026: Announcements https://github.com/DeadSno/agent-steward/discussions/12 и Show and tell https://github.com/DeadSno/agent-steward/discussions/13 |
 | README en/ru/zh | https://github.com/DeadSno/agent-steward#readme | ✅ | Добавлены разделы «MCP server» / «MCP-сервер» / «MCP 服务器» с конфигом `npx -y agent-steward mcp` и ссылкой на `docs/mcp-setup.md` |
 | Профиль GitHub | https://github.com/DeadSno/DeadSno | ✅ | README профиля обновлён: агент-оркестрация с MCP-сервером, а не «плагин для OpenCode» |

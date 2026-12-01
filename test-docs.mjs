@@ -1421,6 +1421,9 @@ check(
   const ru = readText(path.join("docs", "README.ru.md"));
   const zh = readText(path.join("docs", "README.zh.md"));
   const pkg = JSON.parse(readText("package.json"));
+  const canonicalDescription =
+    "Local-first agent orchestration framework and OpenCode scheduler: cron, one-shot, DAG, matrix builds and quality gates. MCP stdio server + CLI, SQLite history and dashboard. MIT, no telemetry. npm i -g agent-steward";
+  const announcementsText = readText(path.join("docs", "ANNOUNCEMENTS.md"));
   const positioned = (text) =>
     /Local-first agent orchestration framework|Локально-первый фреймворк оркестрации|本地优先的 AI agent 任务编排框架/i.test(text) &&
     /current entry point|сейчас доступный через плагин|当前通过/i.test(text);
@@ -1439,8 +1442,16 @@ check(
       /MCP、CLI 和 standalone/.test(zh),
   );
   check(
-    "POSITIONING-DOCS: package.json description обновлён",
-    positioned(pkg.description ?? "") && /OpenCode V1\/V2 plugin/.test(pkg.description ?? ""),
+    "POSITIONING-DOCS: package.json description использует канон ST-66",
+    (pkg.description ?? "") === canonicalDescription &&
+      /Local-first agent orchestration framework/i.test(pkg.description ?? "") &&
+      /OpenCode scheduler/.test(pkg.description ?? "") &&
+      /MCP stdio server \+ CLI/.test(pkg.description ?? "") &&
+      /MIT, no telemetry/.test(pkg.description ?? ""),
+  );
+  check(
+    "POSITIONING-DOCS: docs/ANNOUNCEMENTS.md фиксирует канон ST-66",
+    announcementsText.includes(canonicalDescription),
   );
   check(
     "POSITIONING-DOCS: негатив — старый текст плагина детектируется",

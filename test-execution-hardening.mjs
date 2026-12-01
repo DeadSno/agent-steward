@@ -180,13 +180,20 @@ check(
   `${longTaskCommand.length} chars`,
 );
 // ST-65.48: на windows-latest полный путь давал 262 символа — на один больше
-// лимита. Гоняем заведомо слишком длинный путь и проверяем короткий алиас.
+// лимита. Строим путь ровно на один символ длиннее лимита, чтобы проверить
+// границу: короткий алиас экономит 9 символов и обязан уложиться в 261.
+// Фиксированные 100 символов давали 282 и проверяли нереалистичный путь,
+// который алиас в том же каталоге сократить не может (ST-66 follow-up).
+const ciWrapperName = "run-DEEP3-Preflight.cmd";
+const ciBaseLauncher = path.join(path.dirname(hiddenLauncherPath), HIDDEN_LAUNCHER_FILENAME);
+const ciBaseLength = 30 + ciBaseLauncher.length + ciWrapperName.length;
+const ciOverflowRepeat = Math.max(1, WINDOWS_SCHTASKS_TR_LIMIT - ciBaseLength);
 const ciLauncher = path.join(
   path.dirname(hiddenLauncherPath),
-  "z".repeat(100),
+  "z".repeat(ciOverflowRepeat),
   HIDDEN_LAUNCHER_FILENAME,
 );
-const ciWrapper = path.join(path.dirname(ciLauncher), "run-DEEP3-Preflight.cmd");
+const ciWrapper = path.join(path.dirname(ciLauncher), ciWrapperName);
 const ciCommand = buildWindowsHiddenTaskCommand(ciWrapper, ciLauncher);
 check(
   "ST-65.48: при >261 символов /tr переключается на короткий алиас лаунчера",
