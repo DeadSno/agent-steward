@@ -70,6 +70,27 @@ Translations: [English](../README.md) · [Русский](README.ru.md).
 需要 OpenCode V1（≥ 1.18.29）或 V2，以及 Node.js 26.4+（`@opentui/core` 的下限）。版本矩阵与界面差异见
 [COMPATIBILITY.md](COMPATIBILITY.md)（GUI 与 RPC 仅支持 V2，TUI 两条版本线都支持）。
 
+### 一条命令安装（推荐）
+
+```bash
+npx -y agent-steward@latest install
+```
+
+这一条命令会检查 Node.js 26.4+，用 `npm install --engine-strict agent-steward` 安装包
+（同时设置 `npm_config_engine_strict=true`，防止用户 `.npmrc` 削弱引擎检查），并把
+`"agent-steward"` 加入 `opencode.jsonc` 中正确的键：V2 用 `plugins`，V1 用 `plugin`。
+注释会被保留，重复运行不会重复添加条目。版本线根据配置自动判断，默认 V2；可用
+`--line 1` / `--line 2` 显式指定，用 `--config <path>` 指定其他配置文件。
+
+只查看计划，不联网、不写文件：
+
+```bash
+npx -y agent-steward@latest install --dry-run --json
+```
+
+退出码：`0` — 成功；`1` — Node.js 低于 26.4、npm 失败或配置错误；`2` — 参数无效。
+OpenCode 2.x 会自动重新加载配置（必要时执行 `/reload`），1.x 需重启 OpenCode。下方手动步骤仍可作为备选。
+
 配置键因版本线而异：
 
 | OpenCode 版本线 | `opencode.jsonc` 中的键 |

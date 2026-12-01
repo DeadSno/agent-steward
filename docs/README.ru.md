@@ -59,6 +59,29 @@ Translations: [English](../README.md) · [中文](README.zh.md).
 Нужны OpenCode V1 ≥ 1.18.29 или V2, и Node.js 26.4+ (нижняя граница `@opentui/core`). Матрица версий и различия
 поверхностей — в [COMPATIBILITY.md](COMPATIBILITY.md) (GUI и RPC — только V2, TUI — обе линии).
 
+### Одной командой (рекомендуется)
+
+```bash
+npx -y agent-steward@latest install
+```
+
+Одна команда проверяет Node.js 26.4+, устанавливает пакет через
+`npm install --engine-strict agent-steward` (и `npm_config_engine_strict=true`, чтобы пользовательский
+`.npmrc` не ослабил проверку движка) и добавляет `"agent-steward"` в нужный ключ `opencode.jsonc`:
+`plugins` для V2, `plugin` для V1. Комментарии сохраняются, повторный запуск не дублирует запись.
+Линия определяется по конфигу, по умолчанию — V2; явно выбрать её можно через `--line 1` / `--line 2`,
+а другой путь к конфигу — через `--config <path>`.
+
+Посмотреть план без сети и записи:
+
+```bash
+npx -y agent-steward@latest install --dry-run --json
+```
+
+Exit-коды: `0` — успех, `1` — Node.js младше 26.4, ошибка npm или конфигурации, `2` — неверные аргументы.
+OpenCode 2.x подхватывает конфиг автоматически (при необходимости `/reload`); в 1.x перезапустите OpenCode.
+Ручные шаги ниже остаются как запасной вариант.
+
 Ключ конфигурации зависит от линии:
 
 | Линия OpenCode | Ключ в `opencode.jsonc` |

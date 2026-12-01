@@ -13,10 +13,13 @@
  *   agent-steward recipes verify [id] [--json]            # S-4 проверка доказательств гейтов
  *   agent-steward chat verify <file.json> [--json]        # S-5 ответ только с проверкой
  *   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]  # S-6 scaffolding из рецепта
+ *   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]  # ST-52 установка одной командой
  *
  * Exit-коды: 0 — успех, 1 — ошибки валидации/применения, 2 — неверные аргументы.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { stringify } from "yaml";
 import { closeDb, initDb } from "./db/index.js";
 import { listTasks } from "./db/tasks-repo.js";
@@ -38,6 +41,13 @@ import { listWorkspaces } from "./workspaces.js";
 import { runMission, type MissionSpec } from "./core/mission.js";
 import { normalizeRunnerConfig, RUNNER_KINDS } from "./core/runner.js";
 import { DEBUG_ENV, debugLog, parseDebugArgs, setDebugEnabled } from "./shared/debug.js";
+import {
+  applyConfigEntry,
+  buildInstallPlan,
+  detectOpenCodeLine,
+  renderOneCommandInstall,
+  type OpenCodeLine,
+} from "./install-one-command.js";
 
 const USAGE = `agent-steward — планировщик agent jobs
 
@@ -53,6 +63,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward chat verify <file.json> [--json]
   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]
   agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--json]
+  agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward mcp
   agent-steward serve [--port <number>]
 
@@ -66,6 +77,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   chat      верифицированный ответ только с гейтом/источником (S-5)
   scaffold  развернуть проект из gate-passed рецепта одной командой (S-6)
   run       ad-hoc миссия без регистрации в ОС; единственный CLI-путь к --runner (AB-8.2)
+  install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
   mcp       поднять 34 инструмента как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
 
@@ -78,6 +90,8 @@ const USAGE = `agent-steward — планировщик agent jobs
   --force       перезаписать существующие файлы при scaffold
   --task-type   фильтр рецептов по типу задачи (recipes list)
   --runner      транспорт local|docker|ssh для команды run (ST-65.33)
+  --line        1 (V1, ключ plugin) или 2 (V2, ключ plugins) для install
+  --config      путь к opencode.jsonc для install (по умолчанию ./opencode.jsonc)
   --debug       подробные диагностические логи в stderr (без секретов)
 `;
 
@@ -697,6 +711,114 @@ async function runAdHoc(args: string[]): Promise<number> {
   }
 }
 
+/**
+ * ST-52: `agent-steward install` — одна команда вместо ручного редактирования
+ * конфига. Dry-run не делает сети и не пишет файлы; exit 2 — неверные аргументы,
+ * exit 1 — неподдерживаемая версия Node или провал npm, exit 0 — успех.
+ */
+function runInstall(args: string[]): number {
+  const json = args.includes("--json");
+  const dryRun = args.includes("--dry-run");
+  const lineArg = flagValue(args, "--line");
+  const configArg = flagValue(args, "--config");
+
+  let explicitLine: OpenCodeLine | undefined;
+  if (lineArg === "1" || lineArg === "v1") explicitLine = "v1";
+  else if (lineArg === "2" || lineArg === "v2") explicitLine = "v2";
+  else if (lineArg) {
+    console.error(`Опция --line принимает 1 (V1) или 2 (V2), получено «${lineArg}».`);
+    return 2;
+  }
+
+  const cwd = process.cwd();
+  const configPath = path.resolve(cwd, configArg ?? "opencode.jsonc");
+  let configText: string | null = null;
+  try {
+    configText = readFileSync(configPath, "utf8");
+  } catch {
+    configText = null;
+  }
+  const line: OpenCodeLine = explicitLine ?? detectOpenCodeLine(configText ?? "2");
+  const plan = buildInstallPlan({
+    nodeVersion: process.version,
+    opencodeLine: line,
+    configPath,
+    cwd,
+  });
+
+  if (!plan.ok) {
+    if (json) {
+      console.log(JSON.stringify({ success: false, exitCode: 1, ...plan }, null, 2));
+    } else {
+      console.error(plan.reason);
+      console.error("Exit code 1: установка прервана до обращения к npm.");
+    }
+    return 1;
+  }
+
+  if (dryRun) {
+    const preview = { success: true, exitCode: 0, dryRun: true, ...plan };
+    if (json) {
+      console.log(JSON.stringify(preview, null, 2));
+    } else {
+      console.log(renderOneCommandInstall({ line, config: configArg ?? undefined, dryRun: true }));
+      for (const check of plan.checks) console.log(`  - ${check}`);
+      console.log("Изменения не внесены (--dry-run).");
+    }
+    return 0;
+  }
+
+  const npmRun = spawnSync(plan.command[0], plan.command.slice(1), {
+    cwd,
+    env: { ...process.env, ...plan.env },
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
+  if (npmRun.error || npmRun.status !== 0) {
+    const error = npmRun.error?.message ?? `npm завершился с кодом ${npmRun.status ?? "unknown"}`;
+    if (json) {
+      console.log(JSON.stringify({ success: false, exitCode: 1, error, plan }, null, 2));
+    } else {
+      console.error(`Exit code 1: установка npm не удалась: ${error}`);
+    }
+    return 1;
+  }
+
+  const before = configText ?? "{\n}\n";
+  const after = applyConfigEntry(before, plan.configKey);
+  let configUpdated = false;
+  if (after !== before) {
+    mkdirSync(path.dirname(configPath), { recursive: true });
+    writeFileSync(configPath, after, "utf8");
+    configUpdated = true;
+  }
+  const result = {
+    success: true,
+    exitCode: 0,
+    dryRun: false,
+    command: plan.displayCommand,
+    configKey: plan.configKey,
+    configPath: plan.configPath,
+    configCreated: configText === null,
+    configUpdated,
+    nextSteps: plan.nextSteps,
+    oneCommand: renderOneCommandInstall({ line }),
+  };
+  if (json) {
+    console.log(JSON.stringify(result, null, 2));
+  } else {
+    console.log(`Exit code 0: ${INSTALL_RESULT_MESSAGE}`);
+    console.log(`  npm: ${plan.displayCommand}`);
+    console.log(
+      `  ${plan.configPath}: "${plan.configKey}": ["agent-steward"]${configUpdated ? "" : " (уже настроено)"}`,
+    );
+    for (const step of plan.nextSteps) console.log(`  - ${step}`);
+  }
+  return 0;
+}
+
+const INSTALL_RESULT_MESSAGE = "плагин установлен одной командой (ST-52).";
+
 async function main(rawArgv: string[]): Promise<number> {
   // D16 (IM-15): `--debug` снимается до разбора команд, чтобы флаг можно было
   // передать в любой подкоманде; env дублируется для дочерних процессов.
@@ -716,6 +838,13 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "run") {
     return runAdHoc([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "install") {
+    if (command === "--help" || command === "-h" || command === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runInstall([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group === "mcp") {
     const { startMcpServer } = await import("./mcp.js");

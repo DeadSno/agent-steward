@@ -87,6 +87,28 @@ originals.
 
 Requires OpenCode V1 ≥ 1.18.29 or V2, and Node.js 26.4+ (the `@opentui/core` 0.9.0 dev dependency requires Node.js 26.4+; node:sqlite and chokidar 6 need 22.22+). See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for version support and the V1/V2 surface (GUI and RPC are V2-only; TUI works on both).
 
+### One command (recommended)
+
+```bash
+npx -y agent-steward@latest install
+```
+
+This single command checks that Node.js is 26.4+, installs the package with
+`npm install --engine-strict agent-steward` (and `npm_config_engine_strict=true`, so a user
+`.npmrc` cannot weaken the engine check), and adds `"agent-steward"` to the correct key in
+`opencode.jsonc` — `plugins` on V2, `plugin` on V1. Comments are preserved and repeated runs
+do not duplicate the entry. The line is auto-detected from the config or defaults to V2;
+override it with `--line 1` / `--line 2`, or point to another file with `--config <path>`.
+
+Preview the plan without network calls or writes:
+
+```bash
+npx -y agent-steward@latest install --dry-run --json
+```
+
+Exit codes: `0` — success, `1` — Node.js below 26.4, npm failure or config error, `2` — invalid arguments.
+On V2 the config reloads automatically (`/reload` if needed); on V1 restart OpenCode. The manual steps below remain as a fallback.
+
 The config key differs between lines:
 
 | OpenCode line | Key in `opencode.jsonc` |

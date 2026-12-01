@@ -281,7 +281,7 @@ assert(!legacyIndexes.includes("idx_run_steps_key"), "старый индекс 
 closeDb();
 // ST-65.25/65.26: тот же transient EPERM, что и в test-user-version/test-dlq-gui;
 // closeDb() оставляем явным, ретраи добавляем только на удаление каталога.
-fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 
 console.log(
   process.exitCode ? "\nЕсть ошибки идемпотентности." : "\nВсе проверки идемпотентных ключей пройдены.",

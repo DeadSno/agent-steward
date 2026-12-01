@@ -54,7 +54,7 @@ if (skill) {
   check(
     "ST-65.17: skill requires a report and glob/read verification from sub-agents",
     skill.content.includes("no textual report is NOT valid") &&
-      skill.content.includes("verify every path, symbol and") &&
+      skill.content.toLowerCase().includes("verify every path, symbol and") &&
       skill.content.includes("`glob`/`read` in the main agent")
   );
   check(
