@@ -70,6 +70,12 @@ import {
   validateModelReference,
 } from "./core/task-name.js";
 import { modelAvailabilityWarning } from "./core/opencode-cli.js";
+import {
+  eventDeliveryKey,
+  isDuplicateEventDelivery,
+  recordEventDelivery,
+  normalizeIncomingEvent,
+} from "./core/event-correlation.js";
 import { listAvailableModels } from "./core/opencode-models.js";
 import { writeBashWrapper } from "./core/wrappers/bash.js";
 import { normalizeTaskGuards, type TaskGuards } from "./core/guard.js";
@@ -1819,6 +1825,12 @@ export const emitEventSchema = z.object({
     .string()
     .optional()
     .describe("Optional MCP source/server name (e.g. 'github'). When set, only tasks with the same mcpEvent.server are triggered."),
+  // ST-45.3: идентификатор доставки для идемпотентности при повторной доставке.
+  eventId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Delivery id for idempotency: a repeated emit_event with the same eventId is skipped."),
 });
 
 /** manage_secrets — зашифрованное хранилище секретов (Спринт 26). */
@@ -4937,6 +4949,8 @@ interface EmitEventResult {
   runs: EmitEventRun[];
   /** ST-65.12: задачи, у которых запись history ещё не появилась в окне ожидания. */
   deferred: string[];
+  /** ST-45.3: подписчики, пропущенные как дубль доставки события. */
+  deduplicated: string[];
   message: string;
 }
 
@@ -5109,6 +5123,7 @@ export async function emitEventCore(
   rawEventName: string | undefined,
   payload: unknown,
   server?: string,
+  eventId?: string,
 ): Promise<EmitEventResult> {
   const event = rawEventName?.trim() ?? "";
   if (!event) {
@@ -5122,6 +5137,7 @@ export async function emitEventCore(
       failed: [],
       runs: [],
       deferred: [],
+      deduplicated: [],
       message: t("tool.event.nameRequiredShort"),
     };
   }
@@ -5140,7 +5156,30 @@ export async function emitEventCore(
   const failed: { name: string; error: string }[] = [];
   const runs: EmitEventRun[] = [];
   const deferred: string[] = [];
+  const deduplicated: string[] = [];
+  // ST-45.3: идентификатор доставки для идемпотентности.
+  const payloadRecord =
+    payload && typeof payload === "object" && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : undefined;
+  const effectiveEventId =
+    eventId ??
+    (typeof payloadRecord?.eventId === "string" ? payloadRecord.eventId : undefined) ??
+    (typeof payloadRecord?.deliveryId === "string" ? payloadRecord.deliveryId : undefined) ??
+    (typeof payloadRecord?.id === "string" ? payloadRecord.id : undefined);
+  const deliveryKey = effectiveEventId
+    ? eventDeliveryKey({ event, server: server ?? "", eventId: effectiveEventId })
+    : "";
+  // ST-45.1: нормализация входящего события (схема) — валидируем, но не блокируем.
+  void normalizeIncomingEvent({ event, server, payload, eventId: effectiveEventId });
   for (const def of matched) {
+    if (deliveryKey) {
+      const dup = isDuplicateEventDelivery(deliveryKey);
+      if (dup.duplicate) {
+        deduplicated.push(def.name);
+        continue;
+      }
+    }
     // ST40-PLUGIN-2 / PL-147: история — запасной источник, если бэкенд не
     // вернул флаг пропуска. Снимок берём шире одной записи: при обратном
     // порядке меток новая skipped-запись может не стать первой.
@@ -5207,6 +5246,9 @@ export async function emitEventCore(
         );
       } else {
         triggered.push(def.name);
+        // ST-45.3: фиксируем доставку, чтобы повторная доставка с тем же
+        // eventId была пропущена (идемпотентность).
+        if (deliveryKey) recordEventDelivery(deliveryKey);
         // ST-65.12: честно сообщаем, что старт подтверждён планировщиком, но
         // запись history за окно ожидания не появилась — runId неизвестен.
         if (!runInfo) deferred.push(def.name);
@@ -5224,7 +5266,7 @@ export async function emitEventCore(
       ? "no_subscribers"
       : failed.length > 0
         ? "start_failed"
-        : triggered.length === 0 && skipped.length > 0
+        : triggered.length === 0 && (skipped.length > 0 || deduplicated.length > 0)
           ? "skipped"
           : "ok";
   const skipNote =
@@ -5254,13 +5296,14 @@ export async function emitEventCore(
     failed,
     runs,
     deferred,
+    deduplicated,
     message,
   };
 }
 
 /** emit_event — запуск задач, подписанных на MCP-событие. */
 const emitEventExecute = wrapExecute<EmitEventArgs>(async (args) => {
-  const result = await emitEventCore(resolveEventName(args), args.payload ?? {}, args.server);
+  const result = await emitEventCore(resolveEventName(args), args.payload ?? {}, args.server, args.eventId);
   if (!result.success) {
     return { content: JSON.stringify({ ...result, error: result.message }) };
   }
@@ -6679,13 +6722,14 @@ const v2Plugin = Plugin.define({
         }
       },
       emit_event: async (input: unknown) => {
-        const { eventName, event, payload, server } = input as {
+        const { eventName, event, payload, server, eventId } = input as {
           eventName?: string;
           event?: string;
           payload?: unknown;
           server?: string;
+          eventId?: string;
         };
-        return await emitEventCore(resolveEventName({ eventName, event }), payload, server);
+        return await emitEventCore(resolveEventName({ eventName, event }), payload, server, eventId);
       },
       pause_task: async (input: unknown) => {
         const { name, until } = input as { name: string; until?: string };

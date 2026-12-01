@@ -2348,6 +2348,11 @@ export {
   suggestRecipe,
   tournament,
 } from "./agents-advanced.js";
+
+/* ------------------------------------------------------------------------- *
+ * ST-45: входящие события (CEP) — схема, корреляция и идемпотентность.
+ * ------------------------------------------------------------------------- */
+export * from "./event-correlation.js";
 export type {
   EventInput,
   EventPattern,

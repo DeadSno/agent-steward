@@ -1865,6 +1865,9 @@ const EmitEventInput = {
     event: { type: "string" },
     /** Произвольный payload события (используется фильтрами задач). */
     payload: { type: ["object", "null", "string", "number", "boolean", "array"] },
+    /** ST-45.3: идентификатор доставки для идемпотентности. */
+    eventId: { type: "string" },
+    server: { type: "string" },
   },
   // ST-63.12: имя может прийти в любом из двух полей; пустой вызов разбирается
   // в emitEventCore и возвращает no_subscribers, а не ошибку валидации RPC.
