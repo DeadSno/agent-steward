@@ -69,7 +69,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-69 — Генератор сайта и SEO-разметка
 
-- [ ] ST-69.6 ⏸️ — Включить GitHub Pages и задеплоить сайт. Action: Settings → Pages → Deploy from a branch, проверить `https://deadsno.github.io/agent-steward/`.
+- [ ] ST-69.6 ⏸️ — Включить GitHub Pages и задеплоить сайт. Workflow `.github/workflows/pages.yml` готов (собирает `site/` через `npm run docs:build`, публикует артефакт). Action: вручную Settings → Pages → Build and deployment → Source: **GitHub Actions** (не `Deploy from a branch`: поддерживает только `/` и `/docs`, а не `site/`), затем проверить `https://deadsno.github.io/agent-steward/`.
 - [ ] ST-69.7 ⏸️ — Свой домен, GSC, Яндекс.Вебмастер, IndexNow, ручная переиндексация. Action: только после ST-69.6; canonical указывает на свой домен.
 
 ### Деталь 4.3 — Внешние каталоги и открытые PR

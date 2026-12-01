@@ -1128,9 +1128,12 @@ Runbook:
    npm run docs:build        # writes site/ and checks local links
    ```
 
-2. Enabling Pages is a repository-side action and is not automated yet. Publish the
-   generated `site/` folder with a GitHub Actions Pages workflow (upload it through
-   `actions/upload-pages-artifact`) or copy it to a `gh-pages` branch: "Deploy from a
-   branch" supports only `/` or `/docs`, not `/site`.
-3. After the push verify `https://<owner>.github.io/<repo>/` and the translated entry
-   pages. Pages rebuilds automatically on every push to the selected branch.
+2. `.github/workflows/pages.yml` builds `site/` and publishes it via
+   `actions/upload-pages-artifact` + `actions/deploy-pages`. In the repository settings
+   open **Settings → Pages → Build and deployment** and set **Source: GitHub Actions**.
+   Do **not** use "Deploy from a branch" with `main` + `/docs`: that mode supports only
+   `/` or `/docs`, while the generated site lives in `site/`. Enabling Pages itself is a
+   repository-side action that cannot be automated from the agent.
+3. After the first successful workflow run verify `https://<owner>.github.io/<repo>/`
+   and the translated entry pages. Pushes to `main` and `dev` rebuild the site
+   automatically (a `dev` push deploys a preview to the same URL).

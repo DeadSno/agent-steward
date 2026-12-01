@@ -1970,6 +1970,18 @@ check(
     pkg.scripts?.["docs:build"] === "node scripts/build-site.mjs",
   );
 
+  const pagesWorkflowPath = path.join(root, ".github/workflows/pages.yml");
+  const pagesWorkflow = fs.existsSync(pagesWorkflowPath)
+    ? fs.readFileSync(pagesWorkflowPath, "utf8")
+    : "";
+  check(
+    "ST-69.6: workflow Pages собирает site/ и публикует артефакт",
+    pagesWorkflow.includes("npm run docs:build") &&
+      pagesWorkflow.includes("actions/upload-pages-artifact@") &&
+      pagesWorkflow.includes("path: site") &&
+      pagesWorkflow.includes("actions/deploy-pages@"),
+  );
+
   const site = await import("./scripts/build-site.mjs");
   const model = site.buildSite({ out: null });
   const pages = model.pages;
