@@ -21,7 +21,7 @@ const {
   qualityGateLintWarning, REQUIRED_LINT_CHECKS,
   qualityGateDocsScopeWarning, roadmapDuplicateIds,
   recommendModelForTask, applyModelRecommendation, preflightSkipRiskWarnings,
-  weakLocalModelAnswerWarning,
+  weakLocalModelAnswerWarning, recommendModelForTaskWithAvailability,
 } = await import("./dist/core/dry-run.js");
 const {
   modelAvailabilityWarning,
@@ -593,6 +593,65 @@ try {
       const advice = recommendModelForTask("Проведи аудит безопасности", null);
       return advice.recommended === true &&
         advice.model === "anthropic/claude-3-5-sonnet";
+    })());
+
+  // ST-53.5: рекомендация B-2.1 сверяется с реально доступными моделями.
+  const availableSt53 = ["opencode/hy4-flash-free", "deepseek/deepseek-chat"];
+  check("ST-53.5: warning не советует недоступную модель и предлагает запасную",
+    (() => {
+      const advice = applyModelRecommendation("Проведи аудит безопасности", null, false, availableSt53);
+      return advice.model === null && advice.autoSelected === false &&
+        typeof advice.warning === "string" &&
+        !advice.warning.includes("Рекомендация: anthropic/claude-3-5-sonnet") &&
+        advice.warning.includes("ST-53.5:") &&
+        advice.warning.includes("opencode/hy4-flash-free") &&
+        advice.warning.includes("autoSelectModel");
+    })());
+  check("ST-53.5: доступная сложная модель рекомендуется как есть",
+    (() => {
+      const advice = applyModelRecommendation(
+        "Проведи аудит безопасности", null, false,
+        ["anthropic/claude-3-5-sonnet", "opencode/hy4-flash-free"],
+      );
+      return advice.warning.includes("Рекомендация: anthropic/claude-3-5-sonnet") &&
+        !advice.warning.includes("ST-53.5:");
+    })());
+  check("ST-53.5: автоселект берёт реально доступную запасную модель",
+    (() => {
+      const advice = applyModelRecommendation("Проведи аудит безопасности", null, true, availableSt53);
+      return advice.model === "opencode/hy4-flash-free" &&
+        advice.autoSelected === true && advice.warning === null;
+    })());
+  check("ST-53.5: пустой список доступных — fail-open (старое поведение)",
+    (() => {
+      const advice = applyModelRecommendation("Проведи аудит безопасности", null, false, []);
+      return advice.warning.includes("Рекомендация: anthropic/claude-3-5-sonnet") &&
+        !advice.warning.includes("ST-53.5:");
+    })());
+  check("ST-53.5: явная модель не переопределяется доступными моделями",
+    (() => {
+      const advice = applyModelRecommendation(
+        "Проведи аудит", "custom/model-x", true, availableSt53,
+      );
+      return advice.model === "custom/model-x" &&
+        advice.autoSelected === false && advice.warning === null;
+    })());
+  check("ST-53.5: dry_run-отчёт заменяет недоступную модель на доступную",
+    (() => {
+      const advice = recommendModelForTaskWithAvailability(
+        "Проведи аудит безопасности", null, availableSt53,
+      );
+      return advice.model === "opencode/hy4-flash-free" &&
+        advice.reason.includes("ST-53.5:") &&
+        !advice.reason.includes("Рекомендация");
+    })());
+  check("ST-53.5: пустой список доступных в dry_run — fail-open",
+    (() => {
+      const advice = recommendModelForTaskWithAvailability(
+        "Проведи аудит безопасности", null, [],
+      );
+      return advice.model === "anthropic/claude-3-5-sonnet" &&
+        !advice.reason.includes("ST-53.5:");
     })());
 
   // 20. PL-123: детерминированные регрессии фолбэка оценки.

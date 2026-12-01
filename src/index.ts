@@ -2103,14 +2103,22 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   );
 
   // B-2: модель рекомендуется на write-пути, но явная модель всегда побеждает.
-  const modelChoice = applyModelRecommendation(prompt, model ?? null, autoSelectModel === true);
+  // ST-53.5: один раз получаем доступные модели и используем их и для
+  // рекомендации, и для проверки провайдера (без второго вызова `opencode models`).
+  const availableModels = await availableModelsForValidation();
+  const modelChoice = applyModelRecommendation(
+    prompt,
+    model ?? null,
+    autoSelectModel === true,
+    availableModels,
+  );
   const effectiveModel = modelChoice.model ?? undefined;
 
   // ST-65.25: локальный провайдер, отсутствующий в `opencode models`, гарантирует
   // «Model unavailable» при запуске. Такую задачу не создаём — возвращаем
   // структурированную ошибку с запасной моделью и списком доступных.
   const modelIssue = effectiveModel
-    ? modelAvailabilityIssue(effectiveModel, await availableModelsForValidation(), qualityGate)
+    ? modelAvailabilityIssue(effectiveModel, availableModels, qualityGate)
     : null;
   if (modelIssue?.code === "MODEL_PROVIDER_UNAVAILABLE") {
     return {
@@ -3084,7 +3092,14 @@ async function updateTaskFromInput(
   ) {
     nextModel = undefined;
   }
-  const modelChoice = applyModelRecommendation(prompt, nextModel ?? null, autoSelectModel === true);
+  // ST-53.5: список доступных моделей общий для рекомендации и проверки провайдера.
+  const availableModels = await availableModelsForValidation();
+  const modelChoice = applyModelRecommendation(
+    prompt,
+    nextModel ?? null,
+    autoSelectModel === true,
+    availableModels,
+  );
   const effectiveModel = modelChoice.model ?? undefined;
   if (effectiveModel) {
     const modelError = validateModelReference(effectiveModel);
@@ -3103,7 +3118,7 @@ async function updateTaskFromInput(
   const modelIssue = effectiveModel
     ? modelAvailabilityIssue(
       effectiveModel,
-      await availableModelsForValidation(),
+      availableModels,
       clearableString(input.qualityGate, previous.qualityGate),
     )
     : null;
@@ -3707,7 +3722,7 @@ const dryRunExecute = wrapExecute<DryRunArgs>(async (args) => {
         ? [resolved.definition]
         : [];
     try {
-      const report = await simulatePipeline(name, extraDefinitions);
+      const report = await simulatePipeline(name, extraDefinitions, available);
       annotateDryRunModelWarnings(report, [...definitions, ...extraDefinitions], available);
       if (resolved?.fromOs) {
         report.warnings.push(t("dryRun.osOnlyDefinition", { task: name }));
@@ -3737,7 +3752,7 @@ const dryRunExecute = wrapExecute<DryRunArgs>(async (args) => {
   const reports: (DryRunReport & { error?: string })[] = [];
   for (const definition of definitions) {
     try {
-      const report = await simulatePipeline(definition.name);
+      const report = await simulatePipeline(definition.name, [], available);
       annotateDryRunModelWarnings(report, definitions, available);
       reports.push(report);
     } catch (err) {

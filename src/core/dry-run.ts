@@ -15,7 +15,7 @@ import { expandMatrixTask } from "./matrix.js";
 import { nextRun, activeWindowState, assessCronWindowFeasibility, needsPollMode, windowFeasibilityReasonText } from "./schedule-v2.js";
 import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel } from "./opencode-models.js";
-import { isLocalModelProvider } from "./opencode-cli.js";
+import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
@@ -249,6 +249,40 @@ export function recommendModelForTask(prompt: string, currentModel?: string | nu
 }
 
 /**
+ * ST-53.5: та же рекомендация, но с проверкой по реально доступным моделям —
+ * используется в отчёте dry_run. Статический каталог заменяется запасной
+ * моделью из `opencode models`; пустой список — fail-open (старое поведение).
+ */
+export function recommendModelForTaskWithAvailability(
+  prompt: string,
+  currentModel?: string | null,
+  availableModels?: readonly string[],
+): ModelRecommendation {
+  const advice = recommendModelForTask(prompt, currentModel);
+  if (!advice.recommended || !availableModels || availableModels.length === 0) {
+    return advice;
+  }
+  const issue = modelAvailabilityIssue(advice.model, availableModels);
+  if (!issue) return advice;
+  if (issue.fallbackModel) {
+    return {
+      ...advice,
+      model: issue.fallbackModel,
+      reason:
+        `${advice.reason} ST-53.5: «${advice.model}» не установлена в этой сессии; ` +
+        `доступна запасная «${issue.fallbackModel}».`,
+    };
+  }
+  return {
+    ...advice,
+    recommended: false,
+    reason:
+      `${advice.reason} ST-53.5: «${advice.model}» не установлена в этой сессии, ` +
+      "запасных моделей нет.",
+  };
+}
+
+/**
  * ST-65.40: живой зонд ST-51 показал, что малая локальная модель
  * (`ollama/qwen3-light:latest`) может проигнорировать инструкции и вернуть
  * посторонний текст, а content gate даст `partial`. Предупреждаем до запуска,
@@ -293,23 +327,56 @@ export function applyModelRecommendation(
   prompt: string,
   explicitModel?: string | null,
   autoSelectModel = false,
+  availableModels?: readonly string[],
 ): AppliedModelRecommendation {
   const explicit = typeof explicitModel === "string" && explicitModel.trim().length > 0;
   if (explicit) {
     return { model: explicitModel.trim(), autoSelected: false, warning: null };
   }
   const advice = recommendModelForTask(prompt, null);
+
+  // ST-53.5: каталог автоподбора статический. Если список доступных моделей
+  // известен (`opencode models` / OPENCODE_SCHEDULER_AVAILABLE_MODELS), сверяем
+  // кандидата с ним и берём реально доступную запасную модель. Пустой список
+  // — fail-open: поведение предыдущих версий сохраняется.
+  const issue =
+    availableModels && availableModels.length > 0
+      ? modelAvailabilityIssue(advice.model, availableModels)
+      : null;
+  let model = advice.model;
+  let note = "";
+  if (issue?.fallbackModel) {
+    note =
+      ` ST-53.5: рекомендуемая модель «${advice.model}» не установлена в этой сессии; ` +
+      `доступна запасная «${issue.fallbackModel}».`;
+    model = issue.fallbackModel;
+  } else if (issue) {
+    note =
+      ` ST-53.5: рекомендуемая модель «${advice.model}» не установлена в этой сессии, ` +
+      "запасных моделей нет — задайте model явно.";
+    model = "";
+  }
+
   if (autoSelectModel !== true) {
+    const recommendation = model
+      ? `Рекомендация: ${model} (${advice.tier}; ${advice.reason}${note})`
+      : note.trim();
     return {
       model: null,
       autoSelected: false,
       warning:
-        `B-2.1: модель явно не задана. Рекомендация: ${advice.model} ` +
-        `(${advice.tier}; ${advice.reason}) Задайте model явно или ` +
-        "добавьте autoSelectModel: true для автоподбора.",
+        `B-2.1: модель явно не задана. ${recommendation}. ` +
+        "Задайте model явно или добавьте autoSelectModel: true для автоподбора.",
     };
   }
-  return { model: advice.model, autoSelected: true, warning: null };
+  if (!model) {
+    return {
+      model: null,
+      autoSelected: false,
+      warning: `B-2.1: ${note.trim()} Автоподбор недоступен.`,
+    };
+  }
+  return { model, autoSelected: true, warning: null };
 }
 
 /**
@@ -875,6 +942,7 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
 export async function simulatePipeline(
   taskName: string,
   extraDefinitions: TaskDefinition[] = [],
+  availableModels?: readonly string[],
 ): Promise<DryRunReport> {
   const warnings: string[] = [];
 
@@ -1317,7 +1385,11 @@ export async function simulatePipeline(
       ...(matrixParent ? { matrixParent } : {}),
       ...(scheduleDetails ? { scheduleDetails } : {}),
       ...(triggerDetails ? { triggerDetails } : {}),
-      modelRecommendation: recommendModelForTask(def.prompt ?? "", def.model ?? null),
+      modelRecommendation: recommendModelForTaskWithAvailability(
+        def.prompt ?? "",
+        def.model ?? null,
+        availableModels,
+      ),
     });
 
     if (taskWarnings.length > 0) {
