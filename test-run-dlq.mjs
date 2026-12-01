@@ -215,8 +215,10 @@ repo.finishRun(legacyRun.id, "failed");
 assert(dlq.scanDeadLetters({ runId: legacyRun.id }).length === 1, "очередь работает в мигрированной БД");
 
 closeDb();
-// ST-65.25/65.26: SQLite-дескриптор на Windows может удерживать temp-каталог
-// сразу после closeDb(); ретраи переживают transient EPERM, не маскируя реальный отказ.
-fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+// ST-65.25/65.26/ST-53.7: SQLite-дескриптор на Windows может удерживать
+// temp-каталог сразу после closeDb(); в полном npm test 5×100 мс не хватало
+// (EPERM), как и в test-step-idempotency.mjs (ST-52). Ретраи переживают
+// transient EPERM, не маскируя реальный отказ.
+fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 console.log("DLQ: проверки завершены.");
 
