@@ -672,7 +672,11 @@ function Invoke-ChildWithArgs {
         ConvertTo-Json -InputObject @($Arguments) -Compress -Depth 32 | Set-Content -LiteralPath $argsFile -Encoding UTF8
         # ST-65.45: дочерний powershell наследует OPENCODE_SESSION_ID
         # интерактивной сессии; без очистки opencode run продолжает её контекст.
-        $childCode = '$st65SessionEnv = @(Get-ChildItem Env: | Where-Object { $_.Name -match "^OPENCODE_SESSION" } | ForEach-Object { $_.Name }); foreach ($n in $st65SessionEnv) { Remove-Item -Path ("Env:" + $n) -ErrorAction SilentlyContinue }; $a = Get-Content -LiteralPath ''{0}'' -Raw -Encoding UTF8 | ConvertFrom-Json; & ''{1}'' @a 2>&1; exit $LASTEXITCODE' -f $argsFile.Replace("'", "''"), $CommandPath.Replace("'", "''")
+        # ST-78.1: раньше здесь был -f с плейсхолдерами {0}/{1}, но блок
+        # { $_.Name -match "^OPENCODE_SESSION" } .NET воспринимал как форматный
+        # элемент — падало «Error formatting a string» до ответа модели у всех
+        # задач с привязкой к ОС. Склеиваем путь конкатенацией, без -f.
+        $childCode = '$st65SessionEnv = @(Get-ChildItem Env: | Where-Object { $_.Name -match "^OPENCODE_SESSION" } | ForEach-Object { $_.Name }); foreach ($n in $st65SessionEnv) { Remove-Item -Path ("Env:" + $n) -ErrorAction SilentlyContinue }; $a = Get-Content -LiteralPath ''' + $argsFile.Replace("'", "''") + ''' -Raw -Encoding UTF8 | ConvertFrom-Json; & ''' + $CommandPath.Replace("'", "''") + ''' @a 2>&1; exit $LASTEXITCODE'
         $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childCode))
         if ($LogFile) {
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encodedCommand *>&1 | ForEach-Object { Format-LogLine $_ } | Out-File -FilePath $LogFile -Append -Encoding utf8

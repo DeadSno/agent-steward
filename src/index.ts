@@ -1419,8 +1419,12 @@ const dryRunSchema = z.object({
   name: z
     .string()
     .optional()
+    .describe("Task name to simulate (pipeline dry run, nothing is executed)."),
+  all: z
+    .boolean()
+    .optional()
     .describe(
-      "Task name to simulate. When omitted, every task is simulated (pipeline dry run, nothing is executed).",
+      "Explicit opt-in to simulate every task. Without a name or all:true dry_run returns a structured error instead of simulating the whole archive (ST-78.2).",
     ),
 });
 
@@ -3708,6 +3712,28 @@ function annotateDryRunModelWarnings(
 
 const dryRunExecute = wrapExecute<DryRunArgs>(async (args) => {
   const name = args.name?.trim();
+  // ST-78.2: раньше вызов dry_run({}) без имени молча симулировал все 48
+  // архивных задач и сыпал десятками PL-8.1-предупреждений. Массовый прогон
+  // теперь требует явного all:true; одиночный — имени задачи.
+  if (!name && args.all !== true) {
+    return {
+      content: JSON.stringify({
+        success: false,
+        taskName: name ?? null,
+        tasks: [],
+        count: 0,
+        reports: [],
+        totals: {
+          estimatedDurationSec: null,
+          estimatedCostUsd: null,
+          estimatedTokens: null,
+        },
+        warnings: [],
+        error:
+          "dry_run requires a task name. Pass { name: '<task>' } or explicitly opt into every task with { all: true } (RPC: dry_run_all). Nothing was simulated.",
+      }),
+    };
+  }
   const definitions = await loadTaskDefinitions();
   const available = await availableModelsForDryRun(definitions);
 
@@ -6262,7 +6288,7 @@ export function createToolSpecs(
       name: "dry_run",
       input: dryRunSchema,
       description:
-        "Simulates a task pipeline (or every task when name is omitted): execution order, DAG dependencies, matrix fan-out, estimated duration/cost and warnings. Nothing is executed.",
+        "Simulates a task pipeline by name, or every task with { all: true }: execution order, DAG dependencies, matrix fan-out, estimated duration/cost and warnings. Nothing is executed. A call without name/all is rejected (ST-78.2); RPC callers can use dry_run_all.",
       execute: handlers.dry_run,
     },
     {

@@ -437,6 +437,32 @@ try {
     }
   }
 
+  // ST-78.2: dry_run({}) без имени раньше молча симулировал весь архив задач
+  // (48 отчётов и столько же PL-8.1-предупреждений). Массовый прогон требует
+  // явного all:true; одиночный по-прежнему работает по имени.
+  {
+    const handlers = createToolHandlers({});
+    const gated = JSON.parse((await handlers.dry_run({})).content);
+    check(
+      "ST-78.2: dry_run({}) требует name или all:true",
+      gated.success === false &&
+        gated.count === 0 &&
+        Array.isArray(gated.reports) &&
+        gated.reports.length === 0 &&
+        /all: true/.test(gated.error ?? "")
+    );
+    const all = JSON.parse((await handlers.dry_run({ all: true })).content);
+    check(
+      "ST-78.2: dry_run({all:true}) всё ещё симулирует все задачи",
+      all.success !== undefined && all.count > 1 && Array.isArray(all.reports)
+    );
+    const named = JSON.parse((await handlers.dry_run({ name: "Lint" })).content);
+    check(
+      "ST-78.2: dry_run({name}) продолжает работать",
+      named.success === true && named.taskName === "Lint"
+    );
+  }
+
   // 18. PL-117: гейт с test-docs.mjs требует SCOPE с проверяемыми файлами и
   //     детерминированную проверку дублей ID в ROADMAP (fail-open).
   const hasDocsGateWarning = (warnings) => warnings.some((w) => w.includes("PL-117:"));

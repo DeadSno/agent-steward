@@ -334,9 +334,68 @@ check(
   "PL-113 PowerShell: аргументы идут через JSON-файл и EncodedCommand",
   psWrapperScript.includes("ConvertTo-Json -InputObject @($Arguments) -Compress -Depth 32") &&
     psWrapperScript.includes("-EncodedCommand $encodedCommand") &&
-    psWrapperScript.includes("| ConvertFrom-Json; & ''{1}'' @a") &&
-    !psWrapperScript.includes("@(Get-Content -LiteralPath ''{0}''")
+    psWrapperScript.includes("Get-Content -LiteralPath ''' + $argsFile.Replace") &&
+    psWrapperScript.includes("+ ''' @a 2>&1; exit $LASTEXITCODE") &&
+    !psWrapperScript.includes(" -f $argsFile") &&
+    !psWrapperScript.includes("''{0}''") &&
+    !psWrapperScript.includes("''{1}''")
 );
+// ST-78.1: раньше $childCode собирался через -f с плейсхолдерами {0}/{1},
+// и блок { $_.Name -match "^OPENCODE_SESSION" } .NET воспринимал как форматный
+// элемент — «Error formatting a string» падало до ответа модели у всех задач
+// с привязкой к ОС. Проверяем не только исходник, но и реально сгенерированный
+// код через парсер PowerShell.
+check(
+  "ST-78.1 PowerShell: $childCode без -f и плейсхолдеров {0}/{1}",
+  psWrapperScript.includes("Get-Content -LiteralPath ''' + $argsFile.Replace") &&
+    psWrapperScript.includes("+ ''' @a 2>&1; exit $LASTEXITCODE") &&
+    !psWrapperScript.includes(" -f $argsFile") &&
+    !psWrapperScript.includes("''{0}''") &&
+    !psWrapperScript.includes("''{1}''")
+);
+{
+  const childLine = psWrapperScript
+    .split(/\r?\n/)
+    .find((line) => line.trimStart().startsWith("$childCode = "));
+  let parseResult = null;
+  let generated = "";
+  if (childLine) {
+    const probe = path.join(os.tmpdir(), `st78-childcode-${process.pid}-${Date.now()}.ps1`);
+    const probeSource = [
+      "$argsFile = 'C:\\Temp\\sched-args-probe.json'",
+      "$CommandPath = 'C:\\tools\\opencode.cmd'",
+      childLine.trim(),
+      "$t = $null; $e = $null",
+      "[void][System.Management.Automation.Language.Parser]::ParseInput($childCode, [ref]$t, [ref]$e)",
+      "Write-Output ('ERRORS=' + $e.Count)",
+      "Write-Output $childCode",
+      "exit $e.Count",
+    ].join("\r\n");
+    try {
+      fs.writeFileSync(probe, probeSource, "utf8");
+      parseResult = spawnSync(
+        "powershell.exe",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", probe],
+        { encoding: "utf8", windowsHide: true }
+      );
+      generated = parseResult.stdout || "";
+    } finally {
+      fs.rmSync(probe, { force: true });
+    }
+  }
+  check(
+    "ST-78.1 PowerShell: сгенерированный $childCode парсится без ошибок",
+    Boolean(childLine) &&
+      parseResult?.status === 0 &&
+      generated.includes("ERRORS=0") &&
+      generated.includes(
+        "Get-Content -LiteralPath 'C:\\Temp\\sched-args-probe.json' -Raw -Encoding UTF8 | ConvertFrom-Json; & 'C:\\tools\\opencode.cmd' @a 2>&1"
+      ) &&
+      generated.includes("^OPENCODE_SESSION") &&
+      generated.includes('Remove-Item -Path ("Env:" + $n)'),
+    generated || parseResult?.stderr || "$childCode line not found"
+  );
+}
 check(
   "PL-113 PowerShell: больше нет -File с аргументами в cmdline",
   !psWrapperScript.includes("-File $CommandPath @Arguments")
