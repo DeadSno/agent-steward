@@ -5075,6 +5075,8 @@ interface EmitEventResult {
   runs: EmitEventRun[];
   /** ST-65.12: задачи, у которых запись history ещё не появилась в окне ожидания. */
   deferred: string[];
+  /** ST-65.43/65.47: события, отложенные из-за занятого чек-аута. */
+  deferredRuns: EmitEventDeferredRun[];
   /** ST-45.3: подписчики, пропущенные как дубль доставки события. */
   deduplicated: string[];
   message: string;
@@ -5263,6 +5265,32 @@ export function emitEventSuccess(matchedCount: number, triggeredCount: number): 
   return matchedCount === 0 || triggeredCount > 0;
 }
 
+/**
+ * ST-65.43/65.47: событие, которое не удалось запустить из-за занятого
+ * чек-аута, возвращается как структурированный `deferred` с ожидаемым
+ * временем повтора — клиенту не нужно вручную изобретать новый eventId.
+ */
+export interface EmitEventDeferredRun {
+  name: string;
+  reason: string;
+  retryAfterMs: number;
+}
+
+/** Ожидаемое время освобождения чек-аута для отложенного события. */
+export const EVENT_DEFERRED_RETRY_MS = 30_000;
+
+export function eventDeferredRun(
+  name: string,
+  reason: string,
+): EmitEventDeferredRun {
+  return { name, reason, retryAfterMs: EVENT_DEFERRED_RETRY_MS };
+}
+
+/** PL-106/PL-121 — занятый чек-аут, а не ошибка самой задачи. */
+export function isCheckoutBusyError(error: string): boolean {
+  return /PL-106|PL-121|уже запущена другая задача/i.test(error);
+}
+
 /** ST-65.38: смешанный исход — часть совпавших подписчиков не стартовала. */
 export function emitEventPartial(
   matchedCount: number,
@@ -5291,6 +5319,7 @@ export async function emitEventCore(
       failed: [],
       runs: [],
       deferred: [],
+      deferredRuns: [],
       deduplicated: [],
       message: t("tool.event.nameRequiredShort"),
     };
@@ -5310,6 +5339,7 @@ export async function emitEventCore(
   const failed: { name: string; error: string; shutdown?: EmitEventShutdown }[] = [];
   const runs: EmitEventRun[] = [];
   const deferred: string[] = [];
+  const deferredRuns: EmitEventDeferredRun[] = [];
   const deduplicated: string[] = [];
   // ST-45.3: идентификатор доставки для идемпотентности.
   const payloadRecord =
@@ -5348,7 +5378,9 @@ export async function emitEventCore(
     const activeLock = await activeCheckoutLock(checkoutRoot).catch(() => null);
     if (activeLock) {
       skipped.push({ name: def.name, reason: activeLock.reason });
-      console.warn(`[agent-steward] emit_event: запуск ${def.name} пропущен: ${activeLock.reason}`);
+      // ST-65.43: событие не теряется — клиент получает ожидаемое время повтора.
+      deferredRuns.push(eventDeferredRun(def.name, activeLock.reason));
+      console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${activeLock.reason}`);
       continue;
     }
     try {
@@ -5395,8 +5427,10 @@ export async function emitEventCore(
       }
       if (skippedRun) {
         skipped.push({ name: def.name, reason: skippedRun.reason });
+        // ST-65.43: PL-121 из истории тоже означает отложенную доставку.
+        deferredRuns.push(eventDeferredRun(def.name, skippedRun.reason));
         console.warn(
-          `[agent-steward] emit_event: запуск ${def.name} пропущен: ${skippedRun.reason}`,
+          `[agent-steward] emit_event: запуск ${def.name} отложен: ${skippedRun.reason}`,
         );
       } else {
         triggered.push(def.name);
@@ -5414,6 +5448,11 @@ export async function emitEventCore(
       // состояние ворот и срок повтора, иначе hot-reload выглядит как поломка.
       const shutdown = describeEventShutdownFailure(err);
       failed.push({ name: def.name, error, ...(shutdown ? { shutdown } : {}) });
+      // ST-65.47: PL-106 — не ошибка подписчика, а занятый чек-аут. Общий
+      // код start_failed и текст PL-106 сохраняем, добавляем только retry.
+      if (isCheckoutBusyError(error)) {
+        deferredRuns.push(eventDeferredRun(def.name, error));
+      }
       console.error(`[agent-steward] emit_event: не удалось запустить ${def.name}: ${error}`);
     }
   }
@@ -5445,6 +5484,11 @@ export async function emitEventCore(
     deferred.length > 0
       ? ` ST-65.12: deferred — запуск ${deferred.join(", ")} подтверждён планировщиком, но запись history ещё недоступна.`
       : "";
+  // ST-65.43/65.47: занятый чек-аут — не потеря события, а отложенная
+  // доставка с ожидаемым временем повтора (без смены кода PL-106/PL-121).
+  const deferredRunNote = deferredRuns.length
+    ? ` ST-65.43: отложено ${deferredRuns.length} событий(я) из-за занятого чек-аута; повтор через ~${Math.ceil(EVENT_DEFERRED_RETRY_MS / 1000)} с.`
+    : "";
   // ST-65.26: одна shutdown-ошибка на ответ — клиенту достаточно кода и
   // состояния ворот, остальные подписчики всё равно не стартовали по той же
   // причине. Поле аддитивное, старые читатели content не ломаются.
@@ -5459,10 +5503,10 @@ export async function emitEventCore(
     code === "no_subscribers"
       ? t("tool.event.none", { event })
       : code === "start_failed"
-        ? t("tool.event.startFailed", { count: failed.length }) + skipNote + shutdownNote + partialNote
+        ? t("tool.event.startFailed", { count: failed.length }) + skipNote + shutdownNote + partialNote + deferredRunNote
         : code === "skipped"
-          ? t("tool.event.skipped", { count: skipped.length })
-          : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote + partialNote;
+          ? t("tool.event.skipped", { count: skipped.length }) + deferredRunNote
+          : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote + partialNote + deferredRunNote;
   return {
     success,
     code,
@@ -5474,6 +5518,7 @@ export async function emitEventCore(
     failed,
     runs,
     deferred,
+    deferredRuns,
     deduplicated,
     message,
     ...(shutdown ? { shutdown } : {}),
