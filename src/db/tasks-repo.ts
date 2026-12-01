@@ -1,5 +1,6 @@
 import { getDb } from "./index.js";
 import type { TaskDefinition } from "../task-transfer.js";
+import { redactTaskDefinitionSecrets } from "../core/secrets.js";
 import { safeStringify } from "../text.js";
 
 /**
@@ -69,14 +70,20 @@ export function getTask(name: string): TaskDefinition | undefined {
 /**
  * Добавляет или обновляет задачу. createdAt не перезаписывается при
  * редактировании; workdir переезжает в workingDirectory.
+ *
+ * ST-53.3: единственная граница хранения — все вызывающие (task-transfer,
+ * index.ts, matrix, session и прочие) пишут сюда, поэтому маскировка секретов
+ * делается здесь, а не в отдельных путях. Прямые `saveTask()` больше не могут
+ * занести plaintext-токен в `definition_json`.
  */
 export function saveTask(definition: TaskDefinition): void {
   const instance = getDb();
+  const safe = redactTaskDefinitionSecrets(definition);
   const existing: unknown = instance
     .prepare(
       "SELECT name, definition_json, created_at FROM tasks WHERE lower(name) = lower(?) LIMIT 1",
     )
-    .get(definition.name);
+    .get(safe.name);
   const existingRow = isRecord(existing) ? existing : undefined;
 
   let existingCreatedAt: string | undefined;
@@ -92,11 +99,11 @@ export function saveTask(definition: TaskDefinition): void {
   }
 
   const now = new Date().toISOString();
-  const { workdir, ...rest } = definition;
+  const { workdir, ...rest } = safe;
   const workingDirectory =
     rest.workingDirectory?.trim() || workdir?.trim() || undefined;
   const createdAt =
-    definition.createdAt ??
+    safe.createdAt ??
     existingCreatedAt ??
     (existingRow?.created_at != null ? safeStringify(existingRow.created_at) : undefined) ??
     now;
@@ -122,7 +129,7 @@ export function saveTask(definition: TaskDefinition): void {
         "UPDATE tasks SET name = ?, definition_json = ?, created_at = ?, updated_at = ?, matrix_parent_id = ?, is_matrix_parent = ? WHERE name = ?",
       )
       .run(
-        definition.name,
+        safe.name,
         json,
         createdAt,
         now,
@@ -136,7 +143,7 @@ export function saveTask(definition: TaskDefinition): void {
         "INSERT INTO tasks (name, definition_json, created_at, updated_at, matrix_parent_id, is_matrix_parent) VALUES (?, ?, ?, ?, ?, ?)",
       )
       .run(
-        definition.name,
+        safe.name,
         json,
         createdAt,
         now,

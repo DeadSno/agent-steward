@@ -30,7 +30,7 @@ const {
 } = await import("./dist/task-transfer.js");
 const { simulatePipeline } = await import("./dist/core/dry-run.js");
 const { setSecret, resetSecretsCache } = await import("./dist/core/secrets.js");
-const { getTask } = await import("./dist/db/tasks-repo.js");
+const { getTask, saveTask } = await import("./dist/db/tasks-repo.js");
 
 let passed = 0;
 let failed = 0;
@@ -334,6 +334,31 @@ try {
     "ST-53.2: ссылка ${secret:NAME} переживает storage/export",
     (stored?.prompt ?? "").includes("${secret:st53_probe_token}") &&
       leakyExport.data.includes("${secret:st53_probe_token}"),
+  );
+
+  // ST-53.3: прямой saveTask() (минуя task-transfer) тоже маскируется —
+  // именно так пишут index.ts, matrix.ts, session.ts и clearWorkspaceAssignments.
+  const direct = {
+    name: "ST53 Direct Save",
+    schedule: "",
+    prompt: "TOKEN=st53-secret-value-987654; Authorization: Bearer ${secret:st53_probe_token}",
+    beforeScript: "export API_KEY=s3cr3t_k3y",
+    matrix: { workspaceIds: ["a"], overrides: [{ prompt: "PASSWORD=hunter2" }] },
+  };
+  saveTask(direct);
+  const directStored = getTask(direct.name);
+  check(
+    "ST-53.3: прямой saveTask() не пишет известный секрет в definition_json",
+    !!directStored?.prompt &&
+      !directStored.prompt.includes("st53-secret-value-987654") &&
+      !directStored.beforeScript?.includes("s3cr3t_k3y") &&
+      !JSON.stringify(directStored.matrix?.overrides).includes("hunter2"),
+  );
+  check(
+    "ST-53.3: прямой saveTask() сохраняет Bearer-ссылку и исходный объект не мутирует",
+    (directStored?.prompt ?? "").includes("Authorization: Bearer ${secret:st53_probe_token}") &&
+      direct.prompt.includes("st53-secret-value-987654") &&
+      direct.beforeScript.includes("s3cr3t_k3y"),
   );
 
   const delayedImport = parseImportJson(JSON.stringify({

@@ -313,8 +313,9 @@ export async function loadTaskDefinitions(): Promise<TaskDefinition[]> {
 
 /** Добавляет или обновляет определение задачи (сравнение по имени без учёта регистра). */
 export async function saveTaskDefinition(definition: TaskDefinition): Promise<void> {
-  // ST-53.2: не сохраняем plaintext-токены, набранные в промпте или хуках.
-  saveTask(redactTaskDefinitionSecrets(definition));
+  // ST-53.3: маскировка перенесена в saveTask() — единственную границу хранения.
+  // Это защищает и прямые вызовы saveTask() из index.ts/matrix/session.
+  saveTask(definition);
 }
 
 /** Удаляет определение задачи из хранилища. */
