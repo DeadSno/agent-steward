@@ -125,12 +125,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-56.2 ⬜ — Снизить bus factor=1: найти мейнтейнеров и зафиксировать узкие места.
 - [ ] ST-56.3 ⬜ — Удержать контракт 34 инструментов / 63 RPC при изменении OpenCode V2, MCP или dsh API.
 
-### Деталь 3.36 — Находки живой проверки плагина (дополнение ST-57)
-
-#### Задача ST-63 — Свидетельства прогонов и ложные срабатывания
-
-Все подзадачи ST-63 закрыты (ST-63.8/9/13/14/24). ST-63.8 закрыта в ST-63.8: guard подключён к внутренним сетевым вызовам (webhook, Telegram, LLM-триаж, саммари) через `runGuardedNetwork`/`runEgressGuardedWithAudit`, `resolveRiskPolicy` передаёт `egress` в `compilePermissionPolicy`; out-of-process инструменты агента по-прежнему регулируются allowlist-ом.
-
 ### Деталь 3.38 — Находки живой проверки плагина (ST-42)
 
 #### Задача ST-65 — Улучшения планировщика по факту живых зондов
@@ -142,6 +136,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-65.23 ⬜ — [найдено живыми зондами ST-44, P1] `timeoutSeconds:90` не останавливает зависший прогон ни для `mcp-event` (`ST44-EVENT-PROBE`, run 975: 107185 мс), ни для ОС-привязанного `once` (`ST44-OS-PROBE`, run 976: 115839 мс): оба завершились только дозором `PL-138` с текстом «лог не обновлялся 180 с», хотя от старта прошло ~107/116 с; `get_history` и `get_task_logs` показывают только «Ожидание ответа модели: ollama/qwen3-light:latest», `tokens=0`, `costUsd=0`. Действие: применять `timeoutSeconds` к обёртке сразу после старта агента и печатать фактическое время простоя в сообщении `PL-138`, а не фиксированные 180 с.
 
 - [ ] ST-65.24 ⬜ — [найдено живым зондом ST-65 через `get_dashboard_info`, P2] дашборд на `:3782` доступен и отдаёт `plugin.version 0.0.11`, но `staleInstallation:true, reason:"identity-mismatch"` при `modulePath=tp-audit-dev/dist/version.js`, `packageRoot=tp-audit-dev`, `workspaceRoot=C:\Users\TshK`, `workspaceVersion:null`, `loadedFromWorkspace:false`, `workspaceIsCheckout:false`; даже после полной пересборки `distStale:false` флаг `staleInstallation` не сбрасывается. Действие: возвращать структурированное описание рассогласования (ожидаемая и фактическая идентичность, путь, причина) и не помечать установку stale без явного сравнения identity, чтобы живой зонд мог отличить реальную проблему от рабочего чек-аута.
+
+- [ ] ST-65.27 ⬜ — [найдено живым зондом ST-63F, P3] `emit_event({server:"agent-steward",event:"st63f.evidence"})` вернул `code:"ok"`, `matched/triggered:["ST63F-EVENT-PROBE"]`, но `runs:[]` и `deferred:["ST63F-EVENT-PROBE"]`, хотя `get_history` позже зафиксировала runId 981 со статусом `partial`. Клиент не может получить идентификатор запуска сразу и вынужден опрашивать историю; повтор ST-65.12 после её закрытия. Действие: заполнять `runs` записью с runId из созданной history-записи (или возвращать `pendingRuns` с runId), сохранив `deferred` как иллюстрацию задержки записи; добавить регрессию в `test-agent-tools.mjs` на ответ event-триггера с реальным запуском.
 
 
 

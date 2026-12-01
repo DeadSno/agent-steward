@@ -1820,6 +1820,25 @@ for (const fileName of ["test-user-version.mjs", "test-dlq-gui.mjs", "test-run-d
   );
 }
 
+// ST-63F: в CHANGELOG.md:9 был закоммичен маркер merge-конфликта, а test-docs.mjs (273/273) его не ловил.
+function collectMarkdown(dir, acc = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if ([".git", "node_modules", "dist", "legacy", "reports", "coverage"].includes(entry.name)) continue;
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) collectMarkdown(p, acc);
+    else if (entry.isFile() && entry.name.endsWith(".md")) acc.push(p);
+  }
+  return acc;
+}
+const conflictMarker = /^(<<<<<<<|=======|>>>>>>>)/m;
+const markdownWithConflicts = collectMarkdown(root).filter((p) =>
+  conflictMarker.test(fs.readFileSync(p, "utf8")),
+);
+check(
+  `ST-63F: в .md нет маркеров конфликта (найдено: ${markdownWithConflicts.length})`,
+  markdownWithConflicts.length === 0,
+);
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDocs: ${results.length - failed.length}/${results.length} проверок пройдено.`);
 process.exit(failed.length > 0 ? 1 : 0);
