@@ -6,6 +6,8 @@
  * детерминированное усечение: уведомление не блокируется и не теряется.
  */
 import type { NotificationSummarySettings, TriageSettings } from "../settings.js";
+import { runGuardedNetwork } from "./audit.js";
+import type { EgressGuardOptions } from "./permissions.js";
 
 /** Входные данные саммари — то, что реально есть у уведомления. */
 export interface SummaryInput {
@@ -29,6 +31,8 @@ export interface SummaryResult {
   latencyMs: number;
   model?: string;
   protocol?: "ollama" | "openai";
+  /** ST-63.8: «degraded», если egress-политика заблокировала запрос к модели. */
+  status?: "ok" | "degraded";
 }
 
 /** JSON-схема ответа модели: только массив строк 1..3, каждая 1..120 символов. */
@@ -218,7 +222,7 @@ export async function summarizeNotification(
   input: SummaryInput,
   settings: NotificationSummarySettings,
   provider: SummaryProvider,
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number } & EgressGuardOptions = {},
 ): Promise<SummaryResult> {
   const startedAt = Date.now();
   const maxLines = settings.maxLines || 3;
@@ -271,12 +275,26 @@ export async function summarizeNotification(
           options: { temperature: 0 },
         };
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    const guarded = await runGuardedNetwork(
+      {
+        destination: url,
+        egress: options.egress,
+        egressTask: options.egressTask ?? input.taskName,
+        egressSource: options.egressSource ?? "summary",
+      },
+      () =>
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        }),
+    );
+    if (!guarded.ok) {
+      clearTimeout(timer);
+      return { ...fallback("egress-blocked"), status: "degraded" };
+    }
+    const response = guarded.value!;
     if (!response.ok) {
       clearTimeout(timer);
       return fallback("http");

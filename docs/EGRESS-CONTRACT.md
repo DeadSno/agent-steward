@@ -1,8 +1,11 @@
 # Egress-контракт (ARCH-6.1/6.2, ST-61.4)
 
 Документ фиксирует **разницу между решением, аудитом и enforcement** для egress-политики.
-Статус: контракт спроектирован, но полный контроль выхода **не подключён** к исполняемому пути —
-см. [Фактическое состояние](#фактическое-состояние). Аудит решений не является блокировкой.
+Статус: внутренние сетевые вызовы плагина (webhook, Telegram, LLM-триаж и саммари)
+**подключены** к guard через `runGuardedNetwork`/`runEgressGuardedWithAudit` (ST-63.8): при блоке
+действие не выполняется, возвращается `status:"degraded"` и пишется аудит. Out-of-process
+инструменты агента (bash/curl/webfetch) по-прежнему регулируются allowlist-ом инструментов,
+а не egress-политикой — см. [Фактическое состояние](#фактическое-состояние).
 
 ## Содержание
 
@@ -85,17 +88,21 @@
 
 ## Фактическое состояние
 
-На момент ST-61.4 (`plugin.version:0.0.11`) слой выглядит так:
+После ST-63.8 (`plugin.version:0.0.11`) слой выглядит так:
 
 - `checkEgress`, `runWithEgressDecision`, `runEgressGuarded` определены в
-  `src/core/permissions.ts`, но **не имеют ни одного call-site в исполняемом коде** вне
-  `src/core/audit.ts` и тестов (проверено `grep` по `src/**/*.ts`).
-- `runEgressGuardedWithAudit` используется в `test-audit.mjs`, но не подключён к
-  `execution`/`tools` пути; реальные сетевые вызовы обходят guard.
-- Поэтому `docs/EXECUTION-LOOP.md:26-28` честно называет полный egress-контроль
-  дизайном («сейчас аудит решений»), а строка `CHANGELOG.md:753` («checkEgress применяет
-  её в execute-пути через runEgressGuarded») завышает статус: это описание контракта,
-  а не работающего enforcement.
+  `src/core/permissions.ts`.
+- `runEgressGuardedWithAudit` подключён к внутренним сетевым вызовам через
+  `runGuardedNetwork` в `src/core/audit.ts`: `src/notifications.ts` (webhook, Telegram),
+  `src/core/summary.ts` (LLM-саммари), `src/core/triage.ts` (LLM-триаж).
+  При блоке действие не вызывается, возвращается `status:"degraded"` и пишется аудит.
+- Политика берётся из `settings.permissions.egress` (fail-open при отсутствии)
+  и из `RunContext.compiledPolicy.egress` для шагов; `resolveRiskPolicy` теперь
+  передаёт `egress` в `compilePermissionPolicy`.
+- Out-of-process инструменты агента (bash/curl/webfetch) по-прежнему регулируются
+  allowlist-ом инструментов, а не egress-политикой: guard не парсит команды агента.
+- Поэтому `docs/EXECUTION-LOOP.md:26-28` по-прежнему называет *полный* egress-контроль
+  дизайном для out-of-process путей, а внутренние вызовы плагина — enforcement.
 - Находка занесена в `ROADMAP.md` как открытая; до подключения guard документация
   обязана различать «политика посчитана» и «выход заблокирован».
 

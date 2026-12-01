@@ -5,7 +5,9 @@ import { getPluginDir } from "./types.js";
 import { DEFAULT_LOCALE, DEFAULT_LOCALE_MODE, normalizeLocale, normalizeLocaleMode, SUPPORTED_LOCALES, messageIn, t, type Locale, type LocaleMode } from "./i18n.js";
 import {
   DEFAULT_PERMISSION_POLICY,
+  normalizeEgressPolicy,
   normalizePolicy,
+  type EgressPolicy,
   type PermissionPolicy,
 } from "./core/permissions.js";
 import { defaultBudgetSettings, type BudgetSettings } from "./core/budget.js";
@@ -374,6 +376,11 @@ export interface AuditSettings {
 export interface PermissionSettings {
   /** hybrid — без shell/question; secure — только чтение; legacy — как в 1.5.x. */
   defaultPolicy: PermissionPolicy;
+  /**
+   * ST-63.8: whitelist хостов/API для внутренних сетевых вызовов плагина
+   * (webhook, Telegram, LLM-триаж и саммари). Отсутствие = fail-open.
+   */
+  egress: EgressPolicy | null;
 }
 
 /**
@@ -589,7 +596,7 @@ export function normalizeFeedbackSettings(
 
 /** Политика прав по умолчанию: гибрид (без shell/question). */
 export function defaultPermissionsSettings(): PermissionSettings {
-  return { defaultPolicy: DEFAULT_PERMISSION_POLICY };
+  return { defaultPolicy: DEFAULT_PERMISSION_POLICY, egress: null };
 }
 
 /** Приводит настройки прав к безопасному виду. */
@@ -603,6 +610,7 @@ function normalizePermissionsSettings(
   const raw = value as Partial<PermissionSettings>;
   return {
     defaultPolicy: normalizePolicy(raw.defaultPolicy, fallback.defaultPolicy),
+    egress: normalizeEgressPolicy(raw.egress) ?? null,
   };
 }
 

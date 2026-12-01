@@ -69,7 +69,7 @@ async function withServers(modelHandler, fn) {
   }
 }
 
-function writeSettings(webhookUrl, modelUrl, summary, triage) {
+function writeSettings(webhookUrl, modelUrl, summary, triage, permissions) {
   const settingsFile = path.join(
     process.env.OPENCODE_SCHEDULER_HOME,
     "settings.json"
@@ -93,6 +93,7 @@ function writeSettings(webhookUrl, modelUrl, summary, triage) {
         embedding: { enabled: false, suppressDuplicates: false },
         summary,
       },
+      ...(permissions ? { permissions } : {}),
     }),
     "utf8"
   );
@@ -209,6 +210,30 @@ await withServers(
       body.includes("Tests") && body.includes("2 теста упали")
     );
     check("summary #4: доставка не ждёт сверх таймаута", elapsed < 10_000);
+  }
+);
+
+// 5. ST-63.8: egress-политика блокирует webhook и модель — сеть не вызывается
+let modelCallsBlocked = 0;
+await withServers(
+  (_req, _body, res) => {
+    modelCallsBlocked++;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ message: { content: JSON.stringify({ lines: ["SHOULD NOT REACH"] }) } }));
+  },
+  async (hookUrl, modelUrl) => {
+    const beforeWebhook = webhookBodies.length;
+    await writeSettings(hookUrl, modelUrl, {
+      enabled: true,
+      maxLines: 3,
+      maxCharsPerLine: 120,
+      timeoutMs: 4000,
+    }, { mode: "off" }, { defaultPolicy: "hybrid", egress: { allowedHosts: ["example.com"] } });
+    await notifyTaskCompletion("Blocked", "success", 1000, null, 0, 0, {
+      asyncTriage: false,
+    });
+    check("summary #5: webhook не доставлен при блоке", webhookBodies.length === beforeWebhook);
+    check("summary #5: модель не вызывалась при блоке", modelCallsBlocked === 0);
   }
 );
 

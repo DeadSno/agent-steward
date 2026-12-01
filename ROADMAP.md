@@ -129,7 +129,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-63 — Свидетельства прогонов и ложные срабатывания
 
-- [ ] ST-63.8 ⬜ — [найдено при ST-61.4, P2] `checkEgress`/`runWithEgressDecision`/`runEgressGuarded` (`src/core/permissions.ts:406-501`) и `runEgressGuardedWithAudit` (`src/core/audit.ts:372-379`) не имеют call-site в исполняемом коде вне `audit.ts` и тестов: политика считается и пишется в аудит, но реальные сетевые вызовы не блокируются; `CHANGELOG.md:753` завышает статус. Контракт blockage зафиксирован в `docs/EGRESS-CONTRACT.md`. Действие: подключить guard к каждому сетевому действию шага, передавать `status:"degraded"` в вердикт гейта и добавить интеграционную регрессию; до реализации не называть аудит enforcement-ом.
+Все подзадачи ST-63 закрыты (ST-63.8/9/13/14/24). ST-63.8 закрыта в ST-63.8: guard подключён к внутренним сетевым вызовам (webhook, Telegram, LLM-триаж, саммари) через `runGuardedNetwork`/`runEgressGuardedWithAudit`, `resolveRiskPolicy` передаёт `egress` в `compilePermissionPolicy`; out-of-process инструменты агента по-прежнему регулируются allowlist-ом.
 
 ### Деталь 3.38 — Находки живой проверки плагина (ST-42)
 

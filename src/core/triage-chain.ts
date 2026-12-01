@@ -26,6 +26,8 @@ export interface TriageDecision {
   latencyMs: number;
   /** id сработавшего правила, если решение приняли правила. */
   ruleId?: string;
+  /** ST-63.8: «degraded», если LLM-запрос заблокирован egress-политикой. */
+  status?: "ok" | "degraded";
 }
 
 const NOTIFY: TriageAction = "notify";
@@ -73,6 +75,7 @@ export async function decideTriage(
   }
 
   const llm = await classifyNotification(input, settings, options);
+  const degradedStatus = llm.status === "degraded" ? { status: "degraded" as const } : {};
   if (llm.ok && llm.verdict && llm.verdict.confidence >= settings.confidenceThreshold) {
     return {
       action: NOTIFY,
@@ -80,6 +83,7 @@ export async function decideTriage(
       verdict: llm.verdict,
       attempts: llm.attempts,
       latencyMs: llm.latencyMs,
+      ...degradedStatus,
     };
   }
 
@@ -94,6 +98,7 @@ export async function decideTriage(
       failure,
       attempts: llm.attempts,
       latencyMs: llm.latencyMs,
+      ...degradedStatus,
     };
   }
 
@@ -103,6 +108,7 @@ export async function decideTriage(
     failure,
     attempts: llm.attempts,
     latencyMs: llm.latencyMs,
+    ...degradedStatus,
   };
 }
 

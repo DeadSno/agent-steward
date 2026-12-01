@@ -9,6 +9,7 @@ import {
   runWithEgressDecision,
   type EgressDecision,
   type EgressPolicy,
+  type EgressGuardOptions,
   type EgressGuardedResult,
   type PermissionPolicy,
   type RiskClass,
@@ -376,6 +377,31 @@ export async function runEgressGuardedWithAudit<T>(
   const attempt = recordEgressAttempt(input);
   const result = await runWithEgressDecision(attempt, input.destination, action);
   return { ...result, decision: attempt, auditId: attempt.auditId };
+}
+
+/**
+ * ST-63.8: единая точка вызова внутренних сетевых действий (webhook, LLM,
+ * Telegram). Политика и метаданные приходят из опций вызывающего; действие
+ * не выполняется при блоке, попытка пишется в аудит до вызова.
+ */
+export async function runGuardedNetwork<T>(
+  input: EgressGuardOptions & {
+    destination: string;
+    defaultTask?: string;
+    source?: string;
+  },
+  action: (destination: string) => T | Promise<T>,
+): Promise<EgressGuardedResult<T> & { auditId: number | null }> {
+  return runEgressGuardedWithAudit(
+    {
+      task: input.egressTask ?? input.defaultTask ?? "notification",
+      destination: input.destination,
+      policy: (input.egress ?? null) as EgressPolicy | readonly string[] | string | null,
+      actor: "system",
+      source: input.egressSource ?? input.source ?? "egress",
+    },
+    action,
+  );
 }
 
 export type EgressRunStatus = "ok" | "degraded";

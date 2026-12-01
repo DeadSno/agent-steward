@@ -153,6 +153,8 @@ export interface RunSafety {
   policy: RunPermissionPolicy;
   allowedTools?: readonly string[];
   deniedTools?: readonly string[];
+  /** ST-63.8: egress-политика шага; без неё compiledPolicy.egress === null. */
+  egress?: unknown;
 }
 
 /**
@@ -203,6 +205,8 @@ export interface RegisteredTaskLike {
   qualityGate?: string;
   beforeScript?: string;
   afterScript?: string;
+  /** ST-63.8: egress-политика задачи (сырая или нормализованная). */
+  egress?: unknown;
   /** A-2.2: профиль среды задачи; запуск обязан использовать тот же профиль. */
   environment?: EnvironmentName;
 }
@@ -214,6 +218,8 @@ export interface RunContextOverrides {
   taskType?: string;
   trigger?: RunTrigger;
   policy?: RunPermissionPolicy;
+  /** ST-63.8: явная egress-политика запуска. */
+  egress?: unknown;
   /** ARCH-2.1: явно заданный класс риска; иначе выводится из scope. */
   riskClass?: RiskClass;
   /** A-2.2: явный профиль среды запуска; несовпадение с задачей блокируется. */
@@ -247,6 +253,7 @@ function resolveRiskPolicy(
     policy: policyExplicit ? safety.policy : undefined,
     allowedTools: safety.allowedTools,
     deniedTools: safety.deniedTools,
+    egress: safety.egress,
   });
   return { riskClass, compiledPolicy };
 }
@@ -289,6 +296,7 @@ export function createRegisteredRunContext(
     policy: normalizePolicy(overrides.safety?.policy ?? overrides.policy),
     allowedTools: normalizeList(overrides.safety?.allowedTools ?? definition.allowedTools),
     deniedTools: normalizeList(overrides.safety?.deniedTools ?? definition.deniedTools),
+    egress: overrides.safety?.egress ?? overrides.egress ?? definition.egress,
   };
   const { riskClass, compiledPolicy } = resolveRiskPolicy(
     safety,
@@ -344,6 +352,7 @@ export function createAdHocRunContext(
     policy: normalizePolicy(overrides.safety?.policy ?? overrides.policy),
     allowedTools: normalizeList(overrides.safety?.allowedTools),
     deniedTools: normalizeList(overrides.safety?.deniedTools),
+    egress: overrides.safety?.egress ?? overrides.egress,
   };
   const { riskClass, compiledPolicy } = resolveRiskPolicy(
     safety,

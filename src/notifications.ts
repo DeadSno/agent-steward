@@ -32,6 +32,8 @@ import {
   summaryProviderFromTriage,
 } from "./core/summary.js";
 import type { TriageInput } from "./core/triage.js";
+import { runGuardedNetwork } from "./core/audit.js";
+import type { EgressGuardOptions } from "./core/permissions.js";
 import { t } from "./i18n.js";
 
 /**
@@ -255,7 +257,7 @@ class WebhookError extends Error {
   }
 }
 
-export interface WebhookOptions {
+export interface WebhookOptions extends EgressGuardOptions {
   /** Таймаут одной попытки в мс (по умолчанию 10 с). */
   timeoutMs?: number;
   /** Сколько раз повторить после неудачи (по умолчанию 0). */
@@ -299,21 +301,43 @@ function isAbortError(err: unknown): boolean {
   );
 }
 
+/** ST-63.8: egress заблокировал отправку — повторять бессмысленно. */
+class EgressBlockedError extends Error {
+  readonly status = "degraded" as const;
+  constructor(reason: string) {
+    super(`ST-63.8: egress заблокирован (status:"degraded"): ${reason}`);
+  }
+}
+
 /** Одна попытка POST. Бросает WebhookError с признаком retryable. */
 async function postOnce(
   parsed: URL,
   message: string,
   timeoutMs: number,
+  egress: EgressGuardOptions,
 ): Promise<void> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(parsed, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: message, text: message }),
-      signal: controller.signal,
-    });
+    const guarded = await runGuardedNetwork(
+      {
+        destination: parsed.href,
+        egress: egress.egress,
+        egressTask: egress.egressTask ?? "notification",
+        egressSource: egress.egressSource ?? "webhook",
+      },
+      () =>
+        fetch(parsed, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: message, text: message }),
+          signal: controller.signal,
+        }),
+    );
+    if (!guarded.ok) {
+      throw new EgressBlockedError(guarded.reason);
+    }
+    const response = guarded.value!;
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
@@ -324,6 +348,7 @@ async function postOnce(
       );
     }
   } catch (err: unknown) {
+    if (err instanceof EgressBlockedError) throw err;
     if (isAbortError(err)) {
       throw new WebhookError(
         t("notify.error.webhookTimeout", { seconds: timeoutMs / 1000 }),
@@ -361,11 +386,14 @@ export async function sendWebhook(
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      await postOnce(parsed, message, timeoutMs);
+      await postOnce(parsed, message, timeoutMs, options);
       return;
     } catch (err) {
       lastError = err;
-      const retryable = err instanceof WebhookError ? err.retryable : true;
+      const retryable =
+        err instanceof EgressBlockedError || (err instanceof WebhookError && !err.retryable)
+          ? false
+          : true;
       if (!retryable || attempt === attempts - 1) break;
       const delay = Math.min(
         MAX_RETRY_DELAY_MS,
@@ -377,13 +405,41 @@ export async function sendWebhook(
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-function webhookOptionsFrom(config: NotificationSettings): WebhookOptions {
+function webhookOptionsFrom(
+  config: NotificationSettings,
+  egress: EgressGuardOptions,
+): WebhookOptions {
   const webhook = config.webhook;
   return {
     timeoutMs: webhook?.timeoutMs,
     retryCount: webhook?.retryCount,
     retryDelayMs: webhook?.retryDelayMs,
+    egress: egress.egress,
+    egressTask: egress.egressTask,
+    egressSource: egress.egressSource,
   };
+}
+
+/**
+ * ST-63.8: источник политики для внутренних сетевых вызовов — глобальные
+ * настройки прав (`permissions.egress`). Явно переданная опция побеждает.
+ */
+async function resolveEgressOptions(
+  egress?: EgressGuardOptions,
+): Promise<EgressGuardOptions> {
+  const base = {
+    egressTask: egress?.egressTask ?? "notification",
+    egressSource: egress?.egressSource ?? "notification",
+  };
+  if (egress?.egress !== undefined) {
+    return { ...base, egress: egress.egress };
+  }
+  try {
+    const settings = await loadSettings();
+    return { ...base, egress: settings.permissions?.egress ?? null };
+  } catch {
+    return { ...base, egress: null };
+  }
 }
 
 /** Канал доставки уведомлений. */
@@ -394,6 +450,8 @@ export interface ChannelDeliveryResult {
   channel: NotificationChannel;
   ok: boolean;
   error?: string;
+  /** ST-63.8: «degraded», если egress-политика заблокировала отправку. */
+  status?: "ok" | "degraded";
 }
 
 /**
@@ -457,7 +515,9 @@ async function deliverDetailed(
   config: NotificationSettings,
   message: string,
   only?: NotificationChannel,
+  egress?: EgressGuardOptions,
 ): Promise<ChannelDeliveryResult[]> {
+  const guard = await resolveEgressOptions(egress);
   const results: ChannelDeliveryResult[] = [];
   const dashboardUrl = await resolveDashboardUrl(config);
 
@@ -469,13 +529,13 @@ async function deliverDetailed(
     webhook.url.trim()
   ) {
     try {
-      await sendWebhook(webhook.url, message, webhookOptionsFrom(config));
+      await sendWebhook(webhook.url, message, webhookOptionsFrom(config, guard));
       console.log("[agent-steward] Уведомление отправлено в webhook.");
-      results.push({ channel: "webhook", ok: true });
+      results.push({ channel: "webhook", ok: true, status: "ok" });
     } catch (err: unknown) {
       const text = err instanceof Error ? err.message : String(err);
       console.error(`[agent-steward] Webhook: ${text}`);
-      results.push({ channel: "webhook", ok: false, error: text });
+      results.push({ channel: "webhook", ok: false, error: text, status: err instanceof EgressBlockedError ? "degraded" : undefined });
     }
   }
 
@@ -488,20 +548,35 @@ async function deliverDetailed(
       results.push({ channel: "telegram", ok: false, error: text });
     } else {
       try {
-        await sendTelegramMessage(token, chatId, message, {
-          apiBase: telegram.apiBase,
-          parseMode: telegram.parseMode,
-          disableNotification: telegram.disableNotification,
-          messageThreadId: telegram.messageThreadId,
-          includeDashboardLink: telegram.includeDashboardLink,
-          dashboardUrl,
-        });
+        const telegramDestination = (telegram.apiBase ?? "https://api.telegram.org").trim();
+        const telegramGuarded = await runGuardedNetwork(
+          {
+            destination: telegramDestination,
+            egress: guard.egress,
+            egressTask: guard.egressTask ?? "notification",
+            egressSource: guard.egressSource ?? "telegram",
+          },
+          async () => {
+            await sendTelegramMessage(token, chatId, message, {
+              apiBase: telegram.apiBase,
+              parseMode: telegram.parseMode,
+              disableNotification: telegram.disableNotification,
+              messageThreadId: telegram.messageThreadId,
+              includeDashboardLink: telegram.includeDashboardLink,
+              dashboardUrl,
+            });
+            return true;
+          },
+        );
+        if (!telegramGuarded.ok) {
+          throw new EgressBlockedError(telegramGuarded.reason);
+        }
         console.log("[agent-steward] Уведомление отправлено в Telegram.");
-        results.push({ channel: "telegram", ok: true });
+        results.push({ channel: "telegram", ok: true, status: "ok" });
       } catch (err: unknown) {
         const text = err instanceof Error ? err.message : String(err);
         console.error(`[agent-steward] Telegram: ${text}`);
-        results.push({ channel: "telegram", ok: false, error: text });
+        results.push({ channel: "telegram", ok: false, error: text, status: err instanceof EgressBlockedError ? "degraded" : undefined });
       }
     }
   }
@@ -526,8 +601,12 @@ async function deliverDetailed(
 }
 
 /** Отправляет текст во все включённые каналы; true — хотя бы один успешен. */
-async function deliver(config: NotificationSettings, message: string): Promise<boolean> {
-  const results = await deliverDetailed(config, message);
+async function deliver(
+  config: NotificationSettings,
+  message: string,
+  egress?: EgressGuardOptions,
+): Promise<boolean> {
+  const results = await deliverDetailed(config, message, undefined, egress);
   return results.some((item) => item.ok);
 }
 
@@ -1069,6 +1148,11 @@ export async function notifyTaskCompletion(
   try {
     const settings = await loadSettings();
     const config = settings.notifications;
+    const egressGuard = {
+      egress: settings.permissions?.egress ?? null,
+      egressTask: taskName,
+      egressSource: "notify",
+    };
     if (!config?.enabled) return;
     if (config.onlyOnError && status === "success") return;
     if (!isTaskAllowed(taskName, config.filters)) return;
@@ -1114,7 +1198,7 @@ export async function notifyTaskCompletion(
         );
       }
     } else if (mode !== "off") {
-      const triage = await decideTriage(triageInput, triageSettings);
+      const triage = await decideTriage(triageInput, triageSettings, egressGuard);
       const suppressed = !shadowActive && triage.action === "skip";
       recordTriageOutcome(triageInput, triage, { shadowActive, suppressed });
       if (suppressed) return;
@@ -1203,7 +1287,7 @@ export async function notifyTaskCompletion(
         },
         config.summary,
         summaryProviderFromTriage(config.triage),
-        {},
+        { ...egressGuard },
       );
       if (summary.lines.length) {
         finalMessage = messageWithDedupCount(
@@ -1225,7 +1309,7 @@ export async function notifyTaskCompletion(
       });
       return;
     }
-    await deliver(config, finalMessage);
+    await deliver(config, finalMessage, egressGuard);
   } catch (err: unknown) {
     // Уведомление не должно ломать запись истории и саму задачу.
     console.error(

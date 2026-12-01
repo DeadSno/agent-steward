@@ -282,6 +282,17 @@ export interface EgressDecision {
   policyConfigured: boolean;
 }
 
+/**
+ * ST-63.8: опции egress-guard у внутренних сетевых вызовов.
+ * `egress` — сырая или уже нормализованная политика; `egressTask`/`egressSource`
+ * попадают в аудит и не influencing решение. Без политики вызов fail-open.
+ */
+export interface EgressGuardOptions {
+  egress?: unknown;
+  egressTask?: string;
+  egressSource?: string;
+}
+
 /** Результат выполнения действия под egress-guard в execute-пути. */
 export interface EgressGuardedResult<T> {
   /** true, только если исходящее действие действительно выполнено. */

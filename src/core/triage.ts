@@ -1,4 +1,6 @@
 import type { TriageSettings } from "../settings.js";
+import { runGuardedNetwork } from "./audit.js";
+import type { EgressGuardOptions } from "./permissions.js";
 
 /**
  * LLM-классификатор уведомлений (Спринт 30.3).
@@ -41,7 +43,8 @@ export type TriageFailure =
   | "network"
   | "invalid-json"
   | "invalid-schema"
-  | "invalid-response";
+  | "invalid-response"
+  | "egress-blocked";
 
 export interface TriageResult {
   ok: boolean;
@@ -52,9 +55,11 @@ export interface TriageResult {
   latencyMs: number;
   model: string;
   protocol: "ollama" | "openai";
+  /** ST-63.8: «degraded», если egress-политика заблокировала запрос к модели. */
+  status?: "ok" | "degraded";
 }
 
-export interface TriageOptions {
+export interface TriageOptions extends EgressGuardOptions {
   /** Сколько раз повторить запрос после первой ошибки. По умолчанию один. */
   retries?: number;
   /** Пауза между попытками, мс. По умолчанию 300. */
@@ -297,12 +302,36 @@ export async function classifyNotification(
             options: { temperature: 0 },
           };
 
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
+      const guarded = await runGuardedNetwork(
+        {
+          destination: url,
+          egress: options.egress,
+          egressTask: options.egressTask ?? input.taskName,
+          egressSource: options.egressSource ?? "triage",
+        },
+        () =>
+          fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          }),
+      );
+      if (!guarded.ok) {
+        last = {
+          ok: false,
+          failure: "egress-blocked",
+          error: guarded.reason,
+          attempts: attempt,
+          latencyMs: Date.now() - startedAt,
+          model,
+          protocol,
+          status: "degraded",
+        };
+        retryable = false;
+        break;
+      }
+      const response = guarded.value!;
       const text = await response.text();
 
       if (!response.ok) {
