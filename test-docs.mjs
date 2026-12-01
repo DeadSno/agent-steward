@@ -1859,6 +1859,23 @@ for (const fileName of ["test-user-version.mjs", "test-dlq-gui.mjs", "test-run-d
   );
 }
 
+// ST-65.37: два набора падали в CI на windows-latest не по логике, а на
+// очистке temp и сравнении 8.3-путей. Держим исправления под гейтом.
+for (const fileName of ["test-local-ai.mjs", "test-worktree.mjs"]) {
+  const src = fs.readFileSync(path.join(root, fileName), "utf8");
+  check(
+    `ST-65.37: ${fileName}: rmSync(tempRoot) с maxRetries/retryDelay`,
+    /fs\.rmSync\(tempRoot,\s*\{[^}]*maxRetries:\s*[1-9]\d*[^}]*retryDelay:\s*\d+[^}]*\}\)/.test(src),
+  );
+}
+{
+  const src = fs.readFileSync(path.join(root, "test-worktree.mjs"), "utf8");
+  check(
+    "ST-65.37: test-worktree: samePath сверяет существующие пути через git",
+    src.includes("gitRootQuiet(left)") && src.includes("gitRootQuiet(right)"),
+  );
+}
+
 // ST-63F: в CHANGELOG.md:9 был закоммичен маркер merge-конфликта, а test-docs.mjs (273/273) его не ловил.
 function collectMarkdown(dir, acc = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

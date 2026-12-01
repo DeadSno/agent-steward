@@ -215,7 +215,13 @@ check(
 );
 
 // --- Итог --------------------------------------------------------------------
-fs.rmSync(tempRoot, { recursive: true, force: true });
+// Windows CI иногда ещё держит дескриптор каталога: повторяем удаление, иначе
+// тест падает из-за EPERM уже после успешных проверок (ST-65.18/25/26/37).
+try {
+  fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+} catch {
+  // Каталог в temp безопасен, а его удаление не должно менять результат теста.
+}
 const passed = results.filter((r) => r.ok).length;
 const failed = results.length - passed;
 console.log(`\n${passed} passed, ${failed} failed`);

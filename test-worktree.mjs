@@ -58,13 +58,34 @@ function samePath(left, right) {
   const norm = (value) => {
     let resolved = path.resolve(value);
     try {
-      resolved = fs.realpathSync(resolved);
+      resolved = fs.realpathSync.native(resolved);
     } catch {
-      // Путь мог быть уже удалён — сравниваем как есть.
+      try {
+        resolved = fs.realpathSync(resolved);
+      } catch {
+        // Путь мог быть уже удалён — сравниваем как есть.
+      }
     }
+    // Node может вернуть extended-length путь (\\?\C:\...), git — обычный.
+    resolved = resolved.replace(/^\\\\\?\\/, "");
     return process.platform === "win32" ? resolved.toLowerCase() : resolved;
   };
-  return norm(left) === norm(right);
+  const a = norm(left);
+  const b = norm(right);
+  if (a === b) return true;
+  // Windows CI: realpath может сохранить короткое имя RUNNER~1, а git вернуть
+  // длинное runneradmin. Сравниваем через сам git — он канонизирует путь так же,
+  // как `git worktree list --porcelain`, и одинаково для обоих аргументов.
+  if (!fs.existsSync(left) || !fs.existsSync(right)) return false;
+  try {
+    const leftRoot = gitRootQuiet(left);
+    const rightRoot = gitRootQuiet(right);
+    return process.platform === "win32"
+      ? leftRoot.toLowerCase() === rightRoot.toLowerCase()
+      : leftRoot === rightRoot;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -75,6 +96,15 @@ function samePath(left, right) {
  */
 function gitRoot(cwd) {
   return git(cwd, ["rev-parse", "--show-toplevel"]);
+}
+
+/** То же, но без шума git в stderr: нужно только сравнение путей. */
+function gitRootQuiet(cwd) {
+  return execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
+    encoding: "utf8",
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
 }
 
 /** Пути всех зарегистрированных worktree из `git worktree list --porcelain`. */
@@ -858,7 +888,7 @@ if (failed.length > 0) {
 } else {
   // Не оставляем за собой временные репозитории и worktree.
   try {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
+    fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   } catch {
     // Windows может держать дескрипторы недолго — каталог в temp безопасен.
   }
