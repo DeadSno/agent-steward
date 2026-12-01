@@ -22,6 +22,7 @@ const {
   qualityGateDocsScopeWarning, roadmapDuplicateIds,
   recommendModelForTask, applyModelRecommendation, preflightSkipRiskWarnings,
   weakLocalModelAnswerWarning, recommendModelForTaskWithAvailability,
+  isReadOnlyTaskDefinition,
 } = await import("./dist/core/dry-run.js");
 const {
   modelAvailabilityWarning,
@@ -361,6 +362,30 @@ try {
   const fullLint = await simulatePipeline("PL-66-FullLint");
   check("PL-66: полный qualityGate проходит без предупреждения",
     !hasLintWarning(fullLint.warnings));
+
+  // ST-65.42: read-only зонды (read/grep) не меняют код — PL-66 для них ложный.
+  check("ST-65.42: read-only политика по allowedTools распознаётся",
+    isReadOnlyTaskDefinition({ allowedTools: ["read", "grep"] }) === true);
+  check("ST-65.42: bash/shell в allowedTools не считается read-only",
+    isReadOnlyTaskDefinition({ allowedTools: ["read", "grep", "bash"] }) === false);
+  check("ST-65.42: без политики инструментов PL-66 сохраняется (fail-open)",
+    isReadOnlyTaskDefinition({}) === false);
+  check("ST-65.42: явный denied-список всех пишущих инструментов read-only",
+    isReadOnlyTaskDefinition({
+      deniedTools: ["write", "edit", "patch", "bash", "shell"],
+    }) === true);
+
+  await saveTask({
+    name: "ST65-ReadOnly-Probe", schedule: "0 9 * * *",
+    prompt: "SCOPE: src/core/dry-run.ts; прочитай и объясни, не меняя файлы",
+    qualityGate: "npm run build",
+    allowedTools: ["read", "grep"],
+  });
+  const st65ReadOnlyProbe = await simulatePipeline("ST65-ReadOnly-Probe");
+  check("ST-65.42: PL-66 подавлен для read-only зонда с .ts в SCOPE",
+    !hasLintWarning(st65ReadOnlyProbe.warnings));
+  check("ST-65.42: read-only зонд не становится провальным",
+    st65ReadOnlyProbe.success === true);
 
   // 17. PL-76: проверка доступности модели в dry_run + запасная модель без потери гейта.
   const available = ["opencode/hy4-flash-free", "anthropic/claude-3-5-sonnet"];

@@ -663,6 +663,28 @@ const SELF_CHECK_PATTERNS: readonly RegExp[] = [
   /(?:^|[\r\n]|\$\s*|>\s*)\s*(?:npm\s+(?:test|run\s+[\w-]*test[\w-]*)|pytest|go\s+test|dotnet\s+test)\b/im,
 ];
 
+// ST-65.42: инструменты, меняющие код/файлы. Их отсутствие (в allowedTools)
+// или явный запрет (в deniedTools) означает read-only задачу: линтер в
+// qualityGate ей не нужен, PL-66 для неё — ложное предупреждение.
+const WRITE_TOOL_RE = /^(?:write|edit|patch|apply_patch|multiedit|notebookedit|bash|shell)$/i;
+
+/**
+ * ST-65.42: задача read-only, если политика инструментов явно исключает
+ * запись. Fail-open: политики нет — гейт проверяем как раньше (PL-66 остаётся
+ * обязательным для задач, меняющих .ts-модули).
+ */
+export function isReadOnlyTaskDefinition(def: TaskDefinition): boolean {
+  const isWriteTool = (tool: string): boolean => WRITE_TOOL_RE.test(tool.trim());
+  const allowed = Array.isArray(def.allowedTools) ? def.allowedTools : [];
+  const denied = Array.isArray(def.deniedTools) ? def.deniedTools : [];
+  if (allowed.length > 0) return !allowed.some(isWriteTool);
+  if (denied.length > 0) {
+    return ["write", "edit", "patch", "bash", "shell"].every((tool) =>
+      denied.some((deniedTool) => isWriteTool(deniedTool) && deniedTool.trim().toLowerCase() === tool));
+  }
+  return false;
+}
+
 /** PL-2.2: эффективный запрет shell с учётом legacy-режима и политик. */
 function shellIsForbidden(def: TaskDefinition): boolean {
   if (def.legacyShell === true) return false;
@@ -1243,7 +1265,9 @@ export async function simulatePipeline(
 
     // PL-66: правка .ts-модулей без `npm run lint && npm run lint:baseline`
     // в гейте — тот же путь, которым array-type error дошёл до CI run #312.
-    const lintWarning = qualityGateLintWarning(def.qualityGate, changedModules);
+    const lintWarning = isReadOnlyTaskDefinition(def)
+      ? null
+      : qualityGateLintWarning(def.qualityGate, changedModules);
     if (lintWarning) taskWarnings.push(lintWarning);
 
     // PL-117: гейт с test-docs.mjs обязан иметь в SCOPE проверяемые им файлы;
