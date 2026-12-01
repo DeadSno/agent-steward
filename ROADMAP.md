@@ -76,6 +76,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - [ ] ST-53.3 ⬜ — Прямые `saveTask()` минуют маскировку ST-53.2: `src/index.ts:3220/3410`, `src/core/matrix.ts`, `src/core/session.ts`, `src/db/tasks-repo.ts:172` пишут `definition_json` дословно — P2. Action: перенести `redactTaskDefinitionSecrets()` в `src/db/tasks-repo.ts:saveTask()` как единственную границу хранения и прогнать регрессию storage/export.
 - [ ] ST-53.4 ⬜ — `redactSecretsInText()`: общий шаблон `AUTH`/`TOKEN` маскирует префикс `Bearer` в `Authorization: Bearer ${secret:NAME}` в путях логов и артефактов (`src/core/audit.ts:86`, `src/core/run-artifact.ts:171/230`, `src/db/run-context.ts:151/173`) — P2. Action: применять `{ genericPatterns: false }` для строк со ссылками и зафиксировать регрессией в `test-secrets.mjs`.
+- [ ] ST-53.5 ⬜ — B-2.1 рекомендует недоступную модель `anthropic/claude-3-5-sonnet` при `schedule_task`/`update_task` без `model` (`src/index.ts`, каталог автоподбора) — P2. Action: брать кандидатов только из реально доступных провайдеров (`opencode models` / `availableModelsForValidation`, как в ST-65.25) или явно помечать рекомендацию как «не установлено в этой сессии». Найдено в ходе проверки работоспособности самого плагина.
 
 ### Деталь 3.30 — Рост и дистрибуция
 
