@@ -2332,7 +2332,10 @@ export {
   MEMORY_DECAY_FACTOR,
   MEMORY_METRIC_KEYS,
   matchEventPattern,
+  planTournamentArtifacts,
   rememberRun,
+  runTournamentWithBudget,
+  shouldPromoteTournamentWinner,
   suggestRecipe,
   tournament,
 } from "./agents-advanced.js";
@@ -2346,10 +2349,17 @@ export type {
   RunMemory,
   RunMemoryEntry,
   RunMemoryRecord,
+  TournamentArtifactPlan,
+  TournamentBudget,
   TournamentCandidate,
+  TournamentGateVerdict,
+  TournamentPromotionDecision,
+  TournamentPromotionInput,
   TournamentResult,
   TournamentRow,
+  TournamentRunResult,
   TournamentScoreFn,
+  TournamentStopReason,
 } from "./agents-advanced.js";
 
 /* A-2.1/A-2.2/A-3.1: env-профили и артефакты доступны из единого пути исполнения. */

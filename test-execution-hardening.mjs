@@ -4339,6 +4339,9 @@ try {
   const execAdvanced = await import("./dist/core/execution.js");
   const {
     tournament,
+    planTournamentArtifacts,
+    runTournamentWithBudget,
+    shouldPromoteTournamentWinner,
     matchEventPattern,
     rememberRun,
     suggestRecipe,
@@ -4395,6 +4398,84 @@ try {
       { id: "a", score: 5, rank: 1 },
       { id: "b", score: 1, rank: 2 },
     ])
+  );
+
+  // ST-44.2: турнир с бюджетом и изолированными артефактами.
+  const budgetScores = { "model-a": 0.2, "model-b": 0.9, "model-c": 0.7 };
+  const budgeted = runTournamentWithBudget(
+    ["model-a", "model-b", "model-c"],
+    (candidate) => budgetScores[candidate],
+    { maxRunsPerCandidate: 2, minRunsPerCandidate: 2, minDelta: 0.1 },
+  );
+  check(
+    "ST-44.2: ранняя остановка по разрыву не оценивает остальных",
+    budgeted.stopReason === "early-lead" &&
+      budgeted.winner === "model-b" &&
+      budgeted.results.length === 2 &&
+      budgeted.budgetUsed.runs === 4,
+    JSON.stringify(budgeted)
+  );
+  check(
+    "ST-44.2: полный перебор при малом разрыве",
+    runTournamentWithBudget(["a", "b", "c"], () => 0.5, {
+      maxRunsPerCandidate: 3,
+      minDelta: 0.1,
+    }).stopReason === "complete" &&
+      runTournamentWithBudget(["a", "b", "c"], () => 0.5, { maxRunsPerCandidate: 3 }).results
+        .length === 3
+  );
+  check(
+    "ST-44.2: нечисловой/отрицательный бюджет даёт invalid-input",
+    runTournamentWithBudget(["a"], () => 1, { maxCostUsd: -1 }).stopReason ===
+      "invalid-input" &&
+      runTournamentWithBudget(["a"], () => 1, { maxTokens: Number.NaN }).winner === null
+  );
+  check(
+    "ST-44.2: пустые входы и нулевой лимит кандидатов честно останавливаются",
+    runTournamentWithBudget([], () => 1).stopReason === "no-candidates" &&
+      runTournamentWithBudget(["a"], () => 1, { maxCandidates: 0 }).stopReason ===
+        "budget-exhausted"
+  );
+  check(
+    "ST-44.2: план артефактов санитайзит id и не допускает выхода из каталога",
+    planTournamentArtifacts(
+      { winner: "ok", results: [{ id: "../evil", score: 1, rank: 1 }, { id: "a b", score: 0, rank: 2 }] },
+      { runId: "run-1" },
+    ).candidates.every(
+      (entry) =>
+        entry.path.startsWith("artifacts/tournament/run-1/") &&
+        entry.path.split("/").length === 4 &&
+        !entry.path.split("/").at(-1).startsWith("..") &&
+        JSON.stringify(entry.files) === JSON.stringify(["score.json", "meta.json"]),
+    )
+  );
+  check(
+    "ST-44.2: прогон байт-в-байт детерминирован и fail-open к исключениям scoreFn",
+    JSON.stringify(
+      runTournamentWithBudget(["x", "y"], (c) => (c === "x" ? 1 : 0.4), {
+        maxRunsPerCandidate: 2,
+      }),
+    ) ===
+      JSON.stringify(
+        runTournamentWithBudget(["x", "y"], (c) => (c === "x" ? 1 : 0.4), {
+          maxRunsPerCandidate: 2,
+        }),
+      ) &&
+      runTournamentWithBudget(["bad", "good"], () => {
+        throw new Error("boom");
+      }).results.every((row) => row.score === 0)
+  );
+  check(
+    "ST-44.2: новые функции реэкспортируются из единого execution-пути",
+    execAdvanced.runTournamentWithBudget === advanced.runTournamentWithBudget &&
+      execAdvanced.shouldPromoteTournamentWinner === advanced.shouldPromoteTournamentWinner
+  );
+  check(
+    "ST-44.3: нестабильный вердикт не продвигает победителя",
+    shouldPromoteTournamentWinner({
+      result: budgeted,
+      gateVerdict: { verdict: "flake", capabilityUpdated: false },
+    }).reason === "gate-not-stable"
   );
 
   // M-6.1: минимальный CEP.

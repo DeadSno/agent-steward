@@ -602,5 +602,98 @@ assert(
 );
 closeDb();
 
+// 20. ST-44.3: победитель турнира попадает в capability map только после гейта.
+const {
+  runTournamentWithBudget,
+  shouldPromoteTournamentWinner,
+} = await import("./dist/core/agents-advanced.js");
+const st44DbPath = path.join(tempRoot, "st44-tournament.db");
+initDb(st44DbPath);
+const duel = runTournamentWithBudget(["alpha", "beta"], (candidate) => {
+  return candidate === "alpha" ? 0.9 : 0.6;
+}, { maxRunsPerCandidate: 1, minRunsPerCandidate: 1 });
+assert(duel.winner === "alpha" && duel.stopReason === "complete", "ST-44.3: турнир выбрал победителя");
+assert(
+  duel.artifacts.candidates.every((entry) => entry.path.startsWith(`${duel.artifacts.root}/`)) &&
+    duel.artifacts.manifest.winner === "alpha",
+  "ST-44.3: артефакты изолированы по кандидатам и winner зафиксирован в manifest",
+);
+
+const flakeVerdict = capability.recordGateVerdict(
+  {
+    outcomeKey: "st44-flake",
+    taskType: "st44_task",
+    gateKey: "npm test",
+    verdict: "flake",
+    attemptsToPass: 2,
+    firstPass: false,
+  },
+  new Date(),
+);
+const flakeDecision = shouldPromoteTournamentWinner({ result: duel, gateVerdict: flakeVerdict });
+assert(
+  flakeVerdict.capabilityUpdated === false &&
+    capability.getCapability("st44_task") === null &&
+    flakeDecision.promote === false &&
+    flakeDecision.reason === "gate-not-stable",
+  "ST-44.3: flake не обновляет карту и не продвигает победителя",
+);
+assert(
+  shouldPromoteTournamentWinner({ result: duel }).reason === "no-verdict",
+  "ST-44.3: без вердикта гейта продвижение запрещено",
+);
+
+const passVerdict = capability.recordGateVerdict(
+  {
+    outcomeKey: "st44-pass",
+    taskType: "st44_task",
+    gateKey: "npm test",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  },
+  new Date(),
+);
+const passDecision = shouldPromoteTournamentWinner({ result: duel, gateVerdict: passVerdict });
+assert(
+  passVerdict.capabilityUpdated === true &&
+    capability.getCapability("st44_task") !== null &&
+    passDecision.promote === true &&
+    passDecision.capabilityUpdated === true,
+  "ST-44.3: стабильный pass обновляет карту и разрешает продвижение",
+);
+
+const failVerdict = capability.recordGateVerdict(
+  {
+    outcomeKey: "st44-fail",
+    taskType: "st44_task",
+    gateKey: "npm test",
+    verdict: "fail",
+    attemptsToPass: 1,
+    firstPass: false,
+  },
+  new Date(),
+);
+const failDecision = shouldPromoteTournamentWinner({ result: duel, gateVerdict: failVerdict });
+assert(
+  capability.getCapability("st44_task").runsTotal === 2 &&
+    failDecision.promote === false &&
+    failDecision.reason === "gate-failed",
+  "ST-44.3: стабильный fail обновляет статистику, но не продвигает победителя",
+);
+assert(
+  shouldPromoteTournamentWinner({
+    result: { ...duel, stopReason: "budget-exhausted" },
+    gateVerdict: passVerdict,
+  }).reason === "budget-exhausted",
+  "ST-44.3: остановка по бюджету запрещает продвижение даже при pass",
+);
+assert(
+  shouldPromoteTournamentWinner({ result: duel, gateVerdict: passVerdict, scoreFloor: 0.95 })
+    .reason === "score-below-floor",
+  "ST-44.3: балл ниже порога не продвигает победителя",
+);
+closeDb();
+
 console.log(process.exitCode ? "\nЕсть провалы." : "\nВсе проверки Capability Map пройдены.");
 

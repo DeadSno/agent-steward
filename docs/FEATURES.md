@@ -452,6 +452,17 @@ Pure helpers in `src/core/agents-advanced.ts` (also re-exported from
 
 - `tournament` ranks candidate models or prompts by an externally supplied
   scoring function and returns the winner plus a deterministic results table.
+- `runTournamentWithBudget` runs the same comparison with explicit candidate,
+  run, cost and token budgets, reports why it stopped (`no-candidates`,
+  `invalid-input`, `budget-exhausted`, `early-lead` or `complete`) and returns
+  isolated artifact paths for every candidate.
+- `planTournamentArtifacts` computes a deterministic, sanitized artifact layout
+  `artifacts/tournament/<runId>/<safeCandidateId>/` with a manifest digest.
+- `shouldPromoteTournamentWinner` gates promotion: it only returns `promote`
+  when the winner is above the score floor, the gate verdict is stable
+  (`pass` or `fail`), the capability map was updated and the budget was not
+  exhausted; `flake`/`infra_fail` never promote. See
+  `docs/TOURNAMENT-AB-PROTOCOL.md` for the full protocol.
 - `matchEventPattern` matches event sequences, bounded windows or numeric
   aggregates in memory — no background timers or external services.
 - `rememberRun` keeps a capped, decaying cross-run memory of anonymized

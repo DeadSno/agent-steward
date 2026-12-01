@@ -96,6 +96,293 @@ export function tournament(
 }
 
 /* ------------------------------------------------------------------------- *
+ * ST-44.2/44.3: протокол A/B турниров с изолированными артефактами.
+ *
+ * Чистое ядро не делает I/O: оно считает бюджет, возвращает детерминированный
+ * план каталогов и решение о продвижении. Запись файлов и updating capability_map
+ * выполняет вызывающая сторона только после стабильного вердикта гейта.
+ * ------------------------------------------------------------------------- */
+
+/** Бюджет прогона; нечисловые и отрицательные значения = invalid-input. */
+export interface TournamentBudget {
+  maxCandidates?: unknown;
+  maxRunsPerCandidate?: unknown;
+  minRunsPerCandidate?: unknown;
+  minDelta?: unknown;
+  maxCostUsd?: unknown;
+  maxTokens?: unknown;
+  perRunTimeoutMs?: unknown;
+}
+
+/** Причина остановки турнира (все значения фиксированы протоколом). */
+export type TournamentStopReason =
+  | "no-candidates"
+  | "invalid-input"
+  | "budget-exhausted"
+  | "early-lead"
+  | "complete";
+
+/** План изолированных артефактов, готовый к записи вызывающей стороной. */
+export interface TournamentArtifactPlan {
+  runId: string;
+  root: string;
+  candidates: { id: string; path: string; files: string[] }[];
+  manifest: {
+    runId: string;
+    winner: string | null;
+    stopReason: TournamentStopReason;
+    digest: string;
+  };
+}
+
+/** Результат турнира с бюджетом, причиной остановки и планом артефактов. */
+export interface TournamentRunResult extends TournamentResult {
+  stopReason: TournamentStopReason;
+  budgetUsed: { candidates: number; runs: number; costUsd: number; tokens: number };
+  artifacts: TournamentArtifactPlan;
+}
+
+/** Минимальный вердикт гейта, нужный для решения о продвижении. */
+export interface TournamentGateVerdict {
+  verdict?: unknown;
+  capabilityUpdated?: unknown;
+}
+
+/** Вход решения о продвижении победителя в capability map. */
+export interface TournamentPromotionInput {
+  result?: TournamentRunResult | TournamentResult | null;
+  gateVerdict?: TournamentGateVerdict | null;
+  scoreFloor?: unknown;
+}
+
+/** Решение о продвижении: карта меняется только при promote === true. */
+export interface TournamentPromotionDecision {
+  promote: boolean;
+  reason: string;
+  capabilityUpdated: boolean;
+  winner: string | null;
+}
+
+function budgetNumber(value: unknown, fallback: number): number | null {
+  if (value === undefined || value === null) return fallback;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** id кандидата → безопасный компонент пути: без `..`, пробелов и сепараторов. */
+function safeArtifactId(id: string): string {
+  const clean = id.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
+  if (!clean) return "_";
+  return clean === "." || clean === ".." || clean.startsWith("..") ? `_${clean}` : clean;
+}
+
+/** FNV-1a над каноническим JSON: детерминированный хеш без внешних зависимостей. */
+function stableDigest(value: unknown): string {
+  const text = JSON.stringify(value);
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * ST-44.2: план изолированных артефактов для уже посчитанного турнира.
+ * Пути относительны корня репозитория; id санитайзятся, коллизии получают
+ * детерминированный числовой суффикс.
+ */
+export function planTournamentArtifacts(
+  result: TournamentResult | null | undefined,
+  options?: { runId?: unknown; root?: unknown } | null,
+): TournamentArtifactPlan {
+  const rows = asArray<TournamentRow>(result?.results) ?? [];
+  const ids = rows.map((row) => row.id);
+  const fallbackRunId = `t-${stableDigest({ ids, winner: result?.winner ?? null })}`;
+  const runIdRaw = options?.runId;
+  const runId =
+    typeof runIdRaw === "string" && runIdRaw
+      ? safeArtifactId(runIdRaw)
+      : fallbackRunId;
+  const rootRaw = options?.root;
+  const root =
+    typeof rootRaw === "string" && rootRaw
+      ? rootRaw.replace(/\\/g, "/").replace(/\/+$/, "")
+      : `artifacts/tournament/${runId}`;
+  const seen = new Set<string>();
+  const candidates = rows.map((row) => {
+    const base = safeArtifactId(row.id);
+    let dir = base;
+    let suffix = 2;
+    while (seen.has(dir)) {
+      dir = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    seen.add(dir);
+    return { id: row.id, path: `${root}/${dir}`, files: ["score.json", "meta.json"] };
+  });
+  return {
+    runId,
+    root,
+    candidates,
+    manifest: {
+      runId,
+      winner: result?.winner ?? null,
+      stopReason: "complete",
+      digest: stableDigest({ ids, scores: rows.map((row) => row.score), winner: result?.winner ?? null }),
+    },
+  };
+}
+
+/**
+ * ST-44.2: прогон турнира с бюджетом и изолированными артефактами.
+ *
+ * Каждый кандидат получает `maxRunsPerCandidate` оценок `scoreFn`; итоговый
+ * балл — среднее числовых оценок. После двух кандидатов включается ранняя
+ * остановка: если разрыв со вторым местом больше `minDelta`, остальные не
+ * оцениваются и stopReason = "early-lead".
+ */
+export function runTournamentWithBudget(
+  candidates: readonly TournamentCandidate[] | null | undefined,
+  scoreFn: TournamentScoreFn | null | undefined,
+  budget?: TournamentBudget | null,
+): TournamentRunResult {
+  const list = asArray<TournamentCandidate>(candidates);
+  const b = budget && typeof budget === "object" ? budget : {};
+  const limitCandidates = budgetNumber(b.maxCandidates, 4);
+  const maxRuns = budgetNumber(b.maxRunsPerCandidate, 3);
+  const minRuns = budgetNumber(b.minRunsPerCandidate, 2);
+  const minDelta = budgetNumber(b.minDelta, 0.1);
+  const maxCostUsd = budgetNumber(b.maxCostUsd, 0);
+  const maxTokens = budgetNumber(b.maxTokens, 2000);
+  const perRunTimeoutMs = budgetNumber(b.perRunTimeoutMs, 180000);
+  const invalid = [
+    limitCandidates,
+    maxRuns,
+    minRuns,
+    minDelta,
+    maxCostUsd,
+    maxTokens,
+    perRunTimeoutMs,
+  ].some((value) => value === null);
+  const empty = (stopReason: TournamentStopReason): TournamentRunResult => {
+    const plan = planTournamentArtifacts({ winner: null, results: [] });
+    plan.manifest.stopReason = stopReason;
+    return {
+      winner: null,
+      results: [],
+      stopReason,
+      budgetUsed: { candidates: 0, runs: 0, costUsd: 0, tokens: 0 },
+      artifacts: plan,
+    };
+  };
+  if (invalid) return empty("invalid-input");
+  if (!list || list.length === 0 || typeof scoreFn !== "function") return empty("no-candidates");
+  const runCount = Math.floor(maxRuns!);
+  const limit = Math.floor(limitCandidates!);
+  if (runCount < 1 || limit < 1) return empty("budget-exhausted");
+
+  const chosen = list.slice(0, limit);
+  const seen = new Set<string>();
+  const rows: TournamentRow[] = [];
+  let usedRuns = 0;
+  let stopReason: TournamentStopReason = "complete";
+
+  for (const [index, candidate] of chosen.entries()) {
+    const id = candidateId(candidate, index);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    let total = 0;
+    for (let run = 0; run < runCount; run += 1) {
+      let sample = 0;
+      try {
+        sample = finiteOrNull(scoreFn(candidate, index * runCount + run)) ?? 0;
+      } catch {
+        sample = 0;
+      }
+      total += sample;
+      usedRuns += 1;
+    }
+    rows.push({ id, score: total / runCount, rank: 0 });
+
+    if (
+      stopReason === "complete" &&
+      rows.length >= 2 &&
+      rows.length < chosen.length &&
+      runCount >= minRuns!
+    ) {
+      const ordered = [...rows].sort(
+        (a, b) => b.score - a.score || compareStrings(a.id, b.id),
+      );
+      if (ordered[0].score - ordered[1].score > minDelta!) {
+        stopReason = "early-lead";
+        break;
+      }
+    }
+  }
+
+  rows.sort((a, b) => b.score - a.score || compareStrings(a.id, b.id));
+  rows.forEach((row, index) => {
+    row.rank = index + 1;
+  });
+  const result: TournamentResult = { winner: rows[0]?.id ?? null, results: rows };
+  const plan = planTournamentArtifacts(result);
+  plan.manifest.stopReason = stopReason;
+  plan.manifest.digest = stableDigest({
+    ids: rows.map((row) => row.id),
+    scores: rows.map((row) => row.score),
+    stopReason,
+  });
+  return {
+    ...result,
+    stopReason,
+    budgetUsed: {
+      candidates: rows.length,
+      runs: usedRuns,
+      costUsd: 0,
+      tokens: 0,
+    },
+    artifacts: plan,
+  };
+}
+
+/**
+ * ST-44.3: победитель попадает в capability map только после стабильного
+ * `pass`/`fail` с `capabilityUpdated: true`. `flake`/`infra_fail`, отсутствие
+ * вердикта, провал гейта, малый балл и остановка по бюджету запрещают запись.
+ */
+export function shouldPromoteTournamentWinner(
+  input?: TournamentPromotionInput | null,
+): TournamentPromotionDecision {
+  const result = input?.result ?? null;
+  const winner = result?.winner ?? null;
+  const base: TournamentPromotionDecision = {
+    promote: false,
+    reason: "no-winner",
+    capabilityUpdated: false,
+    winner,
+  };
+  if (!winner) return base;
+  const verdict = input?.gateVerdict ?? null;
+  if (!verdict) return { ...base, reason: "no-verdict" };
+  if (verdict.verdict !== "pass" && verdict.verdict !== "fail") {
+    return { ...base, reason: "gate-not-stable" };
+  }
+  if (verdict.capabilityUpdated !== true) {
+    return { ...base, reason: "capability-not-updated" };
+  }
+  if (verdict.verdict === "fail") return { ...base, reason: "gate-failed", capabilityUpdated: true };
+  if (result && "stopReason" in result && result.stopReason === "budget-exhausted") {
+    return { ...base, reason: "budget-exhausted", capabilityUpdated: true };
+  }
+  const scoreFloor = budgetNumber(input?.scoreFloor, 0.5) ?? 0.5;
+  const top = (result?.results ?? []).find((row) => row.id === winner);
+  if ((top?.score ?? 0) < scoreFloor) {
+    return { ...base, reason: "score-below-floor", capabilityUpdated: true };
+  }
+  return { promote: true, reason: "promote", capabilityUpdated: true, winner };
+}
+
+/* ------------------------------------------------------------------------- *
  * M-6.1: минимальный CEP без фоновых таймеров.
  * ------------------------------------------------------------------------- */
 
