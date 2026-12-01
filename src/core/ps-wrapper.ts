@@ -754,6 +754,32 @@ function Get-SilentDelegationDrop {
     return ""
 }
 
+# ST-65.41: явный meta-ответ слабой локальной модели или пустой ответ.
+# Служебные стадии обёртки и JSON tool-call не считаются текстом агента.
+function Get-MetaAnswer {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return "empty agent answer (no text in run log)" }
+    $lines = @($Text -split "\\r?\\n" | ForEach-Object { $_.Trim() } | Where-Object {
+        $_ -and
+        $_ -notlike '[agent-steward]*' -and
+        $_ -notlike '[role-scoped]*' -and
+        $_ -notlike '=== Run started*' -and
+        $_ -notmatch '^\\d{4}-\\d{2}-\\d{2}' -and
+        $_ -notmatch '^\\{\\s*"name"\\s*:' -and
+        $_ -notmatch '"arguments"\\s*:'
+    })
+    if ($lines.Count -eq 0) { return "empty agent answer (no text in run log)" }
+    $answer = $lines -join [char]10
+    if ($answer.Length -gt 400) { return "" }
+    $metaRe = "^(?:i['’]?m|i am)\\s+(?:ready|here|available)\\b|^(?:hi|hello)\\b[!,.\\s]*(?:i['’]?m|i am)?\\s*(?:ready|here)?\\s*(?:to\\s+help|to\\s+assist)\\b|^how\\s+can\\s+i\\s+help(?:\\s+you)?\\b|^(?:я\\s+)?готов\\s+помочь\\b|^чем\\s+(?:я\\s+)?могу\\s+помочь\\b|^чем\\s+я\\s+могу\\s+быть\\s+полезен\\b"
+    foreach ($line in $lines) {
+        if ($line -match $metaRe) {
+            return $line.Substring(0, [Math]::Min(160, $line.Length))
+        }
+    }
+    return ""
+}
+
 # PL-128: единое место вердикта записи (эквивалент resolveWrapperRecordVerdict()
 # в TypeScript). Статус и причина history-записи определяются только здесь.
 function Get-RecordVerdict {
@@ -768,7 +794,8 @@ function Get-RecordVerdict {
         [bool]$WorkCompleted = $false,
         [bool]$StallDetected = $false,
         [string]$AnswerMismatch = "",
-        [string]$SilentDelegation = ""
+        [string]$SilentDelegation = "",
+        [string]$MetaAnswer = ""
     )
     $killedByWatchdog = $TimedOut -or ($ExitCode -eq $WatchdogExitCode)
     # ST40-PLUGIN-1: тихий локальный агент — ошибка с внятной причиной, даже
@@ -824,6 +851,14 @@ function Get-RecordVerdict {
         return [pscustomobject]@{
             Status = "partial"
             Reason = "ST-63.6: ответ агента не подтверждён content gate: $AnswerMismatch; ST-63.13: для точных токенов answerExpect используйте модель покрупнее или structured output (либо добавьте повтор с ужесточённым промптом)."
+            NormalizedExitCode = 0
+        }
+    }
+    # ST-65.41: без гейта meta-ответ/пустой ответ — partial, а не success.
+    if ($MetaAnswer -and -not $GateEvaluated) {
+        return [pscustomobject]@{
+            Status = "partial"
+            Reason = "ST-65.41: ответ агента не содержит результата ($MetaAnswer); для локальной модели добавьте answerExpect или content gate и структурированный вывод (FINDING:/VERDICT:)."
             NormalizedExitCode = 0
         }
     }
@@ -1955,6 +1990,7 @@ try {
     $quotaPartialLines = @()
     $quotaLine = @()
     $script:silentDelegation = ""
+    $script:metaAnswer = ""
     if ($LogFile -and (Test-Path -LiteralPath $LogFile)) {
         $quotaText = ""
         try {
@@ -1976,6 +2012,14 @@ try {
             $script:silentDelegation = Get-SilentDelegationDrop -Text ([string]$quotaText)
             if ($script:silentDelegation) {
                 Write-Log "[agent-steward] ST-65.29: субагент не вернул текстовый отчёт ($($script:silentDelegation)); делегирование не засчитано, переключаемся на основного агента без повторных continuation."
+            }
+            # ST-65.41: без content gate проверяем явные meta-ответы и пустой
+            # ответ. Итоговый вердикт применит signature только без quality gate.
+            if ($AnswerExpect.Count -eq 0) {
+                $script:metaAnswer = Get-MetaAnswer -Text ([string]$quotaText)
+                if ($script:metaAnswer) {
+                    Write-Log "[agent-steward] ST-65.41: ответ агента не содержит результата ($($script:metaAnswer)); без quality gate прогон будет partial."
+                }
             }
             $quotaSegments = @($quotaText -split "\r?\n")
             $quotaIndexes = @()
@@ -2300,7 +2344,7 @@ try {
     # PL-81, PL-114 и watchdog; --finish вызывается сразу после разблокировки
     # конвейера completion/idle-watcher'ом, без ожидания 900 с.
     $gateEvaluated = $null -ne $gatePassed
-    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled) -AnswerMismatch $script:answerMismatch -SilentDelegation $script:silentDelegation
+    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled) -AnswerMismatch $script:answerMismatch -SilentDelegation $script:silentDelegation -MetaAnswer $script:metaAnswer
     if ($quotaDetected) {
         $status = "error"
     } else {
@@ -3242,6 +3286,48 @@ export function detectSilentDelegationDrop(logText: string): string | null {
   return null;
 }
 
+/**
+ * ST-65.41: явные meta-ответы слабой локальной модели («I'm ready to help»,
+ * «Чем могу помочь») и полностью пустой ответ не должны выдаваться за
+ * успешный прогон, когда у задачи нет объективного quality gate и нет
+ * answerExpect. Возвращаем сигнатуру из лога (для history/лога), иначе null.
+ * Строки служебных стадий обёртки и JSON tool-call не считаются ответом.
+ */
+const META_ANSWER_PATTERNS: readonly RegExp[] = [
+  /^(?:i['’]?m|i am)\s+(?:ready|here|available)\b/i,
+  /^(?:hi|hello)\b[!,.\s]*(?:i['’]?m|i am)?\s*(?:ready|here)?\s*(?:to\s+help|to\s+assist)\b/i,
+  /^how\s+can\s+i\s+help(?:\s+you)?\b/i,
+  /^(?:i'm|i am)\s+ready\s+to\s+help\b/i,
+  /^(?:я\s+)?готов\s+помочь\b/i,
+  /^чем\s+(?:я\s+)?могу\s+помочь\b/i,
+  /^чем\s+я\s+могу\s+быть\s+полезен\b/i,
+];
+
+export function detectMetaAnswer(logText: string): string | null {
+  const plain = String(logText ?? "").replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
+  const lines = plain
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        !line.startsWith("[agent-steward]") &&
+        !line.startsWith("[role-scoped]") &&
+        !line.startsWith("=== Run started") &&
+        !/^\d{4}-\d{2}-\d{2}/.test(line) &&
+        !/^\{\s*"name"\s*:/.test(line) &&
+        !/"arguments"\s*:/.test(line),
+    );
+  const answer = lines.join("\n").trim();
+  if (answer.length === 0) return "empty agent answer (no text in run log)";
+  // Длинный ответ с случайной фразой «how can I help» — не meta-ответ.
+  if (answer.length > 400) return null;
+  const matched = lines.find((line) =>
+    META_ANSWER_PATTERNS.some((pattern) => pattern.test(line)),
+  );
+  return matched ? matched.slice(0, 160) : null;
+}
+
 /** Вход канонического вердикта записи ( PL-81 / PL-114 / PL-128 ). */
 export interface WrapperRecordVerdictInput {
   /** Watchdog остановил дерево процесса. */
@@ -3268,6 +3354,8 @@ export interface WrapperRecordVerdictInput {
   answerMismatch?: string;
   /** ST-65.29: сигнатура молчаливой потери ответа субагента из лога. */
   silentDelegation?: string;
+  /** ST-65.41: явный meta-ответ/пустой ответ без объективного гейта. */
+  metaAnswer?: string;
 }
 
 /** Результат вердикта записи: статус, причина и итоговый exit-код обёртки. */
@@ -3356,6 +3444,17 @@ export function resolveWrapperRecordVerdict(
       reason:
         `ST-63.6: ответ агента не подтверждён content gate: ${input.answerMismatch}; ` +
         "ST-63.13: для точных токенов answerExpect используйте модель покрупнее или structured output (либо добавьте повтор с ужесточённым промптом).",
+      normalizedExitCode: 0,
+    };
+  }
+  // ST-65.41: без quality gate и без content gate явный meta-ответ или пустой
+  // ответ — partial. Иначе клиент видит success:true и считает работу сделанной.
+  if (input.metaAnswer && input.gateEvaluated !== true) {
+    return {
+      status: "partial",
+      reason:
+        `ST-65.41: ответ агента не содержит результата (${input.metaAnswer}); ` +
+        "для локальной модели добавьте answerExpect или content gate и структурированный вывод (FINDING:/VERDICT:).",
       normalizedExitCode: 0,
     };
   }

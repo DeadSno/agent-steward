@@ -22,7 +22,7 @@ const {
   qualityGateDocsScopeWarning, roadmapDuplicateIds,
   recommendModelForTask, applyModelRecommendation, preflightSkipRiskWarnings,
   weakLocalModelAnswerWarning, recommendModelForTaskWithAvailability,
-  isReadOnlyTaskDefinition,
+  isReadOnlyTaskDefinition, weakLocalModelMissingGateWarning,
 } = await import("./dist/core/dry-run.js");
 const {
   modelAvailabilityWarning,
@@ -585,6 +585,24 @@ try {
   const weakReport = await simulatePipeline("ST65-40-Weak");
   check("ST-65.40: dry_run показывает риск partial для локальной модели с answerExpect",
     weakReport.warnings.some((w) => w.includes("ST-65.40:") && w.includes("answerExpect")));
+
+  // ST-65.41: та же локальная модель без гейта — мета-ответ станет success.
+  check("ST-65.41: предупреждение только для локальной модели без гейта и answerExpect",
+    weakLocalModelMissingGateWarning("ollama/qwen3-light:latest", [], null)?.includes("ST-65.41:") === true &&
+    weakLocalModelMissingGateWarning("ollama/qwen3-light:latest", ["FINDING:"], null) === null &&
+    weakLocalModelMissingGateWarning("ollama/qwen3-light:latest", [], "npm run build") === null &&
+    weakLocalModelMissingGateWarning("opencode/hy4-flash-free", [], null) === null);
+  await saveTask({
+    name: "ST65-41-NoGate",
+    schedule: "0 9 * * *",
+    prompt: "read-only probe: посчитай файлы и верни FINDING:",
+    model: "ollama/qwen3-light:latest",
+    workingDirectory: sharedCwd,
+  });
+  const noGateReport = await simulatePipeline("ST65-41-NoGate");
+  check("ST-65.41: dry_run предупреждает, что мета-ответ без гейта станет success",
+    noGateReport.warnings.some((w) => w.includes("ST-65.41:") &&
+      w.includes("qualityGate") && w.includes("success")));
 
   // B-2: actionable model routing — чистая функция применения рекомендации.
   const explicitModel = "opencode/hy4-flash-free";

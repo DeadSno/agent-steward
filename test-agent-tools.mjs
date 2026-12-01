@@ -73,6 +73,10 @@ const { executeBatchCalls, BATCH_CALL_LIMIT } = await import(
 );
 const { LOCK_DIR, LOG_DIR, sanitizeName } = await import("./dist/types.js");
 const { SHUTDOWN_STALE_GATE_MS } = await import("./dist/core/shutdown.js");
+const {
+  detectMetaAnswer,
+  resolveWrapperRecordVerdict,
+} = await import("./dist/core/ps-wrapper.js");
 const { loadTemplates, saveTemplate, deleteTemplate } = await import("./dist/templates.js");
 const { saveTask, getTask } = await import("./dist/db/tasks-repo.js");
 const { removeTaskDefinition } = await import("./dist/task-transfer.js");
@@ -2145,6 +2149,60 @@ check(
     "V009-PLUGIN-1: уборка — задача удалена из ОС",
     deleted.success === true,
     JSON.stringify(deleted)
+  );
+}
+
+// ST-65.41: meta-ответ/пустой ответ без объективного гейта — partial, а не success.
+{
+  const liveMeta = "=== Run started 1002 ===\n[agent-steward] stage\nI'm ready to help with your request!";
+  check(
+    "ST-65.41: живой meta-ответ распознан как signature",
+    detectMetaAnswer(liveMeta) === "I'm ready to help with your request!",
+    detectMetaAnswer(liveMeta)
+  );
+  check(
+    "ST-65.41: пустой лог прогона распознан как пустой ответ",
+    String(detectMetaAnswer("[agent-steward] run started\n=== Run started 1002 ===")).includes("empty agent answer"),
+    detectMetaAnswer("[agent-steward] run started\n=== Run started 1002 ===")
+  );
+  check(
+    "ST-65.41: нормальный ответ не помечается meta",
+    detectMetaAnswer("FINDING: 42 файла\nEX-1.1: done") === null,
+    detectMetaAnswer("FINDING: 42 файла\nEX-1.1: done")
+  );
+  const noGate = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: false,
+    gateEvaluated: false,
+    metaAnswer: "I'm ready to help with your request!",
+  });
+  check(
+    "ST-65.41: без quality gate meta-ответ даёт partial",
+    noGate.status === "partial" && noGate.reason.includes("ST-65.41"),
+    noGate
+  );
+  const withGate = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: true,
+    gateEvaluated: true,
+    metaAnswer: "I'm ready to help with your request!",
+  });
+  check(
+    "ST-65.41: с quality gate поведение PL-81 не изменено",
+    withGate.status === "success" && withGate.reason.includes("PL-81"),
+    withGate
+  );
+  const wrapperSource = fs.readFileSync(
+    path.resolve("src/core/ps-wrapper.ts"), "utf8"
+  );
+  check(
+    "ST-65.41: PowerShell-шаблон использует те же сигнатуры вердикта",
+    wrapperSource.includes("function Get-MetaAnswer") &&
+      wrapperSource.includes("-MetaAnswer $script:metaAnswer") &&
+      wrapperSource.includes("if ($MetaAnswer -and -not $GateEvaluated)"),
+    "Get-MetaAnswer / Get-RecordVerdict wiring"
   );
 }
 

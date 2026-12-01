@@ -306,6 +306,30 @@ export function weakLocalModelAnswerWarning(
 }
 
 /**
+ * ST-65.41: живой зонд с `ollama/qwen3-light:latest` вернул мета-ответ
+ * «I'm ready to help…», но без qualityGate/answerExpect запуск был записан
+ * как `success` — даже детектор пустых ответов в PS-обёртке не поможет,
+ * если пользователь не знает, что гейт обязателен. Предупреждаем в dry_run.
+ */
+export function weakLocalModelMissingGateWarning(
+  model: string | null | undefined,
+  answerExpect: string[] | undefined,
+  qualityGate: string | null | undefined,
+): string | null {
+  const expected = (answerExpect ?? []).filter(
+    (item): item is string => typeof item === "string" && item.trim().length > 0,
+  ).length;
+  if (expected > 0 || (typeof qualityGate === "string" && qualityGate.trim().length > 0)) return null;
+  const provider = (model ?? "").split("/")[0]?.trim().toLowerCase() ?? "";
+  if (!provider || !isLocalModelProvider(provider)) return null;
+  return (
+    `ST-65.41: модель "${model}" локальная, но у задачи нет answerExpect и qualityGate — ` +
+    "пустой или мета-ответ (`I'm ready to help…`) будет записан как success. " +
+    "Добавьте answerExpect с FINDING:/VERDICT: или content gate, либо используйте модель сильнее."
+  );
+}
+
+/**
  * B-2: применяет рекомендацию модели на write-пути (`schedule_task`/`update_task`).
  *
  * Чистая функция: ничего не сохраняет и не меняет definition задачи.
@@ -1212,6 +1236,12 @@ export async function simulatePipeline(
     // ST-65.40: слабая локальная модель + answerExpect — риск partial.
     const weakModelWarning = weakLocalModelAnswerWarning(def.model, def.answerExpect);
     if (weakModelWarning) taskWarnings.push(weakModelWarning);
+    // ST-65.41: без гейта слабая локальная модель может вернуть мета-ответ,
+    // который будет записан как success — предупреждаем до запуска.
+    const noGateWarning = weakLocalModelMissingGateWarning(
+      def.model, def.answerExpect, def.qualityGate,
+    );
+    if (noGateWarning) taskWarnings.push(noGateWarning);
 
     // Проверяем опасные паттерны в промпте и хуках.
     const scanned = [def.prompt, def.beforeScript, def.afterScript, def.qualityGate]
