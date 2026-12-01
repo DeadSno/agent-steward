@@ -18,6 +18,7 @@ const {
   preservedSessionRunCount,
   rotateSessionIfNeeded,
   sessionStatePath,
+  isSessionScopedEnvName,
 } = await import("./dist/core/session.js");
 const { buildBashWrapperScript } = await import("./dist/core/wrappers/bash.js");
 const { initDb, closeDb } = await import("./dist/db/index.js");
@@ -289,6 +290,35 @@ try {
   check("dry-run успешен для reuse-задачи", dryRun.success === true);
   check("dry-run возвращает режим сессии", dryRunTask?.session === "reuse");
   check("dry-run возвращает sessionId для reuse", typeof dryRunTask?.sessionId === "string");
+
+  // ST-65.45: session-scoped env интерактивной сессии не должен наследоваться.
+  check("ST-65.45: OPENCODE_SESSION_ID распознаётся как session-scoped",
+    isSessionScopedEnvName("OPENCODE_SESSION_ID") === true);
+  check("ST-65.45: OPENCODE_SESSION_* распознаётся как session-scoped",
+    isSessionScopedEnvName("OPENCODE_SESSION_FOO") === true);
+  check("ST-65.45: настройки OPENCODE_CONFIG/MODELS не считаются сессией",
+    isSessionScopedEnvName("OPENCODE_CONFIG") === false &&
+    isSessionScopedEnvName("OPENCODE_SCHEDULER_HOME") === false &&
+    isSessionScopedEnvName("SESSIONNAME") === false);
+  const psSource = fs.readFileSync(path.resolve("src/core/ps-wrapper.ts"), "utf8");
+  check("ST-65.45: PowerShell-ребёнок очищает OPENCODE_SESSION* перед запуском",
+    psSource.includes("$st65SessionEnv") &&
+    psSource.includes('$_.Name -match "^OPENCODE_SESSION"') &&
+    psSource.includes('Remove-Item -Path ("Env:" + $n)'));
+  const bashScript = buildBashWrapperScript({
+    sanitizedName: "ST6545Probe",
+    taskName: "st65-45-probe",
+    promptFile: path.join(tempRoot, "prompt.txt"),
+    timeoutSeconds: 60,
+    lockFile: path.join(tempRoot, "st65-45.lock"),
+  });
+  check("ST-65.45: bash-обёртка делает unset OPENCODE_SESSION* перед агентом",
+    bashScript.includes("unset OPENCODE_SESSION_ID") &&
+    bashScript.includes("OPENCODE_SESSION*) unset"));
+  const invokerSource = fs.readFileSync(path.resolve("src/invokers/agent-invoker.ts"), "utf8");
+  check("ST-65.45: dsh-headless/acp фильтруют session-scoped env перед spawn",
+    invokerSource.includes("isSessionScopedEnvName") &&
+    invokerSource.includes("filter(([key]) => !isSessionScopedEnvName(key))"));
 
   console.log(`\nИтого: ${passed} пройдено, ${failed} не пройдено.`);
   process.exitCode = failed === 0 ? 0 : 1;

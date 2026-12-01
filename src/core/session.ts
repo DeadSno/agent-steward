@@ -30,6 +30,18 @@ export function isValidSessionId(value: unknown): value is string {
 }
 
 /**
+ * ST-65.45: переменные, привязывающие дочерний агент к сессии планировщика.
+ * Интерактивный харнес выставляет OPENCODE_SESSION_ID; если ребёнок унаследует
+ * его, `opencode run` может продолжить родительскую сессию и вернуть текст из
+ * её контекста вместо ответа на промпт задачи. Системная Windows-переменная
+ * SESSIONNAME и настройки OPENCODE_* (CONFIG, MODELS, SCHEDULER_*) сюда не
+ * входят — они не идентифицируют сессию.
+ */
+export function isSessionScopedEnvName(name: string): boolean {
+  return /^OPENCODE_SESSION(?:_ID)?$/i.test(name) || /^OPENCODE_SESSION_/i.test(name);
+}
+
+/**
  * Нормализация режима сессии. undefined → "new".
  * Возвращает undefined для мусора, чтобы вызывающий мог решить, падать или нет.
  */

@@ -1,6 +1,7 @@
 // P-3: контракт AgentInvoker, UsageParser, ToolPolicy и поля harness.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -215,6 +216,27 @@ await checkAsync("P-3.2: invoke_execution через local runner", async () => 
   });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.match(result.stdout, /^v\d+\.\d+\.\d+/);
+});
+
+// ST-65.45: дочерний агент не должен наследовать OPENCODE_SESSION_ID
+// интерактивной сессии, иначе opencode/dsh/acp продолжат её контекст.
+await checkAsync("ST-65.45: invoke удаляет session-scoped env перед spawn", async () => {
+  const probe = path.join(os.tmpdir(), `st65-45-env-${process.pid}.mjs`);
+  fs.writeFileSync(probe, 'process.stdout.write(String(process.env.OPENCODE_SESSION_ID ?? "MISSING"));');
+  const previous = process.env.OPENCODE_SESSION_ID;
+  process.env.OPENCODE_SESSION_ID = "ses_parentsession1234567890";
+  try {
+    const result = await new DshHeadlessInvoker().invoke({
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+    });
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(result.stdout, "MISSING");
+  } finally {
+    if (previous === undefined) delete process.env.OPENCODE_SESSION_ID;
+    else process.env.OPENCODE_SESSION_ID = previous;
+    fs.rmSync(probe, { force: true });
+  }
 });
 
 console.log(`test-invokers: ${checks} checks passed`);

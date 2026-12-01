@@ -6,6 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import { resolveRunner, type RunnerConfig } from "../core/runner.js";
+import { isSessionScopedEnvName } from "../core/session.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
 export const HARNESS_VALUES = [
@@ -80,7 +81,12 @@ abstract class BaseInvoker implements AgentInvoker {
   invoke(options: BuildCommandOptions = {}): Promise<InvocationResult> {
     const cmd = this.buildCommand(options);
     const cwd = options.env?.AGENT_CWD ?? process.cwd();
-    const env = { ...process.env, ...cmd.env, AGENT_STEWARD_CHILD_RUN: "1" } as NodeJS.ProcessEnv;
+    // ST-65.45: dsh-headless/acp/cursor-cli наследовали OPENCODE_SESSION_ID
+    // интерактивной сессии. Сессионные переменные удаляются до spawn/runner.
+    const inheritedEnv = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !isSessionScopedEnvName(key)),
+    );
+    const env = { ...inheritedEnv, ...cmd.env, AGENT_STEWARD_CHILD_RUN: "1" } as NodeJS.ProcessEnv;
     // D-2.1: runner (local/docker/ssh) получает команду, spawn сохраняет cwd/env.
     const invoke = (command: string, args: readonly string[]) =>
       new Promise<InvocationResult>((resolve, reject) => {
