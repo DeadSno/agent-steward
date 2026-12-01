@@ -1827,6 +1827,20 @@ check(
     );
     process.chdir(staleRoot);
     const staleDiag = getPluginDiagnostics();
+    // macOS: os.tmpdir() отдаёт /var/..., а cwd/identity — уже /private/var/...
+    // ST-65.37: сравниваем канонические каталоги, а не сырые строки.
+    const canonical = (value) => {
+      try {
+        return fs.realpathSync.native(value);
+      } catch {
+        return path.resolve(value);
+      }
+    };
+    const identityDir = staleDiag.identityPath ? path.dirname(staleDiag.identityPath) : "";
+    const sameIdentityDir =
+      process.platform === "win32"
+        ? canonical(identityDir).toLowerCase() === canonical(staleRoot).toLowerCase()
+        : canonical(identityDir) === canonical(staleRoot);
     check(
       "QA-PLUGIN-DIAG: версия из старого чек-аута помечает установку как stale",
       staleDiag.staleInstallation === true &&
@@ -1840,7 +1854,9 @@ check(
         staleDiag.staleDetail === "version-mismatch" &&
         staleDiag.expectedIdentity?.version === staleDiag.version &&
         staleDiag.actualIdentity?.version === "0.0.0-stale" &&
-        staleDiag.identityPath === path.join(staleRoot, "package.json"),
+        staleDiag.identityPath !== undefined &&
+        path.basename(staleDiag.identityPath) === "package.json" &&
+        sameIdentityDir,
       JSON.stringify(staleDiag)
     );
     // DEEP-3.3: fail-open preflight — предупреждение есть в ответе, но

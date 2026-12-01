@@ -158,8 +158,13 @@ export interface NodeLookupDeps {
 export function resolveNodeExecutable(deps: NodeLookupDeps = {}): string {
   const env = deps.env ?? process.env;
   const execPath = deps.execPath ?? process.execPath;
-  const isNode = (candidate: string): boolean =>
-    ["node", "node.exe"].includes(path.basename(candidate).toLowerCase());
+  // ST-65.37: на POSIX path.basename не считает «\» разделителем, поэтому
+  // Windows-путь из env/теста выглядел как имя файла целиком. Разбираем оба
+  // вида разделителей — так проверка одинаково работает на всех ОС.
+  const isNode = (candidate: string): boolean => {
+    const base = candidate.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+    return base === "node" || base === "node.exe";
+  };
   for (const key of ["AGENT_STEWARD_NODE", "NODE_BINARY"]) {
     const candidate = env[key];
     if (candidate && isNode(candidate)) return candidate;
