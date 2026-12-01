@@ -474,6 +474,36 @@ if ($RecorderFile) {
     } catch {}
 }
 
+# ST-79.2: код подготовки между --start и основным try (хуки, worktree,
+# разбор конфигурации, вызовы помощников) не был покрыт ни одним finally.
+# Terminating-ошибка там прерывала обёртку, но запись оставалась running
+# до PL-138 (~180 с) и только потом превращалась в error. Trap ставится сразу
+# после --start: он ловит только необработанные ошибки (обычные пути имеют
+# свой catch/finally) и немедленно финализирует run с текстом ошибки.
+trap {
+    $fatalText = "$_"
+    if (-not $fatalText) { $fatalText = "ST-79.2: ошибка подготовки/обёртки до ответа модели" }
+    Write-Log "[agent-steward] ST-79.2: ошибка подготовки/обёртки до ответа модели: $fatalText"
+    $fatalDurationMs = [int]((Get-Date) - $startTime).TotalMilliseconds
+    if ($RecorderFile) {
+        try {
+            if ($script:runId) {
+                & node "$RecorderFile" --finish "$script:runId" "$TaskName" "error" $fatalDurationMs "$fatalText" "-" "-" "-" "-" "-" "$LogFile" 2>$null
+            } else {
+                # --start не удался: старый формат записи без runId.
+                & node "$RecorderFile" "$TaskName" "error" "$startedAtIso" $fatalDurationMs "$fatalText" "-" "-" "-" "-" "-" "$LogFile" 2>$null
+            }
+        } catch {}
+    }
+    if ($script:lockAcquired -and $LockFile -and (Test-Path $LockFile)) {
+        try { Remove-Item $LockFile -Force } catch {}
+    }
+    if ($script:checkoutLockAcquired -and $script:checkoutLockFile -and (Test-Path $script:checkoutLockFile)) {
+        try { Remove-Item $script:checkoutLockFile -Force } catch {}
+    }
+    exit 1
+}
+
 # QA-D316-4: маркеры PowerShell-тела те же, что в writeHookFile() на Node-стороне.
 # Сюда попадает уже сгенерированный .cmd-шим (обратная совместимость), но если
 # raw PS-тело пришло напрямую, временный .cmd не должен разбираться cmd.exe.

@@ -5290,6 +5290,106 @@ try {
   );
 }
 
+// --- ST-79.2: terminating-ошибка до основного try финализирует run сразу ---
+// Живой дефект: `Error formatting a string` в зоне подготовки оставлял запись
+// `running` до PL-138 (~180 с). Trap после --start обязан позвать --finish.
+try {
+  check(
+    "ST-79.2: trap объявлен после --start и до основного try",
+    psWrapperScript.includes("ST-79.2: ошибка подготовки/обёртки до ответа модели") &&
+      psWrapperScript.indexOf("trap {") > psWrapperScript.indexOf('--start "$TaskName"') &&
+      psWrapperScript.indexOf("trap {") < psWrapperScript.indexOf("function Invoke-ChildWithArgs")
+  );
+  check(
+    "ST-79.2: trap передаёт --finish со статусом error и текстом ошибки",
+    psWrapperScript.includes('--finish "$script:runId" "$TaskName" "error" $fatalDurationMs "$fatalText"')
+  );
+
+  const st79Dir = path.join(tempRoot, "st792");
+  fs.mkdirSync(st79Dir, { recursive: true });
+  const st79Log = path.join(st79Dir, "run.log");
+  const st79Calls = path.join(st79Dir, "recorder-calls.txt");
+  const st79FakeRecorder = path.join(st79Dir, "fake-record-history.cjs");
+  fs.writeFileSync(
+    st79FakeRecorder,
+    [
+      'const fs = require("node:fs");',
+      "const args = process.argv.slice(2);",
+      `fs.appendFileSync(${JSON.stringify(st79Calls)}, JSON.stringify(args) + "\\n", "utf8");`,
+      'if (args[0] === "--start") process.stdout.write("st79-run\\n");',
+      "",
+    ].join("\r\n"),
+    "utf8",
+  );
+  const st79Cmd = await writeWrapperCmd(
+    "st792-probe",
+    "st792 task",
+    path.join(st79Dir, "prompt.txt"),
+    60,
+    path.join(st79Dir, "lock"),
+    st79Dir,
+    st79Log,
+    st79FakeRecorder,
+  );
+  const st79CmdText = fs.readFileSync(st79Cmd, "utf8");
+  const ps1Match = /-File "([^"]+run-task\.ps1)"/.exec(st79CmdText);
+  check("ST-79.2: .cmd ссылается на run-task.ps1", Boolean(ps1Match), String(ps1Match));
+  if (ps1Match) {
+    const originalPs1 = ps1Match[1];
+    const injectedPs1 = path.join(st79Dir, "run-task-st792.ps1");
+    const ps1Text = fs.readFileSync(originalPs1, "utf8");
+    const injectAt = ps1Text.indexOf("# QA-D316-4: маркеры PowerShell-тела");
+    check("ST-79.2: точка вставки после trap найдена", injectAt > 0, `at=${injectAt}`);
+    fs.writeFileSync(
+      injectedPs1,
+      ps1Text.slice(0, injectAt) + 'throw "ST79-PREP-FAIL"\r\n' + ps1Text.slice(injectAt),
+      "utf8",
+    );
+    const injectedCmd = path.join(st79Dir, "st792-injected.cmd");
+    fs.writeFileSync(injectedCmd, st79CmdText.replace(originalPs1, injectedPs1), "utf8");
+    const started = Date.now();
+    const st79Run = spawnSync("cmd.exe", ["/c", injectedCmd], {
+      encoding: "utf8",
+      timeout: 120000,
+      windowsHide: true,
+      cwd: st79Dir,
+    });
+    const elapsedMs = Date.now() - started;
+    const calls = fs.existsSync(st79Calls)
+      ? fs
+          .readFileSync(st79Calls, "utf8")
+          .trim()
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+      : [];
+    const finish = calls.find((a) => a[0] === "--finish");
+    check(
+      "ST-79.2: ошибка подготовки финализируется сразу, а не через PL-138",
+      st79Run.status === 1 && elapsedMs < 60000,
+      `status=${st79Run.status}, elapsedMs=${elapsedMs}`
+    );
+    check(
+      "ST-79.2: --finish пишет статус error и исходный текст ошибки",
+      Array.isArray(finish) &&
+        finish[1] === "st79-run" &&
+        finish[3] === "error" &&
+        String(finish[5] ?? "").includes("ST79-PREP-FAIL") &&
+        Number(finish[4]) < 60000,
+      JSON.stringify(finish)
+    );
+    check(
+      "ST-79.2: лог содержит ST-79.2 и текст terminating-ошибки",
+      fs.existsSync(st79Log) &&
+        fs.readFileSync(st79Log, "utf8").includes("ST-79.2") &&
+        fs.readFileSync(st79Log, "utf8").includes("ST79-PREP-FAIL")
+    );
+  }
+} catch (err) {
+  console.log("[diag] ST-79.2 section THREW:", err instanceof Error ? err.stack : String(err));
+  check("ST-79.2: секция не выбросила исключение", false, "section threw");
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\nExecution hardening: ${results.length - failed.length}/${results.length} проверок пройдено.`);
 try {
