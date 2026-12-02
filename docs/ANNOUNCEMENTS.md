@@ -4,7 +4,7 @@
 
 > Позиционирование: `agent-steward` — не только плагин. Это локально-первый фреймворк оркестрации с **полноценным MCP-сервером** (`agent-steward mcp`, stdio, 34 инструмента + `batch_call`, ресурс и промпт), OpenCode V1/V2-плагином, CLI и standalone-режимом как равноправными точками входа. Во всех текстах это нужно говорить прямо.
 
-> Важно: в PyPI есть unrelated-пакет `agent-steward`, а на GitHub — ~204 репозитория с таким именем. Всегда указывайте `DeadSno/agent-steward` и ссылку на https://www.npmjs.com/package/agent-steward.
+> Важно: в PyPI есть unrelated-пакет `agent-steward`, а на GitHub — 73 репозитория с таким именем (источник: GitHub Search API, `GET /search/repositories?q=agent-steward+in:name`, замер 02.12.2026; 01.12.2026 — тоже 73). Всегда указывайте `DeadSno/agent-steward` и ссылку на https://www.npmjs.com/package/agent-steward.
 
 ## Каноническое описание (GitHub About / npm) — ST-66, 01.12.2026
 
