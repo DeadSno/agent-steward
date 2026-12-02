@@ -333,6 +333,21 @@ function jsonLdScript(value) {
   return `<script type="application/ld+json">\n${serialized}\n</script>`;
 }
 
+/**
+ * ST-100.1: укорачивает SEO-title до `limit` символов по границе слова.
+ * Многоточие занимает один символ лимита и никогда не оказывается внутри слова:
+ * режем по последнему пробелу перед лимитом, а для одного длинного слова —
+ * сразу после последнего оставшегося символа.
+ */
+export function truncateTitle(raw, limit = 68) {
+  const title = String(raw ?? "");
+  if (title.length <= limit) return title;
+  const head = title.slice(0, Math.max(0, limit - 1));
+  const boundary = Math.max(head.lastIndexOf(" "), head.lastIndexOf("\u00a0"));
+  const prefix = boundary > 0 ? head.slice(0, boundary) : head;
+  return `${prefix.trimEnd()}…`;
+}
+
 /** Собирает модель одной HTML-страницы; используется и генератором, и тестом. */
 export function buildPage(group, locale, source, groups, base, brokenLinks, assets, overrides = {}) {
   const url = `${base}${locale}/${group.slug}.html`;
@@ -342,7 +357,7 @@ export function buildPage(group, locale, source, groups, base, brokenLinks, asse
   const heading = firstHeading(source.text);
   const suffix = locale === "en" ? "| Agent Steward" : `— ${localeNames[locale]} | Agent Steward`;
   const rawTitle = overrides.title || (heading ? `${heading} ${suffix}` : `Agent Steward — ${group.slug}`);
-  const title = rawTitle.length > 68 ? `${rawTitle.slice(0, 65).trim()}…` : rawTitle;
+  const title = truncateTitle(rawTitle);
   const extracted = firstParagraph(source.text);
   const description =
     overrides.description ||

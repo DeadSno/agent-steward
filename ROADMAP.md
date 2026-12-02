@@ -29,9 +29,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 **Цель:** подготовить код к декомпозиции и не двигать тесты дважды.
 
-1. **ST-100.1** — обрезка SEO-title по границе слова: длинные H1 не должны давать обрыв внутри слова.
-2. **ST-88.1** — декомпозиция `src/index.ts` после форматирования и lint-базы, сохранив dual-export и 34 specs.
-3. **ST-87.1** — разложить 149 тестов на `test/unit` и `test/integration` последней, чтобы не переносить их дважды.
+1. **ST-88.1** — декомпозиция `src/index.ts` после форматирования и lint-базы, сохранив dual-export и 34 specs.
+2. **ST-87.1** — разложить 149 тестов на `test/unit` и `test/integration` последней, чтобы не переносить их дважды.
 
 ### Волна 3 — Интерфейс
 
@@ -62,7 +61,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | Волна | Подзадачи |
 |---|---|
-| 2 — Техбаза | ST-100.1, ST-88.1, ST-87.1 |
+| 2 — Техбаза | ST-88.1, ST-87.1 |
 | 3 — Интерфейс | ST-89.1, ST-89.3, ST-89.2, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3 |
 | 4 — Внешнее | ST-95.1, ST-69.7, ST-71.2–71.3, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2, ST-77.1 |
 
@@ -282,11 +281,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-101.4 ⬜ — **Общий ненулевой код без сигнатуры не попадает в таксономию.** Живой зонд `ST101-NONOS-PROBE` на `opencode/hy4-flash-free` завершился за 6 с с `error:"Код возврата 1"` (173 токена, лог без stderr), а `classifyDelegationFailure` вернул `null`: `delegationFailure` в истории отсутствует, хотя запуск неуспешен. Это не пустой `completed`, не обрыв и не off-topic — сигнатуры в тексте нет. Action: либо добавить reason `agent-error` с кодом возврата и хвостом лога, либо при ненулевом exit без известной сигнатуры сохранять stderr/последние строки лога как `detail`, чтобы главный агент не гадал; покрыть фейковым субагентом с exit=1 без текста. P2.
 - [ ] ST-101.5 ⬜ — **Мета-ответ со новой формулировкой проходит как `success` без контракта.** Живой зонд `ST101-OS-PROBE` run 1049 (`ollama/qwen3-light:latest`, 21 с, 240 токенов) ответил `The input "@3@" appears to be incomplete or unclear. Could you please provide the specific question...`, то есть ни `FINDING`, ни `VERDICT`, ни `READ`, ни прочитанного файла — и всё равно записан `status:"success"` с пустым `error` и без `delegationFailure`. `detectMetaAnswer()` знает только шаблоны «I'm ready to help»/«Чем могу помочь», а `answerExpect` у зонда не был задан. Action: расширить мета-детектор на общие «уточните задачу/input unclear» формулировки и/или требовать ключи контракта отчёта (`FINDING`/`VERDICT`/`READ`) через `answerExpect` в контракте делегирования, чтобы такой ответ понижался до `partial`/`off-topic`; фейковый регресс с тем же текстом. P2.
 
-#### Находка ST-100 — обрезка SEO-title посреди слова (01.12.2026)
-
-- [ ] ST-100.1 ⬜ — `scripts/build-site.mjs` обрезает `<title>` до 68 символов без границы слова. H1 «Migrate from cron, systemd, launchd or Task Scheduler» дал `<title>Migrate from cron, systemd, launchd or Task Scheduler | Agent Ste:</title>` — обрыв внутри «Steward». Страница исправлена сокращением H1 до «Cron, systemd, launchd and Task Scheduler migration», но дефект генератора остаётся для любого длинного заголовка. Action: обрезать по последнему пробелу/границе слова перед лимитом, не оставлять фрагмент слова и не добавлять многоточие внутрь слова; добавить регрессию в `test-docs.mjs` на отсутствие обрыва внутри слова. P3.
-
-
 ### Деталь 4.8 — Техническая база и сборка (проверка ветки `dev`, 01.12.2026)
 
 #### Задача ST-85 — Синхронные вызовы и кэш shell-команд
@@ -298,6 +292,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-114.4 ⬜ — (известный класс ST-65.43, не новый дефект): первый `emit_event` не-ОС зонда с eventId `st85-recon-1` вернул `start_failed` и `deferredRuns:1`, потому что оба зонда делили `workingDirectory` ст85-probes; после копирования evidence в отдельный каталог `st85-probes-nonos` и `update_task` повторный eventId `st85-recon-2` стартовал нормально. Action: в `emit_event` явно предупреждать о занятом checkout или автоматически изолировать рабочую директорию подписчика. P3.
 - [ ] ST-114.5 ⬜ — **NEW: PL-66 требует снятый `lint:baseline` и не признаёт более строгий `lint:strict`.** `dry_run` задачи `ST85.2-OS-CACHE` с `qualityGate: "npm run build && npm run lint:strict"` всё равно выдал «qualityGate не содержит обязательную линтер-проверку — npm run lint, npm run lint:baseline». Причина: `src/core/dry-run.ts:876–906` сверяет `REQUIRED_LINT_CHECKS = ["npm run lint", "npm run lint:baseline"]`; `lint:strict` (`eslint src --max-warnings=0 && prettier --check src`) строже обоих, а `skills/scheduled-job-best-practices/references/recipes.md` §13 фиксирует, что QA-A2.7 снял ratchet и baseline оставлен только как исторический профиль. Action: считать `npm run lint:strict` достаточным для PL-66 и не предлагать возврат `lint:baseline`. P2.
 - [ ] ST-114.6 ⬜ — **NEW: quality gate падает, если во время прогона меняются защищённые пути, хотя их меняет сама задача.** ОС-зонд `ST85.2-OS-CACHE` (`once`, `opencode/hy4-flash-free`, run **1076**) правил `src/core/gate-integrity.ts`, `src/core/runner.ts`, `src/workspaces.ts`, `src/index.ts`, `src/core/dry-run.ts` и `src/core/scheduler/run-now.ts`; после этого gate-integrity вернул «защищённые пути … изменились с момента старта задачи» и прогон стал `partial`, хотя изменения были собственным результатом задачи. Часть файлов параллельно правила другая сессия ST-85.1 — то есть текущая проверка не отличает собственные артефакты задачи от чужих правок. Action: поддержать явный self-edit manifest/allow-список задачи или сверять snapshot с артефактами её прогона, не ослабляя защиту от чужих изменений. P2.
+- [ ] ST-115.1 ⬜ — **PL-117 требует SCOPE у read-only задачи и снимается упоминанием файлов «не открывать».** `dry_run` зонда `ST1001-OS-VERIFY` (`allowedTools:["read","glob"]`, без `afterScript`, `qualityGate:"node test-docs.mjs"`) выдал «SCOPE не содержит ROADMAP.md, CHANGELOG.md — добавьте их в SCOPE задачи», хотя у `schedule_task` нет поля SCOPE: `src/core/dry-run.ts:971–976` ищет имена файлов в тексте `prompt`/`beforeScript`/`afterScript`. После добавления в промпт фразы «ROADMAP.md и CHANGELOG.md не открывать» предупреждение исчезло, хотя задача эти файлы не читает. Action: для read-only определений (`isReadOnlyTaskDefinition`) не требовать docs в SCOPE либо формулировать предупреждение как «упомяните проверяемые файлы в prompt/afterScript», не создавая иллюзии отдельного поля; регрессия в `test-dry-run.mjs`. P3.
 
 ### Деталь 4.9 — Структура тестов
 

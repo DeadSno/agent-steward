@@ -2017,6 +2017,46 @@ check(
     "ST-69.2: <title> уникален на каждой странице",
     new Set(titles).size === titles.length && titles.every((title) => title.length > 0),
   );
+
+  // ST-100.1: длинный H1 не должен давать <title> с обрывом внутри слова.
+  const longTitle = "Migrate from cron, systemd, launchd or Task Scheduler | Agent Steward";
+  const cutTitle = site.truncateTitle(longTitle);
+  check(
+    "ST-100.1: truncateTitle режет по границе слова, а не внутри 'Steward'",
+    cutTitle === "Migrate from cron, systemd, launchd or Task Scheduler | Agent…",
+  );
+  check(
+    "ST-100.1: truncateTitle укладывается в 68 символов и идемпотентен",
+    cutTitle.length <= 68 && site.truncateTitle(cutTitle) === cutTitle,
+  );
+  check(
+    "ST-100.1: короткий title не меняется",
+    site.truncateTitle("Agent Steward — Documentation") === "Agent Steward — Documentation",
+  );
+  check(
+    "ST-100.1: длинное слово без пробелов сохраняет многоточие за пределами лимита",
+    site.truncateTitle("x".repeat(80)) === `${"x".repeat(67)}…`,
+  );
+  const stubGroup = { key: "st100", slug: "st100", pages: new Map([["en", { text: "# ST-100.1\n\nRegression body." }]]) };
+  const stubPage = site.buildPage(
+    stubGroup,
+    "en",
+    stubGroup.pages.get("en"),
+    new Map([["st100", stubGroup]]),
+    "https://example.com/",
+    [],
+    new Map(),
+    { title: longTitle },
+  );
+  check(
+    "ST-100.1: buildPage и <title> используют обрезку по границе слова",
+    stubPage.title === cutTitle && stubPage.html.includes(`<title>${cutTitle}</title>`),
+  );
+  check(
+    "ST-100.1: все сгенерированные title укладываются в лимит и не обрываются внутри слова",
+    pages.every((page) => page.title.length <= 68 && site.truncateTitle(page.title) === page.title),
+  );
+
   check(
     "ST-69.2: canonical уникален на каждой странице",
     new Set(canonicals).size === canonicals.length,
