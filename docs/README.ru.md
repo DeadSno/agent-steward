@@ -8,6 +8,8 @@
 [![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.11-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
+> Опубликованная версия: **0.0.11** (npm и MCP Registry). Готовится релиз **0.0.12**; после публикации по тегу `v0.0.12` заметка будет обновлена.
+
 Translations: [English](../README.md) · [中文](README.zh.md).
 
 ---
