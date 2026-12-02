@@ -197,6 +197,12 @@ timestamps in the history record.
   window, how to verify) and `nextRun` — the scheduled time for `once` tasks or the
   next cron occurrence (ST-80.3). This distinguishes an accepted-but-not-yet-confirmed
   launch from a lost one.
+- When the agent log stays silent, the progress watchdog stops the run. For local
+  models (`ollama/`, `lmstudio/`, `local/`, `llamacpp/`, `vllm/`) the stall threshold
+  is 90 s instead of 180 s, unless `AGENT_STEWARD_PROGRESS_STALL_SEC` overrides it
+  (minimum 30 s). A stall is recorded as `partial` with a `ST-82.1` reason that names
+  the delegated failure and includes the last meaningful log line, so already
+  collected output is not lost (ST-82.1).
 - `pause_task` / `resume_task` disable and re-enable the OS entry. For a matrix parent
   every clone is paused.
 
@@ -309,6 +315,12 @@ would die with `Model unavailable`. A missing remote model does not block the
 call: it is returned as a `modelAvailability` object (`code:"MODEL_UNAVAILABLE"`)
 and a warning, with a free fallback where possible. An empty model list (CLI
 unavailable) fails open. `dry_run` keeps the earlier `PL-76` warning behaviour.
+
+An explicit non-OS runner (`runner.optOut: true` or `runner.kind` of `docker`/`ssh`)
+must have an effective `model` (or `autoSelectModel: true`): `schedule_task`,
+`update_task` and the immediate-run preflight reject it with
+`code:"RUNNER_MODEL_REQUIRED"` and a hint, instead of starting with the OpenCode
+`default` model and ending in `PL-138` after two minutes without diagnostics (ST-82.2).
 
 ### Tool restrictions
 

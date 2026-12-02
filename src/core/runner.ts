@@ -134,6 +134,40 @@ export function normalizeRunnerConfig(value: unknown): RunnerConfig | undefined 
   return config;
 }
 
+/** ST-82.2: actionable-ошибка «явному runner'у нужна модель». */
+export interface RunnerModelRequirementIssue {
+  code: "RUNNER_MODEL_REQUIRED";
+  message: string;
+  hint: string;
+}
+
+/**
+ * ST-82.2: явный не-ОС runner (docker/ssh или opt-out) без модели стартует
+ * харнесс с моделью `default` и висит до PL-138. Такую задачу нельзя создавать,
+ * обновлять или запускать: лучше сразу вернуть actionable-ошибку.
+ *
+ * Обычный local без opt-out — штатный режим (модель может выбрать харнесс),
+ * поэтому его не трогаем. `kind:"local"` с `optOut:true` тоже считается явным.
+ */
+export function runnerModelRequirementIssue(
+  runner: RunnerConfig | undefined,
+  model: string | null | undefined,
+): RunnerModelRequirementIssue | null {
+  if (!runner) return null;
+  const explicitTransport =
+    runner.optOut === true || runner.kind === "docker" || runner.kind === "ssh";
+  if (!explicitTransport) return null;
+  const effectiveModel = typeof model === "string" ? model.trim() : "";
+  if (effectiveModel) return null;
+  return {
+    code: "RUNNER_MODEL_REQUIRED",
+    message:
+      "ST-82.2: явный runner без модели запускает харнесс с моделью `default` и зависает до PL-138 (осиротевший запуск).",
+    hint:
+      "Укажите model (например, opencode/hy4-flash-free) или autoSelectModel:true; для локальной модели задайте рабочий provider/model.",
+  };
+}
+
 /** EX-1.1: что запекается в обёртку после сборки команды харнесса. */
 export interface RunnerAgentDefaults {
   runner: RunnerConfig;

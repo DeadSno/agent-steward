@@ -422,5 +422,45 @@ check(
     WRAPPER_SCRIPT.includes("QA-D316-10: PL-134 прервал финализацию")
 );
 
+// ST-82.1: stall локальной модели — partial с последним выводом, а не error.
+const stallVerdict = resolveWrapperRecordVerdict({
+  timedOut: false,
+  exitCode: 126,
+  gatePassed: true,
+  stallDetected: true,
+  stallReason:
+    "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — последний вывод: PARTIAL-82.1",
+});
+check(
+  "ST-82.1: stall -> partial с причиной и последним выводом",
+  stallVerdict.status === "partial" &&
+    stallVerdict.reason.includes("ST-82.1") &&
+    stallVerdict.reason.includes("PARTIAL-82.1") &&
+    stallVerdict.normalizedExitCode === 0,
+  JSON.stringify(stallVerdict)
+);
+check(
+  "ST-82.1: локальная модель получает порог тишины 90 с, env-оверрайд главнее",
+  WRAPPER_SCRIPT.includes("$progressStall = 90") &&
+    WRAPPER_SCRIPT.includes(
+      "$Model -match '^(ollama|lmstudio|local|llamacpp|vllm)/'"
+    ) &&
+    /if \(\$env:AGENT_STEWARD_PROGRESS_STALL_SEC -match '[^']+'\) \{ \$progressStall = \[Math\]::Max\(30, \[int\]\$env:AGENT_STEWARD_PROGRESS_STALL_SEC\); \$stallOverride = \$true \}/.test(
+      WRAPPER_SCRIPT
+    )
+);
+check(
+  "ST-82.1: watchdog сохраняет последний содержательный вывод до kill",
+  WRAPPER_SCRIPT.includes("Get-Content -LiteralPath $LogPath -Tail 40") &&
+    WRAPPER_SCRIPT.includes("Последний вывод: $lastLine") &&
+    WRAPPER_SCRIPT.includes("Содержательного вывода в логе нет")
+);
+check(
+  "ST-82.1: PowerShell-вердикт получает StallReason и пишет partial",
+  WRAPPER_SCRIPT.includes("-StallReason $script:progressReason") &&
+    WRAPPER_SCRIPT.includes('Status = "partial"') &&
+    WRAPPER_SCRIPT.includes("ST-82.1: делегирование не состоялось")
+);
+
 console.log(`\n${passed}/${results.length} проверок сторожа пройдено.`);
 process.exit(failed === 0 ? 0 : 1);

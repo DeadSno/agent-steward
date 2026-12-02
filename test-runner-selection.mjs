@@ -13,6 +13,7 @@ import {
   resolveNodeExecutable,
   RUNNER_BRIDGE_PATH,
   resolveRunner,
+  runnerModelRequirementIssue,
 } from "./dist/core/runner.js";
 import {
   createToolSpecs,
@@ -219,6 +220,45 @@ check("EX-1.1: docs больше не обещают «только програ
   assert.ok(arch.includes("runner is selectable declaratively"));
   assert.equal(/только программно/.test(arch), false);
   assert.ok(read("docs/ARCHITECTURE-DIAGRAMS.md").includes("src/core/runner-run.ts"));
+});
+
+check("ST-82.2: явный runner без модели отклоняется с actionable-ошибкой", () => {
+  assert.equal(runnerModelRequirementIssue(undefined, null), null);
+  assert.equal(runnerModelRequirementIssue({ kind: "local" }, null), null);
+  assert.equal(
+    runnerModelRequirementIssue({ kind: "local", optOut: true }, null)?.code,
+    "RUNNER_MODEL_REQUIRED"
+  );
+  assert.equal(
+    runnerModelRequirementIssue({ kind: "docker", image: "alpine" }, null)?.code,
+    "RUNNER_MODEL_REQUIRED"
+  );
+  assert.equal(
+    runnerModelRequirementIssue({ kind: "ssh", host: "srv" }, "  ")?.code,
+    "RUNNER_MODEL_REQUIRED"
+  );
+  assert.equal(
+    runnerModelRequirementIssue({ kind: "docker", image: "alpine" }, "opencode/hy4-flash-free"),
+    null
+  );
+  assert.equal(
+    runnerModelRequirementIssue(
+      { kind: "ssh", host: "srv", optOut: true },
+      "ollama/qwen3-light:latest"
+    ),
+    null
+  );
+});
+
+check("ST-82.2: create/update/run_task_now проверяют runner до запуска", () => {
+  const index = read("src/index.ts");
+  assert.equal(
+    (index.match(/runnerModelRequirementIssue\(/g) || []).length >= 3,
+    true
+  );
+  assert.ok(index.includes("const runnerIssue = runnerModelRequirementIssue("));
+  assert.ok(index.includes("code: runnerIssue.code"));
+  assert.ok(index.includes("skipped: true"));
 });
 
 console.log(`test-runner-selection: ${checks}/${checks} checks passed`);

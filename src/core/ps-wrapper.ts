@@ -870,18 +870,22 @@ function Get-RecordVerdict {
         [bool]$IdleCompleted = $false,
         [bool]$WorkCompleted = $false,
         [bool]$StallDetected = $false,
+        [string]$StallReason = "",
         [string]$AnswerMismatch = "",
         [string]$SilentDelegation = "",
         [string]$MetaAnswer = ""
     )
     $killedByWatchdog = $TimedOut -or ($ExitCode -eq $WatchdogExitCode)
-    # ST40-PLUGIN-1: тихий локальный агент — ошибка с внятной причиной, даже
-    # если гейт формально прошёл или обёртка вернула 0 после снятия дерева.
+    # ST-82.1: stall модели — это partial, а не error: делегирование не
+    # состоялось, но часть вывода уже собрана и должна быть видна вызывающему.
     if ($StallDetected) {
+        $stallDetail = ""
+        if ($StallReason) { $stallDetail = $StallReason.Trim() }
+        if (-not $stallDetail) { $stallDetail = "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)" }
         return [pscustomobject]@{
-            Status = "error"
-            Reason = "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)"
-            NormalizedExitCode = $ExitCode
+            Status = "partial"
+            Reason = $stallDetail
+            NormalizedExitCode = 0
         }
     }
     # P1-C / PL-160: снятие сторожем простоя — НИКОГДА не success: с артефактами
@@ -1179,16 +1183,16 @@ function Invoke-OpenCodeOnce {
         } -ArgumentList $PID, $healthMarker, $LogFile, $healthInterval, $healthThreshold, $healthTail
     }
 
-    # ST40-PLUGIN-1: таймаут тихого запуска локального агента. По умолчанию
-    # 180 с без изменений лога; AGENT_STEWARD_PROGRESS_STALL_SEC задаёт порог
-    # (минимум 30 с), AGENT_STEWARD_PROGRESS_POLL_SEC — период опроса (минимум
-    # 2 с), AGENT_STEWARD_PROGRESS_WATCH=0 отключает сторож.
+    # ST-82.1: для локальных моделей порог тишины вдвое меньше (90 с вместо
+    # 180 с), иначе слабая модель держит слот 3–4 минуты. Env-оверрайд главнее.
     if ($env:AGENT_STEWARD_PROGRESS_WATCH -ne "0" -and $LogFile) {
         $progressPoll = 10
         $progressStall = 180
+        $stallOverride = $false
         try {
             if ($env:AGENT_STEWARD_PROGRESS_POLL_SEC -match '^\d+$') { $progressPoll = [Math]::Max(2, [int]$env:AGENT_STEWARD_PROGRESS_POLL_SEC) }
-            if ($env:AGENT_STEWARD_PROGRESS_STALL_SEC -match '^\d+$') { $progressStall = [Math]::Max(30, [int]$env:AGENT_STEWARD_PROGRESS_STALL_SEC) }
+            if ($env:AGENT_STEWARD_PROGRESS_STALL_SEC -match '^\d+$') { $progressStall = [Math]::Max(30, [int]$env:AGENT_STEWARD_PROGRESS_STALL_SEC); $stallOverride = $true }
+            if (-not $stallOverride -and $Model -match '^(ollama|lmstudio|local|llamacpp|vllm)/') { $progressStall = 90 }
         } catch {}
         $progressMarker = Join-Path ([System.IO.Path]::GetTempPath()) ("sched-progress-" + [guid]::NewGuid().ToString("N") + ".flag")
         $progressWatch = Start-Job -ScriptBlock {
@@ -1213,7 +1217,23 @@ function Invoke-OpenCodeOnce {
                 }
                 $stallTicks++
                 if ($stallTicks -lt $maxTicks) { continue }
-                $reason = "ST40-PLUGIN-1: лог агента не менялся $StallSec с — запуск остановлен (model stall)"
+                # ST-82.1: сохраняем последний содержательный вывод до kill —
+                # вызывающий должен видеть, что успела сказать модель.
+                $lastLine = ""
+                try {
+                    $tailLines = @(Get-Content -LiteralPath $LogPath -Tail 40 -ErrorAction Stop)
+                    for ($lineIndex = $tailLines.Count - 1; $lineIndex -ge 0; $lineIndex--) {
+                        $candidate = ([string]$tailLines[$lineIndex]).Trim()
+                        if (-not $candidate) { continue }
+                        if ($candidate -match '^\[agent-steward\]') { continue }
+                        if ($candidate -match '^={3,}') { continue }
+                        $lastLine = $candidate
+                        break
+                    }
+                } catch {}
+                if ($lastLine.Length -gt 240) { $lastLine = $lastLine.Substring(0, 240) + "..." }
+                $lastOutputDetail = if ($lastLine) { " Последний вывод: $lastLine" } else { " Содержательного вывода в логе нет." }
+                $reason = "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — агент остановлен сторожем прогресса (лог не менялся $StallSec с).$lastOutputDetail"
                 try { Add-Content -LiteralPath $LogPath -Value "[agent-steward] $reason" -Encoding UTF8 } catch {}
                 try { Set-Content -Path $Marker -Value $reason -Encoding UTF8 } catch {}
                 $all = @()
@@ -2428,7 +2448,7 @@ try {
     # PL-81, PL-114 и watchdog; --finish вызывается сразу после разблокировки
     # конвейера completion/idle-watcher'ом, без ожидания 900 с.
     $gateEvaluated = $null -ne $gatePassed
-    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled) -AnswerMismatch $script:answerMismatch -SilentDelegation $script:silentDelegation -MetaAnswer $script:metaAnswer
+    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled) -StallReason $script:progressReason -AnswerMismatch $script:answerMismatch -SilentDelegation $script:silentDelegation -MetaAnswer $script:metaAnswer
     if ($quotaDetected) {
         $status = "error"
     } else {
@@ -3466,6 +3486,8 @@ export interface WrapperRecordVerdictInput {
   workCompleted?: boolean;
   /** ST40-PLUGIN-1: агент остановлен сторожем отсутствия прогресса в логе. */
   stallDetected?: boolean;
+  /** ST-82.1: подробная причина stall с последним выводом модели. */
+  stallReason?: string;
   /** ST-63.6: ненайденные подстроки ответа; пусто/отсутствует — проверки не было. */
   answerMismatch?: string;
   /** ST-65.29: сигнатура молчаливой потери ответа субагента из лога. */
@@ -3504,12 +3526,15 @@ export function resolveWrapperRecordVerdict(
       normalizedExitCode: input.exitCode,
     };
   }
-  // ST40-PLUGIN-1: тихий локальный агент — внятная причина вместо «Код возврата N».
+  // ST-82.1: stall модели — partial, а не error: делегирование не состоялось,
+  // но уже собранный вывод должен сохраниться в причине.
   if (input.stallDetected) {
     return {
-      status: "error",
-      reason: "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)",
-      normalizedExitCode: input.exitCode,
+      status: "partial",
+      reason:
+        (input.stallReason ?? "").trim() ||
+        "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)",
+      normalizedExitCode: 0,
     };
   }
   // P1-C / PL-160: idle без артефактов — error независимо от гейта и кода

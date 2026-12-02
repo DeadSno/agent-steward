@@ -29,6 +29,7 @@ import {
   RUNNER_KINDS,
   encodeRunnerAgentDefaults,
   normalizeRunnerConfig,
+  runnerModelRequirementIssue,
   type RunnerConfig,
 } from "./core/runner.js";
 import { applyModelRecommendation } from "./core/dry-run.js";
@@ -2148,6 +2149,24 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     };
   }
 
+  // ST-82.2: явный не-ОС runner без модели зависает с `default` до PL-138.
+  // Проверяем effectiveModel (autoSelectModel уже мог подобрать модель).
+  const runnerIssue = runnerModelRequirementIssue(
+    normalizeRunnerConfig(runner),
+    effectiveModel,
+  );
+  if (runnerIssue) {
+    return {
+      content: JSON.stringify({
+        success: false,
+        code: runnerIssue.code,
+        error: runnerIssue.message,
+        message: runnerIssue.message,
+        hint: runnerIssue.hint,
+      }),
+    };
+  }
+
   let effectiveRunAt: string | undefined;
   if ((triggerType ?? "cron") === "once") {
     const normalized = normalizeOneShotRunAt({ runAt, delaySeconds });
@@ -2968,8 +2987,8 @@ async function updateTaskFromInput(
   autoSelected?: boolean;
   /** V009-PLUGIN-1: определение отсутствовало в SQLite и поднято из ОС. */
   definitionRecovered?: boolean;
-  /** ST-65.25: локальный провайдер модели отсутствует — обновление отклонено. */
-  code?: ModelAvailabilityIssue["code"];
+  /** ST-65.25 / ST-82.2: причина отказа обновления (модель или runner без модели). */
+  code?: ModelAvailabilityIssue["code"] | "RUNNER_MODEL_REQUIRED";
   provider?: string;
   fallbackModel?: string | null;
   availableModels?: string[];
@@ -3177,6 +3196,19 @@ async function updateTaskFromInput(
     };
   }
 
+  // ST-82.2: не даём обновить задачу до явного runner без модели.
+  const nextRunner =
+    input.runner === null ? undefined : (input.runner ?? previous.runner);
+  const runnerIssue = runnerModelRequirementIssue(nextRunner, effectiveModel);
+  if (runnerIssue) {
+    return {
+      success: false,
+      code: runnerIssue.code,
+      message: runnerIssue.message,
+      hint: runnerIssue.hint,
+    };
+  }
+
   let previousDeleted = false;
   try {
     // Обновление = пересоздание в планировщике с сохранением старых значений.
@@ -3234,7 +3266,7 @@ async function updateTaskFromInput(
       // P-3.2: харнесс переживает пересоздание задачи.
       input.harness ?? previous.harness,
       // EX-1.1: null явно сбрасывает runner на local; пропуск сохраняет старый.
-      input.runner === null ? undefined : (input.runner ?? previous.runner),
+      nextRunner,
       // V009-PLUGIN-1: файлы принадлежат той же ОС-задаче, definition которой
       // только что восстановили из планировщика.
       resolved.fromOs,
@@ -9945,6 +9977,23 @@ async function runTaskEntry(
   const budgetGate = await checkRunBudgetGate(trimmed, definition?.tokenBudget);
   if (!budgetGate.allowed) {
     throw new Error(budgetGate.message);
+  }
+
+  // ST-82.2: существующая задача с явным runner без модели зависнет на
+  // `default` до PL-138. Отказываем сразу с actionable-причиной, чтобы
+  // run_task_now/триггеры не ждали две минуты.
+  if (definition) {
+    const runnerIssue = runnerModelRequirementIssue(
+      definition.runner,
+      definition.model,
+    );
+    if (runnerIssue) {
+      return {
+        alreadyRunning: false,
+        skipped: true,
+        reason: `${runnerIssue.code}: ${runnerIssue.message} ${runnerIssue.hint}`,
+      };
+    }
   }
 
   const run = (async () => {
