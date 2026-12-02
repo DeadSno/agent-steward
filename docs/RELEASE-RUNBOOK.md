@@ -18,6 +18,15 @@ X-4 закрыта и зафиксирована в `CHANGELOG.md`; X-5 выпо
   (`npm whoami` показывает нужную учётку), а также GitHub CLI или веб-интерфейс с правом merge/release.
 - Версия в `package.json` совпадает с планируемым тегом; `CHANGELOG.md` обновлён.
 
+## Подготовка релиза 0.0.12 (мерж `dev` → `main`)
+
+> Статус на 02.12.2026: документация синхронизирована с версией для мерджа 0.0.12. Код, `package.json`, `package-lock.json` и `server.json` остаются на 0.0.11 до отдельного релизного коммита. X-7 закрыт публикацией `v0.0.11`, запись `io.github.DeadSno/agent-steward` v0.0.11 активна; X-4/X-5/X-6 — по фактическим блокам ниже.
+
+1. Сверить счётчики и гейты docs: 34 инструмента, 63 RPC-метода, `SCHEMA_VERSION=15`, 138 сюит, 148 файлов `test-*.mjs`, 136 npm-скриптов `test*`, 4 локали; `node test-docs.mjs`, `node test-test-plan.mjs`, `npm run test:i18n`.
+2. Ветка `dev` обязана быть зелёной в CI и синхронизированной с `origin/dev`; мерж в `main` выполняется отдельно от bump версии.
+3. bump до 0.0.12 (`package.json`, `package-lock.json`, `server.json`) и тег `v0.0.12` создаются только в релизном коммите на `main`; локальные `npm publish`, `git push --tags` и `gh release create` запрещены — публикацию делает workflow по тегу.
+4. После публикации обновить фактические ID, дату, npm latest и MCP Registry в `CHANGELOG.md`, `docs/ANNOUNCEMENTS.md` и этом runbook; до этого все упоминания 0.0.12 остаются «готовится к мержу».
+
 ## X-1 — deprecated legacy `opencode-windows-scheduler`
 
 ```bash

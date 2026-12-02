@@ -13,7 +13,7 @@ Write-only приёмник баг-репортов: `POST /report` → GitHub I
   "schemaVersion": 1,
   "reportId": "uuid",
   "createdAt": "2026-11-20T10:00:00.000Z",
-  "pluginVersion": "0.0.11",
+  "pluginVersion": "0.0.12",
   "os": { "platform": "win32", "release": "10.0", "arch": "x64" },
   "node": "v22.0.0",
   "locale": "ru",

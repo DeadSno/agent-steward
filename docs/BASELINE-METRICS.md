@@ -15,7 +15,7 @@
 | Обсуждения | 2 (#12, #13), оба с 0 комментариев | GraphQL `repository.discussions(first:10) { totalCount nodes { number comments { totalCount } } }` |
 | Мерджнутые PR | 11 всего, из них 9 внешних | `GET /search/issues?q=repo:DeadSno/agent-steward is:pr is:merged` → #16, #15, #14, #11, #10, #9, #8, #7, #5, #3, #1 |
 | Внешние мерджи | 9: `dependabot[bot]` ×6 (#16, #11, #7, #5, #3, #1), `giftofsky` ×3 (#15, #14, #10) | Разбор `user.login` по тому же списку; 2 (#9, #8) — автора `DeadSno` |
-| Актуальная версия | v0.0.11 (npm `latest`, OpenDock, opencode.im, Official MCP Registry) | Сверка 01.12–02.12.2026, подробности в [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md) |
+| Актуальная версия на дату замера (01.12–02.12.2026; готовится 0.0.12) | v0.0.11 (npm `latest`, OpenDock, opencode.im, Official MCP Registry) | Сверка 01.12–02.12.2026, подробности в [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md) |
 
 ## Исправление исходной формулировки роадмапа
 

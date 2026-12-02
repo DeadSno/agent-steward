@@ -133,7 +133,7 @@
 ```markdown
 # QA AUDIT — agent-steward (opencode-windows-scheduler)
 Дата: YYYY-MM-DD
-Версия плагина: 0.0.11
+Версия плагина: 0.0.12
 
 ## Сводка
 - Модулей без тестов: X

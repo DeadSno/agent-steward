@@ -12,7 +12,7 @@
 >
 > **Нумерация.** Нумерация сохранена для преемственности ссылок; следующий раздел — 4.
 
-Текущая версия: **agent-steward 0.0.11** (релиз 26.11.2026, тег `v0.0.11`, ветка `main`; исправлен регистр `mcpName` для официального MCP Registry).
+Версия для мерджа: **agent-steward 0.0.12** (документация синхронизирована 02.12.2026; код ещё на 0.0.11, последняя опубликованная версия — `v0.0.11` от 26.11.2026 с исправленным регистром `mcpName` для официального MCP Registry).
 Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - Стратегия и позиционирование — [ROADMAP-STRATEGY.md](./ROADMAP-STRATEGY.md).
@@ -156,7 +156,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 > **Волна 4. Зависит от:** ST-76.1–76.3 (цифры), ST-72.2 (гифка) → ST-72.3.
 
-- [ ] ST-72.1 ⬜ — Готовые драфты Show HN/Reddit/DEV/Lobsters/Product Hunt/Habr/Telegram уже лежат в `docs/ANNOUNCEMENTS.md`, но помечены 🟡. Action: обновить версию до v0.0.11 и добавить 3618 npm downloads за ноябрь 2026 с указанием источника (`api.npmjs.org/downloads/point/last-month/agent-steward`).
+- [ ] ST-72.1 ⬜ — Готовые драфты Show HN/Reddit/DEV/Lobsters/Product Hunt/Habr/Telegram уже лежат в `docs/ANNOUNCEMENTS.md`, но помечены 🟡. Action: обновить версию до v0.0.12 (после публикации; тексты про v0.0.11 — исторический этап) и добавить 3618 npm downloads за ноябрь 2026 с указанием источника (`api.npmjs.org/downloads/point/last-month/agent-steward`).
 - [ ] ST-72.2 ⬜ — Демо-гифки нет, есть только `docs/dashboard.png` (`README.md:43`). Action: записать короткий цикл install → cron → dashboard → DAG и положить ассет в `docs/`.
 - [ ] ST-72.3 ⏸️ — Опубликовать посты: Show HN, r/LocalLLaMA, r/ChatGPTCoding, dev.to, Хабр, Telegram. Action: одна публикация с гифкой, ссылками на npm и `DeadSno/agent-steward`.
 
@@ -385,3 +385,5 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - ✅ npm-релиз `v0.0.10` опубликован workflow (run `45784589913`, shasum `2021e825f0cf0dd1058e86bcb18aade367710cf9`), GitHub release создан; версии согласованы.
 - ✅ Релиз `v0.0.11` опубликован workflow (run `45787404530`): `mcpName` и `server.json:name` исправлены на `io.github.DeadSno/agent-steward` (OIDC-пространство имён регистрочувствительно).
 - ✅ official MCP Registry: запись `io.github.DeadSno/agent-steward` v0.0.11 активна (job `publish-mcp` `139799474235`, publishedAt 09:05:18Z); проверка: `https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward` (X-7).
+
+> 02.12.2026: документация подготовлена к мержу `dev → main` и версии `v0.0.12` (счётчики и формулировки синхронизированы, код не бампился); последняя опубликованная версия — `v0.0.11`.

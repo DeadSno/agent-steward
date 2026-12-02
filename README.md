@@ -9,6 +9,8 @@
 [![node](https://img.shields.io/node/v/agent-steward.svg)](package.json)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.11-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
+> Published version: **0.0.11**. Version **0.0.12** is being prepared for merge — documentation is already synchronized; the package version will be bumped in the separate release commit.
+
 Translations: [Russian](docs/README.ru.md) · [中文](docs/README.zh.md).
 
 ---
