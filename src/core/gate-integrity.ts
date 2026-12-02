@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { getDb } from "../db/index.js";
 import { recordGateOutcome, type GateVerdictValue } from "../db/runs-repo.js";
 import { recordAudit } from "./audit.js";
+import { cachedShellResult } from "./shell-cache.js";
 import { PLUGIN_DIR, sanitizeName } from "../types.js";
 
 export const GATE_SNAPSHOT_VERSION = 1;
@@ -182,13 +183,43 @@ function pathIsAllowed(relative: string, allowed: string[]): boolean {
   return allowed.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`));
 }
 
-function gitOutput(dir: string, args: string[]): string | null {
+/** ST-85.2: файлы .git, от которых зависят read-only git-команды гейта. */
+function gitWatchPaths(dir: string): string[] {
+  const gitDir = path.join(dir, ".git");
+  return [
+    path.join(gitDir, "HEAD"),
+    path.join(gitDir, "config"),
+    path.join(gitDir, "index"),
+    path.join(gitDir, "refs"),
+    path.join(gitDir, "packed-refs"),
+  ];
+}
+
+/**
+ * ST-85.2: gitOutput кэширует только команды, зависящие от .git. `git status`
+ * читает рабочее дерево, поэтому его результат кэшировать нельзя: иначе
+ * verifyWorktreeSnapshot не увидит правку файла в пределах TTL (ST-114.2).
+ */
+function gitOutput(dir: string, args: string[], cache = true): string | null {
   try {
-    return execFileSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const gitArgs = ["-C", dir, ...args];
+    const load = (): string =>
+      execFileSync("git", gitArgs, {
+        encoding: "utf8",
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    if (!cache) return load();
+    return cachedShellResult(
+      {
+        command: "git",
+        args: gitArgs,
+        cwd: dir,
+        env: process.env,
+        watchPaths: gitWatchPaths(dir),
+      },
+      load,
+    );
   } catch {
     return null;
   }
@@ -201,7 +232,11 @@ export function readWorktreeState(
 ): { head: string; status: string } | null {
   const head = gitOutput(dir, ["rev-parse", "HEAD"]);
   if (head === null) return null;
-  const status = gitOutput(dir, ["status", "--porcelain", "--untracked-files=no", "--", ...worktreeGuardPaths(env)]);
+  const status = gitOutput(
+    dir,
+    ["status", "--porcelain", "--untracked-files=no", "--", ...worktreeGuardPaths(env)],
+    false,
+  );
   if (status === null) return null;
   const allowed = worktreeAllowPaths(env);
   let filtered = status;

@@ -320,7 +320,7 @@ src/
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 138 test suites, 600+ checks
+npm test             # 139 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

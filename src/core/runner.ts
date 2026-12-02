@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDockerRunner } from "./runner-docker.js";
 import { createSSHRunner } from "./runner-ssh.js";
+import { cachedShellResult } from "./shell-cache.js";
 
 /**
  * D-1.1: минимальный контракт runner'а. Выбор runner'а — конфигурация, а не имя ОС:
@@ -203,10 +204,10 @@ export function resolveNodeExecutable(deps: NodeLookupDeps = {}): string {
     deps.which ??
     ((binary: string): string | null => {
       try {
-        const result = spawnSync(process.platform === "win32" ? "where" : "which", [binary], {
-          encoding: "utf8",
-          windowsHide: true,
-        });
+        const command = process.platform === "win32" ? "where" : "which";
+        const result = cachedShellResult({ command, args: [binary], cwd: process.cwd(), env: process.env }, () =>
+          spawnSync(command, [binary], { encoding: "utf8", windowsHide: true }),
+        );
         if (result.status !== 0) return null;
         return (
           result.stdout

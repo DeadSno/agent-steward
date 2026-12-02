@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { getDb } from "./db/index.js";
 import { clearWorkspaceAssignments } from "./db/tasks-repo.js";
 import { hasSecretRef, resolveSecretRefs } from "./core/secrets.js";
+import { cachedShellResult } from "./core/shell-cache.js";
 
 /**
  * Multi-repo workspaces.
@@ -331,20 +332,44 @@ export function validateWorkspaceName(value: string): string | null {
   return null;
 }
 
+/** ST-85.2: файлы .git, от которых зависят read-only git-команды workspace. */
+function gitWatchPaths(dir: string): string[] {
+  const gitDir = join(dir, ".git");
+  return [
+    join(gitDir, "HEAD"),
+    join(gitDir, "config"),
+    join(gitDir, "index"),
+    join(gitDir, "refs"),
+    join(gitDir, "packed-refs"),
+  ];
+}
+
 /**
  * Читает git remote origin. Если путь не git-репозиторий или remote не
  * настроен — возвращает undefined (это не ошибка).
  */
 export function readGitRemote(workspacePath: string): string | undefined {
   try {
-    const result = spawnSync("git", ["-C", workspacePath, "remote", "get-url", "origin"], {
-      encoding: "utf8",
-      timeout: 5000,
-      windowsHide: true,
-    });
-    if (result.status !== 0) return undefined;
-    const remote = String(result.stdout || "").trim();
-    return remote || undefined;
+    const args = ["-C", workspacePath, "remote", "get-url", "origin"];
+    return cachedShellResult(
+      {
+        command: "git",
+        args,
+        cwd: workspacePath,
+        env: process.env,
+        watchPaths: gitWatchPaths(workspacePath),
+      },
+      () => {
+        const result = spawnSync("git", args, {
+          encoding: "utf8",
+          timeout: 5000,
+          windowsHide: true,
+        });
+        if (result.status !== 0) return undefined;
+        const remote = String(result.stdout || "").trim();
+        return remote || undefined;
+      },
+    );
   } catch {
     return undefined;
   }
@@ -353,14 +378,26 @@ export function readGitRemote(workspacePath: string): string | undefined {
 /** Текущая git-ветка (для dry-run preview); undefined вне git-репозитория. */
 export function readGitBranch(workspacePath: string): string | undefined {
   try {
-    const result = spawnSync("git", ["-C", workspacePath, "rev-parse", "--abbrev-ref", "HEAD"], {
-      encoding: "utf8",
-      timeout: 5000,
-      windowsHide: true,
-    });
-    if (result.status !== 0) return undefined;
-    const branch = String(result.stdout || "").trim();
-    return branch || undefined;
+    const args = ["-C", workspacePath, "rev-parse", "--abbrev-ref", "HEAD"];
+    return cachedShellResult(
+      {
+        command: "git",
+        args,
+        cwd: workspacePath,
+        env: process.env,
+        watchPaths: gitWatchPaths(workspacePath),
+      },
+      () => {
+        const result = spawnSync("git", args, {
+          encoding: "utf8",
+          timeout: 5000,
+          windowsHide: true,
+        });
+        if (result.status !== 0) return undefined;
+        const branch = String(result.stdout || "").trim();
+        return branch || undefined;
+      },
+    );
   } catch {
     return undefined;
   }

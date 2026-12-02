@@ -5288,7 +5288,8 @@ try {
       indexSrc.includes("resolveTaskLogPath") &&
       indexSrc.includes("fs.stat") &&
       indexSrc.includes("os.hostname()") &&
-      indexSrc.includes('spawnSync("taskkill", ["/F", "/T", "/PID"')
+      (indexSrc.includes('spawnSync("taskkill", ["/F", "/T", "/PID"') ||
+        indexSrc.includes('spawnWait("taskkill", ["/F", "/T", "/PID"'))
   );
   check(
     "PL-138: финализация записи и снятие счётчика PL-106 не ниже нуля",

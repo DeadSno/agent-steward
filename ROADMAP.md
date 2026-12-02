@@ -29,10 +29,9 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 **Цель:** подготовить код к декомпозиции и не двигать тесты дважды.
 
-1. **ST-85.2** — TTL-кэш shell-команд с ключом по команде + cwd + окружению и инвалидацией по файлам.
-2. **ST-100.1** — обрезка SEO-title по границе слова: длинные H1 не должны давать обрыв внутри слова.
-3. **ST-88.1** — декомпозиция `src/index.ts` после форматирования и lint-базы, сохранив dual-export и 34 specs.
-4. **ST-87.1** — разложить 148 тестов на `test/unit` и `test/integration` последней, чтобы не переносить их дважды.
+1. **ST-100.1** — обрезка SEO-title по границе слова: длинные H1 не должны давать обрыв внутри слова.
+2. **ST-88.1** — декомпозиция `src/index.ts` после форматирования и lint-базы, сохранив dual-export и 34 specs.
+3. **ST-87.1** — разложить 149 тестов на `test/unit` и `test/integration` последней, чтобы не переносить их дважды.
 
 ### Волна 3 — Интерфейс
 
@@ -63,7 +62,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | Волна | Подзадачи |
 |---|---|
-| 2 — Техбаза | ST-85.2, ST-100.1, ST-88.1, ST-87.1 |
+| 2 — Техбаза | ST-100.1, ST-88.1, ST-87.1 |
 | 3 — Интерфейс | ST-89.1, ST-89.3, ST-89.2, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3 |
 | 4 — Внешнее | ST-95.1, ST-69.7, ST-71.2–71.3, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2, ST-77.1 |
 
@@ -292,20 +291,19 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-85 — Синхронные вызовы и кэш shell-команд
 
-- [ ] ST-85.2 ⬜ — Кэша результатов shell-команд с коротким TTL нет: единственный TTL в коде — `DEFAULT_MEMORY_TTL_MS`/`MAX_MEMORY_TTL_MS` в `src/core/cross-run-memory.ts:25–28` (14/90 суток, cross-run память), `src/version.ts:6,81–93` кэширует версию без TTL. Действие: внедрить кэш результатов shell-команд с TTL порядка секунд и ключом по команде + cwd + окружению, с инвалидацией при изменении файлов; покрыть тестом. P2.
-
 #### Находки ST-85 (02.12.2026, живая проверка ST-85.1 плагином v0.0.12)
 
 - [ ] ST-114.1 ⬜ — **NEW: оба режима delegation дают `partial` на слабой модели и жёстком `answerExpect`.** ОС-зонд `ST85-1-RECON-OS` (`triggerType:"once"`, `ollama/qwen3-light:latest`, только read/grep/glob) проработал 101 933 мс (run **1077**), остановлен сторожем прогресса за 90 с тишины (`ST40-PLUGIN-1 / ST-82.1`, exit code 126, 414 токенов, 0 USD, «Содержательного вывода в логе нет»). Не-ОС зонд `ST85-1-RECON-NONOS` (`mcp-event` + `runner:{kind:"local",optOut:true}`, `opencode/hy4-flash-free`) за 8 800 мс (run **1078**) дал exit code 1, 311 токенов и не прошёл content gate `FINDING 1:/VERDICT: PASS/BASE:` (`ST-63.6`/`ST-63.13`). Обе истории — `partial`, хотя `dry_run` обоих был зелёным (PL-123/PL-148/ST-65.40 — Known). Action: требовать machine-readable отчёт в файле с проверкой quality gate вместо точного совпадения токенов ответа; для long-running разведки не использовать `qwen3-light`; единый контракт `FINDING/VERDICT/READ` из навыка `scheduled-job-best-practices` должен проверяться по файлу, а не по тексту ответа. P2.
-- [ ] ST-114.2 ⬜ — **NEW: TTL-кэш ST-85.2 инвалидируется только по `.git`, из-за чего worktree-гейт не видит правок в рабочем дереве.** `gitWatchPaths()` в `src/workspaces.ts` и `src/core/gate-integrity.ts` наблюдают только файлы `.git/HEAD`, `.git/config`, `.git/index`, `.git/refs`, `.git/packed-refs`; `cachedShellResult()` кэширует `git status --porcelain`, поэтому после правки `src/file.txt` `verifyWorktreeSnapshot()` возвращает `ok:true`. В `node test-execution-pipeline.mjs`: 3 FAIL — `PL-25: чужая правка src ловится`, `PL-47: allow-путь исключается из сравнения со snapshot`, `ST-61.1/61.2: подмена test-*.mjs срывает гейт`. При `AGENT_STEWARD_SHELL_CACHE=0` все проверки проходят — причина подтверждена. Action: либо не кэшировать read-only git-команды, участвующие в worktree-верификации, либо включать в watchPaths всё рабочее дерево (git status --porcelain как источник инвалидации), и добавить регрессию в `test-execution-pipeline.mjs`. P1.
 - [ ] ST-114.3 ⬜ — **Остаток синхронных вызовов после ST-85.1 — classify as preflight/CLI, полный async-каскад отложен.** Остались `src/workspaces.ts:4,340,356,416,467` (`readGitRemote`/`readGitBranch` при регистрации workspace), `src/cli.ts:20,752`, `src/core/runner.ts:1,206`, `src/core/secrets.ts:5,206`, `src/core/gate-integrity.ts:12,187`, `src/core/scaffold.ts:103,111` (шаблон). Это preflight/setup-пути, не hot path сервера; перевод `readGitRemote`/`readGitBranch` в async требует правки 8+ файлов (`src/index.ts`, `scripts/demo-dashboard.mjs`, `test-workspaces.mjs`, `test-env.mjs`, `test-matrix*.mjs`) и отдельной задачи. Action: вынести в отдельную подзадачу с полным каскадом тестов, если потребуется полная ликвидация `spawnSync`. P3.
 - [ ] ST-114.4 ⬜ — (известный класс ST-65.43, не новый дефект): первый `emit_event` не-ОС зонда с eventId `st85-recon-1` вернул `start_failed` и `deferredRuns:1`, потому что оба зонда делили `workingDirectory` ст85-probes; после копирования evidence в отдельный каталог `st85-probes-nonos` и `update_task` повторный eventId `st85-recon-2` стартовал нормально. Action: в `emit_event` явно предупреждать о занятом checkout или автоматически изолировать рабочую директорию подписчика. P3.
+- [ ] ST-114.5 ⬜ — **NEW: PL-66 требует снятый `lint:baseline` и не признаёт более строгий `lint:strict`.** `dry_run` задачи `ST85.2-OS-CACHE` с `qualityGate: "npm run build && npm run lint:strict"` всё равно выдал «qualityGate не содержит обязательную линтер-проверку — npm run lint, npm run lint:baseline». Причина: `src/core/dry-run.ts:876–906` сверяет `REQUIRED_LINT_CHECKS = ["npm run lint", "npm run lint:baseline"]`; `lint:strict` (`eslint src --max-warnings=0 && prettier --check src`) строже обоих, а `skills/scheduled-job-best-practices/references/recipes.md` §13 фиксирует, что QA-A2.7 снял ratchet и baseline оставлен только как исторический профиль. Action: считать `npm run lint:strict` достаточным для PL-66 и не предлагать возврат `lint:baseline`. P2.
+- [ ] ST-114.6 ⬜ — **NEW: quality gate падает, если во время прогона меняются защищённые пути, хотя их меняет сама задача.** ОС-зонд `ST85.2-OS-CACHE` (`once`, `opencode/hy4-flash-free`, run **1076**) правил `src/core/gate-integrity.ts`, `src/core/runner.ts`, `src/workspaces.ts`, `src/index.ts`, `src/core/dry-run.ts` и `src/core/scheduler/run-now.ts`; после этого gate-integrity вернул «защищённые пути … изменились с момента старта задачи» и прогон стал `partial`, хотя изменения были собственным результатом задачи. Часть файлов параллельно правила другая сессия ST-85.1 — то есть текущая проверка не отличает собственные артефакты задачи от чужих правок. Action: поддержать явный self-edit manifest/allow-список задачи или сверять snapshot с артефактами её прогона, не ослабляя защиту от чужих изменений. P2.
 
 ### Деталь 4.9 — Структура тестов
 
 #### Задача ST-87 — Организация сюит
 
-- [ ] ST-87.1 ⬜ — Тесты лежат плоским набором из 148 файлов `test-*.mjs` в корне; каталогов `test/unit` и `test/integration` нет (единственный вложенный файл — `test/dry-run.mjs`). Важно: параллельный запуск и изоляция процессов УЖЕ реализованы — `scripts/run-tests.mjs:249–259` использует `Promise.all` по воркерам, `scripts/run-tests.mjs:73–84` создаёт отдельный temp root на сюит, а `143–153` запускает каждый набор в отдельном `spawn` с TEMP/TMP/TMPDIR. Повторно это делать не нужно; открыта только структуризация. Действие: разложить сюиты по `test/unit` и `test/integration`, сохранив совместимость со `scripts.test` (`package.json:117`) и парсером `scripts/run-tests.mjs:107–111`, а также уже устранённую проблему нестабильности под нагрузкой ST-80.2 (маркерные ожидания и документированные лимиты). P3.
+- [ ] ST-87.1 ⬜ — Тесты лежат плоским набором из 149 файлов `test-*.mjs` в корне; каталогов `test/unit` и `test/integration` нет (единственный вложенный файл — `test/dry-run.mjs`). Важно: параллельный запуск и изоляция процессов УЖЕ реализованы — `scripts/run-tests.mjs:249–259` использует `Promise.all` по воркерам, `scripts/run-tests.mjs:73–84` создаёт отдельный temp root на сюит, а `143–153` запускает каждый набор в отдельном `spawn` с TEMP/TMP/TMPDIR. Повторно это делать не нужно; открыта только структуризация. Действие: разложить сюиты по `test/unit` и `test/integration`, сохранив совместимость со `scripts.test` (`package.json:117`) и парсером `scripts/run-tests.mjs:107–111`, а также уже устранённую проблему нестабильности под нагрузкой ST-80.2 (маркерные ожидания и документированные лимиты). P3.
 
 ### Деталь 4.10 — Декомпозиция ядра и интерфейсов
 

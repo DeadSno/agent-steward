@@ -22,7 +22,7 @@ X-4 закрыта и зафиксирована в `CHANGELOG.md`; X-5 выпо
 
 > Статус на 02.12.2026: документация синхронизирована с версией для мерджа 0.0.12. Версия в `package.json`, `package-lock.json` и `server.json` поднята до 0.0.12; пуш `main` и тег `v0.0.12` выполняются этим релизным шагом. X-7 закрыт публикацией `v0.0.11`, запись `io.github.DeadSno/agent-steward` v0.0.11 активна; X-4/X-5/X-6 — по фактическим блокам ниже.
 
-1. Сверить счётчики и гейты docs: 34 инструмента, 63 RPC-метода, `SCHEMA_VERSION=15`, 138 сюит, 148 файлов `test-*.mjs`, 136 npm-скриптов `test*`, 4 локали; `node test-docs.mjs`, `node test-test-plan.mjs`, `npm run test:i18n`.
+1. Сверить счётчики и гейты docs: 34 инструмента, 63 RPC-метода, `SCHEMA_VERSION=15`, 139 сюит, 149 файлов `test-*.mjs`, 137 npm-скриптов `test*`, 4 локали; `node test-docs.mjs`, `node test-test-plan.mjs`, `npm run test:i18n`.
 2. Ветка `dev` обязана быть зелёной в CI и синхронизированной с `origin/dev`; мерж в `main` выполняется отдельно от bump версии.
 3. bump до 0.0.12 (`package.json`, `package-lock.json`, `server.json`) и тег `v0.0.12` создаются только в релизном коммите на `main`; локальные `npm publish`, `git push --tags` и `gh release create` запрещены — публикацию делает workflow по тегу.
 4. После публикации обновить фактические ID, дату, npm latest и MCP Registry в `CHANGELOG.md`, `docs/ANNOUNCEMENTS.md` и этом runbook; до этого упоминания 0.0.12 помечаются как «релиз по тегу `v0.0.12`».
