@@ -1645,7 +1645,7 @@ check(
   );
   check(
     "MCP-REGISTRY: версии package.json, lock и server.json согласованы",
-    pkg.version === "0.0.11" &&
+    pkg.version === "0.0.12" &&
       lock.version === pkg.version &&
       server.version === pkg.version &&
       Array.isArray(server.packages) &&

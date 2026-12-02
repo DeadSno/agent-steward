@@ -9,7 +9,7 @@
 [![node](https://img.shields.io/node/v/agent-steward.svg)](package.json)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.11-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Published version: **0.0.11**. Version **0.0.12** is being prepared for merge — documentation is already synchronized; the package version will be bumped in the separate release commit.
+> Published version: **0.0.11** (npm and MCP Registry at the last release). Version **0.0.12** is released by tag `v0.0.12`: this commit bumps the package version; the release workflow publishes npm and updates the MCP Registry entry.
 
 Translations: [Russian](docs/README.ru.md) · [中文](docs/README.zh.md).
 
