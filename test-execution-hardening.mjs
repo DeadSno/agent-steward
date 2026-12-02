@@ -2930,11 +2930,27 @@ try {
     workCompleted: true,
   });
   check(
-    "QA-D316-10: idle с артефактами и gate=pass — partial, а не success",
-    pl160WithWork.status === "partial" &&
-      pl160WithWork.reason.startsWith("PL-134:") &&
+    "ST-98.2: idle с артефактами и gate=pass — success по подтверждённому состоянию",
+    pl160WithWork.status === "success" &&
+      pl160WithWork.reason.startsWith("ST-98.2:") &&
       pl160WithWork.normalizedExitCode === 0,
     JSON.stringify(pl160WithWork)
+  );
+  const pl134GateFail = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: false,
+    agentExitCode: 1,
+    idleCompleted: true,
+    workCompleted: true,
+  });
+  check(
+    "ST-98.2: idle с артефактами и gate=fail — partial с указанием неподтверждённого гейта",
+    pl134GateFail.status === "partial" &&
+      pl134GateFail.reason.startsWith("PL-134:") &&
+      pl134GateFail.reason.includes("quality gate не подтвердил") &&
+      pl134GateFail.normalizedExitCode === 0,
+    JSON.stringify(pl134GateFail)
   );
   const pl160CleanExit = resolveWrapperRecordVerdict({
     timedOut: false,
