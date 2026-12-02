@@ -1,0 +1,393 @@
+/**
+ * ST-101.2: единая таксономия отказов делегирования.
+ *
+ * Субагент, локальная модель и ОС-раннер могут «завершиться успешно» без
+ * полезного результата: пустой `completed`, обрыв по лимиту токенов, off-topic
+ * ответ, stall и отсутствие ожидаемого артефакта. Раньше каждый случай жил в
+ * своём месте (ST-65.46/ST-80.1/ST-81.1/ST-82.1/ST-65.32) и в истории не было
+ * одного машиночитаемого поля. Здесь — чистые функции без обращения к БД:
+ * разбор отчёта по контракту ST-101.1, классификация причины отказа, сериализация
+ * кода `delegationFailure` в текст ошибки и обратное чтение.
+ *
+ * Код встраивается в существующее поле `error` (без миграции схемы) и
+ * разбирается на границе истории/результата запуска, поэтому старые записи
+ * остаются совместимыми.
+ */
+
+export type DelegationFailureReason =
+  | "empty-completed"
+  | "token-truncation"
+  | "off-topic"
+  | "stall"
+  | "artifact-missing"
+  | "transport";
+
+export const DELEGATION_FAILURE_REASONS: readonly DelegationFailureReason[] = [
+  "empty-completed",
+  "token-truncation",
+  "off-topic",
+  "stall",
+  "artifact-missing",
+  "transport",
+];
+
+export interface DelegationFailure {
+  reason: DelegationFailureReason;
+  /** Модель, на которой выполнялось делегирование (или "unknown"). */
+  model: string;
+  /** Владелец запуска: имя задачи/субагента (или "unknown"). */
+  owner: string;
+  /** Ожидавшиеся, но не найденные артефакты (для reason="artifact-missing"). */
+  artifactExpected: string[];
+  /** Короткая сигнатура из лога/ошибки, по которой сработала классификация. */
+  detail?: string;
+}
+
+export interface DelegationFailureContext {
+  model?: string | null;
+  owner?: string | null;
+  artifactExpected?: readonly string[];
+  detail?: string | null;
+}
+
+export interface DelegationReport {
+  /** В отчёте нет осмысленного текста. */
+  empty: boolean;
+  /** Текст оборван по лимиту токенов. */
+  truncated: boolean;
+  /** Строки `FINDING n: ...` в порядке появления. */
+  findings: string[];
+  /** Единственный `VERDICT: PASS|FAIL|PARTIAL` (верхний регистр) или null. */
+  verdict: string | null;
+  /** Пути из `READ:` (в порядке появления, без пустых). */
+  read: string[];
+  /** Верхнеуровневые ключи вида `BASE:`, `CNAME:`, `RUNBOOK_7:`. */
+  presentKeys: string[];
+  /** Запрошенные задачные ключи, которых нет в отчёте. */
+  missingKeys: string[];
+  /** Отчёт не отвечает на задачу (нет маркеров или нет ожидаемых токенов). */
+  offTopic: boolean;
+  /** Итог: отчёт можно принимать без понижения статуса. */
+  valid: boolean;
+}
+
+export interface VerifyDelegationReportOptions {
+  /** Задачные ключи, которые обязаны присутствовать (например BASE/CNAME). */
+  requiredKeys?: readonly string[];
+  /** Токены, хотя бы один из которых должен встретиться в отчёте. */
+  expectedTokens?: readonly string[];
+}
+
+const ANSI_RE = /\u001b\[[0-9;?]*[A-Za-z]/g;
+const FINDING_RE = /^\s*FINDING\b\s*(\d+)?\s*[:.)-]?\s*(.+)$/i;
+const VERDICT_RE = /^\s*VERDICT\s*[:\-]\s*(PASS|FAIL|PARTIAL)\b/i;
+const READ_RE = /^\s*READ\s*[:\-]\s*(.*)$/i;
+const KEY_RE = /^\s*([A-Z][A-Z0-9_]{0,63})\s*:/;
+const TRUNCATION_RE =
+  /(?:response still truncated|truncated after two output token limit|output token limit|token limit (?:reached|exceeded)|обрезан[а-яё]*|обрыв[а-яё]*\s+по\s+токен)/i;
+
+function stripAnsi(text: string): string {
+  return String(text ?? "").replace(ANSI_RE, "");
+}
+
+function splitReadPaths(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((item) => item.trim().replace(/^["'`]|["'`]$/g, ""))
+    .filter((item) => item.length > 0);
+}
+
+/**
+ * Разбирает отчёт делегирования по контракту ST-101.1. Не бросает исключений и
+ * не зависит от файловой системы: проверка существования `READ:`-путей — забота
+ * вызывающего агента.
+ */
+export function parseDelegationReport(
+  text: string,
+  options: VerifyDelegationReportOptions = {},
+): DelegationReport {
+  const plain = stripAnsi(text);
+  const lines = plain.split(/\r?\n/);
+  const findings: string[] = [];
+  const read: string[] = [];
+  const presentKeys: string[] = [];
+  let verdict: string | null = null;
+
+  for (const line of lines) {
+    const finding = FINDING_RE.exec(line);
+    if (finding) {
+      const body = finding[2].trim();
+      if (body.length > 0) findings.push(body);
+      continue;
+    }
+    if (verdict === null) {
+      const match = VERDICT_RE.exec(line);
+      if (match) verdict = match[1].toUpperCase();
+    }
+    const readMatch = READ_RE.exec(line);
+    if (readMatch) {
+      read.push(...splitReadPaths(readMatch[1]));
+    }
+    const keyMatch = KEY_RE.exec(line);
+    if (keyMatch) {
+      const key = keyMatch[1];
+      if (!presentKeys.includes(key)) presentKeys.push(key);
+    }
+  }
+
+  const requiredKeys = (options.requiredKeys ?? []).map((key) =>
+    key.replace(/:$/, "").toUpperCase(),
+  );
+  const missingKeys = requiredKeys.filter((key) => !presentKeys.includes(key));
+
+  const trimmed = plain.trim();
+  const empty = trimmed.length === 0 || /^empty agent answer\b/i.test(trimmed);
+  const truncated = TRUNCATION_RE.test(plain);
+
+  let offTopic = false;
+  if (!empty && findings.length === 0 && verdict === null) {
+    // Текст вместо отчёта: ни FINDING, ни VERDICT.
+    offTopic = true;
+  }
+  const expectedTokens = (options.expectedTokens ?? []).filter((token) => token.length > 0);
+  if (!offTopic && expectedTokens.length > 0) {
+    const lower = plain.toLowerCase();
+    offTopic = !expectedTokens.some((token) => lower.includes(token.toLowerCase()));
+  }
+
+  const valid =
+    !empty &&
+    !truncated &&
+    !offTopic &&
+    findings.length > 0 &&
+    verdict !== null &&
+    read.length > 0 &&
+    missingKeys.length === 0;
+
+  return {
+    empty,
+    truncated,
+    findings,
+    verdict,
+    read,
+    presentKeys,
+    missingKeys,
+    offTopic,
+    valid,
+  };
+}
+
+/** Удобный алиас: проверить отчёт и получить разбор. */
+export function verifyDelegationReport(
+  text: string,
+  options: VerifyDelegationReportOptions = {},
+): DelegationReport {
+  return parseDelegationReport(text, options);
+}
+
+function extractArtifactExpected(text: string): string[] {
+  const match = /ST-65\.32:[^:]*:\s*(.+)$/im.exec(text);
+  if (!match) return [];
+  return splitReadPaths(match[1]);
+}
+
+function failure(
+  reason: DelegationFailureReason,
+  text: string,
+  context: DelegationFailureContext,
+  detail?: string,
+): DelegationFailure {
+  return {
+    reason,
+    model: (context.model ?? "").trim() || "unknown",
+    owner: (context.owner ?? "").trim() || "unknown",
+    artifactExpected:
+      reason === "artifact-missing"
+        ? [...(context.artifactExpected ?? []), ...extractArtifactExpected(text)]
+        : [...(context.artifactExpected ?? [])],
+    ...(detail ? { detail: detail.slice(0, 240) } : {}),
+  };
+}
+
+/**
+ * Классифицирует текст ошибки/лога в один код таксономии. Порядок важен:
+ * транспорт и отсутствие артефакта не должны маскироваться общим off-topic,
+ * а обрыв по токенам — пустым `completed`.
+ */
+export function classifyDelegationFailure(
+  errorText: string | null | undefined,
+  context: DelegationFailureContext = {},
+): DelegationFailure | null {
+  const plain = stripAnsi(String(errorText ?? "")).trim();
+  if (!plain) return null;
+
+  if (/\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b/i.test(plain)) {
+    return failure("transport", plain, context, firstMatch(plain, /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b/i));
+  }
+  if (/Insufficient Balance|Free usage limit reached|quota is the root cause|PL-114/i.test(plain)) {
+    return failure("transport", plain, context, firstMatch(plain, /Insufficient Balance|Free usage limit reached|quota is the root cause|PL-114/i));
+  }
+  if (/ST-65\.32|ожидаемые файлы не найдены|artifact(?:s)? (?:is|are|was|were)? ?missing/i.test(plain)) {
+    return failure("artifact-missing", plain, context, firstMatch(plain, /ST-65\.32[^\r\n]*/i));
+  }
+  if (TRUNCATION_RE.test(plain)) {
+    return failure("token-truncation", plain, context, firstMatch(plain, TRUNCATION_RE));
+  }
+  if (/ST40-PLUGIN-1|сторожем прогресса|stall(?:ed)?\b|PL-134|PL-160/i.test(plain)) {
+    return failure("stall", plain, context, firstMatch(plain, /ST40-PLUGIN-1[^\r\n]*|PL-134[^\r\n]*|PL-160[^\r\n]*/i));
+  }
+  if (
+    /completed without a text response|empty agent answer|completed[^\r\n]{0,80}(?:empty|пуст)|субагент[^\r\n]{0,80}(?:без текста|пуст)/i.test(
+      plain,
+    )
+  ) {
+    return failure("empty-completed", plain, context, firstMatch(plain, /completed without a text response|empty agent answer[^\r\n]*/i));
+  }
+  if (
+    /ST-63\.6|ST-65\.41|не подтверждён content gate|off-topic|не содержит результата|content gate/i.test(
+      plain,
+    )
+  ) {
+    return failure("off-topic", plain, context, firstMatch(plain, /ST-63\.6[^\r\n]*|ST-65\.41[^\r\n]*/i));
+  }
+  return null;
+}
+
+function firstMatch(text: string, pattern: RegExp): string | undefined {
+  const match = pattern.exec(text);
+  return match ? match[0] : undefined;
+}
+
+/** Сериализует код отказа в одну строку, безопасную для поля `error`. */
+export function formatDelegationFailure(value: DelegationFailure): string {
+  const payload: Record<string, unknown> = {
+    reason: value.reason,
+    model: value.model,
+    owner: value.owner,
+    artifactExpected: value.artifactExpected,
+  };
+  if (value.detail) payload.detail = value.detail;
+  return `delegationFailure:${JSON.stringify(payload)}`;
+}
+
+function isDelegationFailureReason(value: unknown): value is DelegationFailureReason {
+  return (
+    typeof value === "string" &&
+    (DELEGATION_FAILURE_REASONS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Читает код `delegationFailure:{...}` из текста ошибки; если кода нет —
+ * классифицирует сам текст. Контекст (model/owner) подставляется только в
+ * пустые поля, чтобы сохранённый код оставался авторитетным.
+ */
+export function readDelegationFailure(
+  errorText: string | null | undefined,
+  context: DelegationFailureContext = {},
+): DelegationFailure | null {
+  const plain = stripAnsi(String(errorText ?? ""));
+  const match = /delegationFailure\s*:\s*(\{[\s\S]*?\})/.exec(plain);
+  if (match) {
+    try {
+      const parsed = JSON.parse(match[1]) as Record<string, unknown>;
+      if (isDelegationFailureReason(parsed.reason)) {
+        const artifactExpected = Array.isArray(parsed.artifactExpected)
+          ? parsed.artifactExpected.filter((item): item is string => typeof item === "string")
+          : [];
+        return {
+          reason: parsed.reason,
+          model:
+            (typeof parsed.model === "string" && parsed.model.trim()) ||
+            (context.model ?? "").trim() ||
+            "unknown",
+          owner:
+            (typeof parsed.owner === "string" && parsed.owner.trim()) ||
+            (context.owner ?? "").trim() ||
+            "unknown",
+          artifactExpected:
+            artifactExpected.length > 0
+              ? artifactExpected
+              : [...(context.artifactExpected ?? [])],
+          ...(typeof parsed.detail === "string" && parsed.detail
+            ? { detail: parsed.detail }
+            : {}),
+        };
+      }
+    } catch {
+      // Битый JSON — падаем в обычную классификацию ниже.
+    }
+  }
+  return classifyDelegationFailure(plain, context);
+}
+
+export type DelegationFallbackAction =
+  | "redo-in-main"
+  | "retry-transport"
+  | "collect-artifact";
+
+export interface DelegationFallbackPlan {
+  action: DelegationFallbackAction;
+  reason: DelegationFailureReason;
+  owner: string;
+  artifactExpected: string[];
+  /** Человекочитаемая инструкция главному агенту. */
+  instruction: string;
+}
+
+/**
+ * ST-101.2: что главный агент делает после отказа делегирования. Молчаливое
+ * продолжение запрещено: пока отчёт невалиден, план всегда требует действия.
+ * Транспортные ошибки можно повторить, отсутствие артефакта — собрать, всё
+ * остальное главный агент переделывает сам.
+ */
+export function planDelegationFallback(
+  failure: DelegationFailure | null | undefined,
+): DelegationFallbackPlan | null {
+  if (!failure) return null;
+  if (failure.reason === "transport") {
+    return {
+      action: "retry-transport",
+      reason: failure.reason,
+      owner: failure.owner,
+      artifactExpected: [...failure.artifactExpected],
+      instruction:
+        "Повторить делегирование после восстановления связи; при повторе ECONNREFUSED — выполнить работу в основном агенте.",
+    };
+  }
+  if (failure.reason === "artifact-missing") {
+    return {
+      action: "collect-artifact",
+      reason: failure.reason,
+      owner: failure.owner,
+      artifactExpected: [...failure.artifactExpected],
+      instruction:
+        "Проверить ожидаемые файлы и собрать отсутствующий артефакт в основном агенте; не считать запуск успешным.",
+    };
+  }
+  return {
+    action: "redo-in-main",
+    reason: failure.reason,
+    owner: failure.owner,
+    artifactExpected: [...failure.artifactExpected],
+    instruction:
+      "Переделать работу в основном агенте по контракту ST-101.1; делегированный результат не принимать.",
+  };
+}
+
+/**
+ * Дописывает код отказа в текст ошибки, если он ещё не записан. Возвращает
+ * исходный текст, когда классификация не сработала, — молчаливое продолжение
+ * не превращается в выдуманный отказ.
+ */
+export function annotateDelegationFailure(
+  errorText: string | null | undefined,
+  context: DelegationFailureContext = {},
+): string | null {
+  if (errorText === null || errorText === undefined) return null;
+  const plain = String(errorText);
+  if (/delegationFailure\s*:\s*\{/.test(plain)) return plain;
+  const classified = classifyDelegationFailure(plain, context);
+  if (!classified) return plain;
+  return `${plain}; ${formatDelegationFailure(classified)}`;
+}

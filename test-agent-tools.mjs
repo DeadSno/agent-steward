@@ -78,6 +78,15 @@ const {
   resolveWrapperRecordVerdict,
   verifyAnswerContent,
 } = await import("./dist/core/ps-wrapper.js");
+const {
+  parseDelegationReport,
+  verifyDelegationReport,
+  classifyDelegationFailure,
+  readDelegationFailure,
+  formatDelegationFailure,
+  annotateDelegationFailure,
+  planDelegationFallback,
+} = await import("./dist/delegation-contract.js");
 const { loadTemplates, saveTemplate, deleteTemplate } = await import("./dist/templates.js");
 const { saveTask, getTask } = await import("./dist/db/tasks-repo.js");
 const { startRun, finishRun } = await import("./dist/db/history-repo.js");
@@ -2304,6 +2313,206 @@ check(
     "ST-65.44: без гейта не-мета-ответ остаётся success (база для маршрутизации)",
     ungated.status === "success",
     ungated
+  );
+}
+
+// ST-101.2/ST-101.3: контракт отчёта и единая таксономия отказов делегирования.
+// Positive control + все режимы отказа (empty, truncation, off-topic, stall,
+// artifact-missing, transport) + перенос кода в результат запуска.
+{
+  const validReport = [
+    "FINDING 1: BASE=https://deadsno.github.io/agent-steward/",
+    "FINDING 2: CNAME=docs.example.test",
+    "VERDICT: PASS",
+    "READ: README.md, docs/SITE-DEPLOYMENT.md",
+    "BASE: https://deadsno.github.io/agent-steward/",
+    "CNAME: docs.example.test",
+  ].join("\n");
+  const positive = verifyDelegationReport(validReport, {
+    requiredKeys: ["BASE", "CNAME"],
+    expectedTokens: ["docs.example.test"],
+  });
+  check(
+    "ST-101.3: positive control — валидный отчёт принимается",
+    positive.valid &&
+      positive.findings.length === 2 &&
+      positive.verdict === "PASS" &&
+      positive.read.length === 2 &&
+      positive.missingKeys.length === 0,
+    positive
+  );
+
+  const missingKey = verifyDelegationReport(
+    "FINDING 1: что-то\nVERDICT: PASS\nREAD: README.md\nBASE: x",
+    { requiredKeys: ["BASE", "CNAME"] }
+  );
+  check(
+    "ST-101.3: без задачного ключа отчёт невалиден",
+    !missingKey.valid && missingKey.missingKeys.includes("CNAME"),
+    missingKey
+  );
+
+  const emptyReport = parseDelegationReport("");
+  check(
+    "ST-101.3: пустой completed не проходит контракт",
+    emptyReport.empty && !emptyReport.valid,
+    emptyReport
+  );
+
+  const truncatedReport = parseDelegationReport(
+    "FINDING 1: начало\nResponse still truncated after two output token limit continuations"
+  );
+  check(
+    "ST-101.3: обрыв по токенам не проходит контракт",
+    truncatedReport.truncated && !truncatedReport.valid,
+    truncatedReport
+  );
+
+  const offTopicReport = parseDelegationReport(
+    "To configure the MCP server, add the following settings to your config file..."
+  );
+  check(
+    "ST-101.3: off-topic текст без FINDING/VERDICT не проходит контракт",
+    offTopicReport.offTopic && !offTopicReport.valid,
+    offTopicReport
+  );
+
+  const cloud = classifyDelegationFailure(
+    "ST-65.29: субагент не вернул текстовый отчёт (completed without a text response); делегирование не засчитано",
+    { model: "opencode/hy4-flash-free", owner: "ST101-PROBE" }
+  );
+  check(
+    "ST-101.2: пустой completed облачной модели → empty-completed",
+    cloud?.reason === "empty-completed" &&
+      cloud.model === "opencode/hy4-flash-free" &&
+      cloud.owner === "ST101-PROBE",
+    cloud
+  );
+
+  const local = classifyDelegationFailure(
+    "ST-65.29: субагент не вернул текстовый отчёт (Response still truncated after two output token limit continuations)",
+    { model: "ollama/qwen3-light:latest", owner: "ST101-LOCAL" }
+  );
+  check(
+    "ST-101.2: обрыв по токенам локальной модели → token-truncation",
+    local?.reason === "token-truncation" &&
+      local.model === "ollama/qwen3-light:latest",
+    local
+  );
+
+  const offTopic = classifyDelegationFailure(
+    "ST-63.6: ответ агента не подтверждён content gate: FINDING:, EX-1.1; ST-63.13: ...",
+    { model: "ollama/qwen3-light:latest", owner: "ST101-LOCAL" }
+  );
+  check(
+    "ST-101.2: off-topic ответ → off-topic",
+    offTopic?.reason === "off-topic",
+    offTopic
+  );
+
+  const stall = classifyDelegationFailure(
+    "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)",
+    { model: "ollama/qwen3-light:latest", owner: "ST101-LOCAL" }
+  );
+  check("ST-101.2: stall → stall", stall?.reason === "stall", stall);
+
+  const artifact = classifyDelegationFailure(
+    "ST-65.32: ожидаемые файлы не найдены: reports/a.md, reports/b.md",
+    { model: "opencode/hy4-flash-free", owner: "ST101-PROBE" }
+  );
+  check(
+    "ST-101.2: отсутствие артефакта → artifact-missing с путями",
+    artifact?.reason === "artifact-missing" &&
+      artifact.artifactExpected.length === 2 &&
+      artifact.artifactExpected.includes("reports/a.md"),
+    artifact
+  );
+
+  const transport = classifyDelegationFailure(
+    "ECONNREFUSED: Unable to connect. Is the computer able to access the url?",
+    { model: "opencode/hy4-flash-free", owner: "ST101-PROBE" }
+  );
+  check(
+    "ST-101.2/ST-105.1: ECONNREFUSED → transport",
+    transport?.reason === "transport",
+    transport
+  );
+
+  const encoded = formatDelegationFailure({
+    reason: "off-topic",
+    model: "ollama/qwen3-light:latest",
+    owner: "ST101-LOCAL",
+    artifactExpected: [],
+    detail: "ST-63.6",
+  });
+  const decoded = readDelegationFailure(`boom; ${encoded}`, {
+    model: "cloud-should-not-win",
+    owner: "other",
+  });
+  check(
+    "ST-101.2: код delegationFailure читается обратно без потери полей",
+    decoded?.reason === "off-topic" &&
+      decoded.model === "ollama/qwen3-light:latest" &&
+      decoded.owner === "ST101-LOCAL",
+    decoded
+  );
+
+  const annotated = annotateDelegationFailure("ST-65.41: ответ агента не содержит результата (empty agent answer)", {
+    model: "ollama/qwen3-light:latest",
+    owner: "ST101-LOCAL",
+  });
+  check(
+    "ST-101.2: annotate добавляет код ровно один раз",
+    typeof annotated === "string" &&
+      (annotated.match(/delegationFailure:/g) || []).length === 1 &&
+      readDelegationFailure(annotated)?.reason === "empty-completed",
+    annotated
+  );
+
+  check(
+    "ST-101.3: валидный отчёт без отказа → null",
+    readDelegationFailure(validReport) === null,
+    readDelegationFailure(validReport)
+  );
+
+  const redoPlan = planDelegationFallback(offTopic);
+  const transportPlan = planDelegationFallback(transport);
+  const artifactPlan = planDelegationFallback(artifact);
+  check(
+    "ST-101.2: fallback-план не молчит и выбирает действие по причине",
+    redoPlan?.action === "redo-in-main" &&
+      transportPlan?.action === "retry-transport" &&
+      artifactPlan?.action === "collect-artifact" &&
+      artifactPlan.artifactExpected.length === 2 &&
+      planDelegationFallback(null) === null,
+    { redoPlan, transportPlan, artifactPlan }
+  );
+
+  const runBefore = [];
+  const runAfter = [
+    {
+      id: 101,
+      taskName: "ST101-PROBE",
+      status: "partial",
+      startedAt: "2026-12-02T00:00:00.000Z",
+      error: "ST-63.6: ответ агента не подтверждён content gate: FINDING:; ST-63.13: ...",
+      model: "ollama/qwen3-light:latest",
+    },
+  ];
+  const found = findNewRunSince(runBefore, runAfter, "ST101-PROBE");
+  check(
+    "ST-101.2: run_task_now-результат отдаёт delegationFailure",
+    found?.delegationFailure?.reason === "off-topic" &&
+      found.delegationFailure.model === "ollama/qwen3-light:latest" &&
+      found.delegationFailure.owner === "ST101-PROBE",
+    found
+  );
+
+  const historySource = fs.readFileSync(path.resolve("src/history.ts"), "utf8");
+  check(
+    "ST-101.2: loadHistory разбирает delegationFailure из error",
+    historySource.includes("readDelegationFailure(record.error") &&
+      historySource.includes("...(delegationFailure ? { delegationFailure } : {})")
   );
 }
 

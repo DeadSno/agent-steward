@@ -191,6 +191,11 @@ import {
   type StoredHistoryRecord,
 } from "./db/history-repo.js";
 import { appendStructuredLog } from "./core/structured-log.js";
+import {
+  planDelegationFallback,
+  readDelegationFailure,
+  type DelegationFailure,
+} from "./delegation-contract.js";
 import { getAllMetrics, getDailyMetrics } from "./db/metrics-repo.js";
 import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
 import {
@@ -2864,6 +2869,13 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
         runId: runInfo.runId,
         status: runInfo.status,
         ...(runInfo.startedAt ? { startedAt: runInfo.startedAt } : {}),
+        // ST-101.2: отказ делегирования и план fallback видны прямо в результате.
+        ...(runInfo.delegationFailure
+          ? {
+            delegationFailure: runInfo.delegationFailure,
+            delegationFallback: planDelegationFallback(runInfo.delegationFailure),
+          }
+          : {}),
         ...tail,
       }),
     };
@@ -5211,18 +5223,31 @@ export function findNewRunSince(
   before: readonly StoredHistoryRecord[],
   after: readonly StoredHistoryRecord[],
   taskName: string,
-): { runId: number; status: string; startedAt?: string } | null {
+): {
+  runId: number;
+  status: string;
+  startedAt?: string;
+  /** ST-101.2: код отказа делегирования, если запуск его содержит. */
+  delegationFailure?: DelegationFailure;
+} | null {
   const seen = new Set(
     before.map((record) => record.id).filter((id): id is number => id !== undefined),
   );
   for (const record of after) {
     if (record.id === undefined || record.taskName !== taskName || seen.has(record.id)) continue;
+    // ST-101.2: код разбирается на границе результата запуска — из явной записи
+    // в error либо классификацией старого текста; схема БД не меняется.
+    const delegationFailure = readDelegationFailure(record.error, {
+      model: record.model,
+      owner: record.taskName,
+    });
     // ST-65.35: startedAt нужен вызывающим run_task_now, чтобы связать ответ с
     // конкретной записью без опроса по имени задачи.
     return {
       runId: record.id,
       status: record.status,
       ...(record.startedAt ? { startedAt: record.startedAt } : {}),
+      ...(delegationFailure ? { delegationFailure } : {}),
     };
   }
   return null;

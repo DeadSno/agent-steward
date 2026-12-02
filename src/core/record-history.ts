@@ -28,6 +28,7 @@ import { deleteSetting, decrementCounterSetting } from "../db/settings-repo.js";
 import { getTask, listTasks } from "../db/tasks-repo.js";
 import { getWorkspace } from "../workspaces.js";
 import { loadSettings } from "../settings.js";
+import { annotateDelegationFailure } from "../delegation-contract.js";
 import {
   BUDGET_GATE_SKIP_EXIT_CODE,
   evaluateRunBudgetGate,
@@ -1139,6 +1140,8 @@ async function main() {
 
     const definition = getTask(taskName);
     ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
+    // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
+    error = annotateDelegationFailure(error, { model, owner: taskName });
     const chainTarget =
       st === "success"
         ? definition?.nextTaskOnSuccess || null
@@ -1237,6 +1240,8 @@ async function main() {
 
   const definition = getTask(taskName);
   ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
+  // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
+  error = annotateDelegationFailure(error, { model, owner: taskName });
   const chainTarget =
     st === "success"
       ? definition?.nextTaskOnSuccess || null

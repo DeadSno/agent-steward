@@ -6,6 +6,10 @@ import {
   recordRun,
 } from "./db/history-repo.js";
 import { getTotals, incrementGlobalMetrics } from "./db/metrics-repo.js";
+import {
+  readDelegationFailure,
+  type DelegationFailure,
+} from "./delegation-contract.js";
 
 /**
  * Публичный фасад истории/метрик (Спринт 12).
@@ -56,6 +60,12 @@ export interface HistoryRecord {
   /** Ограничения инструментов, действовавшие на момент запуска. */
   allowedTools?: string[] | null;
   deniedTools?: string[] | null;
+  /**
+   * ST-101.2: единый код отказа делегирования, разобранный из `error`.
+   * Не требует миграции: код либо записан в текст ошибки, либо выводится
+   * классификатором для старых записей.
+   */
+  delegationFailure?: DelegationFailure;
 }
 
 export interface Metrics {
@@ -96,33 +106,42 @@ export async function loadHistory(
   offset = 0,
   skipReason?: string | null,
 ): Promise<HistoryRecord[]> {
-  return getHistory(taskName, limit, status, offset, skipReason).map((record) => ({
-    taskName: record.taskName,
-    // QA-F.3: "running" — отдельное состояние дашборда, а не ошибка.
-    // Пока status="error" с пустым finishedAt/durationMs=0, дашборд мигал
-    // ошибкой во время любого незавершённого запуска.
-    status: record.status,
-    startedAt: record.startedAt,
-    finishedAt: record.finishedAt ?? "",
-    durationMs: record.durationMs ?? 0,
-    error: record.error ?? null,
-    // QA-FULL-06: причина пропуска — то же сообщение, но только для skipped.
-    ...(record.status === "skipped" && record.error
-      ? { skipReason: record.error }
-      : {}),
-    nextTask: record.nextTask ?? null,
-    ...(record.tokens !== undefined ? { tokens: record.tokens } : {}),
-    ...(record.costUsd !== undefined ? { costUsd: record.costUsd } : {}),
-    ...(record.model !== undefined ? { model: record.model } : {}),
-    ...(record.preFlightStatus !== undefined
-      ? { preFlightStatus: record.preFlightStatus }
-      : {}),
-    ...(record.postFlightStatus !== undefined
-      ? { postFlightStatus: record.postFlightStatus }
-      : {}),
-    ...(record.allowedTools ? { allowedTools: record.allowedTools } : {}),
-    ...(record.deniedTools ? { deniedTools: record.deniedTools } : {}),
-  }));
+  return getHistory(taskName, limit, status, offset, skipReason).map((record) => {
+    // ST-101.2: код отказа виден в истории без миграции схемы — из явного
+    // `delegationFailure:{...}` в error либо из классификации старого текста.
+    const delegationFailure = readDelegationFailure(record.error, {
+      model: record.model,
+      owner: record.taskName,
+    });
+    return {
+      taskName: record.taskName,
+      // QA-F.3: "running" — отдельное состояние дашборда, а не ошибка.
+      // Пока status="error" с пустым finishedAt/durationMs=0, дашборд мигал
+      // ошибкой во время любого незавершённого запуска.
+      status: record.status,
+      startedAt: record.startedAt,
+      finishedAt: record.finishedAt ?? "",
+      durationMs: record.durationMs ?? 0,
+      error: record.error ?? null,
+      // QA-FULL-06: причина пропуска — то же сообщение, но только для skipped.
+      ...(record.status === "skipped" && record.error
+        ? { skipReason: record.error }
+        : {}),
+      nextTask: record.nextTask ?? null,
+      ...(record.tokens !== undefined ? { tokens: record.tokens } : {}),
+      ...(record.costUsd !== undefined ? { costUsd: record.costUsd } : {}),
+      ...(record.model !== undefined ? { model: record.model } : {}),
+      ...(record.preFlightStatus !== undefined
+        ? { preFlightStatus: record.preFlightStatus }
+        : {}),
+      ...(record.postFlightStatus !== undefined
+        ? { postFlightStatus: record.postFlightStatus }
+        : {}),
+      ...(record.allowedTools ? { allowedTools: record.allowedTools } : {}),
+      ...(record.deniedTools ? { deniedTools: record.deniedTools } : {}),
+      ...(delegationFailure ? { delegationFailure } : {}),
+    };
+  });
 }
 
 /** Добавляет запись истории (без изменения метрик — совместимость). */
