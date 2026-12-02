@@ -1287,6 +1287,23 @@ check(
     "QA-FULL-01: негатив — возврат Node >=22.22 в AGENTS.md детектируется",
     /Node ≥22\.22/.test(agents.replace("Node ≥26.4", "Node ≥22.22")),
   );
+  const compatibility = read("docs/COMPATIBILITY.md");
+  const nodeSection = compatibility.slice(compatibility.indexOf("## Минимальная версия Node.js"));
+  check(
+    "ST-84.1: COMPATIBILITY.md фиксирует 26.4.0 как осознанный минимум с блокером @opentui/core",
+    nodeSection.startsWith("## Минимальная версия Node.js") &&
+      /осознанный порог/.test(nodeSection) &&
+      /26\.4\.0/.test(nodeSection) &&
+      /@opentui\/core@0\.9\.0/.test(nodeSection) &&
+      /без замены TUI-стека/.test(nodeSection) &&
+      /npm ci --engine-strict/.test(nodeSection),
+  );
+  check(
+    "ST-84.1: негатив — удаление раздела о минимуме Node.js детектируется",
+    !/## Минимальная версия Node\.js/.test(
+      compatibility.replace("## Минимальная версия Node.js", "## Удалённый раздел"),
+    ),
+  );
 }
 
 // QA-FULL-04: «Ближайшие две недели» должны отражать реально открытые QA,
