@@ -106,6 +106,28 @@ the `test` chain, TEST-PLAN §5 and all counters immediately (PL-67).
 - A fresh worktree has no `node_modules`/`dist`: create junctions or run `npm ci`
   before building (PL-109).
 
+### Delegation result contract (ST-101.1)
+
+Every delegated run (sub-agent, local model or OS runner) MUST leave a
+machine-readable report before its result is accepted:
+
+- `FINDING 1..N` — one verifiable finding per line, not prose in place of findings;
+- `VERDICT: <PASS|FAIL|PARTIAL>` — exactly one verdict;
+- `READ: <path1>, <path2>, ...` — files actually opened with `read`/`glob`
+  before answering (an empty `READ:` means the delegation read nothing);
+- task-specific keys spelled out in the prompt (for example `BASE:`, `CNAME:`,
+  `WORKFLOW_VARS:`, `RUNBOOK_7:`).
+
+The main agent checks four things before accepting the result: **existence**
+(the report file and every `READ:` path exist), **non-emptiness** (no blank
+report), **schema** (all required keys present) and **relevance** (findings
+answer the requested question and `READ:` matches the task's SCOPE). Require
+`read` before the answer in every delegation prompt. A report that is absent,
+empty, off-topic or cut off by the output-token limit is NOT `success` and NOT
+`completed`: mark the run `partial` with the reason (`delegationFailure`) and
+redo the work in the main agent. Never claim a file was created without
+verifying it with `glob`/`read`.
+
 ## 5. Matrix and DAG in one paragraph
 
 Matrix: `matrix.workspaceIds`, `strategy: parallel|sequential`,

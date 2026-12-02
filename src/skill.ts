@@ -40,6 +40,11 @@ const FALLBACK_CONTENT = [
   "violation — record it and redo the work yourself; a follow-up may invent paths (ST-65.34).",
   "ST-65.46: a general sub-agent on a weak local model may return `completed` with empty text;",
   "treat it as partial, use a stronger model or require a structured report file (ST-65.46).",
+  "ST-101.1: a delegated run must leave a machine-readable report with `FINDING 1..N`,",
+  "`VERDICT:` and `READ:` plus the task-specific keys asked for in the prompt; require",
+  "`read` before answering. Verify existence, non-emptiness, schema and relevance in the",
+  "main agent before accepting it: absent, empty, off-topic or token-truncated reports are",
+  "`partial` with a `delegationFailure` reason, never success/completed (ST-101.1/2).",
 ].join("\n");
 
 export interface SchedulerSkill {

@@ -58,6 +58,26 @@ if (skill) {
       skill.content.includes("`glob`/`read` in the main agent")
   );
   check(
+    "ST-101.1: skill documents the delegation result contract",
+    skill.content.includes("Delegation result contract (ST-101.1)") &&
+      skill.content.includes("`FINDING 1..N`") &&
+      skill.content.includes("`VERDICT:") &&
+      skill.content.includes("`READ:")
+  );
+  check(
+    "ST-101.1: skill requires existence/non-emptiness/schema/relevance checks",
+    /existence/.test(skill.content) &&
+      /non-emptiness/.test(skill.content) &&
+      /schema/.test(skill.content) &&
+      /relevance/.test(skill.content) &&
+      /require\s+`read` before the answer/i.test(skill.content)
+  );
+  check(
+    "ST-101.1: skill forbids success on absent/empty/off-topic/truncated reports",
+    skill.content.includes("off-topic or cut off by the output-token limit") &&
+      skill.content.includes("`partial` with the reason (`delegationFailure`)")
+  );
+  check(
     "skill content links the recipes reference",
     skill.content.includes("references/recipes.md")
   );
@@ -93,6 +113,24 @@ check(
   skillSource.includes("typeof process") &&
     skillSource.includes("process.cwd()") &&
     skillSource.includes('fs.existsSync(path.join(cwd, "skills", SCHEDULER_SKILL_ID, "SKILL.md"))')
+);
+check(
+  "ST-101.1: embedded fallback carries the delegation contract",
+  skillSource.includes("ST-101.1: a delegated run must leave a machine-readable report") &&
+    skillSource.includes("`partial` with a `delegationFailure` reason")
+);
+
+const skillCopy = path.join(
+  process.cwd(),
+  ".agents",
+  "skills",
+  "agent-steward",
+  "SKILL.md"
+);
+check(
+  "ST-101.1: both SKILL.md copies stay in sync",
+  fs.existsSync(skillCopy) &&
+    fs.readFileSync(skillCopy, "utf8") === fs.readFileSync(skill.path, "utf8")
 );
 
 const failed = results.filter((r) => !r.ok);
