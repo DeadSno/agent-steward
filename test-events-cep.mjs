@@ -23,6 +23,12 @@ const {
   recordEventDelivery,
   clearEventDelivery,
   resetEventDeliveryStore,
+  deferredEventDeliveryKey,
+  isDeferredEventDelivery,
+  recordDeferredEventDelivery,
+  clearDeferredEventDelivery,
+  resetDeferredEventDeliveryStore,
+  deferredEventDeliveryStoreSize,
   correlateIncomingEvents,
   eventMatchesPattern,
   normalizeEvent,
@@ -83,5 +89,27 @@ check(isDuplicateEvent("a::b::c").duplicate === true, "alias isDuplicateEvent р
 // --- 5. normalizeEvent alias ----------------------------------------------
 const a2 = normalizeEvent({ event: "x", eventId: "y" });
 check(a2.ok === true && a2.event.eventId === "y", "alias normalizeEvent");
+
+// --- 6. ST-96.3: учёт отложенных доставок --------------------------------
+resetDeferredEventDeliveryStore();
+const pendingKey = deferredEventDeliveryKey("ci::deploy.finished::e-1", "deploy-task");
+check(pendingKey === "ci::deploy.finished::e-1::deploy-task", "ST-96.3: deferred key scoped по подписчику", pendingKey);
+check(deferredEventDeliveryKey("", "task") === "", "ST-96.3: пустой ключ не создаёт deferred-запись");
+check(isDeferredEventDelivery(pendingKey).duplicate === false, "ST-96.3: первая отложенная доставка не дубль");
+recordDeferredEventDelivery(pendingKey);
+check(isDeferredEventDelivery(pendingKey).duplicate === true, "ST-96.3: повтор отложенной доставки — дубль");
+check(deferredEventDeliveryStoreSize() === 1, "ST-96.3: deferred store содержит одну запись");
+// Отложенная доставка не должна попадать в store доставленных событий:
+// после освобождения чек-аута тот же eventId обязан запуститься.
+check(isDuplicateEventDelivery("ci::deploy.finished::e-1").duplicate === false,
+  "ST-96.3: deferred не считается доставленным событием");
+check(isDeferredEventDelivery(pendingKey, Date.now() + 24 * 60 * 60 * 1000 + 1).duplicate === false,
+  "ST-96.3: deferred-запись истекает по TTL");
+clearDeferredEventDelivery(pendingKey);
+check(isDeferredEventDelivery(pendingKey).duplicate === false, "ST-96.3: после clear повтор не дубль");
+check(deferredEventDeliveryKey("k", "a") !== deferredEventDeliveryKey("k", "b"),
+  "ST-96.3: разные подписчики не делят deferred-ключ");
+resetDeferredEventDeliveryStore();
+check(deferredEventDeliveryStoreSize() === 0, "ST-96.3: reset очищает deferred store");
 
 console.log("events-cep tests done");

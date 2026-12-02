@@ -120,6 +120,68 @@ try {
   await handlers.delete_task({ name: "st65-event-probe" });
 }
 
+// ST-96.3: повтор события с тем же eventId, уже отложенного из-за PL-121,
+// схлопывается; после освобождения чек-аута тот же ID должен запуститься.
+const dedupEvent = "st96.deferred.dedup.event";
+const dedupTask = "st96-deferred-dedup-probe";
+const dedupCheckoutRoot = path.join(tempRoot, "checkout-st96");
+fs.mkdirSync(dedupCheckoutRoot, { recursive: true });
+const dedupCreated = JSON.parse(
+  (await handlers.schedule_task({
+    name: dedupTask,
+    prompt: "[ST-96.3] read-only deferred dedup probe",
+    triggerType: "mcp-event",
+    mcpEvent: { event: dedupEvent },
+    workingDirectory: dedupCheckoutRoot,
+    allowedTools: ["read", "grep"],
+  })).content
+);
+check("ST-96.3: подписчик mcp-event создан", dedupCreated.success === true, dedupCreated);
+const dedupLock = checkoutLockPath(dedupCheckoutRoot);
+fs.writeFileSync(
+  dedupLock,
+  `${process.pid}-${new Date().toISOString()}-owner=ST96-DEFERRED`,
+  "utf8"
+);
+try {
+  const first = await emitEventCore(dedupEvent, { eventId: "st96-dedup-1" }, undefined, "st96-dedup-1");
+  check(
+    "ST-96.3: первое отложенное событие создаёт один deferred",
+    first.code === "skipped" &&
+      first.skipped.length === 1 &&
+      first.deferredRuns.length === 1 &&
+      first.deduplicated.length === 0,
+    first
+  );
+  const repeat = await emitEventCore(dedupEvent, { eventId: "st96-dedup-1" }, undefined, "st96-dedup-1");
+  check(
+    "ST-96.3: повтор того же eventId не плодит отложенный запуск",
+    repeat.code === "skipped" &&
+      repeat.skipped.length === 0 &&
+      repeat.deferredRuns.length === 0 &&
+      repeat.deduplicated.length === 1 &&
+      repeat.deduplicated[0] === dedupTask &&
+      repeat.message.includes("ST-96.3"),
+    repeat
+  );
+  const other = await emitEventCore(dedupEvent, { eventId: "st96-dedup-2" }, undefined, "st96-dedup-2");
+  check(
+    "ST-96.3: другой eventId по-прежнему откладывается",
+    other.deferredRuns.length === 1 && other.deduplicated.length === 0,
+    other
+  );
+  fs.rmSync(dedupLock, { force: true });
+  const retry = await emitEventCore(dedupEvent, { eventId: "st96-dedup-1" }, undefined, "st96-dedup-1");
+  check(
+    "ST-96.3: после освобождения чек-аута тот же eventId запускается",
+    retry.deduplicated.length === 0 && retry.triggered.includes(dedupTask),
+    retry
+  );
+} finally {
+  fs.rmSync(dedupLock, { force: true });
+  await handlers.delete_task({ name: dedupTask });
+}
+
 const empty = await emitEventCore("st65.no.subscribers", {});
 check(
   "ST-65.43: аддитивное поле deferredRuns не ломает no_subscribers",

@@ -81,6 +81,10 @@ import {
   eventDeliveryKey,
   isDuplicateEventDelivery,
   recordEventDelivery,
+  deferredEventDeliveryKey,
+  isDeferredEventDelivery,
+  recordDeferredEventDelivery,
+  clearDeferredEventDelivery,
   normalizeIncomingEvent,
 } from "./core/event-correlation.js";
 import { listAvailableModels } from "./core/opencode-models.js";
@@ -5465,6 +5469,10 @@ export async function emitEventCore(
   // ST-45.1: нормализация входящего события (схема) — валидируем, но не блокируем.
   void normalizeIncomingEvent({ event, server, payload, eventId: effectiveEventId });
   for (const def of matched) {
+    // ST-96.3: ключ отложенной доставки scoped по подписчику — один
+    // eventId может адресовать несколько задач, каждая из которых ждёт
+    // освобождения чек-аута и должна получить свой deferred-ответ.
+    const pendingKey = deferredEventDeliveryKey(deliveryKey, def.name);
     if (deliveryKey) {
       const dup = isDuplicateEventDelivery(deliveryKey);
       if (dup.duplicate) {
@@ -5485,6 +5493,15 @@ export async function emitEventCore(
       def.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
     const activeLock = await activeCheckoutLock(checkoutRoot).catch(() => null);
     if (activeLock) {
+      // ST-96.3: повтор события с тем же eventId, уже отложенного из-за
+      // занятого чек-аута, схлопываем — не плодим новые отложенные запуски.
+      // Проверка до recordEventDelivery: после освобождения чек-аута тот же
+      // eventId должен нормально запуститься, а не считаться дублем.
+      if (pendingKey && isDeferredEventDelivery(pendingKey).duplicate) {
+        deduplicated.push(def.name);
+        continue;
+      }
+      if (pendingKey) recordDeferredEventDelivery(pendingKey);
       skipped.push({ name: def.name, reason: activeLock.reason });
       // ST-65.43: событие не теряется — клиент получает ожидаемое время повтора.
       deferredRuns.push(eventDeferredRun(def.name, activeLock.reason));
@@ -5534,6 +5551,13 @@ export async function emitEventCore(
         }
       }
       if (skippedRun) {
+        // ST-96.3: гонка lock-проверки — wrapper тоже сообщил PL-121. Повтор
+        // того же eventId, уже ждущего чек-аут, не создаёт новый deferred.
+        if (pendingKey && isDeferredEventDelivery(pendingKey).duplicate) {
+          deduplicated.push(def.name);
+          continue;
+        }
+        if (pendingKey) recordDeferredEventDelivery(pendingKey);
         skipped.push({ name: def.name, reason: skippedRun.reason });
         // ST-65.43: PL-121 из истории тоже означает отложенную доставку.
         deferredRuns.push(eventDeferredRun(def.name, skippedRun.reason));
@@ -5544,7 +5568,12 @@ export async function emitEventCore(
         triggered.push(def.name);
         // ST-45.3: фиксируем доставку, чтобы повторная доставка с тем же
         // eventId была пропущена (идемпотентность).
-        if (deliveryKey) recordEventDelivery(deliveryKey);
+        if (deliveryKey) {
+          recordEventDelivery(deliveryKey);
+          // ST-96.3: событие больше не в очереди ожидания — повтор после
+          // освобождения чек-аута считается доставленным дублем.
+          if (pendingKey) clearDeferredEventDelivery(pendingKey);
+        }
         // ST-65.12: честно сообщаем, что старт подтверждён планировщиком, но
         // запись history за окно ожидания не появилась — runId неизвестен.
         if (!runInfo) deferred.push(def.name);
@@ -5559,6 +5588,9 @@ export async function emitEventCore(
       // ST-65.47: PL-106 — не ошибка подписчика, а занятый чек-аут. Общий
       // код start_failed и текст PL-106 сохраняем, добавляем только retry.
       if (isCheckoutBusyError(error)) {
+        // ST-96.3: PL-106/PL-121 из исключения тоже оставляет событие в
+        // очереди ожидания, чтобы повтор с тем же eventId не плодил запуски.
+        if (pendingKey) recordDeferredEventDelivery(pendingKey);
         deferredRuns.push(eventDeferredRun(def.name, error));
       }
       console.error(`[agent-steward] emit_event: не удалось запустить ${def.name}: ${error}`);
@@ -5585,6 +5617,11 @@ export async function emitEventCore(
     : "";
   const skipNote =
     skipped.length > 0 ? " " + t("tool.event.skipped", { count: skipped.length }) : "";
+  // ST-96.3: при повторе отложенного события skipped пуст — без явной
+  // приписки ответ «пропущено 0» выглядит как отсутствие результата.
+  const dedupNote = deduplicated.length
+    ? ` ST-45.3/ST-96.3: пропущено повторов доставки: ${deduplicated.join(", ")}.`
+    : "";
   // ST-65.12: без явного deferred-маркера вызывающий не отличает «запуск есть,
   // история ещё пишется» от «запуск не начинался». Язык сообщения не меняем —
   // аддитивная русская приписка не требует новых ключей в четырёх локалях.
@@ -5611,10 +5648,10 @@ export async function emitEventCore(
     code === "no_subscribers"
       ? t("tool.event.none", { event })
       : code === "start_failed"
-        ? t("tool.event.startFailed", { count: failed.length }) + skipNote + shutdownNote + partialNote + deferredRunNote
+        ? t("tool.event.startFailed", { count: failed.length }) + skipNote + shutdownNote + partialNote + deferredRunNote + dedupNote
         : code === "skipped"
-          ? t("tool.event.skipped", { count: skipped.length }) + deferredRunNote
-          : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote + partialNote + deferredRunNote;
+          ? t("tool.event.skipped", { count: skipped.length }) + deferredRunNote + dedupNote
+          : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote + partialNote + deferredRunNote + dedupNote;
   return {
     success,
     code,

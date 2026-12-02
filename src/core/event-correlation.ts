@@ -135,6 +135,53 @@ export function eventDedupStoreSize(): number {
   return dedupStore.size;
 }
 
+/**
+ * ST-96.3: событие, отложенное из-за занятого чек-аута, ещё не доставлено —
+ * оно не должно попадать в store доставленных событий, иначе повтор после
+ * освобождения чек-аута был бы навсегда объявлен дублем. Ведём отдельный
+ * учёт «ожидающих» доставок с тем же TTL.
+ *
+ * Ключ включает имя подписчика: один eventId может адресовать несколько
+ * подписчиков, и каждый из них обязан получить отложенную доставку.
+ */
+const deferredDedupStore = new Map<string, number>();
+
+export function deferredEventDeliveryKey(key: string, taskName: string): string {
+  if (!key) return "";
+  const name = taskName.trim();
+  return name ? `${key}::${name}` : key;
+}
+
+export function isDeferredEventDelivery(
+  key: string,
+  now: number = Date.now(),
+): EventDedupDecision {
+  if (!key) return { duplicate: false, key, reason: "" };
+  const seenAt = deferredDedupStore.get(key);
+  if (seenAt !== undefined && now - seenAt < DEDUP_TTL_MS) {
+    return { duplicate: true, key, reason: `duplicate deferred event delivery (key=${key})` };
+  }
+  return { duplicate: false, key, reason: "" };
+}
+
+export function recordDeferredEventDelivery(key: string, now: number = Date.now()): void {
+  if (!key) return;
+  deferredDedupStore.set(key, now);
+}
+
+export function clearDeferredEventDelivery(key: string): void {
+  if (!key) return;
+  deferredDedupStore.delete(key);
+}
+
+export function resetDeferredEventDeliveryStore(): void {
+  deferredDedupStore.clear();
+}
+
+export function deferredEventDeliveryStoreSize(): number {
+  return deferredDedupStore.size;
+}
+
 /** Проверяет, что событие коррелирует с шаблоном (CEP). */
 export function eventMatchesPattern(
   events: readonly EventInput[] | null | undefined,
@@ -150,3 +197,7 @@ export const isDuplicateEvent = isDuplicateEventDelivery;
 export const recordEvent = recordEventDelivery;
 export const clearEvent = clearEventDelivery;
 export const resetEventDedup = resetEventDeliveryStore;
+export const isDeferredEvent = isDeferredEventDelivery;
+export const recordDeferredEvent = recordDeferredEventDelivery;
+export const clearDeferredEvent = clearDeferredEventDelivery;
+export const resetDeferredEventDedup = resetDeferredEventDeliveryStore;
