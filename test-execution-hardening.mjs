@@ -3002,12 +3002,27 @@ try {
     exitCode: 126,
     gatePassed: true,
     stallDetected: true,
+    stallReason:
+      "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — последний вывод: partial text",
   });
   check(
-    "ST40-PLUGIN-1: тихий агент — error с внятной причиной даже при gate=pass",
-    stallVerdict.status === "error" &&
-      stallVerdict.reason.includes("ST40-PLUGIN-1") &&
-      stallVerdict.normalizedExitCode === 126
+    "ST-82.1: stall — partial с причиной и последним выводом даже при gate=pass",
+    stallVerdict.status === "partial" &&
+      stallVerdict.reason.includes("ST-82.1") &&
+      stallVerdict.reason.includes("partial text") &&
+      stallVerdict.normalizedExitCode === 0
+  );
+  const stallFallback = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 126,
+    gatePassed: false,
+    stallDetected: true,
+  });
+  check(
+    "ST-82.1: stall без подробной причины сохраняет ST40-PLUGIN-1 и partial",
+    stallFallback.status === "partial" &&
+      stallFallback.reason.includes("ST40-PLUGIN-1") &&
+      stallFallback.normalizedExitCode === 0
   );
   const stallLog = formatWrapperFinalLog({
     status: stallVerdict.status,
@@ -3016,9 +3031,9 @@ try {
     exitCode: stallVerdict.normalizedExitCode,
   });
   check(
-    "PL-149: error-вердикт даёт строку ошибки, а не «успешно завершена»",
-    stallLog.startsWith("ОШИБКА:") &&
-      stallLog.includes("ST40-PLUGIN-1") &&
+    "PL-149: partial-вердикт stall даёт «завершена частично», а не success",
+    stallLog.startsWith("Задача 'ST46-EVENT-CHECK' завершена частично.") &&
+      stallLog.includes("ST-82.1") &&
       !stallLog.includes("успешно завершена"),
     stallLog
   );
@@ -5437,6 +5452,150 @@ try {
 } catch (err) {
   console.log("[diag] ST-79.2 section THREW:", err instanceof Error ? err.stack : String(err));
   check("ST-79.2: секция не выбросила исключение", false, "section threw");
+}
+
+// ST-101.3: регрессия на все режимы отказа делегирования. Фейковые логи
+// обёртки проходят тот же путь detect -> verdict, что и живой субагент, а
+// итоговая причина проверяется единой таксономией ST-101.2. ST-80.2
+// (детерминизм под параллельной нагрузкой) здесь не дублируется.
+{
+  const {
+    detectSilentDelegationDrop,
+    detectMetaAnswer,
+    resolveWrapperRecordVerdict,
+  } = await import("./dist/core/ps-wrapper.js");
+  const {
+    classifyDelegationFailure,
+    verifyDelegationReport,
+    planDelegationFallback,
+  } = await import("./dist/delegation-contract.js");
+  const { recordRun } = await import("./dist/db/history-repo.js");
+  const { loadHistory } = await import("./dist/history.js");
+
+  const fakeSubagent = (log, extra = {}) => {
+    const silentDelegation = detectSilentDelegationDrop(log) ?? undefined;
+    const metaAnswer = silentDelegation
+      ? undefined
+      : detectMetaAnswer(log) ?? undefined;
+    const verdict = resolveWrapperRecordVerdict({
+      timedOut: false,
+      exitCode: 0,
+      gatePassed: true,
+      gateEvaluated: false,
+      silentDelegation,
+      metaAnswer,
+      ...extra,
+    });
+    return {
+      verdict,
+      failure: classifyDelegationFailure(verdict.reason, {
+        model: "ollama/qwen3-light:latest",
+        owner: "ST101-FAKE",
+      }),
+    };
+  };
+
+  const empty = fakeSubagent(
+    "=== Run started 1 ===\ncompleted without a text response"
+  );
+  check(
+    "ST-101.3: пустой completed субагента -> partial/empty-completed",
+    empty.verdict.status === "partial" &&
+      empty.failure?.reason === "empty-completed",
+    empty
+  );
+
+  const truncated = fakeSubagent(
+    "=== Run started 2 ===\nResponse still truncated after two output token limit continuations"
+  );
+  check(
+    "ST-101.3: обрыв по токенам -> partial/token-truncation",
+    truncated.verdict.status === "partial" &&
+      truncated.failure?.reason === "token-truncation",
+    truncated
+  );
+
+  const offTopic = fakeSubagent("I'm ready to help");
+  check(
+    "ST-101.3: off-topic без чтения файла -> partial/off-topic",
+    offTopic.verdict.status === "partial" &&
+      offTopic.failure?.reason === "off-topic",
+    offTopic
+  );
+
+  const stalled = fakeSubagent("=== Run started 3 ===\nno progress", {
+    stallDetected: true,
+  });
+  check(
+    "ST-101.3: stall -> partial/stall без ложного success",
+    stalled.verdict.status === "partial" &&
+      stalled.failure?.reason === "stall",
+    stalled
+  );
+
+  const validReport = [
+    "FINDING 1: BASE=https://deadsno.github.io/agent-steward/",
+    "VERDICT: PASS",
+    "READ: evidence.txt",
+    "BASE: https://deadsno.github.io/agent-steward/",
+  ].join("\n");
+  const positive = verifyDelegationReport(validReport, {
+    requiredKeys: ["BASE"],
+  });
+  check(
+    "ST-101.3: positive control — валидный отчёт принимается",
+    positive.valid && positive.findings.length === 1 && positive.verdict === "PASS",
+    positive
+  );
+
+  const runId = recordRun(
+    "ST101-HIST",
+    "partial",
+    new Date().toISOString(),
+    1200,
+    "ST-65.29: субагент не вернул текстовый отчёт (completed without a text response); делегирование не засчитано",
+    null,
+    12,
+    0,
+    "ollama/qwen3-light:latest"
+  );
+  const history = await loadHistory("ST101-HIST", 5);
+  check(
+    "ST-101.3: partial-причина видна в истории как delegationFailure",
+    history.some(
+      (record) =>
+        record.taskName === "ST101-HIST" &&
+        record.status === "partial" &&
+        record.delegationFailure?.reason === "empty-completed" &&
+        record.delegationFailure.model === "ollama/qwen3-light:latest" &&
+        record.delegationFailure.owner === "ST101-HIST"
+    ),
+    { runId, history: history[0] }
+  );
+
+  const plan = planDelegationFallback(empty.failure);
+  const redone =
+    plan?.action === "redo-in-main"
+      ? verifyDelegationReport(validReport, { requiredKeys: ["BASE"] })
+      : null;
+  check(
+    "ST-101.3: fallback переделывает работу в основном агенте",
+    plan?.action === "redo-in-main" && redone?.valid === true,
+    { plan, redone }
+  );
+
+  const recordHistorySource = fs.readFileSync(
+    path.resolve("src/core/record-history.ts"),
+    "utf8"
+  );
+  const indexSource = fs.readFileSync(path.resolve("src/index.ts"), "utf8");
+  check(
+    "ST-101.3: отказ аннотируется на обеих ветках финализации и виден в run_task_now",
+    (recordHistorySource.match(/annotateDelegationFailure\(error/g) || [])
+      .length >= 2 &&
+      indexSource.includes("delegationFailure: runInfo.delegationFailure") &&
+      indexSource.includes("delegationFallback: planDelegationFallback")
+  );
 }
 
 const failed = results.filter((r) => !r.ok);

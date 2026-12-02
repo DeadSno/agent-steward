@@ -233,8 +233,20 @@ export function classifyDelegationFailure(
   if (TRUNCATION_RE.test(plain)) {
     return failure("token-truncation", plain, context, firstMatch(plain, TRUNCATION_RE));
   }
-  if (/ST40-PLUGIN-1|сторожем прогресса|stall(?:ed)?\b|PL-134|PL-160/i.test(plain)) {
-    return failure("stall", plain, context, firstMatch(plain, /ST40-PLUGIN-1[^\r\n]*|PL-134[^\r\n]*|PL-160[^\r\n]*/i));
+  if (
+    /ST40-PLUGIN-1|сторожем прогресса|stall(?:ed)?\b|PL-134|PL-160|PL-138|осиротевш|превышен лимит времени/i.test(
+      plain,
+    )
+  ) {
+    return failure(
+      "stall",
+      plain,
+      context,
+      firstMatch(
+        plain,
+        /ST40-PLUGIN-1[^\r\n]*|PL-134[^\r\n]*|PL-160[^\r\n]*|PL-138[^\r\n]*|Таймаут:[^\r\n]*/i,
+      ),
+    );
   }
   if (
     /completed without a text response|empty agent answer|completed[^\r\n]{0,80}(?:empty|пуст)|субагент[^\r\n]{0,80}(?:без текста|пуст)/i.test(

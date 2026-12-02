@@ -2416,6 +2416,26 @@ check(
   );
   check("ST-101.2: stall → stall", stall?.reason === "stall", stall);
 
+  const orphaned = classifyDelegationFailure(
+    "PL-138: осиротевший запуск (агент/обёртка не отвечают, прошло 121 с при timeoutSeconds=120 с); требуется явный повтор",
+    { model: "ollama/qwen3-light:latest", owner: "ST101-OS-PROBE" }
+  );
+  check(
+    "ST-101.2: PL-138 осиротевший запуск → stall",
+    orphaned?.reason === "stall",
+    orphaned
+  );
+
+  const timedOut = classifyDelegationFailure(
+    "Таймаут: превышен лимит времени, quality gate не пройден",
+    { model: "ollama/qwen3-light:latest", owner: "ST101-NONOS-PROBE" }
+  );
+  check(
+    "ST-101.2: таймаут обёртки → stall",
+    timedOut?.reason === "stall",
+    timedOut
+  );
+
   const artifact = classifyDelegationFailure(
     "ST-65.32: ожидаемые файлы не найдены: reports/a.md, reports/b.md",
     { model: "opencode/hy4-flash-free", owner: "ST101-PROBE" }

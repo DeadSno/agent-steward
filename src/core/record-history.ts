@@ -1141,7 +1141,10 @@ async function main() {
     const definition = getTask(taskName);
     ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
     // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
-    error = annotateDelegationFailure(error, { model, owner: taskName });
+    error = annotateDelegationFailure(error, {
+      model: model ?? definition?.model,
+      owner: taskName,
+    });
     const chainTarget =
       st === "success"
         ? definition?.nextTaskOnSuccess || null
@@ -1241,7 +1244,10 @@ async function main() {
   const definition = getTask(taskName);
   ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
   // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
-  error = annotateDelegationFailure(error, { model, owner: taskName });
+  error = annotateDelegationFailure(error, {
+    model: model ?? definition?.model,
+    owner: taskName,
+  });
   const chainTarget =
     st === "success"
       ? definition?.nextTaskOnSuccess || null
