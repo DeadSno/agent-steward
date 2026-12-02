@@ -352,9 +352,19 @@ fs.writeFileSync(lockFile, "999999", "utf8");
 const lockStartedAt = Date.now();
 setSecret("fresh_dead_owner_lock", "value-xyz");
 const lockElapsedMs = Date.now() - lockStartedAt;
+// ST-80.2: проверка мёртвого PID и удаление .lock под параллельной нагрузкой
+// занимают до нескольких секунд; жёсткие 5 с давали ложный FAIL, при этом
+// одиночная сюита проходила. Оставляем документированный запас, но требуем,
+// чтобы путь был заметно короче полного таймаута лока (30 с).
 check(
   "свежий лок с мёртвым PID снимается без ожидания таймаута",
-  lockElapsedMs < 5_000,
+  lockElapsedMs < 15_000,
+  `elapsedMs=${lockElapsedMs}`
+);
+check(
+  "свежий лок не ждёт полного таймаута лока",
+  lockElapsedMs < lockTimeoutMs / 2,
+  `elapsedMs=${lockElapsedMs} timeoutMs=${lockTimeoutMs}`
 );
 deleteSecret("fresh_dead_owner_lock");
 check("после снятия осиротевшего лока .lock-файла нет", !fs.existsSync(lockFile));

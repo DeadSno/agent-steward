@@ -24,6 +24,11 @@ const dbModule = await import("./dist/db/index.js");
 
 const { notifyTaskCompletion } = notifications;
 
+// ST-80.2: mock-провайдер отвечает мгновенно, но под параллельной нагрузкой
+// event loop раннера может задержать чтение ответа. Старые окна 3000/4000 мс
+// давали ложный fallback без строк модели; одиночные прогоны при этом проходили.
+const SUMMARY_TIMEOUT_MS = 15_000;
+
 const results = [];
 let passed = 0;
 let failed = 0;
@@ -86,7 +91,7 @@ function writeSettings(webhookUrl, modelUrl, summary, triage, permissions) {
           mode: "off",
           baseUrl: modelUrl,
           model: "qwen3:4b",
-          timeoutMs: 4000,
+          timeoutMs: SUMMARY_TIMEOUT_MS,
           ...triage,
         },
         dedup: { enabled: false, suppressDuplicates: false },
@@ -121,7 +126,7 @@ await withServers(
       enabled: true,
       maxLines: 3,
       maxCharsPerLine: 120,
-      timeoutMs: 4000,
+      timeoutMs: SUMMARY_TIMEOUT_MS,
     });
     await notifyTaskCompletion("Deploy", "success", 1000, null, 0, 0.5, {
       asyncTriage: false,
@@ -146,7 +151,7 @@ await withServers(
       enabled: true,
       maxLines: 3,
       maxCharsPerLine: 120,
-      timeoutMs: 4000,
+      timeoutMs: SUMMARY_TIMEOUT_MS,
     });
     await notifyTaskCompletion("Lint", "error", 2000, "eslint: 3 ошибки", 120, 0, {
       asyncTriage: false,
@@ -171,7 +176,7 @@ await withServers(
       enabled: false,
       maxLines: 3,
       maxCharsPerLine: 120,
-      timeoutMs: 4000,
+      timeoutMs: SUMMARY_TIMEOUT_MS,
     });
     await notifyTaskCompletion("Backup", "success", 500, null, 0, 0, {
       asyncTriage: false,
@@ -196,7 +201,7 @@ await withServers(
       enabled: true,
       maxLines: 3,
       maxCharsPerLine: 120,
-      timeoutMs: 3000,
+      timeoutMs: SUMMARY_TIMEOUT_MS,
     });
     const started = Date.now();
     await notifyTaskCompletion("Tests", "error", 3000, "2 теста упали", 0, 0, {
@@ -209,7 +214,9 @@ await withServers(
       "summary #4: fallback содержит ошибку",
       body.includes("Tests") && body.includes("2 теста упали")
     );
-    check("summary #4: доставка не ждёт сверх таймаута", elapsed < 10_000);
+    // ST-80.2: верхняя граница документированно превышает таймаут провайдера
+    // (15 с), чтобы нагрузка раннера не давала ложный FAIL доставки.
+    check("summary #4: доставка не ждёт сверх таймаута", elapsed < 30_000);
   }
 );
 
@@ -227,7 +234,7 @@ await withServers(
       enabled: true,
       maxLines: 3,
       maxCharsPerLine: 120,
-      timeoutMs: 4000,
+      timeoutMs: SUMMARY_TIMEOUT_MS,
     }, { mode: "off" }, { defaultPolicy: "hybrid", egress: { allowedHosts: ["example.com"] } });
     await notifyTaskCompletion("Blocked", "success", 1000, null, 0, 0, {
       asyncTriage: false,

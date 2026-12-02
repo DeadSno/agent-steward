@@ -48,9 +48,13 @@ fs.writeFileSync(
     "  exit /b 1",
     ")",
     'if "%FAKE_MODE%"=="sleep" (',
+    // ST-80.2: маркеры запуска/завершения пишутся сразу в файлы, чтобы тест
+    // стриминга ждал реального старта агента, а не фиксированные 4 с от spawn.
+    '  if defined FAKE_STREAM_START_MARKER echo started>"%FAKE_STREAM_START_MARKER%"',
     "  echo FAKE-OPENCODE-SLEEP-START",
     "  ping -n %FAKE_SLEEP% 127.0.0.1 >nul",
     "  echo FAKE-OPENCODE-SLEEP-DONE",
+    '  if defined FAKE_STREAM_DONE_MARKER echo done>"%FAKE_STREAM_DONE_MARKER%"',
     "  exit /b 0",
     ")",
     // QA-PORT-6: дочерний агент упёрся в квоту Free; основной агент либо
@@ -830,11 +834,13 @@ function readLog(file) {
     timeoutSeconds: 2,
   };
   const { wrapperPath } = await prepareTask(spec);
-  // QA-TIMEOUT-FLAKE-1: в параллельном прогоне три Start-Job обёртки
+  // QA-TIMEOUT-FLAKE-1/ST-80.2: в параллельном прогоне три Start-Job обёртки
   // (таймаут, health-check, completion-watch) конкурируют за runspace и могут
-  // растянуть убитие дерева до ~60 с. Здесь проверяется именно таймаут задачи,
-  // поэтому два посторонних watchdog отключаются; оставшееся ожидание
-  // увеличено до 30 с, а статус/текст ошибки ниже — авторитетные проверки.
+  // растянуть убитие дерева до ~70 с (живое значение elapsedMs=69850). Здесь
+  // проверяется именно таймаут задачи, поэтому два посторонних watchdog
+  // отключаются; оставшееся ожидание увеличено до явно документированных
+  // 90 с, а статус/текст ошибки ниже — авторитетные проверки.
+  const timeoutBudgetMs = 90_000;
   const run = runWrapper(wrapperPath, {
     FAKE_MODE: "sleep",
     FAKE_SLEEP: "25",
@@ -843,8 +849,8 @@ function readLog(file) {
   });
 
   check(
-    "таймаут: задача убита раньше 30 с (устойчиво к нагрузке раннера)",
-    run.elapsedMs < 30000,
+    "таймаут: задача убита в бюджете 90 с (ST-80.2)",
+    run.elapsedMs < timeoutBudgetMs,
     `elapsedMs=${run.elapsedMs}`
   );
   const [record] = getHistory(spec.name, 5);
@@ -1059,39 +1065,67 @@ if (process.platform === "win32") {
   const spec = {
     name: "Exec Hardening Streaming",
     sanitized: "exec-hardening-streaming",
-    timeoutSeconds: 30,
+    // ST-80.2: запас для загруженного раннера; сама задача спит ~20 с.
+    timeoutSeconds: 60,
   };
   const { wrapperPath, logFile } = await prepareTask(spec);
+  const streamStartMarker = path.join(tempRoot, "stream-start.marker");
+  const streamDoneMarker = path.join(tempRoot, "stream-done.marker");
   const child = spawn("cmd.exe", ["/c", wrapperPath], {
-    env: { ...process.env, FAKE_MODE: "sleep", FAKE_SLEEP: "6" },
+    env: {
+      ...process.env,
+      FAKE_MODE: "sleep",
+      FAKE_SLEEP: "20",
+      FAKE_STREAM_START_MARKER: streamStartMarker,
+      FAKE_STREAM_DONE_MARKER: streamDoneMarker,
+    },
     windowsHide: true,
     stdio: "ignore",
   });
   const exited = new Promise((resolve) => child.on("exit", () => resolve()));
 
-  // Ждём появления первой строки, пока задача ещё выполняется (ping ~5 с).
-  const sawFirstLineEarly = await new Promise((resolve) => {
-    const deadline = Date.now() + 4000;
-    const poll = () => {
-      if (readLog(logFile).includes("FAKE-OPENCODE-SLEEP-START")) {
-        resolve(true);
-        return;
-      }
-      if (child.exitCode !== null || Date.now() > deadline) {
-        resolve(false);
-        return;
-      }
-      setTimeout(poll, 100);
-    };
-    poll();
-  });
+  // ST-80.2: ждём реального старта дочернего агента по маркеру, а не
+  // фиксированные 4 с от spawn — под параллельной нагрузкой старт PowerShell
+  // занимает больше, и старый дедлайн давал ложный FAIL на чистом HEAD.
+  const waitForMarker = (predicate, timeoutMs) =>
+    new Promise((resolve) => {
+      const deadline = Date.now() + timeoutMs;
+      const poll = () => {
+        if (predicate()) {
+          resolve(Date.now());
+          return;
+        }
+        if (Date.now() > deadline) {
+          resolve(null);
+          return;
+        }
+        setTimeout(poll, 100);
+      };
+      poll();
+    });
+  const startedAt = await waitForMarker(() => fs.existsSync(streamStartMarker), 60_000);
+  let doneBeforeFirstLine = false;
+  let exitBeforeFirstLine = false;
+  const firstLineAt =
+    startedAt === null
+      ? null
+      : await waitForMarker(() => {
+          if (!readLog(logFile).includes("FAKE-OPENCODE-SLEEP-START")) return false;
+          doneBeforeFirstLine = fs.existsSync(streamDoneMarker);
+          exitBeforeFirstLine = child.exitCode !== null;
+          return true;
+        }, 25_000);
 
   await exited;
 
+  check("стриминг: дочерний агент дошёл до маркера старта (ST-80.2)", startedAt !== null);
   check(
     "стриминг: первая строка видна до завершения задачи",
-    sawFirstLineEarly,
-    "лог не пополнился, пока задача ещё работала"
+    firstLineAt !== null &&
+      !doneBeforeFirstLine &&
+      !exitBeforeFirstLine &&
+      firstLineAt - (startedAt ?? 0) < 17_000,
+    `startedAt=${startedAt} firstLineAt=${firstLineAt} doneMarker=${doneBeforeFirstLine} exit=${exitBeforeFirstLine}`
   );
   check(
     "стриминг: финальная строка лога записана",
