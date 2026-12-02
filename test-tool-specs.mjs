@@ -11,6 +11,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 // QA-D316-37: сообщения об ошибках локализуются, и на ubuntu CI локаль может
@@ -291,5 +292,35 @@ check("QA-PORT-14: dry_run неизвестного имени возвраща�
   assert.deepEqual(payload.tasks, []);
   assert.match(payload.error ?? "", /не найден|not found/i);
 });
+// ST-88.1: схемы вынесены в доменный модуль src/tools/schemas.ts и
+// переэкспортируются из index.ts. Публичный контракт (34 spec + 63 RPC)
+// выше проверен снимками; здесь фиксируем именно факт декомпозиции.
+const schemaDomain = await import("./dist/tools/schemas.js");
+const publicApi = await import("./dist/index.js");
+const DOMAIN_EXPORTS = [
+  "scheduleTaskSchema",
+  "updateTaskSchema",
+  "listTasksSchema",
+  "getHistorySchema",
+  "coreScheduleTaskSchema",
+  "coreUpdateTaskSchema",
+  "emitEventSchema",
+  "validateTaskInputRanges",
+];
+check("ST-88.1: доменный модуль schemas экспортирует контракт", () => {
+  for (const name of DOMAIN_EXPORTS) {
+    assert.ok(schemaDomain[name], `${name}: нет в dist/tools/schemas.js`);
+  }
+});
+check("ST-88.1: index.ts переэкспортирует схемы без копирования (identity)", () => {
+  for (const name of DOMAIN_EXPORTS) {
+    assert.equal(publicApi[name], schemaDomain[name], `${name}: реэкспорт различается`);
+  }
+});
+check("ST-88.1: исходный index.ts разгружен (< 9000 строк)", () => {
+  const lines = readFileSync(new URL("./src/index.ts", import.meta.url), "utf8").split("\n").length;
+  assert.ok(lines < 9000, `index.ts: ${lines} строк, ожидалось < 9000`);
+});
+
 console.log(`\nTool specs: ${passed}/${passed + failed} проверок пройдено.`);
 if (failed > 0) process.exitCode = 1;

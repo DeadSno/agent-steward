@@ -78,8 +78,10 @@ check("EX-1.1: runner есть в схеме задач и в update (null сб�
   assert.equal(updateTaskSchema.safeParse({ name: "EX11", runner: { kind: "docker", image: "alpine" } }).success, true);
   assert.equal(updateTaskSchema.safeParse({ name: "EX11", runner: null }).success, true);
   assert.equal(updateTaskSchema.safeParse({ name: "EX11", runner: { kind: "vm" } }).success, false);
-  assert.ok(read("src/index.ts").includes("CORE_FIELD_DESCRIPTIONS.runner") ||
-    /runner:\s*["']/.test(read("src/index.ts")));
+  // ST-88.1: описания core-полей переехали в домен схем src/tools/schemas.ts.
+  const runnerSchemaSource = read("src/index.ts") + read("src/tools/schemas.ts");
+  assert.ok(runnerSchemaSource.includes("CORE_FIELD_DESCRIPTIONS.runner") ||
+    /runner:\s*["']/.test(runnerSchemaSource));
 });
 
 check("EX-1.1: RPC create_task/update_task/run_mission принимают runner", () => {

@@ -620,8 +620,10 @@ check("D10: CSV начинается с BOM и CRLF-заголовка", csvText
 check("D10: секреты в details маскируются", csvText.includes("token: ****") && !csvText.includes("SUPERSECRET"));
 check("D10: имя файла содержит дату", /^audit-\d{4}-\d{2}-\d{2}\.csv$/.test(csv.buildAuditFilename(new Date("2026-11-24T10:00:00Z"))));
 const indexSource = fs.readFileSync(new URL("./src/index.ts", import.meta.url), "utf8");
+// ST-88.1: схема get_audit_log живёт в доменном модуле, execute — в index.ts.
+const schemaSourceAudit = fs.readFileSync(new URL("./src/tools/schemas.ts", import.meta.url), "utf8");
 const guiSourceAudit = fs.readFileSync(new URL("./src/gui.tsx", import.meta.url), "utf8");
-check("D10: get_audit_log поддерживает format csv", indexSource.includes('format: z') && indexSource.includes('args.format === "csv"'));
+check("D10: get_audit_log поддерживает format csv", schemaSourceAudit.includes('format: z') && indexSource.includes('args.format === "csv"'));
 check("D10: GUI выгружает CSV по кнопке", guiSourceAudit.includes('data-audit-export="csv"') && guiSourceAudit.includes("exportAuditCsvGui()"));
 
 // --- 10. Итог ------------------------------------------------------------------

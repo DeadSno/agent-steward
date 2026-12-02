@@ -84,8 +84,13 @@ try {
     validateTaskInputRanges({ ...createBase, priority: 5, watchGlobs: ["**/*.md"] }) === null,
   );
 
-  const dist = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
-  const calls = dist.match(/validateTaskInputRanges\(/g) ?? [];
+  // ST-88.1: definition схем лежит в dist/tools/schemas.js, вызовы — в dist/index.js.
+  const distIndex = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
+  const distSchemas = fs.readFileSync(new URL("./dist/tools/schemas.js", import.meta.url), "utf8");
+  const calls = [
+    ...(distIndex.match(/validateTaskInputRanges\(/g) ?? []),
+    ...(distSchemas.match(/validateTaskInputRanges\(/g) ?? []),
+  ];
   check(
     "Q2.1 валидация вызвана в MCP create, update и RPC create (3 вызова + definition)",
     calls.length >= 4,

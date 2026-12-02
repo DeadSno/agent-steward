@@ -27,10 +27,12 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 ### Волна 2 — Техническая база
 
-**Цель:** подготовить код к декомпозиции и не двигать тесты дважды.
+**Цель:** завершить техническую базу после декомпозиции точки входа и не двигать тесты дважды.
 
-1. **ST-88.1** — декомпозиция `src/index.ts` после форматирования и lint-базы, сохранив dual-export и 34 specs.
-2. **ST-87.1** — разложить 149 тестов на `test/unit` и `test/integration` последней, чтобы не переносить их дважды.
+1. **ST-87.1** — разложить 149 тестов на `test/unit` и `test/integration` последней, чтобы не переносить их дважды.
+2. **ST-118.1 → ST-118.2 → ST-118.3** — fail-closed для явного docker/ssh; неявный local-фолбэк сохраняется (правило fail-open для необязательных подсистем).
+3. **ST-119.1 → ST-119.2 → ST-119.3** — детекция подмены гейт-файлов (`suspicious-pass`) поверх `src/core/gate-integrity.ts` и статусов ST-101.
+4. **ST-121.1 → ST-121.2 → ST-121.5** — kill mid-run по бюджету, wiring `router.learn` к `gate_outcomes`, декларативные write-scope маски + post-run diff; затем ST-121.3 → ST-121.4 (dataset export, weekly report).
 
 ### Волна 3 — Интерфейс
 
@@ -44,33 +46,37 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 6. **ST-92.1 → ST-92.2** — SSE вместо polling; точечные обновления вместо полной перерисовки `innerHTML`.
 7. **ST-93.1 → ST-93.2 → ST-93.3 → ST-93.4** — aria/keyboard, каталожный i18n вместо regex-постобработки, мобильные breakpoint-карточки, проверка контраста WCAG.
 8. **ST-94.1 → ST-94.2 → ST-94.3** — DOM API вместо ручного escaping, документирование `shell: true`, библиотека графиков/DAG. ST-94.1 и ST-94.3 зависят от ST-92.2.
+9. **ST-120.1 → ST-120.2 → ST-120.3** — Telegram approval-gate: узел в pipeline spec, кнопки Approve/Reject и resume поверх уже готового approval-ядра.
 
 ### Волна 4 — Внешние действия и доказательства
 
 **Цель:** публиковать только после стабильных фактов и надёжного ядра.
 
-1. **ST-95.1** — сравнительные бенчмарки на стабильной сборке, с методикой рядом и без преувеличений.
-2. **ST-69.7** — домен, GSC/Яндекс.Вебмастер/IndexNow, переиндексация. Только после ST-69.6 и только вручную.
-3. **ST-71.2 → ST-71.3** — подтвердить Glama, затем один PR в `punkpeye/awesome-mcp-servers`.
-4. **ST-72.1 → ST-72.2 → ST-72.3** — обновить драфты и цифры, записать демо-гифку, опубликовать посты.
-5. **ST-74.1 → ST-74.2** — оживить Discussions и добавить CTA в README.
-6. **ST-75.1 → ST-75.2** — создать 3–5 good first issues, затем лейблы и шаблон.
-7. **ST-77.1** — повторный замер через 30 дней после публикаций.
+1. **ST-117.1 → ST-117.2 → ST-117.3 → ST-117.4** — витрина: 60-сек GIF, README «питч → демо → quickstart», переоценка `engines >=26.4` (не «за вечер»), живое демо на Pages.
+2. **ST-95.1** — сравнительные бенчмарки на стабильной сборке, с методикой рядом и без преувеличений.
+3. **ST-69.7** — домен, GSC/Яндекс.Вебмастер/IndexNow, переиндексация. Только после ST-69.6 и только вручную.
+4. **ST-71.2 → ST-71.3** — подтвердить Glama, затем один PR в `punkpeye/awesome-mcp-servers`.
+5. **ST-122.1** — остальные листинги и посты (Smithery, mcp.so, PulseMCP, Show HN, r/LocalLLaMA, Хабр).
+6. **ST-72.1 → ST-72.2 → ST-72.3** — обновить драфты и цифры, записать демо-гифку, опубликовать посты.
+7. **ST-74.1 → ST-74.2** — оживить Discussions и добавить CTA в README.
+8. **ST-75.1 → ST-75.2** — создать 3–5 good first issues, затем лейблы и шаблон.
+9. **ST-122.2 → ST-122.3 → ST-122.4 → ST-122.5** — публичный evidence-дашборд, внешний conformance, адаптеры AgentInvoker, выравнивание версии/бренда.
+10. **ST-123.1 → ST-123.2** — C4/ADR/event storming для портфолио (оценка, P3).
+11. **ST-77.1** — повторный замер через 30 дней после публикаций.
 
 ### Карта задач по волнам
 
 | Волна | Подзадачи |
 |---|---|
-| 2 — Техбаза | ST-88.1, ST-87.1 |
-| 3 — Интерфейс | ST-89.1, ST-89.3, ST-89.2, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3 |
-| 4 — Внешнее | ST-95.1, ST-69.7, ST-71.2–71.3, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2, ST-77.1 |
+| 2 — Техбаза | ST-87.1, ST-118.1–118.3, ST-119.1–119.3, ST-121.1–121.5 |
+| 3 — Интерфейс | ST-89.1, ST-89.3, ST-89.2, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-120.1–120.3 |
+| 4 — Внешнее | ST-117.1–117.4, ST-95.1, ST-69.7, ST-71.2–71.3, ST-122.1, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2, ST-122.2–122.5, ST-123.1–123.2, ST-77.1 |
 
 ### Матрица блокирующих зависимостей
 
 | Задача | Зависит от | Причина |
 |---|---|---|
-| ST-88.1 | — | Декомпозиция после lint-базы (target закрыт ST-84.2, форматирование закрыто ST-86.1). |
-| ST-87.1 | ST-88.1 | Не переносить тесты до декомпозиции точки входа. |
+| ST-87.1 | — | Декомпозиция точки входа закрыта ST-88.1, тесты можно раскладывать. |
 | ST-89.2, ST-89.3 | ST-89.1 | Компоненты и токены — после решения об общем контракте. |
 | ST-90, ST-91, ST-93, ST-94 | ST-89.1–89.3 | Иначе правки снова дублируются в двух рендерерах. |
 | ST-92.1 | ST-89.1 | Транспорт SSE зависит от выбранной архитектуры дашборда. |
@@ -78,6 +84,15 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | ST-95.1 | ST-82, ST-76.3 | Бенчмарки публикуются только на стабильном и честном ядре. |
 | ST-77.1 | ST-72.3, ST-74.1, ST-75.1, ST-95.1 | Сравнивать нужно после публикаций. |
 | ST-69.7, ST-71, ST-72, ST-74, ST-75 | ST-76.3 | Внешние тексты и цифры — из проверенной базы. |
+| ST-118.1–118.3 | — | Явный docker/ssh — обязательный запрос изоляции; fail-open остаётся только для неявного local. |
+| ST-119.1–119.3 | ST-101, `src/core/gate-integrity.ts` | `suspicious-pass` требует честных статусов и SHA-256 снимков гейт-файлов. |
+| ST-120.1–120.3 | approval-ядро уже есть (`audit.ts`, `approval-api.ts`, PL-103) | Telegram-гейт только обвязывает pause/resume и кнопки; не строится с нуля. |
+| ST-121.2 | S-2, ledger `gate_outcomes` | Flywheel замыкается на существующем роутере и ledger. |
+| ST-121.3–121.5 | ST-121.2, ST-119.1 | Датасет и write-scope маски используют те же gate outcomes и `git diff`. |
+| ST-117.1–117.4 | ST-72.2, ST-76.3 | Витрина и демо — из проверенной базы; гварды `test-docs` синхронизируются. |
+| ST-122.2 | ST-69.7, ST-95.1 | Публичные цифры только после домена и бенчмарков с методологией. |
+| ST-122.3, ST-122.4 | S-1, P-3 | Контракт OPEN-SPEC 1.0 и Generic AgentInvoker уже реализованы. |
+| ST-122.5 | ST-117.3, ST-95.1 | Версия 0.1.0 — после P0/P1 и стабильных метрик. |
 
 ### Что означают ID
 
@@ -293,6 +308,11 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-114.5 ⬜ — **NEW: PL-66 требует снятый `lint:baseline` и не признаёт более строгий `lint:strict`.** `dry_run` задачи `ST85.2-OS-CACHE` с `qualityGate: "npm run build && npm run lint:strict"` всё равно выдал «qualityGate не содержит обязательную линтер-проверку — npm run lint, npm run lint:baseline». Причина: `src/core/dry-run.ts:876–906` сверяет `REQUIRED_LINT_CHECKS = ["npm run lint", "npm run lint:baseline"]`; `lint:strict` (`eslint src --max-warnings=0 && prettier --check src`) строже обоих, а `skills/scheduled-job-best-practices/references/recipes.md` §13 фиксирует, что QA-A2.7 снял ratchet и baseline оставлен только как исторический профиль. Action: считать `npm run lint:strict` достаточным для PL-66 и не предлагать возврат `lint:baseline`. P2.
 - [ ] ST-114.6 ⬜ — **NEW: quality gate падает, если во время прогона меняются защищённые пути, хотя их меняет сама задача.** ОС-зонд `ST85.2-OS-CACHE` (`once`, `opencode/hy4-flash-free`, run **1076**) правил `src/core/gate-integrity.ts`, `src/core/runner.ts`, `src/workspaces.ts`, `src/index.ts`, `src/core/dry-run.ts` и `src/core/scheduler/run-now.ts`; после этого gate-integrity вернул «защищённые пути … изменились с момента старта задачи» и прогон стал `partial`, хотя изменения были собственным результатом задачи. Часть файлов параллельно правила другая сессия ST-85.1 — то есть текущая проверка не отличает собственные артефакты задачи от чужих правок. Action: поддержать явный self-edit manifest/allow-список задачи или сверять snapshot с артефактами её прогона, не ослабляя защиту от чужих изменений. P2.
 - [ ] ST-115.1 ⬜ — **PL-117 требует SCOPE у read-only задачи и снимается упоминанием файлов «не открывать».** `dry_run` зонда `ST1001-OS-VERIFY` (`allowedTools:["read","glob"]`, без `afterScript`, `qualityGate:"node test-docs.mjs"`) выдал «SCOPE не содержит ROADMAP.md, CHANGELOG.md — добавьте их в SCOPE задачи», хотя у `schedule_task` нет поля SCOPE: `src/core/dry-run.ts:971–976` ищет имена файлов в тексте `prompt`/`beforeScript`/`afterScript`. После добавления в промпт фразы «ROADMAP.md и CHANGELOG.md не открывать» предупреждение исчезло, хотя задача эти файлы не читает. Action: для read-only определений (`isReadOnlyTaskDefinition`) не требовать docs в SCOPE либо формулировать предупреждение как «упомяните проверяемые файлы в prompt/afterScript», не создавая иллюзии отдельного поля; регрессия в `test-dry-run.mjs`. P3.
+- [ ] ST-116.1 ⬜ — (повтор ST-65.17/65.34/65.46, ST-109.1 — не новый дефект): `explore`-субагент на лёгкой read-only разведке `src/index.ts` (сессия `ses_dc8a3ec00ffeUCwkk0nfww6N7L`) завершился `state:"completed"` **без текстового отчёта** — silent drop. Разбор пришлось делать главному агенту. Action: в `scheduled-job-best-practices` и локальном скилле жёстко классифицировать `completed` с пустым текстом как `partial`, требовать файловый отчёт `FINDING/VERDICT/READ` и проверять его через `glob`/`read` до принятия результата. P2.
+- [ ] ST-116.2 ⬜ — (повтор ST-99.1/ST-104.2/ST-114.1 — не новый дефект): оба режима delegation ST-88.1 дали `partial` на `opencode/hy4-flash-free` — ОС-зонд `ST88-1-DECOMP-OS` (`once`, run **1081**, 11 027 мс, 358 токенов, exit 1) и не-ОС зонд `ST88-1-DECOMP-NONOS` (`mcp-event` + `runner:{kind:"local",optOut:true}`, run **1080**, exit 1). Модель вывела «I'll read the evidence file as instructed.» и не выдала `FINDING 1/2`, `VERDICT: PASS`, `READ:`, `BASE: 9872`; content gate `ST-63.6`/`ST-63.13` не пройден. Оба `dry_run` были зелёными. Action: требовать machine-readable отчёт в файле с проверкой quality gate, а не точное совпадение токенов в тексте ответа; для форматных зондов не использовать слабую локальную модель. P2.
+- [ ] ST-116.3 ⬜ — (свежее воспроизведение ST-107.2): `get_history({task:"ST88-1-DECOMP-OS"})` молча проигнорировал ключ `task` и вернул 122 записи **всех** задач, тогда как `get_history({taskName:"ST88-1-DECOMP-OS"})` вернул ровно 1 запись. Опечатка в имени параметра выглядит как успешный ответ. Action: включить `.strict()` в Zod-схему `get_history` (или явно отклонять неизвестные ключи) и добавить регрессию в `test-mcp-adapter.mjs`. P2.
+- [ ] ST-116.4 ⬜ — (повтор ST-113.4 — не новый дефект): в `get_history` обоих зондов ST-88.1 (runs 1080/1081) ненулевой exit-код агента (`код=1` в `get_task_logs`) маскируется как `status:'partial'` с `delegationFailure.reason:'off-topic'` — без exit-кода и stderr в деталях. Action: включать exit-код и последние строки stderr в `delegationFailure.detail` либо классифицировать как `agent-error`. P2.
+- [ ] ST-124.1 ⬜ — **NEW: `get_task_logs` сообщает «задача ещё не запускалась» для удалённой одноразовой задачи, хотя история запуска есть.** 02.12.2026, повторная проверка зондов ST-88.1: `get_history({taskName:"ST88-1-DECOMP-OS"})` и `get_history({taskName:"ST88-1-DECOMP-NONOS"})` возвращают по 1 записи `partial` (runs **1081/1080**), а `get_task_logs({name:...})` для обоих и для `ST85.2-OS-CACHE` отвечает `success:false` — «Лог задачи … не найден по пути … (задача ещё не запускалась)». Причина: `src/core/scheduler/logs.ts:152–157` при `ENOENT` всегда пишет эту фразу, не сверяясь с `get_history`; логи одноразовых задач удаляются вместе с задачей, history остаётся. Дополнительно `dry_run` по удалённым зондам честно отвечает «задача не найдена» — контраст показывает, что именно диагностика логов вводит в заблуждение. Action: различать «нет запуска» и «лог удалён/задача удалена», в ошибке ссылаться на `get_history` и архив логов; регрессия в `test-task-logs.mjs`. P3.
 
 ### Деталь 4.9 — Структура тестов
 
@@ -301,10 +321,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-87.1 ⬜ — Тесты лежат плоским набором из 149 файлов `test-*.mjs` в корне; каталогов `test/unit` и `test/integration` нет (единственный вложенный файл — `test/dry-run.mjs`). Важно: параллельный запуск и изоляция процессов УЖЕ реализованы — `scripts/run-tests.mjs:249–259` использует `Promise.all` по воркерам, `scripts/run-tests.mjs:73–84` создаёт отдельный temp root на сюит, а `143–153` запускает каждый набор в отдельном `spawn` с TEMP/TMP/TMPDIR. Повторно это делать не нужно; открыта только структуризация. Действие: разложить сюиты по `test/unit` и `test/integration`, сохранив совместимость со `scripts.test` (`package.json:117`) и парсером `scripts/run-tests.mjs:107–111`, а также уже устранённую проблему нестабильности под нагрузкой ST-80.2 (маркерные ожидания и документированные лимиты). P3.
 
 ### Деталь 4.10 — Декомпозиция ядра и интерфейсов
-
-#### Задача ST-88 — Монолит точки входа
-
-- [ ] ST-88.1 ⬜ — `src/index.ts` содержит 10368 строк: регистрация инструментов, RPC и CLI-ветки в одном файле. Часть логики уже вынесена (`src/core-entry.ts` — 260 строк, `src/tool-specs.ts` — 127, `src/runtime.ts` — 323, `src/core/ps-wrapper.ts`, `src/serve.ts`), но точка входа остаётся god-файлом. Действие: разбить по доменам `tools`/`core`, сохранив dual-export `setup`/`server`, контракт 34 specs (`test-tool-specs.mjs`) и совместимость V1/V2 (`docs/COMPATIBILITY.md`). P2.
 
 #### Задача ST-89 — Две независимые реализации GUI
 
@@ -362,6 +378,101 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 > **Волна 4. Зависит от:** ST-101 (честные статусы), ST-82/98 (стабильность), ST-76.3 (базовые метрики). Публиковать только после волны 2.
 
 - [ ] ST-95.1 ⬜ — Механизм сравнения есть: `docs/TOURNAMENT-AB-PROTOCOL.md:29` определяет метрику «стабильность гейта» (`effectiveSuccessRate = 0.7 · decayed + 0.3 · firstPass`), `docs/RELIABILITY.md` описывает scorecard по объективным гейтам, `npm run bench:local` замеряет железо. Опубликованных сравнительных результатов стабильности агентов в `docs/` нет. Действие: подготовить сравнительные бенчмарки с методикой рядом (§4.9), без преувеличений; архитектура (`docs/ARCHITECTURE.md`, 1225 строк) и Troubleshooting (`docs/LOCAL-AI.md:261`) уже описаны — дублировать не нужно. P3.
+
+### Деталь 4.17 — Сверка аудита Qwen с кодом (02.12.2026)
+
+> Источник — выводы внешнего аудита Qwen по репозиторию. Каждый вывод проверен по коду, документам и внешним API; на слово не принят. Обозначения: **TRUE** — подтверждено, **ЧАСТИЧНО** — верная часть с опровержением или устаревшим контекстом, **FALSE** — опровергнуто кодом. Опровергнутые утверждения в задачи не переносятся без оговорки.
+
+| Вывод Qwen | Вердикт | Проверка (файл:строка, APIs 02.12.2026) |
+|---|---|---|
+| `engines >=26.4` — «убийца конверсии, чинится за вечер» | ЧАСТИЧНО | Порог реален (`package.json:95-97`, `src/install-one-command.ts` MIN_NODE_VERSION=26.4.0), но это осознанное решение: `docs/COMPATIBILITY.md:166-181` (hard blocker `@opentui/core`, снижение без замены TUI-стека невозможно), QA-FULL-01 и V009-2 уже закрывали вопрос (`CHANGELOG.md:376,357`), CI и Pages тоже на 26.4.0. Повышать/снижать нельзя «за вечер» — только переоценка с вариантами TUI-пакетирования. |
+| README «справочник, а не витрина; первые 30 секунд — таблица `schedule_task`» | FALSE (ядро) / ЧАСТИЧНО (GIF) | `README.md:1,3,5-10,18,25,34,46 (скриншот `docs/dashboard.png` файл есть),48,50`; таблица инструментов — 177, permissions — 220, FAQ — 387. Анимированного GIF/60-сек демо нет; справочник в середине — есть. |
+| `demo-dashboard.mjs` «закопан» | ЧАСТИЧНО | Упомянут в Quickstart и Why (`README.md:25-48`), но без GIF/видео-превью. |
+| Ширина: 34 инструмента, 4 локали, 30+ доков при 5 звёздах | TRUE (факты) | `test-surface-contract-golden.json:2-10` — 34 tools / 63 RPC; `locales/{en,ru,zh,tr}.json`, 46 `docs/*.md`; GitHub API: stars 5, forks 1; npm API: 3645 загрузок за 2026-11-02…12-01. Вывод «заморозить ширину» — стратегия, не факт кода. Bus factor = 1 не проверяем по коду. |
+| «Половина триггеров требует открытого OpenCode» | TRUE | `README.md:392-401`: file/git/mcp-event/webhook требуют процесс плагина; cron/once работают через нативные планировщики ОС. |
+| `serve` «лежит в этапе 2» / его нет | ЧАСТИЧНО | `src/serve.ts` реализован и отмечен как P-5 (`ROADMAP.md:88`), но это только standalone-дашборд + запуск/удаление через планировщик ОС; полноценного headless-демона для всех триггеров нет, в README секции `serve` нет (`cli.ts:63,77,835-837`). |
+| `runner` fail-open в local | TRUE | `src/core/runner.ts:352-399` явно описывает деградацию в local; docker без image / без бинарника, ssh без host → fallback. `test-runner-selection.mjs:59-64` закрепляет fail-open. Утверждение про GUI-деградацию кодом не подтверждено; есть только form-подсказки `src/shared/runner-form.ts` (`runnerFormIssue`/`shouldShowRunnerIssue`). |
+| «~138 тестов в корне, нет coverage» | ЧАСТИЧНО | Фактически 149 `test-*.mjs` (`AGENTS.md`, VOLNA 2 в этом файле); 138 — число параллельных сюит из CHANGELOG. Метрики coverage и бейджа нет (`README.md:5-10`, `package.json` без c8/nyc). |
+| Версия/бренд путают | TRUE | `package.json:3` — 0.0.12, `README.md:12` — опубликован 0.0.11, legacy 1.5.10 (`ROADMAP.md:16`), коммит `167f6bb feat: public release 1.0.0`, тёзка на PyPI (`README.md:22`). |
+| «Approval step — самый большой недостающий кусок, building from scratch» | FALSE (ядро) / ЧАСТИЧНО (Telegram) | Уже есть: `src/core/audit.ts:656-833` (requestApproval/decideApproval), `src/core/approval-api.ts:64-93` (deferred plan), `src/core/execution.ts:1669-1690` (PL-103), `src/core/permissions.ts:79-83` (R2/R3), `src/gui.tsx:1267-1322,5281-5356` (Approve/Reject). Нет: шага `approval` в `pipeline-spec.ts`/`opencode.pipeline.yaml`, кнопок в `src/notifications.ts:443-524` (только `sendTelegramMessage`) и resume по нажатию. |
+| Reward hacking не детектируется | TRUE | `docs/CONCEPT.md:299-302` прямо признаёт подмену тестов агентом; `src/core/gate-integrity.ts` снимает SHA-256 гейт-файлов, но статуса `suspicious-pass` нет. |
+| Write-scope «планируется» | ЧАСТИЧНО | `src/core/permissions.ts:479-638` — SC-1.2 guard, deny-by-default, `outside-allowed`; аудит решений `src/core/audit.ts:428-500`. Нет декларативных масок (`allow src/`, `deny tests/`) и post-run проверки по `git diff` (`CONCEPT.md:302`). |
+| Hard budget caps «в плане E-4.1» | ЧАСТИЧНО | `src/core/budget.ts:13-19,166-207,211-306,371-503` — лимиты $/день/неделя/токены и прогноз уже реализованы и покрыты `test-budget.mjs`; E-4.1/E-4.2 закрыты (`CHANGELOG.md:646,648`), но `docs/ARCHITECTURE.md:663-666` всё ещё называет их дизайном. Реальный пробел — kill посреди прогона, а не сами лимиты. |
+| Роутинг учится на `gate_outcomes` | ЧАСТИЧНО | `src/router.ts:6-11,97,177-196` (`learn`, `applyLearningOutcome`), ledger `src/db/runs-repo.ts:738-832`; но вызовов `.learn()` вне роутера нет — цикл не замкнут. `CONCEPT.md:273` описывает bandit, `CONCEPT.md:303` — что ledger лишь tamper-evident. |
+| `dataset export` для LoRA | TRUE (пробел) | `src/cli.ts:470-487,887` — `export` только pipeline YAML; `scorecard` есть (`:265-291,850`), но JSONL `(prompt, diff, verdict)` нет; `src/db/runs-repo.ts:867` читает только gate_outcomes. `CONCEPT.md:139,198,236-237,274` describing staged LoRA. |
+| Weekly compounding report | ЧАСТИЧНО | `src/core/self-analysis.ts:232,256,1023,1142,1309,1337,1415-1422,1467,1589,1605,1664,1688` использует `gate_outcomes.ledger` и дайджесты, но временных рядов success rate/эскалаций/сэкономленных $ нет (ср. открытый QVER-33-3 про `first_pass_rate`). |
+| Публичный evidence-дашборд с gate-pass rate по типам | ЧАСТИЧНО | `docs/RELIABILITY.md`, `BASELINE-METRICS.md`, `SAVINGS.md`, `OPEN-SPEC.md` есть; Pages/CNAME готовы (`.github/workflows/pages.yml`, `scripts/build-site.mjs`, `SITE_CNAME`), ST-69.7 ещё открыт. Но gate-pass rate по типам задач и time series в `docs/` и `site/` нет (проверено grep по трём документам — 0 совпадений). |
+| «Сделать OPEN-SPEC версионированным контрактом» | ЧАСТИЧНО | `docs/OPEN-SPEC.md:56-82`: формат `agent-steward.open-pipeline`, version `1.0`, детерминированная проекция DAG/gates/budgets/methodologyUrl; `test-open-spec.mjs` — ~25 проверок. Контракт уже есть; нет внешнего conformance-набора для чужих харнессов. |
+| Адаптеры AgentInvoker для Claude Code / Codex CLI / Gemini CLI | TRUE (пробел) | `src/invokers/` содержит только `agent-invoker.ts`, `tool-policy.ts`, `usage-parser.ts`; `src/core-entry.ts` экспортирует Generic. Именованных адаптеров нет. |
+| C4/ADR/event storming для портфолио | ОЦЕНКА | Не проверяется кодом; заносится отдельной задачей без P0/P1. |
+
+### Деталь 4.18 — Порог входа и витрина
+
+#### Задача ST-117 — Конверсия посетителя в пользователя
+
+> **Волна 4. Зависит от:** ST-72.2 (демо), ST-76.3 (проверенная база цифр). Engines — переоценка закрытого решения QA-FULL-01/V009-2, не «быстрый bump».
+
+- [ ] ST-117.1 ⬜ — P0 — Записать 60-сек GIF/видео реального дашборда на базе `scripts/demo-dashboard.mjs` и поставить его в первый экран `README.md` рядом с уже существующим `docs/dashboard.png` (`README.md:46`). Действие: не создавать новый демо-скрипт без нужды, переиспользовать существующий; проверить, что гифка не ломает `test-docs.mjs`. Источник: README:25-50, 177.
+- [ ] ST-117.2 ⬜ — P0 — Перестроить README по схеме «питч → GIF → 60-сек quickstart → ссылки»; таблицу 34 инструментов, матрицу permissions и FAQ унести в `docs/` со ссылками из README. Действие: синхронизировать счётчики/ссылки в `test-docs.mjs` (инструменты/RPC/сюиты/локали), чтобы гварды не покраснели. Источник: README:1-50,177,220,387; `test-surface-contract-golden.json:4-10`.
+- [ ] ST-117.3 ⬜ — P1 — Переоценить порог `engines >=26.4` (`package.json:95-97`): варианты — отдельная TUI-сборка/пакет с `@opentui/core` (`package.json:267-282`, `src/tui.tsx:1`), опциональная установка TUI из исходников, либо сохранение 26.4 с явным объяснением в `docs/COMPATIBILITY.md:166-181`. Действие: решение зафиксировать вместе с CI (`npm ci --engine-strict`) и `src/install-one-command.ts`; не отменять QA-FULL-01/V009-2 без теста на Node 22/24 (`CHANGELOG.md:357,376`). P0 у Qwen здесь снят как необоснованный.
+- [ ] ST-117.4 ⬜ — P2 — Живое демо дашборда на GitHub Pages: инфраструктура уже есть (`.github/workflows/pages.yml`, `scripts/build-site.mjs`, `site/`), добавить интерактивный маршрут с выдержками gate outcomes и сверить `SITE_CNAME`/каноникал с ST-69.7. Источник: ST-69.7, ST-72.2.
+
+### Деталь 4.19 — Надёжность: изоляция, анти-чит, Approval
+
+#### Задача ST-118 — Fail-closed для явного docker/ssh
+
+> **Волна 2. Зависит от:** —. Правило «fail-open по умолчанию» (`ROADMAP.md:374`) сохраняется для необязательных подсистем: явный выбор docker/ssh — обязательный запрос изоляции, поэтому деградация в local недопустима.
+
+- [ ] ST-118.1 ⬜ — P0 — `resolveRunner` (`src/core/runner.ts:352-399`): если пользователь явно задал `runner: docker|ssh`, но конфигурация неполная/бинарник недоступен — жёсткая ошибка (fail-closed), без тихого local-фолбэка. Неявный local-фолбэк оставить как есть. Источник: `test-runner-selection.mjs:59-64`.
+- [ ] ST-118.2 ⬜ — P0 — Обновить `test-runner-selection.mjs`: прежние проверки fail-open заменить на явные кейсы «docker без image», «docker binary missing», «ssh без host», «ssh недоступен» → ошибка; добавить позитивный кейс неявного local fallback. Действие: зелёный `npm test`.
+- [ ] ST-118.3 ⬜ — P1 — Отразить новое поведение в существующих подсказках `runnerFormIssue`/`shouldShowRunnerIssue` (`src/shared/runner-form.ts`) и зафиксировать в `SECURITY.md`/`docs/COMPATIBILITY.md`, без нового UI-фреймворка.
+
+#### Задача ST-119 — Детекция подмены тестов (suspicious-pass)
+
+> **Волна 2. Зависит от:** ST-101 (честные статусы), `src/core/gate-integrity.ts` (SHA-256 снимков гейтов).
+
+- [ ] ST-119.1 ⬜ — P1 — Post-run проверка `git diff` по маскам гейт-файлов (тесты, конфиги линтера): если агент изменил файл, входящий в гейт, а гейт прошёл — выставлять статус `suspicious-pass`. Источник: `docs/CONCEPT.md:299-302`, `src/core/gate-integrity.ts`.
+- [ ] ST-119.2 ⬜ — P1 — Показывать флаг `suspicious-pass` в дашборде/отчёте и карантинировать дифф (не применять автоматически). Переиспользовать существующие статусы ST-101, не вводить параллельную систему.
+- [ ] ST-119.3 ⬜ — P2 — Регрессионный тест: симулировать подмену теста агентом + успешный гейт → `suspicious-pass`; гейт без изменений → обычный pass.
+
+#### Задача ST-120 — Telegram-native approval gate
+
+> **Волна 3. Зависит от:** готового approval-ядра (`src/core/audit.ts:656-833`, `src/core/approval-api.ts:64-93`, PL-103 в `src/core/execution.ts:1669-1690`). С нуля approval не строить.
+
+- [ ] ST-120.1 ⬜ — P1 — Добавить узел `approval` в грамматику `src/core/pipeline-spec.ts` и в `docs/OPEN-SPEC.md`, формат `approval: telegram` с таймаутом и поведением по умолчанию; обновить `opencode.pipeline.yaml` примером. Сейчас шага approval в spec нет.
+- [ ] ST-120.2 ⬜ — P1 — В `src/core/approval-api.ts` + `src/notifications.ts` отправить в Telegram дифф и кнопки Approve/Reject (`reply_markup`, inline keyboard; сейчас только `sendTelegramMessage`, `:443-524`), resume по нажатию через `decideApproval`. Переиспользовать deferred plan и аудит решений.
+- [ ] ST-120.3 ⬜ — P2 — E2E-тест: пауза пайплайна → кнопка → resume; решение попадает в аудит; approve от неавторизованного пользователя запрещён.
+
+### Деталь 4.20 — Экономика и обучение
+
+#### Задача ST-121 — Замкнуть flywheel и гарантировать бюджет
+
+> **Волна 2. Зависит от:** S-2 (capability router), S-3 (scorecard), ledger `gate_outcomes`. E-4.1/E-4.2 уже закрыты; задача — реальный kill mid-run и wiring, а не «в план».
+
+- [ ] ST-121.1 ⬜ — P1 — Hard budget caps: kill посреди прогона при превышении лимита $/токенов на задачу и на день, алерт в дашборд/Telegram, тест. Сейчас `src/core/budget.ts:13-19,166-207,211-306` только блокирует новые запуски/шаги (`src/core/execution.ts:578-582,1823-1828,2046-2047`). Дополнительно устранить doc-drift: `docs/ARCHITECTURE.md:663-666` называет E-4.1/E-4.2 дизайном, хотя они закрыты (`CHANGELOG.md:646,648`).
+- [ ] ST-121.2 ⬜ — P1 — Подключить вызов `CapabilityRouter.learn(outcome)` (`src/router.ts:177-196`, `applyLearningOutcome` из `src/core/router/capability-math.ts:141`) к записям `gate_outcomes` (`src/db/runs-repo.ts:738-832`) в execution path; эскалация только там, где локальная модель статистически не тянет, с explore budget (`CONCEPT.md:273`). Добавить regression.
+- [ ] ST-121.3 ⬜ — P2 — CLI `agent-steward dataset export` → JSONL `(prompt, diff, verdict gate)` из gate-passed run + `gate_outcomes` (`src/db/runs-repo.ts:867`). Сейчас `export` в `src/cli.ts:470-487,887` — только pipeline YAML; `scorecard` уже есть (`:265-291,850`). Связать с LP-серией в CONCEPT (`:139,198,236-237,274`).
+- [ ] ST-121.4 ⬜ — P2 — Weekly compounding report: временные ряды local success rate, числа эскалаций и сэкономленных $ поверх `src/core/self-analysis.ts` (`source: gate_outcomes.ledger`, `:232,1023,1422`) и существующих дайджестов. Учесть открытый QVER-33-3 про тренд `first_pass_rate`.
+- [ ] ST-121.5 ⬜ — P2 — Декларативные write-scope маски (`allow src/`, `deny tests/`) + post-run проверка по `git diff`, поверх работающего SC-1.2 guard (`src/core/permissions.ts:479-638`, аудит `src/core/audit.ts:428-500`). Совместить с ST-119.1; `CONCEPT.md:302` обновить после закрытия.
+
+### Деталь 4.21 — Экосистема, доказательства и портфолио
+
+#### Задача ST-122 — Дистрибуция и публичные доказательства
+
+> **Волна 4. Зависит от:** ST-76.3, ST-95.1, ST-69.7 (ручной домен), готового OPEN-SPEC 1.0.
+
+- [ ] ST-122.1 ⬜ — P1 — Листинги: awesome-mcp-servers (ST-71.3 уже открыт), Smithery, mcp.so, PulseMCP (MCP Registry и Glama уже есть) + Show HN / r/LocalLLaMA / Хабр. Питч: «локальные модели + объективные гейты = дешёвая приватная рабочая сила». Источник: ST-71.2/71.3, ST-76.3.
+- [ ] ST-122.2 ⬜ — P2 — Evidence-дашборд: gate-pass rate по типам задач и воспроизводимая методология из `docs/RELIABILITY.md`, `BASELINE-METRICS.md`, `SAVINGS.md` на GitHub Pages (workflow + `scripts/build-site.mjs` уже есть). Проверено: в этих документах нет ни gate-pass rate по типам, ни time series. Синхронизировать с ST-69.7 и ST-95.1.
+- [ ] ST-122.3 ⬜ — P2 — Внешний conformance-набор для OPEN-SPEC: контракт `agent-steward.open-pipeline` v1.0 и `test-open-spec.mjs` (~25 проверок) уже есть; добавить прогон на стороннем харнессе и таблицу совместимых реализаций. Не «создавать контракт» заново.
+- [ ] ST-122.4 ⬜ — P2 — Адаптеры `AgentInvoker` под Claude Code / Codex CLI / Gemini CLI: в `src/invokers/` сейчас только `agent-invoker.ts`, `tool-policy.ts`, `usage-parser.ts`; расширить `test-invokers.mjs` и `docs/ARCHITECTURE.md`.
+- [ ] ST-122.5 ⬜ — P2 — Версия и бренд: выровнять `README.md:12` (0.0.11) с `package.json:3` (0.0.12), legacy `opencode-windows-scheduler@1.5.10` (`ROADMAP.md:16`) и предупреждение о тёзке на PyPI (`README.md:22`); 0.1.0 — после закрытия P0/P1, не выдавать коммит `167f6bb` за релиз 1.0.0.
+
+#### Задача ST-123 — Портфолио системного аналитика (оценка, не проверяется кодом)
+
+> **Волна 4. Зависит от:** —. Приоритет по желанию автора; P0/P1 не назначается.
+
+- [ ] ST-123.1 ⬜ — P3 — Добавить C4-диаграммы и ADR по ключевым решениям: нативный планировщик, fail-closed гейт, порог Node 26.4 как осознанный компромисс (`docs/COMPATIBILITY.md:166-181`).
+- [ ] ST-123.2 ⬜ — P3 — Event storming жизненного цикла миссии; положить ссылки в `README.md`/`docs/CONCEPT.md` рядом с критериями приёмки.
 
 ---
 
