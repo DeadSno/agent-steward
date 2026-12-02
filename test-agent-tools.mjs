@@ -1256,6 +1256,66 @@ check(
   /normalizeMcpEventTrigger\(mcpEvent\)/.test(rpcSource)
 );
 
+// ST-96.4: сквозной regression с непустым mcpEvent.server: schedule_task →
+// list_tasks → emit_event. Checkout-lock заставляет emit_event отложить запуск,
+// поэтому тест не спавнит агента и остаётся детерминированным.
+{
+  const st96Name = "ST96-4-Server-Regression";
+  const st96Event = "st96.server.regression";
+  const st96Server = "agent-steward";
+  const st96Root = path.join(tempRoot, "st96-server-regression");
+  fs.mkdirSync(st96Root, { recursive: true });
+  const created = JSON.parse((await handlers.schedule_task({
+    name: st96Name,
+    prompt: "ST-96.4 regression marker",
+    triggerType: "mcp-event",
+    mcpEvent: { server: st96Server, eventName: st96Event },
+    workingDirectory: st96Root,
+  })).content);
+  check(
+    "ST-96.4: schedule_task сохраняет непустой mcpEvent.server",
+    created.success === true && created.task?.mcpEvent?.server === st96Server,
+    JSON.stringify(created.task?.mcpEvent)
+  );
+  const listed = JSON.parse((await handlers.list_tasks({})).content);
+  const listedTask = listed.tasks?.find((task) => task.name === st96Name);
+  check(
+    "ST-96.4: list_tasks возвращает непустой server из definition",
+    listedTask?.mcpEvent?.server === st96Server &&
+      listedTask?.mcpEvent?.event === st96Event,
+    JSON.stringify(listedTask?.mcpEvent)
+  );
+  const def = getTask(st96Name);
+  check(
+    "ST-96.4: matchesMcpEventSubscription различает server",
+    matchesMcpEventSubscription(def, st96Event, st96Server) === true &&
+      matchesMcpEventSubscription(def, st96Event, "another-server") === false &&
+      matchesMcpEventSubscription(def, st96Event) === true
+  );
+  const wrong = await emitEventCore(st96Event, {}, "another-server", "st96-wrong");
+  check(
+    "ST-96.4: emit_event с чужим server → no_subscribers",
+    wrong.code === "no_subscribers" && wrong.matched.length === 0,
+    JSON.stringify(wrong)
+  );
+  const lock = checkoutLockPath(st96Root);
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  fs.writeFileSync(lock, `${process.pid}-${new Date().toISOString()}`);
+  try {
+    const right = await emitEventCore(st96Event, {}, st96Server, "st96-right");
+    check(
+      "ST-96.4: emit_event с нужным server находит подписчика",
+      right.matched.includes(st96Name) &&
+        right.skipped.some((item) => item.name === st96Name) &&
+        right.triggered.length === 0,
+      JSON.stringify(right)
+    );
+  } finally {
+    fs.rmSync(lock, { force: true });
+    await handlers.delete_task({ name: st96Name });
+  }
+}
+
 // PL-4: get_metrics отдаёт toolBlocked как показатель политики (а не ошибку).
 const metricsPayload = JSON.parse((await handlers.get_metrics({})).content);
 check(
