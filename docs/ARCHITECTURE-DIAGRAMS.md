@@ -19,6 +19,7 @@ src/core/agents-advanced.ts
 src/core/agents.ts
 src/core/analytics.ts
 src/core/approval-api.ts
+src/core/async-shell.ts
 src/core/audit.ts
 src/core/budget.ts
 src/core/catch-up.ts
@@ -94,6 +95,7 @@ src/core/scheduler/windows.ts
 src/core/secrets.ts
 src/core/self-analysis.ts
 src/core/session.ts
+src/core/shell-cache.ts
 src/core/shutdown.ts
 src/core/structured-log.ts
 src/core/summary.ts
@@ -133,7 +135,7 @@ src/db/tasks-repo.ts
 src/db/templates-repo.ts
 ```
 
-**Что видно:** 97 модулей в `src/core/` (из них 5 — `router/`, 12 — `scheduler/`, 1 — `wrappers/`) и 19 модулей в `src/db/`. Durable-слой вынесен в `src/db/`, оркестрация — в `src/core/`. Счётчик сверен с `src/core/**/*.ts` 30.11.2026 (71 → 80 после D-1/D-3, M-1…M-4, A-2, T-1, S3-D36 и QW-2; 81 после QW-9; 82 после S-1; 83 после S-2; 84 после S-3; 85 после S-4; 86 после S-5; 87 после S-6; 88 после EX-1.1 — добавлен `runner-run.ts`; 90 после AD-1.1 — добавлены `native-scheduler.ts` и `scheduler/native.ts`; 91 после AD-1.2 — добавлен `external-contract.ts`; 92 после ST-40 — добавлен `run-artifact.ts`; 93 после ST-46 — добавлен `cross-run-memory.ts`; 94 после ST-46.2 — добавлен `cross-run-memory-store.ts`; 95 после ST-41.1 — добавлен `crew.ts`; 96 после ST-45 — добавлен `event-correlation.ts`; 97 после ST-51 — добавлен `lora-capability.ts`; 18 → 19 в `src/db/` после BN-7).
+**Что видно:** 99 модулей в `src/core/` (из них 5 — `router/`, 12 — `scheduler/`, 1 — `wrappers/`) и 19 модулей в `src/db/`. Durable-слой вынесен в `src/db/`, оркестрация — в `src/core/`. Счётчик сверен с `src/core/**/*.ts` 30.11.2026 (71 → 80 после D-1/D-3, M-1…M-4, A-2, T-1, S3-D36 и QW-2; 81 после QW-9; 82 после S-1; 83 после S-2; 84 после S-3; 85 после S-4; 86 после S-5; 87 после S-6; 88 после EX-1.1 — добавлен `runner-run.ts`; 90 после AD-1.1 — добавлены `native-scheduler.ts` и `scheduler/native.ts`; 91 после AD-1.2 — добавлен `external-contract.ts`; 92 после ST-40 — добавлен `run-artifact.ts`; 93 после ST-46 — добавлен `cross-run-memory.ts`; 94 после ST-46.2 — добавлен `cross-run-memory-store.ts`; 95 после ST-41.1 — добавлен `crew.ts`; 96 после ST-45 — добавлен `event-correlation.ts`; 97 после ST-51 — добавлен `lora-capability.ts`; 99 после ST-85.1/ST-85.2 — добавлены `async-shell.ts` и `shell-cache.ts`; 18 → 19 в `src/db/` после BN-7).
 
 **Ключевые выводы:** Принцип «ядро не зависит от транспорта» реализован через [`execution.ts`](../src/core/execution.ts): исполнитель (`StepExecutor`) передаётся в `executeExecutionPlan` снаружи. Отдельного `gate-repo.ts` не существует — операции с `gate_outcomes` распределены между [`execution.ts`](../src/core/execution.ts), [`runs-repo.ts`](../src/db/runs-repo.ts) и [`capability-repo.ts`](../src/db/capability-repo.ts).
 

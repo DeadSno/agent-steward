@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileText } from "../async-shell.js";
 import { createHash } from "node:crypto";
 import { requestImmediateRun } from "../ps-wrapper.js";
 import { isProcessAlive, parseLockToken } from "../lock.js";
@@ -304,13 +304,11 @@ async function checkStaleTaskBeforeRun(taskName: string, checkoutRoot?: string):
   ]);
   let gitDiff = "";
   try {
-    const result = spawnSync("git", ["diff", "--", "ROADMAP.md", "CHANGELOG.md"], {
+    // ST-85.1: асинхронный git diff не блокирует event loop сервера.
+    gitDiff = await execFileText("git", ["diff", "--", "ROADMAP.md", "CHANGELOG.md"], {
       cwd: root,
-      encoding: "utf8",
       timeout: 5000,
-      windowsHide: true,
     });
-    gitDiff = result?.stdout ?? "";
   } catch {
     // git может отсутствовать — достаточно самих файлов.
   }

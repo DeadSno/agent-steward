@@ -20,7 +20,7 @@ export function isEmptyPromptInvalid(prompt: string | null | undefined): boolean
  */
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileText } from "./async-shell.js";
 import { loadTaskDefinitions } from "../task-transfer.js";
 import { getHistory } from "../db/history-repo.js";
 import { getWorkspace } from "../workspaces.js";
@@ -1088,18 +1088,13 @@ function findChainDagOverlap(def: TaskDefinition, allDefs: TaskDefinition[]): st
  * Сравниваем время HEAD-коммита с createdAt задачи. Fail-open: нет git, нет
  * даты или команда недоступна — предупреждения нет.
  */
-export function workingDirectoryDriftWarning(def: TaskDefinition, cwd: string): string | null {
+export async function workingDirectoryDriftWarning(def: TaskDefinition, cwd: string): Promise<string | null> {
   if (!def.createdAt || !cwd) return null;
   const created = new Date(def.createdAt).getTime();
   if (!Number.isFinite(created)) return null;
   try {
-    const headIso = execFileSync("git", ["log", "-1", "--format=%cI"], {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      windowsHide: true,
-      timeout: 5000,
-    }).trim();
+    // ST-85.1: раньше здесь был execFileSync — он блокировал event loop сервера.
+    const headIso = (await execFileText("git", ["log", "-1", "--format=%cI"], { cwd, timeout: 5000 })).trim();
     const headTime = new Date(headIso).getTime();
     if (!Number.isFinite(headTime) || headTime <= created) return null;
     return (
@@ -1484,7 +1479,7 @@ export async function simulatePipeline(
 
     // PL-8.1: HEAD мог уйти вперёд с момента постановки задачи — гейт проверяет
     // уже другой код. Предупреждаем и советуем зафиксировать commit.
-    const drift = workingDirectoryDriftWarning(def, cwd);
+    const drift = await workingDirectoryDriftWarning(def, cwd);
     if (drift) taskWarnings.push(drift);
 
     // PL-26/PL-30: trigger отражает реальный triggerType задачи и совпадает

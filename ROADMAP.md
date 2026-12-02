@@ -29,11 +29,10 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 **Цель:** подготовить код к декомпозиции и не двигать тесты дважды.
 
-1. **ST-85.1** — серверные `spawnSync`/`execFileSync` перевести на async; синхронные оставить только в CLI и preflight.
-2. **ST-85.2** — TTL-кэш shell-команд с ключом по команде + cwd + окружению и инвалидацией по файлам.
-3. **ST-100.1** — обрезка SEO-title по границе слова: длинные H1 не должны давать обрыв внутри слова.
-4. **ST-88.1** — декомпозиция `src/index.ts` после форматирования и lint-базы, сохранив dual-export и 34 specs.
-5. **ST-87.1** — разложить 148 тестов на `test/unit` и `test/integration` последней, чтобы не переносить их дважды.
+1. **ST-85.2** — TTL-кэш shell-команд с ключом по команде + cwd + окружению и инвалидацией по файлам.
+2. **ST-100.1** — обрезка SEO-title по границе слова: длинные H1 не должны давать обрыв внутри слова.
+3. **ST-88.1** — декомпозиция `src/index.ts` после форматирования и lint-базы, сохранив dual-export и 34 specs.
+4. **ST-87.1** — разложить 148 тестов на `test/unit` и `test/integration` последней, чтобы не переносить их дважды.
 
 ### Волна 3 — Интерфейс
 
@@ -64,7 +63,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | Волна | Подзадачи |
 |---|---|
-| 2 — Техбаза | ST-85.1, ST-85.2, ST-100.1, ST-88.1, ST-87.1 |
+| 2 — Техбаза | ST-85.2, ST-100.1, ST-88.1, ST-87.1 |
 | 3 — Интерфейс | ST-89.1, ST-89.3, ST-89.2, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3 |
 | 4 — Внешнее | ST-95.1, ST-69.7, ST-71.2–71.3, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2, ST-77.1 |
 
@@ -257,8 +256,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Находка ST-112 — живая проверка ST-86.1 (02.12.2026)
 
-- [x] ST-112.1 ✅ — **Закрыто, перенесено в CHANGELOG.md.** `test-eslint-baseline.mjs` теперь проверяет состав скрипта `lint:strict` (`eslint src`, `--max-warnings=0`, `prettier --check src`) вместо жёсткого сравнения со строкой, добавлены композиционные проверки и негативный тест на возврат форматирования в ESLint (строки 136–147, 179–183). P3.
-- [x] ST-112.2 ✅ — **Закрыто, перенесено в CHANGELOG.md.** При закрытии ST-86.2 описание детали обновлено: в `error` оставлены `no-empty` и локальный `local/no-any-in-catch`, ключевые корректностные правила (`no-explicit-any`, `no-floating-promises`, `consistent-type-imports`, `no-unsafe-*`) повышены до `error`; форматирование (`semi/quotes/indent/comma-dangle`) перенесено в Prettier (ST-86.1). P3.
 - [ ] ST-112.3 ⬜ — Живые зонды плагина `ST86-1-OS` (cron, `ollama/qwen3-light:latest`, qualityGate пройден) и `ST86-1-LOCAL` (`mcp-event`, `runner:{kind:"local",optOut:true}`, те же `read/grep/glob` и `answerExpect`) не выдали требуемые `PRETTIER:`/`SCOPE:` строки: ОС-зонд записан `status:"partial"` за 85 321 мс с `delegationFailure.reason:"off-topic"` (ST-63.6/ST-63.13), не-ОС оставался `running` и выдавал рассуждения не по делу. Это подтверждение класса ST-104.2/ST-99.1/ST-96.2, а не новый дефект; ОС-регистрация, `emit_event` и qualityGate работали. Действие: в `dry_run` по локальной лёгкой модели предлагать fallback на облачную модель для точных `answerExpect` и фиксировать причину `off-topic` отдельно от `timeout` (дублирует действие ST-104.2). P3.
 
 #### Находка ST-113 — живая проверка ST-84.2 (02.12.2026)
@@ -295,8 +292,14 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Задача ST-85 — Синхронные вызовы и кэш shell-команд
 
-- [ ] ST-85.1 ⬜ — В `src/` найдено 21 вхождение блокирующих вызовов: `spawnSync` — `src/workspaces.ts:4,360,376`, `src/index.ts:19,9732`, `src/cli.ts:20,771`, `src/core/runner.ts:1,177`, `src/core/secrets.ts:5,213`, `src/core/scheduler/run-now.ts:4,328`; `execFileSync` — `src/core/dry-run.ts:10,812`, `src/core/gate-integrity.ts:12,191`. Один случай уже переведён: `src/core/opencode-models.ts:227` показывает комментарий «Раньше здесь был `execFileSync`, и это вешало event loop сервера». Действие: серверные пути перевести на `spawn`/`execFile`, оставив синхронные только в CLI и preflight; добавить регрессию на неблокируемость event loop. P2.
 - [ ] ST-85.2 ⬜ — Кэша результатов shell-команд с коротким TTL нет: единственный TTL в коде — `DEFAULT_MEMORY_TTL_MS`/`MAX_MEMORY_TTL_MS` в `src/core/cross-run-memory.ts:25–28` (14/90 суток, cross-run память), `src/version.ts:6,81–93` кэширует версию без TTL. Действие: внедрить кэш результатов shell-команд с TTL порядка секунд и ключом по команде + cwd + окружению, с инвалидацией при изменении файлов; покрыть тестом. P2.
+
+#### Находки ST-85 (02.12.2026, живая проверка ST-85.1 плагином v0.0.12)
+
+- [ ] ST-114.1 ⬜ — **NEW: оба режима delegation дают `partial` на слабой модели и жёстком `answerExpect`.** ОС-зонд `ST85-1-RECON-OS` (`triggerType:"once"`, `ollama/qwen3-light:latest`, только read/grep/glob) проработал 101 933 мс (run **1077**), остановлен сторожем прогресса за 90 с тишины (`ST40-PLUGIN-1 / ST-82.1`, exit code 126, 414 токенов, 0 USD, «Содержательного вывода в логе нет»). Не-ОС зонд `ST85-1-RECON-NONOS` (`mcp-event` + `runner:{kind:"local",optOut:true}`, `opencode/hy4-flash-free`) за 8 800 мс (run **1078**) дал exit code 1, 311 токенов и не прошёл content gate `FINDING 1:/VERDICT: PASS/BASE:` (`ST-63.6`/`ST-63.13`). Обе истории — `partial`, хотя `dry_run` обоих был зелёным (PL-123/PL-148/ST-65.40 — Known). Action: требовать machine-readable отчёт в файле с проверкой quality gate вместо точного совпадения токенов ответа; для long-running разведки не использовать `qwen3-light`; единый контракт `FINDING/VERDICT/READ` из навыка `scheduled-job-best-practices` должен проверяться по файлу, а не по тексту ответа. P2.
+- [ ] ST-114.2 ⬜ — **NEW: TTL-кэш ST-85.2 инвалидируется только по `.git`, из-за чего worktree-гейт не видит правок в рабочем дереве.** `gitWatchPaths()` в `src/workspaces.ts` и `src/core/gate-integrity.ts` наблюдают только файлы `.git/HEAD`, `.git/config`, `.git/index`, `.git/refs`, `.git/packed-refs`; `cachedShellResult()` кэширует `git status --porcelain`, поэтому после правки `src/file.txt` `verifyWorktreeSnapshot()` возвращает `ok:true`. В `node test-execution-pipeline.mjs`: 3 FAIL — `PL-25: чужая правка src ловится`, `PL-47: allow-путь исключается из сравнения со snapshot`, `ST-61.1/61.2: подмена test-*.mjs срывает гейт`. При `AGENT_STEWARD_SHELL_CACHE=0` все проверки проходят — причина подтверждена. Action: либо не кэшировать read-only git-команды, участвующие в worktree-верификации, либо включать в watchPaths всё рабочее дерево (git status --porcelain как источник инвалидации), и добавить регрессию в `test-execution-pipeline.mjs`. P1.
+- [ ] ST-114.3 ⬜ — **Остаток синхронных вызовов после ST-85.1 — classify as preflight/CLI, полный async-каскад отложен.** Остались `src/workspaces.ts:4,340,356,416,467` (`readGitRemote`/`readGitBranch` при регистрации workspace), `src/cli.ts:20,752`, `src/core/runner.ts:1,206`, `src/core/secrets.ts:5,206`, `src/core/gate-integrity.ts:12,187`, `src/core/scaffold.ts:103,111` (шаблон). Это preflight/setup-пути, не hot path сервера; перевод `readGitRemote`/`readGitBranch` в async требует правки 8+ файлов (`src/index.ts`, `scripts/demo-dashboard.mjs`, `test-workspaces.mjs`, `test-env.mjs`, `test-matrix*.mjs`) и отдельной задачи. Action: вынести в отдельную подзадачу с полным каскадом тестов, если потребуется полная ликвидация `spawnSync`. P3.
+- [ ] ST-114.4 ⬜ — (известный класс ST-65.43, не новый дефект): первый `emit_event` не-ОС зонда с eventId `st85-recon-1` вернул `start_failed` и `deferredRuns:1`, потому что оба зонда делили `workingDirectory` ст85-probes; после копирования evidence в отдельный каталог `st85-probes-nonos` и `update_task` повторный eventId `st85-recon-2` стартовал нормально. Action: в `emit_event` явно предупреждать о занятом checkout или автоматически изолировать рабочую директорию подписчика. P3.
 
 ### Деталь 4.9 — Структура тестов
 

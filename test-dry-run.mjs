@@ -33,6 +33,7 @@ const {
 } = await import("./dist/core/opencode-cli.js");
 const { createToolHandlers } = await import("./dist/index.js");
 const { isZeroCostModel, zeroCostReason } = await import("./dist/core/opencode-models.js");
+const { execFileText, spawnWait } = await import("./dist/core/async-shell.js");
 const { t } = await import("./dist/i18n.js");
 
 const results = [];
@@ -151,9 +152,9 @@ try {
     name: "Drift", schedule: "* * * * *", prompt: "x",
     workingDirectory: gitRoot, createdAt: "2020-01-01T00:00:00Z",
   };
-  const drift = workingDirectoryDriftWarning(driftDef, gitRoot);
+  const drift = await workingDirectoryDriftWarning(driftDef, gitRoot);
   check("PL-8.1: предупреждение при HEAD новее createdAt", typeof drift === "string" && drift.includes("PL-8.1"));
-  check("PL-8.1: без createdAt предупреждения нет", workingDirectoryDriftWarning({ ...driftDef, createdAt: "" }, gitRoot) === null);
+  check("PL-8.1: без createdAt предупреждения нет", await workingDirectoryDriftWarning({ ...driftDef, createdAt: "" }, gitRoot) === null);
 
   // ST-65.28: граница ровно на HEAD и отсутствие ложного срабатывания,
   // когда createdAt совпадает с коммитом или позже него.
@@ -162,10 +163,10 @@ try {
   }).trim();
   const headMs = Date.parse(headIso);
   check("PL-8.1: createdAt == HEAD — предупреждения нет",
-    workingDirectoryDriftWarning({ ...driftDef, createdAt: headIso }, gitRoot) === null);
+    await workingDirectoryDriftWarning({ ...driftDef, createdAt: headIso }, gitRoot) === null);
   check("PL-8.1: createdAt позже HEAD — предупреждения нет",
-    workingDirectoryDriftWarning({ ...driftDef, createdAt: new Date(headMs + 60_000).toISOString() }, gitRoot) === null);
-  const beforeHead = workingDirectoryDriftWarning(
+    await workingDirectoryDriftWarning({ ...driftDef, createdAt: new Date(headMs + 60_000).toISOString() }, gitRoot) === null);
+  const beforeHead = await workingDirectoryDriftWarning(
     { ...driftDef, createdAt: new Date(headMs - 1_000).toISOString() }, gitRoot);
   check("PL-8.1: createdAt на 1 с раньше HEAD — предупреждение с реальным HEAD",
     typeof beforeHead === "string" && beforeHead.includes(headIso));
@@ -993,6 +994,29 @@ try {
     isEmptyPromptInvalid(null) === true &&
     isEmptyPromptInvalid(undefined) === true &&
     isEmptyPromptInvalid("x") === false);
+
+  // ST-85.1: регрессия на неблокируемость event loop серверных путей.
+  {
+    const repoRoot = import.meta.dirname;
+    const serverSources = ["src/index.ts", "src/core/dry-run.ts", "src/core/scheduler/run-now.ts"];
+    for (const rel of serverSources) {
+      const source = fs.readFileSync(path.join(repoRoot, rel), "utf8");
+      check(`ST-85.1: ${rel} без spawnSync/execFileSync`,
+        !/\b(?:spawnSync|execFileSync)\s*\(/.test(source));
+    }
+    check("ST-85.1: асинхронные обёртки экспортированы",
+      typeof execFileText === "function" && typeof spawnWait === "function");
+    let ticks = 0;
+    const timer = setInterval(() => { ticks += 1; }, 25);
+    const started = Date.now();
+    const output = await execFileText(
+      process.execPath, ["-e", "setTimeout(() => process.stdout.write('done'), 400)"], { timeout: 5000 });
+    clearInterval(timer);
+    check("ST-85.1: event loop тикает, пока ждёт дочерний процесс",
+      ticks >= 3 && output.trim() === "done" && Date.now() - started >= 350);
+    const code = await spawnWait(process.execPath, ["-e", "process.exit(7)"], { timeout: 5000 });
+    check("ST-85.1: spawnWait возвращает код возврата", code === 7);
+  }
 } finally {
   closeDb();
 }

@@ -16,7 +16,8 @@ import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { spawnWait } from "./core/async-shell.js";
 import path from "node:path";
 // QA-A2.7: безопасное приведение unknown к строке без no-base-to-string.
 import { safeStringify } from "./text.js";
@@ -2499,7 +2500,7 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   const installationWarning = buildInstallationWarning(getPluginDiagnostics(diagnosticWorkspace));
   const warning =
     definition?.workingDirectory && definition.createdAt
-      ? workingDirectoryDriftWarning(definition, definition.workingDirectory)
+      ? await workingDirectoryDriftWarning(definition, definition.workingDirectory)
       : null;
 
   let alreadyRunning = false;
@@ -9271,14 +9272,9 @@ async function reapStaleRuns(): Promise<number> {
         // Процесса уже нет — дальше всё равно финализируем запись.
       }
       if (process.platform === "win32") {
-        try {
-          spawnSync("taskkill", ["/F", "/T", "/PID", String(rec.ownerPid)], {
-            windowsHide: true,
-            stdio: "ignore",
-          });
-        } catch {
-          // Best-effort: обёртка могла уже умереть.
-        }
+        // ST-85.1: spawnSync блокировал event loop сервера на время taskkill.
+        // Best-effort: обёртка могла уже умереть — spawnWait возвращает null.
+        await spawnWait("taskkill", ["/F", "/T", "/PID", String(rec.ownerPid)], { timeout: 5000 });
       }
     }
 
