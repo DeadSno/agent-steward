@@ -127,6 +127,7 @@ import {
   loadMetrics,
   type HistoryRecord,
 } from "./history.js";
+import { countRunsFromHistory } from "./shared/jobs-view.js";
 import {
   resolveDeleteNames,
   summarizeBatchDelete,
@@ -10084,24 +10085,10 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
   const metricsByName = new Map(
     getAllMetrics(true).map((row) => [row.taskName.toLowerCase(), row]),
   );
-  const historyCounts = new Map<
-    string,
-    { total: number; success: number; error: number; partial: number }
-  >();
-  for (const record of history) {
-    const key = record.taskName.toLowerCase();
-    const counts = historyCounts.get(key) ?? {
-      total: 0,
-      success: 0,
-      error: 0,
-      partial: 0,
-    };
-    counts.total += 1;
-    if (record.status === "success") counts.success += 1;
-    else if (record.status === "partial") counts.partial += 1;
-    else counts.error += 1;
-    historyCounts.set(key, counts);
-  }
+  // ST-100.2: тот же helper, что и в server.ts (PL-61). Незавершённая запись
+  // `running` учитывается отдельно и не попадает в total/error, поэтому
+  // свежая задача во время прогона не выглядит упавшей.
+  const historyCounts = countRunsFromHistory(history);
 
   // ОС-планировщик — источник истины о запуске, но определения в БД могут
   // существовать без задачи в ОС (сбой удаления, миграция, ручная чистка).
@@ -10167,19 +10154,16 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
     // Счётчики именно этой задачи (раньше GUI показывал на каждой карточке
     // общие итоги по всем задачам — отсюда одинаковые 201/130/71).
     const metricsRow = metricsByName.get(name.toLowerCase());
-    const counts = metricsRow
-      ? {
-        total: metricsRow.total,
-        success: metricsRow.success,
-        error: metricsRow.error,
-        partial: metricsRow.partial,
-      }
-      : historyCounts.get(name.toLowerCase()) ?? {
-        total: 0,
-        success: 0,
-        error: 0,
-        partial: 0,
-      };
+    const fromHistory = historyCounts.get(name.toLowerCase());
+    // ST-100.2: незавершённый запуск не входит в total/error ни в
+    // history-fallback (нет метрик), ни в накопительные метрики.
+    const counts = {
+      total: metricsRow?.total ?? fromHistory?.total ?? 0,
+      success: metricsRow?.success ?? fromHistory?.success ?? 0,
+      error: metricsRow?.error ?? fromHistory?.error ?? 0,
+      partial: metricsRow?.partial ?? fromHistory?.partial ?? 0,
+    };
+    const running = fromHistory?.running ?? 0;
 
     // Спринт 27.5.2: пауза учитывает и флаг ОС, и активный pausedUntil.
     // nextRun считаем из определения — schtasks после мутации отдаёт
@@ -10209,6 +10193,8 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       runsSuccess: counts.success,
       runsError: counts.error,
       runsPartial: counts.partial,
+      /** ST-100.2: незавершённые запуски отдельно от завершённых (PL-61). */
+      runsRunning: running,
       nextRun: paused
         ? null
         : computeTaskNextRun(def) ??

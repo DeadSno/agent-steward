@@ -80,6 +80,7 @@ const {
 } = await import("./dist/core/ps-wrapper.js");
 const { loadTemplates, saveTemplate, deleteTemplate } = await import("./dist/templates.js");
 const { saveTask, getTask } = await import("./dist/db/tasks-repo.js");
+const { startRun, finishRun } = await import("./dist/db/history-repo.js");
 const { removeTaskDefinition } = await import("./dist/task-transfer.js");
 
 const results = [];
@@ -2151,6 +2152,63 @@ check(
   const deleted = JSON.parse((await handlers.delete_task({ name: probeName })).content);
   check(
     "V009-PLUGIN-1: уборка — задача удалена из ОС",
+    deleted.success === true,
+    JSON.stringify(deleted)
+  );
+}
+
+// ST-100.2: list_tasks не должен показывать свежую задачу как упавшую,
+// пока её единственная запись в истории ещё имеет статус running.
+{
+  const probeName = "ST1002-PROBE";
+  const created = JSON.parse((await handlers.schedule_task({
+    name: probeName, schedule: "0 9 * * *", prompt: "st1002 probe",
+  })).content);
+  check(
+    "ST-100.2: пререквизит — задача создана",
+    created.success === true,
+    JSON.stringify(created)
+  );
+
+  const runId = startRun(probeName);
+  const during = JSON.parse((await handlers.list_tasks({})).content);
+  const runningView = during.tasks?.find((task) => task.name === probeName);
+  check(
+    "ST-100.2: running не считается ошибкой и не входит в total",
+    Boolean(runningView) &&
+      runningView.status === "running" &&
+      runningView.runsTotal === 0 &&
+      runningView.runsSuccess === 0 &&
+      runningView.runsError === 0 &&
+      runningView.runsPartial === 0 &&
+      runningView.runsRunning === 1,
+    JSON.stringify(runningView)
+  );
+
+  const finished = finishRun(runId, "partial", 1000);
+  const after = JSON.parse((await handlers.list_tasks({})).content);
+  const finishedView = after.tasks?.find((task) => task.name === probeName);
+  check(
+    "ST-100.2: после завершения запуск учтён как partial, running сброшен",
+    finished === true &&
+      Boolean(finishedView) &&
+      finishedView.runsTotal === 1 &&
+      finishedView.runsError === 0 &&
+      finishedView.runsPartial === 1 &&
+      finishedView.runsRunning === 0,
+    JSON.stringify(finishedView)
+  );
+
+  const source = fs.readFileSync(new URL("./dist/index.js", import.meta.url), "utf8");
+  check(
+    "ST-100.2: list_tasks использует общий countRunsFromHistory",
+    source.includes("countRunsFromHistory(history)") &&
+      source.includes("runsRunning: running")
+  );
+
+  const deleted = JSON.parse((await handlers.delete_task({ name: probeName })).content);
+  check(
+    "ST-100.2: уборка — задача удалена из ОС",
     deleted.success === true,
     JSON.stringify(deleted)
   );
