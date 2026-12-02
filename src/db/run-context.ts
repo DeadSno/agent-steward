@@ -135,10 +135,8 @@ function rowToInjection(row: unknown): RunInjection {
     metadata: parseJson(row.metadata_json),
     createdAt: safeStringify(row.created_at),
     consumedAt: row.consumed_at == null ? null : safeStringify(row.consumed_at),
-    consumedByStep:
-      row.consumed_by_step == null ? null : safeStringify(row.consumed_by_step),
-    consumedAttempt:
-      row.consumed_attempt == null ? null : Number(row.consumed_attempt),
+    consumedByStep: row.consumed_by_step == null ? null : safeStringify(row.consumed_by_step),
+    consumedAttempt: row.consumed_attempt == null ? null : Number(row.consumed_attempt),
   };
 }
 
@@ -161,8 +159,7 @@ function redactValue(value: unknown, depth = 0, seen = new WeakSet<object>()): u
     }
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      result[key] =
-        item != null && SENSITIVE_KEY_RE.test(key) ? "***" : redactValue(item, depth + 1, seen);
+      result[key] = item != null && SENSITIVE_KEY_RE.test(key) ? "***" : redactValue(item, depth + 1, seen);
     }
     return result;
   }
@@ -175,9 +172,7 @@ function maskText(value: string): string {
 
 function checkLength(kind: InjectionKind, content: string): string {
   if (content.length > MAX_INJECTION_CONTENT) {
-    throw new Error(
-      `Контекст паузы (${kind}) слишком длинный: ${content.length} > ${MAX_INJECTION_CONTENT}`,
-    );
+    throw new Error(`Контекст паузы (${kind}) слишком длинный: ${content.length} > ${MAX_INJECTION_CONTENT}`);
   }
   return content;
 }
@@ -223,9 +218,7 @@ function buildInjectionRows(input: PauseRunInput, stepName: string): InjectionRo
       throw new Error("Артефакт не сериализуется в JSON");
     }
     const content = checkLength("artifact", serialized);
-    const metadata = redactValue(
-      input.artifact.name ? { name: maskText(String(input.artifact.name)) } : null,
-    );
+    const metadata = redactValue(input.artifact.name ? { name: maskText(String(input.artifact.name)) } : null);
     rows.push({ stepName, kind: "artifact", content, author, metadata });
   }
 
@@ -260,10 +253,7 @@ function requireInjection(id: string): RunInjection {
 }
 
 /** Все вставки запуска в хронологическом порядке (история контекста). */
-export function listRunInjections(
-  runId: string,
-  options: { pendingOnly?: boolean } = {},
-): RunInjection[] {
+export function listRunInjections(runId: string, options: { pendingOnly?: boolean } = {}): RunInjection[] {
   const sql = options.pendingOnly
     ? `SELECT * FROM run_injections WHERE run_id = ? AND consumed_at IS NULL
        ORDER BY created_at ASC, rowid ASC`
@@ -274,15 +264,14 @@ export function listRunInjections(
 
 /** Непотреблённые вставки, адресованные шагу. */
 export function pendingInjectionsForStep(runId: string, stepName: string): RunInjection[] {
-  return (
-    getDb()
-      .prepare(
-        `SELECT * FROM run_injections
+  return getDb()
+    .prepare(
+      `SELECT * FROM run_injections
           WHERE run_id = ? AND step_name = ? AND consumed_at IS NULL
           ORDER BY created_at ASC, rowid ASC`,
-      )
-      .all(runId, stepName)
-  ).map(rowToInjection);
+    )
+    .all(runId, stepName)
+    .map(rowToInjection);
 }
 
 /** Одна вставка по id (для GUI/диагностики). */
@@ -295,12 +284,7 @@ export function getRunInjection(id: string): RunInjection | undefined {
  * Помечает вставки переданными шагу. Повторный вызов безопасен: уже
  * потреблённые записи не меняются.
  */
-export function consumeInjections(
-  ids: string[],
-  stepName: string,
-  attempt: number,
-  consumedAt = nowIso(),
-): number {
+export function consumeInjections(ids: string[], stepName: string, attempt: number, consumedAt = nowIso()): number {
   if (ids.length === 0) return 0;
   const placeholders = ids.map(() => "?").join(", ");
   return withTransaction(() => {
@@ -332,9 +316,7 @@ export function pauseRun(runId: string, input: PauseRunInput = {}): PauseRunResu
   const steps = listRunSteps(runId);
   const running = steps.find((step) => step.status === "running");
   if (running) {
-    throw new Error(
-      `Шаг ${running.stepName} уже выполняется — пауза возможна после его завершения`,
-    );
+    throw new Error(`Шаг ${running.stepName} уже выполняется — пауза возможна после его завершения`);
   }
 
   let target: RunStepRecord | undefined;
@@ -365,20 +347,13 @@ export function pauseRun(runId: string, input: PauseRunInput = {}): PauseRunResu
  */
 export function consumeOrphanInjections(runId: string): number {
   const steps = listRunSteps(runId);
-  const done = new Set(
-    steps.filter((step) => isStepDone(step.status)).map((step) => step.stepName),
-  );
+  const done = new Set(steps.filter((step) => isStepDone(step.status)).map((step) => step.stepName));
   const pending = listRunInjections(runId, { pendingOnly: true });
   let consumed = 0;
   for (const injection of pending) {
     if (!done.has(injection.stepName)) continue;
     const step = steps.find((item) => item.stepName === injection.stepName);
-    consumed += consumeInjections(
-      [injection.id],
-      injection.stepName,
-      step?.attempt ?? 1,
-      injection.createdAt,
-    );
+    consumed += consumeInjections([injection.id], injection.stepName, step?.attempt ?? 1, injection.createdAt);
   }
   return consumed;
 }
@@ -477,8 +452,7 @@ export function selectRepoFiles(taskType: string): RepoMapEntry[] {
   const key = normalizeTaskType(String(taskType ?? ""));
   return buildRepoMap().filter(
     (entry) =>
-      entry.taskTypes.includes("*") ||
-      (key !== "" && entry.taskTypes.some((tag) => normalizeTaskType(tag) === key)),
+      entry.taskTypes.includes("*") || (key !== "" && entry.taskTypes.some((tag) => normalizeTaskType(tag) === key)),
   );
 }
 
@@ -617,10 +591,7 @@ export interface CompileContextOptions {
   files?: Readonly<Record<string, string>>;
 }
 
-function readSourceFile(
-  filePath: string,
-  options: CompileContextOptions,
-): string {
+function readSourceFile(filePath: string, options: CompileContextOptions): string {
   const override = options.files?.[filePath];
   if (override !== undefined) return String(override);
   if (!options.rootDir) return "";
@@ -649,11 +620,7 @@ export function compileRunContext(options: CompileContextOptions): CompiledConte
   }
   const model = String(options.model ?? DEFAULT_CONTEXT_MODEL).trim() || DEFAULT_CONTEXT_MODEL;
   const contextWindow = clampInt(options.contextWindow, contextWindowForModel(model), 1);
-  const tokenBudget = clampInt(
-    options.tokenBudget,
-    Math.max(1, Math.floor(contextWindow * DEFAULT_BUDGET_RATIO)),
-    1,
-  );
+  const tokenBudget = clampInt(options.tokenBudget, Math.max(1, Math.floor(contextWindow * DEFAULT_BUDGET_RATIO)), 1);
   const maxFiles = clampInt(options.maxFiles, DEFAULT_MAX_FILES, 0);
   const maxFileBytes = clampInt(options.maxFileBytes, DEFAULT_MAX_FILE_BYTES, 1);
   const maxExamples = clampInt(options.maxExamples, DEFAULT_MAX_EXAMPLES, 0);
@@ -709,11 +676,7 @@ export function compileRunContext(options: CompileContextOptions): CompiledConte
   const examples: ContextExample[] = [];
   const seenEvidence = new Set<string>();
   const passed = readGateOutcomeLedger()
-    .rows.filter(
-      (row) =>
-        row.verdict === "pass" &&
-        normalizeTaskType(row.taskType ?? "") === taskType,
-    )
+    .rows.filter((row) => row.verdict === "pass" && normalizeTaskType(row.taskType ?? "") === taskType)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
   for (const row of passed) {
     if (examples.length >= maxExamples) break;
@@ -725,9 +688,7 @@ export function compileRunContext(options: CompileContextOptions): CompiledConte
     }
     seenEvidence.add(dedupKey);
     const raw = evidencePath ? readSourceFile(evidencePath, options) : "";
-    const content = redactSecretsInText(
-      raw === "" ? `gate-passed: ${row.outcomeKey}` : raw,
-    ).slice(0, maxEvidenceBytes);
+    const content = redactSecretsInText(raw === "" ? `gate-passed: ${row.outcomeKey}` : raw).slice(0, maxEvidenceBytes);
     examples.push({
       outcomeKey: row.outcomeKey,
       taskType: row.taskType ?? taskType,
@@ -757,7 +718,7 @@ export function compileRunContext(options: CompileContextOptions): CompiledConte
     );
 
   /** Индекс последнего элемента, удовлетворяющего условию, либо -1. */
-  const lastIndex = <T,>(items: T[], predicate: (item: T) => boolean): number => {
+  const lastIndex = <T>(items: T[], predicate: (item: T) => boolean): number => {
     for (let index = items.length - 1; index >= 0; index -= 1) {
       if (predicate(items[index])) return index;
     }
@@ -771,10 +732,7 @@ export function compileRunContext(options: CompileContextOptions): CompiledConte
   const BUDGET_MARK = "[cut]";
   const shrink = (text: string): string => {
     if (text.length <= BUDGET_MARK.length) return BUDGET_MARK;
-    const keep = Math.max(
-      0,
-      Math.min(Math.floor(text.length / 2), text.length - BUDGET_MARK.length - 1),
-    );
+    const keep = Math.max(0, Math.min(Math.floor(text.length / 2), text.length - BUDGET_MARK.length - 1));
     return text.slice(0, keep) + BUDGET_MARK;
   };
 
@@ -814,10 +772,7 @@ export function compileRunContext(options: CompileContextOptions): CompiledConte
   while (tokensOf() > tokenBudget) {
     const target = keptMap.find((item) => item.description.length > 0);
     if (!target) break;
-    target.description = target.description.slice(
-      0,
-      Math.max(0, Math.floor(target.description.length / 2)),
-    );
+    target.description = target.description.slice(0, Math.max(0, Math.floor(target.description.length / 2)));
     truncated = true;
   }
   // 6) Абсолютный резерв: если критичных файлов несколько, оставляем один.

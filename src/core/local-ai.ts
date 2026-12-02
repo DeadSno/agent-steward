@@ -1,9 +1,4 @@
-import type {
-  TriageFallback,
-  TriageMode,
-  TriageSettings,
-  TriageShadowSettings,
-} from "../settings.js";
+import type { TriageFallback, TriageMode, TriageSettings, TriageShadowSettings } from "../settings.js";
 import { DEFAULT_SHADOW_DAYS, isShadowActive } from "../settings.js";
 
 /**
@@ -16,8 +11,7 @@ import { DEFAULT_SHADOW_DAYS, isShadowActive } from "../settings.js";
 
 export const LOCAL_AI_TIMEOUT_MIN = 1_000;
 export const LOCAL_AI_TIMEOUT_MAX = 120_000;
-export const LOCAL_AI_SELF_TEST_PROMPT =
-  "Тест связи: задача завершилась ошибкой Quality Gate (2 упавших теста).";
+export const LOCAL_AI_SELF_TEST_PROMPT = "Тест связи: задача завершилась ошибкой Quality Gate (2 упавших теста).";
 
 /** Патч настроек: любое подмножество полей. */
 export interface LocalAiPatch {
@@ -98,12 +92,7 @@ export function applyLocalAiPatch(
     }
   }
   if (patch.timeoutMs !== undefined) {
-    const timeoutMs = clamp(
-      Math.round(patch.timeoutMs),
-      LOCAL_AI_TIMEOUT_MIN,
-      LOCAL_AI_TIMEOUT_MAX,
-      current.timeoutMs,
-    );
+    const timeoutMs = clamp(Math.round(patch.timeoutMs), LOCAL_AI_TIMEOUT_MIN, LOCAL_AI_TIMEOUT_MAX, current.timeoutMs);
     if (timeoutMs !== current.timeoutMs) {
       next.timeoutMs = timeoutMs;
       changed.push("timeoutMs");
@@ -167,10 +156,7 @@ export function summarizeLocalAi(settings: TriageSettings): LocalAiSummary {
     rules: Array.isArray(settings.rules) ? settings.rules.length : null,
     shadow,
     llmReady:
-      settings.mode !== "off" &&
-      settings.mode !== "rules" &&
-      baseUrl.trim().length > 0 &&
-      model.trim().length > 0,
+      settings.mode !== "off" && settings.mode !== "rules" && baseUrl.trim().length > 0 && model.trim().length > 0,
     shadowActive: isShadowActive(shadow),
     protocol: protocolFor(baseUrl),
   };

@@ -50,12 +50,8 @@ function asDelaySeconds(value: unknown): number | undefined | "invalid" {
  * как исходная подсказка. Так импорт экспортированной задачи с обоими полями
  * не меняет момент запуска.
  */
-export function normalizeOneShotRunAt(
-  input: OneShotInput,
-  nowMs: number = Date.now(),
-): OneShotNormalization {
-  const rawRunAt =
-    typeof input.runAt === "string" ? input.runAt.trim() : undefined;
+export function normalizeOneShotRunAt(input: OneShotInput, nowMs: number = Date.now()): OneShotNormalization {
+  const rawRunAt = typeof input.runAt === "string" ? input.runAt.trim() : undefined;
   const delaySeconds = asDelaySeconds(input.delaySeconds);
 
   if (delaySeconds === "invalid") {
@@ -73,16 +69,13 @@ export function normalizeOneShotRunAt(
       return {
         ok: false,
         error:
-          "runAt должен быть датой в формате ISO-8601, например " +
-          `2026-12-01T09:00:00Z (получено «${rawRunAt}»).`,
+          "runAt должен быть датой в формате ISO-8601, например " + `2026-12-01T09:00:00Z (получено «${rawRunAt}»).`,
       };
     }
     if (timestamp <= nowMs) {
       return {
         ok: false,
-        error:
-          `runAt должен быть в будущем (получено «${rawRunAt}»). ` +
-          "Для запуска сразу используйте run_task_now.",
+        error: `runAt должен быть в будущем (получено «${rawRunAt}»). ` + "Для запуска сразу используйте run_task_now.",
       };
     }
     return {
@@ -102,8 +95,7 @@ export function normalizeOneShotRunAt(
 
   return {
     ok: false,
-    error:
-      "Для однократного запуска укажите runAt (ISO-8601) или delaySeconds.",
+    error: "Для однократного запуска укажите runAt (ISO-8601) или delaySeconds.",
   };
 }
 
@@ -136,15 +128,10 @@ export function buildWindowsOneShotFlags(
   locale?: string,
 ): ["/sc", "ONCE", "/sd", string, "/st", string] {
   const date = new Date(runAt);
-  const sd = dateFormat ? formatDateByLocalePattern(date, dateFormat, locale) : `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
-  return [
-    "/sc",
-    "ONCE",
-    "/sd",
-    sd,
-    "/st",
-    `${pad(date.getHours())}:${pad(date.getMinutes())}`,
-  ];
+  const sd = dateFormat
+    ? formatDateByLocalePattern(date, dateFormat, locale)
+    : `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
+  return ["/sc", "ONCE", "/sd", sd, "/st", `${pad(date.getHours())}:${pad(date.getMinutes())}`];
 }
 
 /**
@@ -160,11 +147,7 @@ export function buildWindowsOneShotFlags(
  * названия месяцев берутся из локали Node, а не из ОС. Неподдерживаемый
  * Intl-локалью культура откатывается на системную (fail-open).
  */
-export function formatDateByLocalePattern(
-  date: Date,
-  pattern: string,
-  locale?: string,
-): string {
+export function formatDateByLocalePattern(date: Date, pattern: string, locale?: string): string {
   const pad2 = (v: number) => String(v).padStart(2, "0");
   const formatMonth = (options: Intl.DateTimeFormatOptions): string => {
     try {
@@ -175,31 +158,28 @@ export function formatDateByLocalePattern(
   };
   const monthShort = formatMonth({ month: "short" });
   const monthLong = formatMonth({ month: "long" });
-  return pattern.replace(
-    /yyyy|yy|MMMM|MMM|MM|M|dd|d/g,
-    (token) => {
-      switch (token) {
-        case "yyyy":
-          return String(date.getFullYear());
-        case "yy":
-          return String(date.getFullYear()).slice(-2);
-        case "MMMM":
-          return monthLong;
-        case "MMM":
-          return monthShort;
-        case "MM":
-          return pad2(date.getMonth() + 1);
-        case "M":
-          return String(date.getMonth() + 1);
-        case "dd":
-          return pad2(date.getDate());
-        case "d":
-          return String(date.getDate());
-        default:
-          return token;
-      }
-    },
-  );
+  return pattern.replace(/yyyy|yy|MMMM|MMM|MM|M|dd|d/g, (token) => {
+    switch (token) {
+      case "yyyy":
+        return String(date.getFullYear());
+      case "yy":
+        return String(date.getFullYear()).slice(-2);
+      case "MMMM":
+        return monthLong;
+      case "MMM":
+        return monthShort;
+      case "MM":
+        return pad2(date.getMonth() + 1);
+      case "M":
+        return String(date.getMonth() + 1);
+      case "dd":
+        return pad2(date.getDate());
+      case "d":
+        return String(date.getDate());
+      default:
+        return token;
+    }
+  });
 }
 
 /**
@@ -226,19 +206,15 @@ export function buildAtTimestamp(runAt: string): string {
  * выполнения — повторно через год. Гейт сравнивает now с runAt и ставит
  * маркер, привязанный ко времени запуска.
  */
-export function buildOneShotGuardCommand(
-  command: string,
-  runAt: string,
-  stampPath: string,
-): string {
+export function buildOneShotGuardCommand(command: string, runAt: string, stampPath: string): string {
   const epoch = Math.floor(new Date(runAt).getTime() / 1000);
   const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
   return [
     `stamp=${quote(stampPath)}`,
-    "[ -f \"$stamp\" ] && exit 0",
+    '[ -f "$stamp" ] && exit 0',
     `[ "$(date +%s)" -lt ${epoch} ] && exit 0`,
-    "mkdir -p \"$(dirname \"$stamp\")\" 2>/dev/null || true",
-    ": > \"$stamp\" 2>/dev/null || true",
+    'mkdir -p "$(dirname "$stamp")" 2>/dev/null || true',
+    ': > "$stamp" 2>/dev/null || true',
     command,
   ].join("; ");
 }
@@ -268,15 +244,10 @@ export function buildLaunchdCalendar(runAt: string): {
 }
 
 /** Команда самоочистки launchd-агента после единственного запуска. */
-export function buildLaunchdOneShotCleanup(
-  sanitizedName: string,
-  profile = "default",
-): string {
+export function buildLaunchdOneShotCleanup(sanitizedName: string, profile = "default"): string {
   const label = launchdLabel(sanitizedName, profile);
   return (
-    "launchctl bootout \"gui/$(id -u)\" " +
-    `"$HOME/Library/LaunchAgents/${label}.plist" ` +
-    ">/dev/null 2>&1 || true"
+    'launchctl bootout "gui/$(id -u)" ' + `"$HOME/Library/LaunchAgents/${label}.plist" ` + ">/dev/null 2>&1 || true"
   );
 }
 

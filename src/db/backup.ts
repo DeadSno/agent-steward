@@ -35,7 +35,10 @@ export interface DbRestoreResult {
 
 /** Приводит `sha256=<hex>` и «голый» hex к одной форме. */
 function normalizeChecksum(value: string): string {
-  return value.trim().replace(/^sha256=/i, "").toLowerCase();
+  return value
+    .trim()
+    .replace(/^sha256=/i, "")
+    .toLowerCase();
 }
 
 function checksum(bytes: Uint8Array): string {
@@ -127,15 +130,13 @@ export function restoreDatabase(file: string, expectedSha256?: string): DbRestor
     const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
     const mainTables = new Set(
       (
-        db
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-          .all() as { name: string }[]
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as {
+          name: string;
+        }[]
       ).map((row) => String(row.name)),
     );
     const backupTables = db
-      .prepare(
-        "SELECT name, sql FROM restore_src.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-      )
+      .prepare("SELECT name, sql FROM restore_src.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all() as { name: string; sql: string | null }[];
 
     // Внешние ключи выключаем только на время транзакции, чтобы порядок
@@ -184,12 +185,24 @@ export function restoreDatabase(file: string, expectedSha256?: string): DbRestor
     };
   } catch (err) {
     if (transactionOpen) {
-      try { getDb().exec("ROLLBACK;"); } catch { /* транзакции уже нет */ }
+      try {
+        getDb().exec("ROLLBACK;");
+      } catch {
+        /* транзакции уже нет */
+      }
     }
     if (attachedOk) {
-      try { getDb().exec("DETACH DATABASE restore_src;"); } catch { /* уже отсоединена */ }
+      try {
+        getDb().exec("DETACH DATABASE restore_src;");
+      } catch {
+        /* уже отсоединена */
+      }
     }
-    try { getDb().exec("PRAGMA foreign_keys = ON;"); } catch { /* соединение закрыто */ }
+    try {
+      getDb().exec("PRAGMA foreign_keys = ON;");
+    } catch {
+      /* соединение закрыто */
+    }
     return { success: false, file: resolved, error: err instanceof Error ? err.message : String(err) };
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

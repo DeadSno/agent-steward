@@ -39,13 +39,7 @@ export const NATIVE_SCHEDULER_CAPS_ENV = "OPENCODE_NATIVE_SCHEDULER_CAPS";
  * Native-хост отвечает только за доставку триггера; всё остальное остаётся
  * в ядре плагина и не дублируется в хосте.
  */
-export const NATIVE_SCHEDULER_INVARIANTS = [
-  "ledger",
-  "dlq",
-  "budgets",
-  "approval",
-  "execution-loop",
-] as const;
+export const NATIVE_SCHEDULER_INVARIANTS = ["ledger", "dlq", "budgets", "approval", "execution-loop"] as const;
 
 export type NativeSchedulerInvariant = (typeof NATIVE_SCHEDULER_INVARIANTS)[number];
 
@@ -70,9 +64,7 @@ export class NativeSchedulerUnavailableError extends Error {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function normalizeMode(value: unknown, fallback: SchedulerMode): SchedulerMode {
@@ -86,8 +78,7 @@ export function normalizeNativeSchedulerSettings(
 ): NativeSchedulerSettings {
   const raw = asRecord(value);
   if (!raw) return { ...fallback };
-  const host =
-    typeof raw.host === "string" ? raw.host.trim().slice(0, 120) : fallback.host;
+  const host = typeof raw.host === "string" ? raw.host.trim().slice(0, 120) : fallback.host;
   return {
     mode: normalizeMode(raw.mode, fallback.mode),
     host: host || fallback.host,
@@ -121,15 +112,15 @@ export function detectNativeSchedulerHost(
   const flag = envFlag(env[NATIVE_SCHEDULER_HOST_ENV]);
   if (flag !== true) return null;
 
-  const name =
-    env[NATIVE_SCHEDULER_HOST_NAME_ENV]?.trim().slice(0, 120) || "opencode-native";
+  const name = env[NATIVE_SCHEDULER_HOST_NAME_ENV]?.trim().slice(0, 120) || "opencode-native";
   const declared = env[NATIVE_SCHEDULER_CAPS_ENV];
   const capabilities = declared
-    ? declared.split(",").map((item) => item.trim()).filter(Boolean)
+    ? declared
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean)
     : [...NATIVE_SCHEDULER_INVARIANTS];
-  const missing = NATIVE_SCHEDULER_INVARIANTS.filter(
-    (invariant) => !capabilities.includes(invariant),
-  );
+  const missing = NATIVE_SCHEDULER_INVARIANTS.filter((invariant) => !capabilities.includes(invariant));
   if (missing.length > 0) return null;
 
   return {
@@ -160,9 +151,7 @@ export function assertNativeSchedulerHost(
   mode: SchedulerMode,
 ): NativeSchedulerHostInfo {
   if (mode !== "native") {
-    throw new NativeSchedulerUnavailableError(
-      `Режим ${mode} не требует нативного хоста`,
-    );
+    throw new NativeSchedulerUnavailableError(`Режим ${mode} не требует нативного хоста`);
   }
   if (!host) {
     throw new NativeSchedulerUnavailableError(

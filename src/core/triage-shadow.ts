@@ -57,9 +57,7 @@ const ERROR_TEXT_LIMIT = 1000;
 function truncate(value: string | null | undefined): string | null {
   if (value == null) return null;
   const text = String(value);
-  return text.length > ERROR_TEXT_LIMIT
-    ? `${text.slice(0, ERROR_TEXT_LIMIT)}…`
-    : text;
+  return text.length > ERROR_TEXT_LIMIT ? `${text.slice(0, ERROR_TEXT_LIMIT)}…` : text;
 }
 
 /** QA-A2.7: детали приходят из JSON-колонки аудита — сужаем до записи. */
@@ -114,10 +112,7 @@ export function recordTriageOutcome(
 }
 
 /** Обратная совместимость: запись shadow-решения без деталей доставки. */
-export function recordShadowDecision(
-  input: TriageInput,
-  decision: TriageDecision,
-): void {
+export function recordShadowDecision(input: TriageInput, decision: TriageDecision): void {
   recordTriageOutcome(input, decision, { shadowActive: true });
 }
 
@@ -147,8 +142,7 @@ export function readTriageDecisions(
       source: (details.source ?? "off") as TriageDecision["source"],
       ruleId: typeof details.ruleId === "string" ? details.ruleId : undefined,
       failure: details.failure as TriageDecision["failure"] | undefined,
-      confidence:
-        typeof details.confidence === "number" ? details.confidence : undefined,
+      confidence: typeof details.confidence === "number" ? details.confidence : undefined,
       latencyMs: Number(details.latencyMs) || 0,
       attempts: Number(details.attempts) || 0,
       shadow: details.shadow === true,
@@ -164,8 +158,7 @@ export function readTriageDecisions(
 
 /** Сколько раз триаж хотел подавить уведомление в shadow-периоде. */
 export function shadowSkipCount(): number {
-  return readTriageDecisions().filter((d) => d.shadow && d.action === "skip")
-    .length;
+  return readTriageDecisions().filter((d) => d.shadow && d.action === "skip").length;
 }
 
 /** Сколько уведомлений всего прошло через shadow-фильтр. */
@@ -188,16 +181,12 @@ export interface ShadowReport {
 }
 
 /** Сформировать отчёт по persistent-журналу за текущий/прошлый период. */
-export function shadowReport(
-  shadow: TriageShadowSettings | undefined,
-): ShadowReport {
+export function shadowReport(shadow: TriageShadowSettings | undefined): ShadowReport {
   const startedAt = shadow?.startedAt ?? null;
   const days = shadow?.days ?? 0;
   const until =
     startedAt && days > 0
-      ? new Date(
-        new Date(startedAt).getTime() + days * 24 * 60 * 60 * 1000,
-      ).toISOString()
+      ? new Date(new Date(startedAt).getTime() + days * 24 * 60 * 60 * 1000).toISOString()
       : undefined;
 
   const records = readTriageDecisions({

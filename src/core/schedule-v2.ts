@@ -21,16 +21,37 @@ import type { CronConversion } from "../types.js";
 const MAX_SEARCH_DAYS = 5 * 366;
 
 const MONTH_NAMES: Record<string, number> = {
-  JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6,
-  JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12,
+  JAN: 1,
+  FEB: 2,
+  MAR: 3,
+  APR: 4,
+  MAY: 5,
+  JUN: 6,
+  JUL: 7,
+  AUG: 8,
+  SEP: 9,
+  OCT: 10,
+  NOV: 11,
+  DEC: 12,
 };
 const DOW_NAMES: Record<string, number> = {
-  SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6,
+  SUN: 0,
+  MON: 1,
+  TUE: 2,
+  WED: 3,
+  THU: 4,
+  FRI: 5,
+  SAT: 6,
 };
 
 export interface ZonedParts {
-  year: number; month: number; day: number;
-  hour: number; minute: number; second: number; ms: number;
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  ms: number;
   weekday: number; // 0=Вс..6=Сб
 }
 
@@ -43,8 +64,12 @@ function getDtf(timeZone: string): Intl.DateTimeFormat {
   // hourCycle h23: 00..23, без «24».
   const dtf = new Intl.DateTimeFormat("en-US", {
     timeZone,
-    year: "numeric", month: "numeric", day: "numeric",
-    hour: "numeric", minute: "numeric", second: "numeric",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
     hourCycle: "h23",
   });
   dtfCache.set(timeZone, dtf);
@@ -77,22 +102,38 @@ export function zonedParts(date: Date, timeZone?: string): ZonedParts {
     const parts = getDtf(timeZone).formatToParts(date);
     const bag: Record<string, number> = {};
     for (const p of parts) {
-      if (p.type === "year" || p.type === "month" || p.type === "day"
-          || p.type === "hour" || p.type === "minute" || p.type === "second") {
+      if (
+        p.type === "year" ||
+        p.type === "month" ||
+        p.type === "day" ||
+        p.type === "hour" ||
+        p.type === "minute" ||
+        p.type === "second"
+      ) {
         bag[p.type] = Number(p.value);
       }
     }
     const asUtc = new Date(Date.UTC(bag.year, bag.month - 1, bag.day));
     return {
-      year: bag.year, month: bag.month, day: bag.day,
-      hour: bag.hour, minute: bag.minute, second: bag.second, ms: date.getUTCMilliseconds(),
+      year: bag.year,
+      month: bag.month,
+      day: bag.day,
+      hour: bag.hour,
+      minute: bag.minute,
+      second: bag.second,
+      ms: date.getUTCMilliseconds(),
       weekday: asUtc.getUTCDay(),
     };
   }
   return {
-    year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(),
-    hour: date.getHours(), minute: date.getMinutes(), second: date.getSeconds(),
-    ms: date.getMilliseconds(), weekday: date.getDay(),
+    year: date.getFullYear(),
+    month: date.getMonth() + 1,
+    day: date.getDate(),
+    hour: date.getHours(),
+    minute: date.getMinutes(),
+    second: date.getSeconds(),
+    ms: date.getMilliseconds(),
+    weekday: date.getDay(),
   };
 }
 
@@ -115,9 +156,7 @@ export function wallToUtc(y: number, m: number, d: number, h: number, mi: number
   // При переходе на зимнее время настенное время существует дважды. Для
   // «следующего запуска» берём ПЕРВОЕ (более раннее) вхождение, а не то, к
   // которому сошлась итерация. Обычно совпадение одно, тогда результат тот же.
-  const probes = [0, -30, 30, -60, 60, -90, 90, -120, 120].map(
-    (minutes) => guess + minutes * 60_000,
-  );
+  const probes = [0, -30, 30, -60, 60, -90, 90, -120, 120].map((minutes) => guess + minutes * 60_000);
   let best: number | null = null;
   for (const ms of probes) {
     if (!matches(ms)) continue;
@@ -142,8 +181,7 @@ function expandField(token: string, min: number, max: number, names?: Record<str
   const items = token.split(",");
   for (const raw of items) {
     let item = raw.trim().toUpperCase();
-    if (!item)
-      throw new Error(t("schedule.error.cronEmptyItem", { token }));
+    if (!item) throw new Error(t("schedule.error.cronEmptyItem", { token }));
     if (names?.[item] !== undefined) item = String(names[item]);
     // шаг: a-b/n или */n
     const stepMatch = /^(.*)\/([0-9]+)$/.exec(item);
@@ -159,8 +197,7 @@ function expandField(token: string, min: number, max: number, names?: Record<str
           }),
         );
       }
-      if (item === "")
-        throw new Error(t("schedule.error.cronStepMissing", { raw }));
+      if (item === "") throw new Error(t("schedule.error.cronStepMissing", { raw }));
     }
     if (item === "*" || item === "") {
       for (let v = min; v <= max; v += step) result.add(v);
@@ -178,9 +215,7 @@ function expandField(token: string, min: number, max: number, names?: Record<str
         throw new Error(t("schedule.error.cronRangeInvalid", { item }));
       }
       if (a < min || b > max || a > b) {
-        throw new Error(
-          t("schedule.error.cronRangeBounds", { item, min, max }),
-        );
+        throw new Error(t("schedule.error.cronRangeBounds", { item, min, max }));
       }
       for (let v = a; v <= b; v += step) result.add(v);
       continue;
@@ -198,9 +233,7 @@ function expandField(token: string, min: number, max: number, names?: Record<str
     }
     const num = Number(item);
     if (!Number.isInteger(num) || num < min || num > max) {
-      throw new Error(
-        t("schedule.error.cronValueBounds", { raw, min, max }),
-      );
+      throw new Error(t("schedule.error.cronValueBounds", { raw, min, max }));
     }
     result.add(num);
   }
@@ -233,9 +266,7 @@ export function normalizeCron(expr: string): string {
   if (unit === "m" && n >= 1 && n < 60) return `*/${n} * * * *`;
   if (unit === "h" && n >= 1 && n <= 23) return `0 */${n} * * *`;
   if (unit === "d" && n >= 1 && n <= 31) return `0 0 */${n} * *`;
-  throw new Error(
-    t("schedule.error.everyInterval", { value: `${n}${unit}` }),
-  );
+  throw new Error(t("schedule.error.everyInterval", { value: `${n}${unit}` }));
 }
 
 /** Парсит cron-выражение; бросает Error с понятным сообщением. */
@@ -243,9 +274,7 @@ export function parseCron(expr: string): ParsedCron {
   const raw = normalizeCron(expr);
   const fields = raw.split(/\s+/);
   if (fields.length !== 5) {
-    throw new Error(
-      t("schedule.error.cronFields", { count: fields.length, raw }),
-    );
+    throw new Error(t("schedule.error.cronFields", { count: fields.length, raw }));
   }
   const [minF, hourF, domF, monthF, dowF] = fields;
 
@@ -257,10 +286,17 @@ export function parseCron(expr: string): ParsedCron {
   let dayOfMonth: Set<number> | null = null;
   let lastDom = false;
   {
-    const tokens = domF.trim().toUpperCase().split(",").map((s) => s.trim());
+    const tokens = domF
+      .trim()
+      .toUpperCase()
+      .split(",")
+      .map((s) => s.trim());
     const kept: string[] = [];
     for (const token of tokens) {
-      if (token === "L") { lastDom = true; continue; }
+      if (token === "L") {
+        lastDom = true;
+        continue;
+      }
       kept.push(token);
     }
     if (domF.trim() !== "*") {
@@ -272,7 +308,11 @@ export function parseCron(expr: string): ParsedCron {
   let dayOfWeek: Set<number> | null = null;
   const nthWeekday: { weekday: number; n: number }[] = [];
   {
-    const tokens = dowF.trim().toUpperCase().split(",").map((s) => s.trim());
+    const tokens = dowF
+      .trim()
+      .toUpperCase()
+      .split(",")
+      .map((s) => s.trim());
     const kept: string[] = [];
     for (const token of tokens) {
       const hash = /^([0-9A-Z]+)#([1-5])$/.exec(token);
@@ -341,7 +381,10 @@ export function cronMatches(spec: ParsedCron, date: Date, timeZone?: string): bo
   return dm || dw;
 }
 
-function iterateDay(p: { year: number; month: number; day: number }, delta: 1 | -1): { year: number; month: number; day: number } {
+function iterateDay(
+  p: { year: number; month: number; day: number },
+  delta: 1 | -1,
+): { year: number; month: number; day: number } {
   const d = new Date(Date.UTC(p.year, p.month - 1, p.day + delta));
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
 }
@@ -459,10 +502,8 @@ export function validateLaunchWindow(notBefore?: string | null, notAfter?: strin
   const nb = notBefore?.trim() ?? "";
   const na = notAfter?.trim() ?? "";
   if (!nb && !na) return null;
-  if (nb && !isValidDailyTime(nb))
-    return t("schedule.error.notBeforeFormat", { value: nb });
-  if (na && !isValidDailyTime(na))
-    return t("schedule.error.notAfterFormat", { value: na });
+  if (nb && !isValidDailyTime(nb)) return t("schedule.error.notBeforeFormat", { value: nb });
+  if (na && !isValidDailyTime(na)) return t("schedule.error.notAfterFormat", { value: na });
   if (!nb || !na) return t("schedule.error.windowTogether");
   if (nb === na) return t("schedule.error.windowEmpty");
   return null;
@@ -485,7 +526,12 @@ export function isInWindow(now: Date, notBefore?: string | null, notAfter?: stri
 }
 
 /** Сколько мс ждать до открытия окна (0 — уже открыто / окно не задано). */
-export function windowDelayMs(now: Date, notBefore?: string | null, notAfter?: string | null, timeZone?: string): number {
+export function windowDelayMs(
+  now: Date,
+  notBefore?: string | null,
+  notAfter?: string | null,
+  timeZone?: string,
+): number {
   if (validateLaunchWindow(notBefore, notAfter) !== null) return 0;
   if (!notBefore?.trim() && !notAfter?.trim()) return 0;
   if (isInWindow(now, notBefore, notAfter, timeZone)) return 0;
@@ -547,8 +593,7 @@ export function nextWindowOpenAt(now: Date, options: ActiveWindowOptions): Date 
   const invalidWindow = validateLaunchWindow(notBefore, notAfter) !== null;
   for (let i = 1; i <= WINDOW_SCAN_MINUTES; i++) {
     const candidate = new Date(now.getTime() + i * 60_000);
-    const dayOk =
-      !normalizedDays || normalizedDays.includes(zonedParts(candidate, timeZone).weekday);
+    const dayOk = !normalizedDays || normalizedDays.includes(zonedParts(candidate, timeZone).weekday);
     const windowOk = invalidWindow || isInWindow(candidate, notBefore, notAfter, timeZone);
     if (dayOk && windowOk) return candidate;
   }
@@ -558,17 +603,13 @@ export function nextWindowOpenAt(now: Date, options: ActiveWindowOptions): Date 
 /** Состояние окна с учётом дней недели. */
 export function activeWindowState(now: Date, options: ActiveWindowOptions = {}): ActiveWindowState {
   const normalizedDays = normalizeActiveDays(options.days);
-  const dayOk =
-    !normalizedDays ||
-    normalizedDays.includes(zonedParts(now, options.timeZone).weekday);
+  const dayOk = !normalizedDays || normalizedDays.includes(zonedParts(now, options.timeZone).weekday);
   const windowOk = isInWindow(now, options.notBefore, options.notAfter, options.timeZone);
   if (dayOk && windowOk) return { active: true, nextOpenAt: null };
 
   const reasons: string[] = [];
   if (!dayOk) {
-    const days = (normalizedDays ?? [])
-      .map((d) => t(`schedule.weekday.${d}`))
-      .join(", ");
+    const days = (normalizedDays ?? []).map((d) => t(`schedule.weekday.${d}`)).join(", ");
     reasons.push(t("schedule.reason.dayNotAllowed", { days }));
   }
   if (!windowOk) {
@@ -604,9 +645,7 @@ export interface CronWindowFeasibility {
 }
 
 /** Человекочитаемая причина недостижимости окна (P2-24). */
-export function windowFeasibilityReasonText(
-  reason: CronWindowFeasibility["reason"],
-): string {
+export function windowFeasibilityReasonText(reason: CronWindowFeasibility["reason"]): string {
   switch (reason) {
     case "never-fires":
       return t("dryRun.window.reason.neverFires");

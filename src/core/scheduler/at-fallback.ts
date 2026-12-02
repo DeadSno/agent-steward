@@ -41,11 +41,7 @@ export interface CancelAtFallbackDeps {
 export interface PruneAtFallbackDeps {
   now?: () => number;
   isAlive?: (pid: number, taskName: string) => boolean;
-  schedule?: (
-    entry: RegistryEntry,
-    command: string,
-    nowMs: number,
-  ) => Promise<string>;
+  schedule?: (entry: RegistryEntry, command: string, nowMs: number) => Promise<string>;
   warn?: (message: string) => void;
 }
 
@@ -97,17 +93,11 @@ export function computeDelaySeconds(runAt: string, nowMs: number): number {
  * другим процессом после перезагрузки/завершения.
  */
 export function fallbackMarker(taskName: string): string {
-  return `${FALLBACK_MARKER_PREFIX}${Buffer.from(taskName, "utf8").toString(
-    "base64url",
-  )}`;
+  return `${FALLBACK_MARKER_PREFIX}${Buffer.from(taskName, "utf8").toString("base64url")}`;
 }
 
 /** Скрипт для `/bin/bash -c`: подождать и выполнить команду задачи. */
-export function buildDetachedOneShotScript(
-  entry: RegistryEntry,
-  command: string,
-  nowMs: number,
-): string {
+export function buildDetachedOneShotScript(entry: RegistryEntry, command: string, nowMs: number): string {
   if (!entry.runAt) {
     throw new Error(`Задача "${entry.name}": не задано runAt для one-shot.`);
   }
@@ -129,11 +119,7 @@ function pidFromJobId(jobId: string): number {
 export function readProcessCmdline(pid: number): string | null {
   if (!Number.isFinite(pid) || pid <= 0) return null;
   try {
-    return fs
-      .readFileSync(`/proc/${pid}/cmdline`, "utf8")
-      .split("\0")
-      .join(" ")
-      .trim();
+    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
   } catch {
     return null;
   }
@@ -192,11 +178,7 @@ export async function scheduleAtFallback(
  * реестра после перезагрузки может принадлежать чужому процессу. Убивает
  * группу процессов (fallback запущен detached и является её лидером).
  */
-export function cancelAtFallback(
-  jobId: string,
-  taskName?: string,
-  deps: CancelAtFallbackDeps = {},
-): boolean {
+export function cancelAtFallback(jobId: string, taskName?: string, deps: CancelAtFallbackDeps = {}): boolean {
   if (!isPidJobId(jobId)) return false;
   const pid = pidFromJobId(jobId);
   if (!Number.isFinite(pid) || pid <= 0) return false;
@@ -205,9 +187,7 @@ export function cancelAtFallback(
   const isAlive = deps.isAlive ?? isFallbackProcessAlive;
   if (!isAlive(pid, taskName)) return false;
 
-  const kill =
-    deps.kill ??
-    ((target: number, signal: NodeJS.Signals) => process.kill(target, signal));
+  const kill = deps.kill ?? ((target: number, signal: NodeJS.Signals) => process.kill(target, signal));
   try {
     kill(-pid, "SIGTERM");
     return true;
@@ -241,10 +221,7 @@ export async function pruneStaleFallbackEntries(
   const nowMs = deps.now ? deps.now() : Date.now();
   const isAlive = deps.isAlive ?? isFallbackProcessAlive;
   const warn = deps.warn ?? ((message: string) => console.warn(message));
-  const schedule =
-    deps.schedule ??
-    ((entry, command, at) =>
-      scheduleAtFallback(entry, command, { now: () => at }));
+  const schedule = deps.schedule ?? ((entry, command, at) => scheduleAtFallback(entry, command, { now: () => at }));
 
   // В системах без /proc проверить личность pid нельзя. Без инъекции
   // isAlive ничего не трогаем, чтобы не убить чужой процесс.

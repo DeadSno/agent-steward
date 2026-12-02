@@ -25,11 +25,7 @@ const LAUNCH_AGENTS_DIR = path.join(os.homedir(), "Library", "LaunchAgents");
 
 /** Экранирует текст для XML. */
 function xmlEscape(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /** Один элемент StartCalendarInterval. */
@@ -59,9 +55,7 @@ interface LaunchdSchedule {
 export function cronToLaunchdSchedule(cron: string): LaunchdSchedule {
   const fields = cron.trim().split(/\s+/);
   if (fields.length !== 5) {
-    throw new Error(
-      `Ожидалось 5 полей cron-выражения, получено ${fields.length}.`,
-    );
+    throw new Error(`Ожидалось 5 полей cron-выражения, получено ${fields.length}.`);
   }
 
   const [minute, hour, dayOfMonth, month, dayOfWeek] = fields;
@@ -72,9 +66,7 @@ export function cronToLaunchdSchedule(cron: string): LaunchdSchedule {
     return n >= min && n <= max ? n : undefined;
   };
 
-  if (
-    star(minute) && star(hour) && star(dayOfMonth) && star(month) && star(dayOfWeek)
-  ) {
+  if (star(minute) && star(hour) && star(dayOfMonth) && star(month) && star(dayOfWeek)) {
     return { interval: 60 };
   }
 
@@ -120,11 +112,7 @@ export function cronToLaunchdSchedule(cron: string): LaunchdSchedule {
 }
 
 /** Добавляет поля одного StartCalendarInterval-dict с заданным отступом. */
-function pushCalendarFields(
-  out: string[],
-  cal: LaunchdCalendar,
-  indent: string,
-): void {
+function pushCalendarFields(out: string[], cal: LaunchdCalendar, indent: string): void {
   const fields: [string, number | undefined][] = [
     ["Second", cal.Second],
     ["Minute", cal.Minute],
@@ -148,36 +136,31 @@ function buildPlist(label: string, entry: RegistryEntry): string {
   } =
     entry.triggerType === "once"
       ? (() => {
-        if (!entry.runAt) {
-          throw new Error(
-            `Задача "${entry.name}": для one-shot не задано runAt.`,
-          );
-        }
-        return { calendar: buildLaunchdCalendar(entry.runAt) };
-      })()
+          if (!entry.runAt) {
+            throw new Error(`Задача "${entry.name}": для one-shot не задано runAt.`);
+          }
+          return { calendar: buildLaunchdCalendar(entry.runAt) };
+        })()
       : entry.triggerType !== "cron"
         ? { interval: 315_360_000 } // file/mcp-event: 10 лет — фактически «никогда».
         : (() => {
-          // P1-5: чужой IANA-таймзона — poll-режим (StartInterval 60 + gate во враппере),
-          // иначе crontab сработает по системному времени, а не по таймзоне задачи.
-          const tz = entry.timezone?.trim();
-          if (tz && tz !== systemTimeZone()) return { interval: 60 };
-          // P1-6: неконвертируемый cron (списки, диапазоны, L, #, @daily и т.п.)
-          // — poll-режим вместо бросания ошибки. Gate во враппере уже есть
-          // (buildScheduleGate), поэтому достаточно StartInterval 60.
-          try {
-            return cronToLaunchdSchedule(entry.schedule);
-          } catch {
-            return { interval: 60 };
-          }
-        })();
+            // P1-5: чужой IANA-таймзона — poll-режим (StartInterval 60 + gate во враппере),
+            // иначе crontab сработает по системному времени, а не по таймзоне задачи.
+            const tz = entry.timezone?.trim();
+            if (tz && tz !== systemTimeZone()) return { interval: 60 };
+            // P1-6: неконвертируемый cron (списки, диапазоны, L, #, @daily и т.п.)
+            // — poll-режим вместо бросания ошибки. Gate во враппере уже есть
+            // (buildScheduleGate), поэтому достаточно StartInterval 60.
+            try {
+              return cronToLaunchdSchedule(entry.schedule);
+            } catch {
+              return { interval: 60 };
+            }
+          })();
 
   const scheduleXml: string[] = [];
   if (schedule.interval !== undefined) {
-    scheduleXml.push(
-      "  <key>StartInterval</key>",
-      `  <integer>${schedule.interval}</integer>`,
-    );
+    scheduleXml.push("  <key>StartInterval</key>", `  <integer>${schedule.interval}</integer>`);
   }
   if (schedule.calendar) {
     scheduleXml.push("  <key>StartCalendarInterval</key>", "  <dict>");
@@ -198,11 +181,11 @@ function buildPlist(label: string, entry: RegistryEntry): string {
   const log = entry.logFile;
   const logXml = log
     ? [
-      "  <key>StandardOutPath</key>",
-      `  <string>${xmlEscape(log)}</string>`,
-      "  <key>StandardErrorPath</key>",
-      `  <string>${xmlEscape(log)}</string>`,
-    ]
+        "  <key>StandardOutPath</key>",
+        `  <string>${xmlEscape(log)}</string>`,
+        "  <key>StandardErrorPath</key>",
+        `  <string>${xmlEscape(log)}</string>`,
+      ]
     : [];
 
   // P2-12.T2: launchd не умеет год в StartCalendarInterval. Для one-shot
@@ -211,28 +194,19 @@ function buildPlist(label: string, entry: RegistryEntry): string {
   const programArgsXml =
     entry.triggerType === "once" && entry.runAt
       ? (() => {
-        const epoch = Math.floor(Date.parse(entry.runAt) / 1000);
-        const stamp = path.join(
-          LAUNCH_AGENTS_DIR,
-          `${label}.once-${epoch}.done`,
-        );
-        return [
-          "    <string>/bin/bash</string>",
-          "    <string>-c</string>",
-          `    <string>${xmlEscape(
-            buildOneShotGuardCommand(entry.command, entry.runAt, stamp),
-          )}</string>`,
-        ];
-      })()
-      : [
-        "    <string>/bin/bash</string>",
-        `    <string>${xmlEscape(entry.command)}</string>`,
-      ];
+          const epoch = Math.floor(Date.parse(entry.runAt) / 1000);
+          const stamp = path.join(LAUNCH_AGENTS_DIR, `${label}.once-${epoch}.done`);
+          return [
+            "    <string>/bin/bash</string>",
+            "    <string>-c</string>",
+            `    <string>${xmlEscape(buildOneShotGuardCommand(entry.command, entry.runAt, stamp))}</string>`,
+          ];
+        })()
+      : ["    <string>/bin/bash</string>", `    <string>${xmlEscape(entry.command)}</string>`];
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" ' +
-      '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" ' + '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
     '<plist version="1.0">',
     "<dict>",
     "  <key>Label</key>",
@@ -315,10 +289,7 @@ export interface LaunchctlInstallPlan {
  * установка молча возобновляет задачу. Вместо этого `unload -w`
  * фиксирует Disabled, чтобы launchd не загрузил агент при следующем входе.
  */
-export function planLaunchctlInstall(
-  paused: boolean,
-  plistPath: string,
-): LaunchctlInstallPlan {
+export function planLaunchctlInstall(paused: boolean, plistPath: string): LaunchctlInstallPlan {
   if (paused) {
     return {
       beforeWrite: ["unload", "-w", plistPath],
@@ -377,9 +348,7 @@ export function supportsModernLaunchctl(
 function needsLegacyLaunchctlFallback(error: unknown): boolean {
   const source = error as { message?: unknown; stderr?: unknown } | null;
   const text = `${safeStringify(source?.message ?? "")}\n${safeStringify(source?.stderr ?? "")}`;
-  return /unrecognized subcommand|unknown subcommand|invalid subcommand|unrecognized option|Usage:/i.test(
-    text,
-  );
+  return /unrecognized subcommand|unknown subcommand|invalid subcommand|unrecognized option|Usage:/i.test(text);
 }
 
 /**
@@ -455,15 +424,8 @@ export class MacScheduler extends PosixSchedulerBase {
   }
 
   /** Выполняет launchctl; tolerateFailure оставлен только для bootout/unload. */
-  private async launchctl(
-    args: string[],
-    options: { tolerateFailure?: boolean } = {},
-  ): Promise<void> {
-    await runLaunchctlModern(
-      (call) => execFileAsync("launchctl", call, { maxBuffer: 1024 * 1024 }),
-      args,
-      options,
-    );
+  private async launchctl(args: string[], options: { tolerateFailure?: boolean } = {}): Promise<void> {
+    await runLaunchctlModern((call) => execFileAsync("launchctl", call, { maxBuffer: 1024 * 1024 }), args, options);
   }
 
   protected async installEntry(entry: RegistryEntry): Promise<void> {
@@ -481,9 +443,7 @@ export class MacScheduler extends PosixSchedulerBase {
       await fs.writeFile(tmpPath, buildPlist(this.label(entry.name), entry), "utf8");
       await fs.rename(tmpPath, plistPath);
     } catch (error) {
-      await fs.rm(tmpPath, { force: true }).catch((cleanupError: unknown) =>
-        warnCleanupFailure(tmpPath, cleanupError),
-      );
+      await fs.rm(tmpPath, { force: true }).catch((cleanupError: unknown) => warnCleanupFailure(tmpPath, cleanupError));
       throw error;
     }
     if (plan.afterWrite) {

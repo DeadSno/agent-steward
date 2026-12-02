@@ -9,12 +9,7 @@ import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
-export const HARNESS_VALUES = [
-  "opencode",
-  "dsh-headless",
-  "acp",
-  "cursor-cli",
-] as const;
+export const HARNESS_VALUES = ["opencode", "dsh-headless", "acp", "cursor-cli"] as const;
 
 export type HarnessName = (typeof HARNESS_VALUES)[number];
 
@@ -72,9 +67,7 @@ abstract class BaseInvoker implements AgentInvoker {
       args: override
         ? (env.AGENT_ARGS ?? "").split(/\s+/).filter(Boolean).concat(commonArgs(options))
         : [...this.prefix, ...commonArgs(options)],
-      env: override
-        ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") }
-        : {},
+      env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
     };
   }
 
@@ -95,16 +88,17 @@ abstract class BaseInvoker implements AgentInvoker {
         const child = spawn(command, args, { cwd, env, shell: false, windowsHide: true });
         let stdout = "";
         let stderr = "";
-        child.stdout?.on("data", (chunk) => { stdout += String(chunk); });
-        child.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+        child.stdout?.on("data", (chunk) => {
+          stdout += String(chunk);
+        });
+        child.stderr?.on("data", (chunk) => {
+          stderr += String(chunk);
+        });
         child.on("error", reject);
         child.on("close", (code) => resolve({ exitCode: code ?? 1, stdout, stderr }));
       });
     return resolveRunner(options.runner)
-      .runner.execute(
-        { command: cmd.commandPath, args: cmd.args, workdir: cwd, env },
-        invoke,
-      )
+      .runner.execute({ command: cmd.commandPath, args: cmd.args, workdir: cwd, env }, invoke)
       .then((result) => ({
         exitCode: result.exitCode,
         stdout: result.stdout ?? "",

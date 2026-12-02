@@ -1,11 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import {
-  PLUGIN_DIR,
-  WRAPPER_DIR,
-  sanitizeName,
-  validateModelId,
-} from "../types.js";
+import { PLUGIN_DIR, WRAPPER_DIR, sanitizeName, validateModelId } from "../types.js";
 
 /**
  * P1-10: разные имена задач могут сжаться в один sanitized-идентификатор
@@ -13,9 +8,7 @@ import {
  * lock и log. При создании новой задачи такую коллизию нужно отклонить,
  * иначе вторая задача молча перезапишет файлы первой.
  */
-export type SanitizedConflict =
-  | { kind: "task"; taskName: string }
-  | { kind: "file"; file: string };
+export type SanitizedConflict = { kind: "task"; taskName: string } | { kind: "file"; file: string };
 
 /**
  * Ищет конфликт sanitized-имени среди существующих задач и их артефактов.
@@ -33,8 +26,7 @@ export function findSanitizedNameConflict(
   const self = name.toLowerCase();
 
   const dbConflict = existingNames.find(
-    (existing) =>
-      existing.toLowerCase() !== self && sanitizeName(existing) === sanitized,
+    (existing) => existing.toLowerCase() !== self && sanitizeName(existing) === sanitized,
   );
   if (dbConflict) {
     return { kind: "task", taskName: dbConflict };
@@ -61,10 +53,7 @@ export function findSanitizedNameConflict(
  * допускать молчаливой подмены промпта. Двойные кавычки допустимы: их
  * экранирует `quoteCmdArg()` в `opencode-cli.ts`.
  */
-export function validateCmdLineText(
-  text: string,
-  what = "Аргумент",
-): string | null {
+export function validateCmdLineText(text: string, what = "Аргумент"): string | null {
   if (/[\r\n]/.test(text)) {
     return `${what} командной строки не может содержать перевод строки`;
   }
@@ -96,9 +85,7 @@ export const MODEL_FORMAT_EXAMPLES = [
  * агента падает. Возвращает понятную ошибку с подсказкой доступных моделей
  * (список можно получить командой `opencode models`).
  */
-export function validateModelReference(
-  raw: string | null | undefined,
-): string | null {
+export function validateModelReference(raw: string | null | undefined): string | null {
   const model = (raw ?? "").trim();
   if (!model) return null;
 
@@ -119,10 +106,7 @@ export function validateModelReference(
 }
 
 /** Человекочитаемое объяснение конфликта для ошибки создания задачи. */
-export function sanitizedConflictMessage(
-  name: string,
-  conflict: SanitizedConflict,
-): string {
+export function sanitizedConflictMessage(name: string, conflict: SanitizedConflict): string {
   const sanitized = sanitizeName(name);
   const reason =
     conflict.kind === "task"

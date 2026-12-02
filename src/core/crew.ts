@@ -24,11 +24,7 @@ const MAX_INSPECTION_DEPTH = 8;
 
 /** Действия, которые может совершать роль над артефактом. */
 export type CrewAction =
-  | "artifact.produce"
-  | "artifact.review"
-  | "gate.verdict"
-  | "effect_intent.record"
-  | "effect_intent.apply";
+  "artifact.produce" | "artifact.review" | "gate.verdict" | "effect_intent.record" | "effect_intent.apply";
 
 /**
  * Матрица способностей. Гейт и эффекты намеренно не выдаются ни одной
@@ -177,7 +173,12 @@ export function buildWorkerHandoff(input: {
   const artifactKeys = Array.from(
     new Set(
       (input.artifactKeys ?? [])
-        .map((key) => String(key ?? "").trim().replace(/\\/g, "/").replace(/^\.\//, ""))
+        .map((key) =>
+          String(key ?? "")
+            .trim()
+            .replace(/\\/g, "/")
+            .replace(/^\.\//, ""),
+        )
         .filter(Boolean),
     ),
   )

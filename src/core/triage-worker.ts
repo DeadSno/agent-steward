@@ -152,9 +152,7 @@ function sanitizeInput(input: TriageInput): TriageInput {
   return {
     ...input,
     error:
-      typeof error === "string" && error.length > ERROR_TEXT_LIMIT
-        ? `${error.slice(0, ERROR_TEXT_LIMIT)}…`
-        : error,
+      typeof error === "string" && error.length > ERROR_TEXT_LIMIT ? `${error.slice(0, ERROR_TEXT_LIMIT)}…` : error,
   };
 }
 
@@ -168,11 +166,7 @@ function safeUnlink(file: string | undefined): void {
 }
 
 /** Записывает задание для фонового процесса и возвращает путь к файлу. */
-export function writeTriageJob(
-  input: TriageInput,
-  triage: TriageSettings,
-  options: { tmpDir?: string } = {},
-): string {
+export function writeTriageJob(input: TriageInput, triage: TriageSettings, options: { tmpDir?: string } = {}): string {
   const payload: TriageJobPayload = {
     version: 1,
     createdAt: new Date().toISOString(),
@@ -316,11 +310,7 @@ async function drainQueue(first: string): Promise<void> {
     try {
       await runTriageJob(file);
     } catch (err: unknown) {
-      console.error(
-        `[agent-steward] triage worker: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.error(`[agent-steward] triage worker: ${err instanceof Error ? err.message : String(err)}`);
       process.exitCode = 1;
     } finally {
       safeUnlink(file);

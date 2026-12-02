@@ -96,13 +96,8 @@ function requireReliability(value: number, field: string): number {
 }
 
 /** Экспоненциально взвешенный success rate последних прогонов. */
-export function decayedSuccessRate(
-  runs: number[],
-  halfLife: number = SUCCESS_HALF_LIFE_RUNS,
-): number {
-  const recent = runs
-    .filter((value) => value === 0 || value === 1)
-    .slice(-RECENT_RUNS_LIMIT);
+export function decayedSuccessRate(runs: number[], halfLife: number = SUCCESS_HALF_LIFE_RUNS): number {
+  const recent = runs.filter((value) => value === 0 || value === 1).slice(-RECENT_RUNS_LIMIT);
   if (recent.length === 0) return 0;
   const hl = Number.isFinite(halfLife) && halfLife > 0 ? halfLife : SUCCESS_HALF_LIFE_RUNS;
   let weighted = 0;
@@ -165,8 +160,7 @@ export function applyLearningOutcome(
     throw new Error(`S-2: исход для ${key} не подходит к записи ${base.taskType}.`);
   }
   const passed = outcome.passed ? 1 : 0;
-  const firstPass =
-    passed === 1 && (outcome.firstPass ?? (outcome.attempts === undefined || outcome.attempts === 1));
+  const firstPass = passed === 1 && (outcome.firstPass ?? (outcome.attempts === undefined || outcome.attempts === 1));
   const runsTotal = base.runsTotal + 1;
   const runsPassed = base.runsPassed + passed;
   const firstPassCount = base.firstPassCount + (firstPass ? 1 : 0);
@@ -234,14 +228,8 @@ export function normalizeThresholds(thresholds: CapabilityRouteThresholds = {}):
   cloudFailure: number;
   minRuns: number;
 } {
-  const localSuccess = requireReliability(
-    thresholds.localSuccess ?? LOCAL_SUCCESS_THRESHOLD,
-    "localSuccess",
-  );
-  const cloudFailure = requireReliability(
-    thresholds.cloudFailure ?? CLOUD_FAILURE_THRESHOLD,
-    "cloudFailure",
-  );
+  const localSuccess = requireReliability(thresholds.localSuccess ?? LOCAL_SUCCESS_THRESHOLD, "localSuccess");
+  const cloudFailure = requireReliability(thresholds.cloudFailure ?? CLOUD_FAILURE_THRESHOLD, "cloudFailure");
   const minRuns = thresholds.minRuns ?? MIN_RUNS_FOR_DECISION;
   if (!Number.isInteger(minRuns) || minRuns < 1) {
     throw new Error("S-2: minRuns должен быть целым ≥ 1.");
@@ -307,13 +295,7 @@ export const DEFAULT_EXPLORE_BUDGET: Readonly<NormalizedExploreBudget> = Object.
   nearLimitRuns: 1,
 });
 
-function budgetNumber(
-  value: number | undefined,
-  fallback: number,
-  field: string,
-  min: number,
-  max: number,
-): number {
+function budgetNumber(value: number | undefined, fallback: number, field: string, min: number, max: number): number {
   const resolved = value ?? fallback;
   if (!Number.isFinite(resolved) || resolved < min || resolved > max) {
     throw new Error(`EV-2.3: ${field} должен быть числом от ${min} до ${max}.`);
@@ -322,29 +304,15 @@ function budgetNumber(
 }
 
 /** Проверяет и нормализует конфиг бюджета (без обращения к БД). */
-export function normalizeExploreBudget(
-  config: ExploreBudgetConfig = {},
-): NormalizedExploreBudget {
+export function normalizeExploreBudget(config: ExploreBudgetConfig = {}): NormalizedExploreBudget {
   const maxRuns = budgetNumber(config.maxRuns, DEFAULT_EXPLORE_BUDGET.maxRuns, "maxRuns", 1, 10000);
-  const windowRuns = budgetNumber(
-    config.windowRuns,
-    DEFAULT_EXPLORE_BUDGET.windowRuns,
-    "windowRuns",
-    1,
-    100000,
-  );
+  const windowRuns = budgetNumber(config.windowRuns, DEFAULT_EXPLORE_BUDGET.windowRuns, "windowRuns", 1, 100000);
   const epsilon = budgetNumber(config.epsilon, DEFAULT_EXPLORE_BUDGET.epsilon, "epsilon", 0, 1);
   return {
     enabled: config.enabled === true,
     maxRuns: Math.floor(maxRuns),
     windowRuns: Math.floor(windowRuns),
-    maxTokens: budgetNumber(
-      config.maxTokens,
-      DEFAULT_EXPLORE_BUDGET.maxTokens,
-      "maxTokens",
-      1,
-      1_000_000_000,
-    ),
+    maxTokens: budgetNumber(config.maxTokens, DEFAULT_EXPLORE_BUDGET.maxTokens, "maxTokens", 1, 1_000_000_000),
     epsilon,
     nearLimitRuns: budgetNumber(
       config.nearLimitRuns,
@@ -422,10 +390,7 @@ export function decideExploreBandit(
 
 /** Почему выбрана (или не выбрана) запасная модель. */
 export type CapabilityFallbackReason =
-  | "confident-primary"
-  | "low-confidence-fallback"
-  | "no-fallback-available"
-  | "invalid-confidence";
+  "confident-primary" | "low-confidence-fallback" | "no-fallback-available" | "invalid-confidence";
 
 /** Вход решения о fallback поверх накопленной capability-карты. */
 export interface CapabilityFallbackInput {
@@ -484,24 +449,16 @@ export function capabilityConfidence(
  * явный confidence трактуется как fail-open, чтобы сломанная метрика не
  * вызвала лишний платный прогон.
  */
-export function decideCapabilityFallback(
-  input: CapabilityFallbackInput,
-): CapabilityFallbackDecision {
+export function decideCapabilityFallback(input: CapabilityFallbackInput): CapabilityFallbackDecision {
   const taskType = normalizeTaskType(input.taskType);
   const rawThreshold = input.threshold;
   const threshold =
     typeof rawThreshold === "number" && Number.isFinite(rawThreshold)
       ? Math.max(0, Math.min(1, rawThreshold))
       : DEFAULT_CONFIDENCE_THRESHOLD;
-  const primary =
-    typeof input.primary === "string" && input.primary.trim()
-      ? input.primary.trim()
-      : null;
+  const primary = typeof input.primary === "string" && input.primary.trim() ? input.primary.trim() : null;
 
-  const decision = (
-    confidence: number,
-    reason: CapabilityFallbackReason,
-  ): CapabilityFallbackDecision => ({
+  const decision = (confidence: number, reason: CapabilityFallbackReason): CapabilityFallbackDecision => ({
     taskType,
     primary,
     selected: primary,
@@ -512,11 +469,7 @@ export function decideCapabilityFallback(
     reason,
   });
 
-  if (
-    input.confidence !== undefined &&
-    input.confidence !== null &&
-    !Number.isFinite(input.confidence)
-  ) {
+  if (input.confidence !== undefined && input.confidence !== null && !Number.isFinite(input.confidence)) {
     return decision(0, "invalid-confidence");
   }
 

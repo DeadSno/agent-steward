@@ -178,13 +178,7 @@ export function convertCronToSchTasks(cron: string): CronConversion {
   const [minute, hour, dayOfMonth, month, dayOfWeek] = fields;
 
   // --- ПАТТЕРН 1: * * * * * -> MINUTE /mo 1 ---
-  if (
-    isStar(minute) &&
-    isStar(hour) &&
-    isStar(dayOfMonth) &&
-    isStar(month) &&
-    isStar(dayOfWeek)
-  ) {
+  if (isStar(minute) && isStar(hour) && isStar(dayOfMonth) && isStar(month) && isStar(dayOfWeek)) {
     return {
       sc: "MINUTE",
       extraFlags: ["/mo", "1"],
@@ -193,13 +187,7 @@ export function convertCronToSchTasks(cron: string): CronConversion {
 
   // --- ПАТТЕРН 2: */N * * * * -> MINUTE /mo N ---
   const stepN = parseStep(minute);
-  if (
-    stepN !== undefined &&
-    isStar(hour) &&
-    isStar(dayOfMonth) &&
-    isStar(month) &&
-    isStar(dayOfWeek)
-  ) {
+  if (stepN !== undefined && isStar(hour) && isStar(dayOfMonth) && isStar(month) && isStar(dayOfWeek)) {
     if (stepN > 1439) {
       throw new Error(
         "Интервал /mo " +
@@ -234,13 +222,7 @@ export function convertCronToSchTasks(cron: string): CronConversion {
 
   // --- ПАТТЕРН 3: M * * * * -> HOURLY /mo 1 /st 00:MM (каждый час в минуту M) ---
   const mHourly = parseIntInRange(minute, 0, 59);
-  if (
-    mHourly !== undefined &&
-    isStar(hour) &&
-    isStar(dayOfMonth) &&
-    isStar(month) &&
-    isStar(dayOfWeek)
-  ) {
+  if (mHourly !== undefined && isStar(hour) && isStar(dayOfMonth) && isStar(month) && isStar(dayOfWeek)) {
     return {
       sc: "HOURLY",
       extraFlags: ["/mo", "1"],
@@ -251,13 +233,7 @@ export function convertCronToSchTasks(cron: string): CronConversion {
   // --- ПАТТЕРН 4: M H * * * -> DAILY /st HH:MM ---
   const m = parseIntInRange(minute, 0, 59);
   const h = parseIntInRange(hour, 0, 23);
-  if (
-    m !== undefined &&
-    h !== undefined &&
-    isStar(dayOfMonth) &&
-    isStar(month) &&
-    isStar(dayOfWeek)
-  ) {
+  if (m !== undefined && h !== undefined && isStar(dayOfMonth) && isStar(month) && isStar(dayOfWeek)) {
     const startTime = String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
     return {
       sc: "DAILY",
@@ -268,13 +244,7 @@ export function convertCronToSchTasks(cron: string): CronConversion {
 
   // --- ПАТТЕРН 4: M H * * D -> WEEKLY /d D /st HH:MM ---
   const d = parseIntInRange(dayOfWeek, 0, 7);
-  if (
-    m !== undefined &&
-    h !== undefined &&
-    isStar(dayOfMonth) &&
-    isStar(month) &&
-    d !== undefined
-  ) {
+  if (m !== undefined && h !== undefined && isStar(dayOfMonth) && isStar(month) && d !== undefined) {
     const startTime = String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
     const dayName = DAY_OF_WEEK_MAP[String(d)];
     return {
@@ -304,17 +274,12 @@ export function convertCronToSchTasks(cron: string): CronConversion {
       // поля cron, а не из строкового токена MONTH_MAP ('JAN' -> NaN).
       const parsedMonth = parseIntInRange(month, 1, 12);
       if (parsedMonth === undefined) {
-        throw new Error(
-          "Неподдерживаемое поле месяца: " + month + ".\n\n" + UNSUPPORTED_ERROR,
-        );
+        throw new Error("Неподдерживаемое поле месяца: " + month + ".\n\n" + UNSUPPORTED_ERROR);
       }
       extraFlags.push("/m", MONTH_MAP[String(parsedMonth)]);
       monthNumber = parsedMonth;
     }
-    extraFlags.push(
-      "/sd",
-      nextMonthlyStartBoundary(dom, monthNumber, undefined, Number(h), Number(m)),
-    );
+    extraFlags.push("/sd", nextMonthlyStartBoundary(dom, monthNumber, undefined, Number(h), Number(m)));
     return {
       sc: "MONTHLY",
       extraFlags,

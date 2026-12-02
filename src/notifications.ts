@@ -11,15 +11,8 @@ import {
   type TriageSettings,
   type NotificationDedupSettings,
 } from "./settings.js";
-import {
-  buildAnalytics,
-  type AnalyticsRecord,
-  type ErrorAnalyticsRow,
-} from "./core/analytics.js";
-import {
-  formatBudgetAlertMessage,
-  type BudgetGateDecision,
-} from "./core/budget.js";
+import { buildAnalytics, type AnalyticsRecord, type ErrorAnalyticsRow } from "./core/analytics.js";
+import { formatBudgetAlertMessage, type BudgetGateDecision } from "./core/budget.js";
 import { getHistory } from "./db/history-repo.js";
 import { getDb, withTransaction } from "./db/index.js";
 import { sendTelegramMessage } from "./core/telegram.js";
@@ -27,10 +20,7 @@ import { sendNativeNotification } from "./core/native-notify.js";
 import { decideTriage } from "./core/triage-chain.js";
 import { recordTriageOutcome } from "./core/triage-shadow.js";
 import { scheduleTriageJob } from "./core/triage-worker.js";
-import {
-  summarizeNotification,
-  summaryProviderFromTriage,
-} from "./core/summary.js";
+import { summarizeNotification, summaryProviderFromTriage } from "./core/summary.js";
 import type { TriageInput } from "./core/triage.js";
 import { runGuardedNetwork } from "./core/audit.js";
 import type { EgressGuardOptions } from "./core/permissions.js";
@@ -108,10 +98,7 @@ export function wildcardMatch(pattern: string, value: string): boolean {
 }
 
 /** Проверяет, разрешена ли задача фильтрами include/exclude. */
-export function isTaskAllowed(
-  taskName: string,
-  filters?: NotificationFilters,
-): boolean {
+export function isTaskAllowed(taskName: string, filters?: NotificationFilters): boolean {
   if (!filters) return true;
   const name = (taskName ?? "").trim();
   if (!name) return false;
@@ -123,10 +110,7 @@ export function isTaskAllowed(
 }
 
 /** Подставляет {key} в шаблон; неизвестные плейсхолдеры остаются как есть. */
-export function renderTemplate(
-  template: string,
-  vars: Record<string, string>,
-): string {
+export function renderTemplate(template: string, vars: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
     Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : match,
   );
@@ -134,8 +118,17 @@ export function renderTemplate(
 
 /** D09 (IM-8): список поддерживаемых переменных шаблона уведомления. */
 export const TEMPLATE_VARIABLES = [
-  "task", "status", "duration", "error", "emoji", "cost", "tokens",
-  "date", "time", "runId", "matrix",
+  "task",
+  "status",
+  "duration",
+  "error",
+  "emoji",
+  "cost",
+  "tokens",
+  "date",
+  "time",
+  "runId",
+  "matrix",
 ] as const;
 
 /** Возвращает имена неизвестных `{переменных}` шаблона (без дублей). */
@@ -153,25 +146,16 @@ export function validateTemplateVariables(template: string): string[] {
  *  ✅ Задача "Тест" выполнена (2.3s)
  *  ❌ Задача "Тест" упала (2.3s): Quality Gate провален
  */
-export function formatNotificationMessage(
-  payload: NotificationPayload,
-  templates?: NotificationTemplates,
-): string {
+export function formatNotificationMessage(payload: NotificationPayload, templates?: NotificationTemplates): string {
   const { taskName, status, durationMs, error } = payload;
   const duration = formatDuration(durationMs);
   const isSuccess = status === "success";
-  const reason =
-    typeof error === "string" && error.trim()
-      ? t("notify.reason", { error: error.trim() })
-      : "";
+  const reason = typeof error === "string" && error.trim() ? t("notify.reason", { error: error.trim() }) : "";
   const tokens =
     typeof payload.tokens === "number" && payload.tokens > 0
       ? t("notify.usage.tokens", { tokens: String(Math.round(payload.tokens)) })
       : "";
-  const cost =
-    typeof payload.costUsd === "number" && payload.costUsd > 0
-      ? `$${payload.costUsd.toFixed(4)}`
-      : "";
+  const cost = typeof payload.costUsd === "number" && payload.costUsd > 0 ? `$${payload.costUsd.toFixed(4)}` : "";
   const usage = [tokens, cost].filter(Boolean).join(" · ");
   const usageSuffix = usage ? ` · ${usage}` : "";
   const costVar = usageSuffix;
@@ -268,8 +252,7 @@ export interface WebhookOptions extends EgressGuardOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-const defaultSleep = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function validateWebhookUrl(url: string): URL {
   const trimmed = (url ?? "").trim();
@@ -293,12 +276,7 @@ function validateWebhookUrl(url: string): URL {
  * на границе внешнего API, не расширяя значение до `any`.
  */
 function isAbortError(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "name" in err &&
-    err.name === "AbortError"
-  );
+  return typeof err === "object" && err !== null && "name" in err && err.name === "AbortError";
 }
 
 /** ST-63.8: egress заблокировал отправку — повторять бессмысленно. */
@@ -310,12 +288,7 @@ class EgressBlockedError extends Error {
 }
 
 /** Одна попытка POST. Бросает WebhookError с признаком retryable. */
-async function postOnce(
-  parsed: URL,
-  message: string,
-  timeoutMs: number,
-  egress: EgressGuardOptions,
-): Promise<void> {
+async function postOnce(parsed: URL, message: string, timeoutMs: number, egress: EgressGuardOptions): Promise<void> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -342,18 +315,12 @@ async function postOnce(
     if (!response.ok) {
       const body = await response.text().catch(() => "");
       const retryable = response.status >= 500 || response.status === 429;
-      throw new WebhookError(
-        `HTTP ${response.status}${body ? `: ${body.slice(0, 200)}` : ""}`,
-        retryable,
-      );
+      throw new WebhookError(`HTTP ${response.status}${body ? `: ${body.slice(0, 200)}` : ""}`, retryable);
     }
   } catch (err: unknown) {
     if (err instanceof EgressBlockedError) throw err;
     if (isAbortError(err)) {
-      throw new WebhookError(
-        t("notify.error.webhookTimeout", { seconds: timeoutMs / 1000 }),
-        true,
-      );
+      throw new WebhookError(t("notify.error.webhookTimeout", { seconds: timeoutMs / 1000 }), true);
     }
     if (err instanceof WebhookError) throw err;
     // Сетевые ошибки fetch (DNS, соединение) имеет смысл повторять.
@@ -371,11 +338,7 @@ async function postOnce(
  * ошибка (повтор не поможет). Бросает исключение только для диагностики —
  * вызывающий код обязан перехватить его, чтобы уведомление не ломало задачу.
  */
-export async function sendWebhook(
-  url: string,
-  message: string,
-  options: WebhookOptions = {},
-): Promise<void> {
+export async function sendWebhook(url: string, message: string, options: WebhookOptions = {}): Promise<void> {
   const parsed = validateWebhookUrl(url);
   const timeoutMs = Math.max(1, Math.floor(options.timeoutMs ?? REQUEST_TIMEOUT_MS));
   const retryCount = Math.max(0, Math.floor(options.retryCount ?? 0));
@@ -391,24 +354,16 @@ export async function sendWebhook(
     } catch (err) {
       lastError = err;
       const retryable =
-        err instanceof EgressBlockedError || (err instanceof WebhookError && !err.retryable)
-          ? false
-          : true;
+        err instanceof EgressBlockedError || (err instanceof WebhookError && !err.retryable) ? false : true;
       if (!retryable || attempt === attempts - 1) break;
-      const delay = Math.min(
-        MAX_RETRY_DELAY_MS,
-        retryDelayMs * 2 ** attempt,
-      );
+      const delay = Math.min(MAX_RETRY_DELAY_MS, retryDelayMs * 2 ** attempt);
       await sleep(delay);
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-function webhookOptionsFrom(
-  config: NotificationSettings,
-  egress: EgressGuardOptions,
-): WebhookOptions {
+function webhookOptionsFrom(config: NotificationSettings, egress: EgressGuardOptions): WebhookOptions {
   const webhook = config.webhook;
   return {
     timeoutMs: webhook?.timeoutMs,
@@ -424,9 +379,7 @@ function webhookOptionsFrom(
  * ST-63.8: источник политики для внутренних сетевых вызовов — глобальные
  * настройки прав (`permissions.egress`). Явно переданная опция побеждает.
  */
-async function resolveEgressOptions(
-  egress?: EgressGuardOptions,
-): Promise<EgressGuardOptions> {
+async function resolveEgressOptions(egress?: EgressGuardOptions): Promise<EgressGuardOptions> {
   const base = {
     egressTask: egress?.egressTask ?? "notification",
     egressSource: egress?.egressSource ?? "notification",
@@ -458,15 +411,10 @@ export interface ChannelDeliveryResult {
  * Тихие часы: true, если сейчас действует окно `quiet`. Диапазон может
  * переходить через полночь (22:00 → 08:00). Некорректное время — false.
  */
-export function isQuietHours(
-  now: Date,
-  quiet?: { enabled?: boolean; from?: string; to?: string } | null,
-): boolean {
+export function isQuietHours(now: Date, quiet?: { enabled?: boolean; from?: string; to?: string } | null): boolean {
   if (!quiet?.enabled) return false;
   const parse = (value: unknown): number | null => {
-    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(
-      typeof value === "string" ? value.trim() : "",
-    );
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(typeof value === "string" ? value.trim() : "");
     return match ? Number(match[1]) * 60 + Number(match[2]) : null;
   };
   const from = parse(quiet.from);
@@ -479,9 +427,7 @@ export function isQuietHours(
 }
 
 /** URL дашборда: настройка, иначе фактический порт сервера, иначе null. */
-async function resolveDashboardUrl(
-  config: NotificationSettings,
-): Promise<string | null> {
+async function resolveDashboardUrl(config: NotificationSettings): Promise<string | null> {
   const custom = (config.dashboardUrl ?? "").trim();
   if (custom) return custom;
   try {
@@ -499,11 +445,9 @@ function telegramCredentials(config: NotificationSettings): {
   chatId: string;
 } {
   const token =
-    (config.telegram?.botToken ?? "").trim() ||
-    (process.env.OPENCODE_SCHEDULER_TELEGRAM_BOT_TOKEN ?? "").trim();
+    (config.telegram?.botToken ?? "").trim() || (process.env.OPENCODE_SCHEDULER_TELEGRAM_BOT_TOKEN ?? "").trim();
   const chatId =
-    (config.telegram?.chatId ?? "").trim() ||
-    (process.env.OPENCODE_SCHEDULER_TELEGRAM_CHAT_ID ?? "").trim();
+    (config.telegram?.chatId ?? "").trim() || (process.env.OPENCODE_SCHEDULER_TELEGRAM_CHAT_ID ?? "").trim();
   return { token, chatId };
 }
 
@@ -522,12 +466,7 @@ async function deliverDetailed(
   const dashboardUrl = await resolveDashboardUrl(config);
 
   const webhook = config.webhook;
-  if (
-    (!only || only === "webhook") &&
-    config.enabled &&
-    webhook?.enabled &&
-    webhook.url.trim()
-  ) {
+  if ((!only || only === "webhook") && config.enabled && webhook?.enabled && webhook.url.trim()) {
     try {
       await sendWebhook(webhook.url, message, webhookOptionsFrom(config, guard));
       console.log("[agent-steward] Уведомление отправлено в webhook.");
@@ -535,7 +474,12 @@ async function deliverDetailed(
     } catch (err: unknown) {
       const text = err instanceof Error ? err.message : String(err);
       console.error(`[agent-steward] Webhook: ${text}`);
-      results.push({ channel: "webhook", ok: false, error: text, status: err instanceof EgressBlockedError ? "degraded" : undefined });
+      results.push({
+        channel: "webhook",
+        ok: false,
+        error: text,
+        status: err instanceof EgressBlockedError ? "degraded" : undefined,
+      });
     }
   }
 
@@ -576,7 +520,12 @@ async function deliverDetailed(
       } catch (err: unknown) {
         const text = err instanceof Error ? err.message : String(err);
         console.error(`[agent-steward] Telegram: ${text}`);
-        results.push({ channel: "telegram", ok: false, error: text, status: err instanceof EgressBlockedError ? "degraded" : undefined });
+        results.push({
+          channel: "telegram",
+          ok: false,
+          error: text,
+          status: err instanceof EgressBlockedError ? "degraded" : undefined,
+        });
       }
     }
   }
@@ -601,11 +550,7 @@ async function deliverDetailed(
 }
 
 /** Отправляет текст во все включённые каналы; true — хотя бы один успешен. */
-async function deliver(
-  config: NotificationSettings,
-  message: string,
-  egress?: EgressGuardOptions,
-): Promise<boolean> {
+async function deliver(config: NotificationSettings, message: string, egress?: EgressGuardOptions): Promise<boolean> {
   const results = await deliverDetailed(config, message, undefined, egress);
   return results.some((item) => item.ok);
 }
@@ -655,17 +600,13 @@ export async function flushNotificationBatch(): Promise<boolean> {
   const config = pendingBatchConfig;
   pendingBatch = [];
   pendingBatchConfig = null;
-  const lines = items.map(
-    (item, index) => `${index + 1}) ${item.taskName} — ${item.status}: ${item.text}`,
-  );
+  const lines = items.map((item, index) => `${index + 1}) ${item.taskName} — ${item.status}: ${item.text}`);
   const message = `[agent-steward] Batch summary (${items.length}):\n${lines.join("\n")}`;
   try {
     return await deliver(config, message);
   } catch (err) {
     console.error(
-      `[agent-steward] Не удалось отправить сводку уведомлений: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `[agent-steward] Не удалось отправить сводку уведомлений: ${err instanceof Error ? err.message : String(err)}`,
     );
     return false;
   }
@@ -701,10 +642,7 @@ function scheduleBatchFlush(): void {
  * Кладёт уведомление в сводку. При достижении лимита сброс ожидается —
  * вызывающий может быть короткоживущим CLI-процессом record-history.
  */
-async function enqueueNotificationBatch(
-  config: NotificationSettings,
-  item: PendingBatchItem,
-): Promise<boolean> {
+async function enqueueNotificationBatch(config: NotificationSettings, item: PendingBatchItem): Promise<boolean> {
   pendingBatchConfig = config;
   pendingBatch.push(item);
   scheduleBatchFlush();
@@ -732,9 +670,7 @@ const BUDGET_ALERT_WINDOW_MINUTES = 24 * 60;
  *
  * @returns true, если хотя бы один канал успешно доставил алерт.
  */
-export async function notifyBudgetExceeded(
-  decision: BudgetGateDecision,
-): Promise<boolean> {
+export async function notifyBudgetExceeded(decision: BudgetGateDecision): Promise<boolean> {
   if (decision.allowed) return false;
   try {
     const settings = await loadSettings();
@@ -750,9 +686,7 @@ export async function notifyBudgetExceeded(
     };
     const db = getDb();
     const key = dedupKey("budget", decision.reason);
-    const { isDuplicate } = withTransaction(() =>
-      dedupReadOrCreate(db, key, "budget", decision.reason, dedup),
-    );
+    const { isDuplicate } = withTransaction(() => dedupReadOrCreate(db, key, "budget", decision.reason, dedup));
     if (isDuplicate) return false;
 
     return await deliver(config, formatBudgetAlertMessage(decision));
@@ -822,9 +756,7 @@ function dedupReadOrCreate(
   dedup: NotificationDedupSettings,
 ): { record: DedupRecord; isDuplicate: boolean } {
   const now = new Date().toISOString();
-  const row = db
-    .prepare("SELECT * FROM notification_dedup WHERE key = ?")
-    .get(key) as DedupRow | undefined;
+  const row = db.prepare("SELECT * FROM notification_dedup WHERE key = ?").get(key) as DedupRow | undefined;
 
   if (!row) {
     db.prepare(
@@ -868,9 +800,7 @@ function dedupReadOrCreate(
   }
 
   const count = Math.min(Number(row.count) + 1, dedup.maxCount);
-  db.prepare(
-    "UPDATE notification_dedup SET count = ?, last_at = ? WHERE key = ?",
-  ).run(count, now, key);
+  db.prepare("UPDATE notification_dedup SET count = ?, last_at = ? WHERE key = ?").run(count, now, key);
   return {
     record: {
       key,
@@ -886,13 +816,8 @@ function dedupReadOrCreate(
 }
 
 /** Подавлять ли уведомление по дедупу: только если не важный статус. */
-function isDedupSuppressed(
-  status: string,
-  dedup: NotificationDedupSettings,
-): boolean {
-  const important = dedup.importantStatuses.some(
-    (s: string) => s.toLowerCase() === status.toLowerCase(),
-  );
+function isDedupSuppressed(status: string, dedup: NotificationDedupSettings): boolean {
+  const important = dedup.importantStatuses.some((s: string) => s.toLowerCase() === status.toLowerCase());
   return !important;
 }
 
@@ -1057,9 +982,7 @@ function embeddingExists(
   threshold: number,
   windowMinutes: number,
 ): { found: boolean; key: string } | null {
-  const since = new Date(
-    Date.now() - windowMinutes * 60_000,
-  ).toISOString();
+  const since = new Date(Date.now() - windowMinutes * 60_000).toISOString();
   const rows = db
     .prepare(
       "SELECT key, embedding_json FROM notification_embeddings " +
@@ -1099,35 +1022,16 @@ function storeEmbedding(
   windowMinutes: number,
 ): void {
   const now = new Date().toISOString();
-  const key =
-    embeddingKey(taskName, status) +
-    `:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 8)}`;
+  const key = embeddingKey(taskName, status) + `:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 8)}`;
   db.prepare(
     "INSERT INTO notification_embeddings (key, task_name, status, message_text, embedding_json, dimension, created_at, window_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(
-    key,
-    taskName,
-    status,
-    message,
-    JSON.stringify(vector),
-    vector.length,
-    now,
-    windowMinutes,
-  );
+  ).run(key, taskName, status, message, JSON.stringify(vector), vector.length, now, windowMinutes);
 }
 
 /** Очищает старые векторы вне окна и лишние сверх maxVectors. */
-function cleanupEmbeddings(
-  db: ReturnType<typeof getDb>,
-  windowMinutes: number,
-  maxVectors?: number,
-): void {
-  const since = new Date(
-    Date.now() - windowMinutes * 60_000,
-  ).toISOString();
-  db.prepare(
-    "DELETE FROM notification_embeddings WHERE created_at < ?",
-  ).run(since);
+function cleanupEmbeddings(db: ReturnType<typeof getDb>, windowMinutes: number, maxVectors?: number): void {
+  const since = new Date(Date.now() - windowMinutes * 60_000).toISOString();
+  db.prepare("DELETE FROM notification_embeddings WHERE created_at < ?").run(since);
   if (maxVectors && maxVectors > 0) {
     db.prepare(
       "DELETE FROM notification_embeddings WHERE key NOT IN (" +
@@ -1157,11 +1061,7 @@ export async function notifyTaskCompletion(
     if (config.onlyOnError && status === "success") return;
     if (!isTaskAllowed(taskName, config.filters)) return;
     // Тихие часы подавляют успешные запуски, но не ошибки и таймауты.
-    if (
-      isQuietHours(new Date(), config.quietHours) &&
-      status !== "error" &&
-      status !== "timeout"
-    ) {
+    if (isQuietHours(new Date(), config.quietHours) && status !== "error" && status !== "timeout") {
       return;
     }
 
@@ -1176,25 +1076,18 @@ export async function notifyTaskCompletion(
 
     if (triageSettings && (mode === "llm" || mode === "auto") && options.asyncTriage) {
       try {
-        const job = (options.scheduleTriage ?? scheduleTriageJob)(
-          triageInput,
-          triageSettings,
-        );
+        const job = (options.scheduleTriage ?? scheduleTriageJob)(triageInput, triageSettings);
         // Injected scheduler может быть асинхронным — не оставляем rejection.
         if (job && typeof (job as PromiseLike<unknown>).then === "function") {
           void Promise.resolve(job).catch((err: unknown) => {
             console.error(
-              `[agent-steward] Ошибка фонового триажа: ${
-                err instanceof Error ? err.message : String(err)
-              }`,
+              `[agent-steward] Ошибка фонового триажа: ${err instanceof Error ? err.message : String(err)}`,
             );
           });
         }
       } catch (err: unknown) {
         console.error(
-          `[agent-steward] Не удалось запустить фоновый триаж: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
+          `[agent-steward] Не удалось запустить фоновый триаж: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     } else if (mode !== "off") {
@@ -1213,9 +1106,7 @@ export async function notifyTaskCompletion(
       const key = dedupKey(taskName, status);
       // Читать-изменять-записать нужно атомарно: иначе два процесса
       // (задача + дашборд) теряют инкременты счётчика повторов.
-      const { record, isDuplicate } = withTransaction(() =>
-        dedupReadOrCreate(db, key, taskName, status, dedup),
-      );
+      const { record, isDuplicate } = withTransaction(() => dedupReadOrCreate(db, key, taskName, status, dedup));
       dedupCount = record.count;
       if (isDuplicate && isDedupSuppressed(status, dedup)) {
         return;
@@ -1223,10 +1114,7 @@ export async function notifyTaskCompletion(
     }
 
     const baseMessage = messageWithDedupCount(
-      formatNotificationMessage(
-        { taskName, status, durationMs, error, tokens, costUsd },
-        config.templates,
-      ),
+      formatNotificationMessage({ taskName, status, durationMs, error, tokens, costUsd }, config.templates),
       dedupCount,
     );
 
@@ -1246,30 +1134,22 @@ export async function notifyTaskCompletion(
       );
       if (
         hit &&
-        isDedupSuppressed(status, config.dedup ?? {
-          enabled: false,
-          windowMinutes: 60,
-          suppressDuplicates: false,
-          importantStatuses: ["error", "timeout"],
-          maxCount: 999,
-        })
+        isDedupSuppressed(
+          status,
+          config.dedup ?? {
+            enabled: false,
+            windowMinutes: 60,
+            suppressDuplicates: false,
+            importantStatuses: ["error", "timeout"],
+            maxCount: 999,
+          },
+        )
       ) {
         return;
       }
       const vec = textToVector(message);
-      storeEmbedding(
-        db,
-        taskName,
-        status,
-        message,
-        vec,
-        config.embedding.windowMinutes ?? 60,
-      );
-      cleanupEmbeddings(
-        db,
-        config.embedding.windowMinutes ?? 60,
-        config.embedding.maxVectors,
-      );
+      storeEmbedding(db, taskName, status, message, vec, config.embedding.windowMinutes ?? 60);
+      cleanupEmbeddings(db, config.embedding.windowMinutes ?? 60, config.embedding.maxVectors);
     }
 
     // Саммари (31.3): в режиме summary используем три строки от модели,
@@ -1290,10 +1170,7 @@ export async function notifyTaskCompletion(
         { ...egressGuard },
       );
       if (summary.lines.length) {
-        finalMessage = messageWithDedupCount(
-          `${taskName} — ${status}\n${summary.lines.join("\n")}`,
-          dedupCount,
-        );
+        finalMessage = messageWithDedupCount(`${taskName} — ${status}\n${summary.lines.join("\n")}`, dedupCount);
       }
     }
     // BN-4: при включённом батчинге отдельные сообщения заменяются одной
@@ -1312,11 +1189,7 @@ export async function notifyTaskCompletion(
     await deliver(config, finalMessage, egressGuard);
   } catch (err: unknown) {
     // Уведомление не должно ломать запись истории и саму задачу.
-    console.error(
-      `[agent-steward] Ошибка подготовки уведомления: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
+    console.error(`[agent-steward] Ошибка подготовки уведомления: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -1326,9 +1199,7 @@ export async function notifyTaskCompletion(
  * partial — только при `matrix.onPartial`; полный провал — при
  * `matrix.onAllFailed`; успех — только когда `onlyOnError === false`.
  */
-export async function notifyMatrixCompletion(
-  info: MatrixNotificationInfo,
-): Promise<void> {
+export async function notifyMatrixCompletion(info: MatrixNotificationInfo): Promise<void> {
   try {
     const settings = await loadSettings();
     const config = settings.notifications;
@@ -1346,11 +1217,7 @@ export async function notifyMatrixCompletion(
 
     await deliver(config, formatMatrixMessage(info));
   } catch (err: unknown) {
-    console.error(
-      `[agent-steward] Ошибка уведомления о матрице: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
+    console.error(`[agent-steward] Ошибка уведомления о матрице: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -1422,9 +1289,7 @@ export async function notifyStuckMatrix(stuck: StuckMatrixClone): Promise<boolea
     return await deliver(config, formatStuckMatrixMessage(stuck));
   } catch (err: unknown) {
     console.error(
-      `[agent-steward] Ошибка уведомления о зависшей матрице: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `[agent-steward] Ошибка уведомления о зависшей матрице: ${err instanceof Error ? err.message : String(err)}`,
     );
     return false;
   }
@@ -1483,14 +1348,8 @@ export function buildDigestSummary(
 }
 
 /** Текст дайджеста. */
-export function formatDigestMessage(
-  summary: DigestSummary,
-  now: Date = new Date(),
-): string {
-  const periodLabel =
-    summary.period === "weekly"
-      ? t("notify.digest.period.weekly")
-      : t("notify.digest.period.daily");
+export function formatDigestMessage(summary: DigestSummary, now: Date = new Date()): string {
+  const periodLabel = summary.period === "weekly" ? t("notify.digest.period.weekly") : t("notify.digest.period.daily");
   const lines = [
     t("notify.digest.title", { period: periodLabel, date: formatLocalDate(now) }),
     t("notify.digest.runs", {
@@ -1508,9 +1367,7 @@ export function formatDigestMessage(
   if (summary.topErrors.length > 0) {
     lines.push(t("notify.digest.topErrors"));
     for (const row of summary.topErrors) {
-      lines.push(
-        t("notify.digest.topErrorRow", { message: row.message, count: row.count }),
-      );
+      lines.push(t("notify.digest.topErrorRow", { message: row.message, count: row.count }));
     }
   } else if (summary.total > 0) {
     lines.push(t("notify.digest.noErrors"));
@@ -1620,11 +1477,7 @@ export async function maybeSendDigest(now: Date = new Date()): Promise<boolean> 
     console.error(`[agent-steward] Дайджест не отправлен: ${result.message}`);
     return false;
   } catch (err: unknown) {
-    console.error(
-      `[agent-steward] Ошибка дайджеста: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
+    console.error(`[agent-steward] Ошибка дайджеста: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }
@@ -1634,9 +1487,7 @@ export async function maybeSendDigest(now: Date = new Date()): Promise<boolean> 
  * (кнопка «🧪 Тестовое уведомление»). В отличие от notifyTaskCompletion,
  * результат возвращается пользователю: при тесте важна причина ошибки.
  */
-export async function sendTestNotification(
-  channel: "all" | NotificationChannel = "all",
-): Promise<{
+export async function sendTestNotification(channel: "all" | NotificationChannel = "all"): Promise<{
   success: boolean;
   message: string;
 }> {
@@ -1667,11 +1518,7 @@ export async function sendTestNotification(
       };
     }
 
-    const results = await deliverDetailed(
-      config,
-      t("notify.test.body"),
-      channel === "all" ? undefined : channel,
-    );
+    const results = await deliverDetailed(config, t("notify.test.body"), channel === "all" ? undefined : channel);
     const sent = results.filter((item) => item.ok).map((item) => item.channel);
     const failed = results.filter((item) => !item.ok);
     const parts: string[] = [];
@@ -1681,12 +1528,7 @@ export async function sendTestNotification(
     if (failed.length > 0) {
       parts.push(
         t("notify.test.errors", {
-          errors: failed
-            .map(
-              (item) =>
-                `${item.channel} — ${item.error ?? t("notify.error.testUnknown")}`,
-            )
-            .join("; "),
+          errors: failed.map((item) => `${item.channel} — ${item.error ?? t("notify.error.testUnknown")}`).join("; "),
         }),
       );
     }
@@ -1739,18 +1581,12 @@ export async function sendBugReport(
       };
     }
 
-    const results = await deliverDetailed(
-      config,
-      report,
-      channel === "all" ? undefined : channel,
-    );
+    const results = await deliverDetailed(config, report, channel === "all" ? undefined : channel);
     const sent = results.filter((item) => item.ok).map((item) => item.channel);
     const failed = results.filter((item) => !item.ok);
     return {
       success: failed.length === 0 && sent.length > 0,
-      message: sent.length > 0
-        ? `Отправлено в каналы: ${sent.join(", ")}`
-        : t("notify.error.testNotSent"),
+      message: sent.length > 0 ? `Отправлено в каналы: ${sent.join(", ")}` : t("notify.error.testNotSent"),
       results,
     };
   } catch (err: unknown) {

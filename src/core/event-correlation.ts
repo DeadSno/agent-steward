@@ -102,10 +102,7 @@ export interface EventDedupDecision {
 const DEDUP_TTL_MS = 24 * 60 * 60 * 1000;
 const dedupStore = new Map<string, number>();
 
-export function isDuplicateEventDelivery(
-  key: string,
-  now: number = Date.now(),
-): EventDedupDecision {
+export function isDuplicateEventDelivery(key: string, now: number = Date.now()): EventDedupDecision {
   if (!key) return { duplicate: false, key, reason: "" };
   const seenAt = dedupStore.get(key);
   if (seenAt !== undefined && now - seenAt < DEDUP_TTL_MS) {
@@ -114,10 +111,7 @@ export function isDuplicateEventDelivery(
   return { duplicate: false, key, reason: "" };
 }
 
-export function recordEventDelivery(
-  key: string,
-  now: number = Date.now(),
-): void {
+export function recordEventDelivery(key: string, now: number = Date.now()): void {
   if (!key) return;
   dedupStore.set(key, now);
 }
@@ -152,10 +146,7 @@ export function deferredEventDeliveryKey(key: string, taskName: string): string 
   return name ? `${key}::${name}` : key;
 }
 
-export function isDeferredEventDelivery(
-  key: string,
-  now: number = Date.now(),
-): EventDedupDecision {
+export function isDeferredEventDelivery(key: string, now: number = Date.now()): EventDedupDecision {
   if (!key) return { duplicate: false, key, reason: "" };
   const seenAt = deferredDedupStore.get(key);
   if (seenAt !== undefined && now - seenAt < DEDUP_TTL_MS) {

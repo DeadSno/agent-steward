@@ -51,9 +51,7 @@ export interface RunWorktree {
   linkedDependencies?: string[];
 }
 
-export type CreateWorktreeResult =
-  | { ok: true; worktree: RunWorktree }
-  | { ok: false; error: string };
+export type CreateWorktreeResult = { ok: true; worktree: RunWorktree } | { ok: false; error: string };
 
 export interface CreateWorktreeOptions {
   /** Рабочая директория задачи: репозиторий (или его подкаталог). */
@@ -124,8 +122,7 @@ export interface RepositoryWorktree {
 }
 
 export type ListWorktreesResult =
-  | { ok: true; repoRoot: string; worktrees: RepositoryWorktree[] }
-  | { ok: false; error: string };
+  { ok: true; repoRoot: string; worktrees: RepositoryWorktree[] } | { ok: false; error: string };
 
 /**
  * ST-65.19: разбирает вывод `git worktree list --porcelain` в структуру.
@@ -186,9 +183,7 @@ export function parseWorktreePorcelain(stdout: string): RepositoryWorktree[] {
  * репозитория и потому работает из любого места. Никогда не бросает:
  * отсутствие репозитория/недоступный git возвращаются как `{ok:false,error}`.
  */
-export async function listRepositoryWorktrees(
-  repoDir: string,
-): Promise<ListWorktreesResult> {
+export async function listRepositoryWorktrees(repoDir: string): Promise<ListWorktreesResult> {
   const dir = repoDir?.trim();
   if (!dir) return { ok: false, error: "Не задана рабочая директория." };
 
@@ -212,10 +207,7 @@ export async function listRepositoryWorktrees(
 
 /** Уникальный суффикс: время + случайные байты, чтобы параллельные запуски не совпали. */
 function uniqueSuffix(): string {
-  const stamp = new Date()
-    .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\..+$/, "");
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+$/, "");
   return `${stamp}-${crypto.randomBytes(3).toString("hex")}`;
 }
 
@@ -228,7 +220,10 @@ function uniqueSuffix(): string {
 let worktreeCreateTail: Promise<void> = Promise.resolve();
 function serializeWorktreeCreate<T>(work: () => Promise<T>): Promise<T> {
   const result = worktreeCreateTail.then(work, work);
-  worktreeCreateTail = result.then(() => undefined, () => undefined);
+  worktreeCreateTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
   return result;
 }
 
@@ -252,9 +247,7 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-type AddWorktreeResult =
-  | { ok: true; branch: string; worktreePath: string }
-  | { ok: false; error: string };
+type AddWorktreeResult = { ok: true; branch: string; worktreePath: string } | { ok: false; error: string };
 
 /** Создаёт каталог и ветку worktree с повторами на transient-ошибки git. */
 async function addWorktree(
@@ -308,10 +301,7 @@ async function addWorktree(
  * Линкуем каталоги из базового чек-аута ДО возврата пути. Ошибки fail-open:
  * worktree остаётся пригодным для запуска, просто без ускорения.
  */
-export async function linkRuntimeDependencies(
-  sourceDir: string,
-  worktreePath: string,
-): Promise<string[]> {
+export async function linkRuntimeDependencies(sourceDir: string, worktreePath: string): Promise<string[]> {
   const linked: string[] = [];
   for (const name of ["node_modules", "dist"]) {
     const source = path.join(sourceDir, name);
@@ -338,9 +328,7 @@ export async function linkRuntimeDependencies(
   return linked;
 }
 
-export async function createRunWorktree(
-  options: CreateWorktreeOptions,
-): Promise<CreateWorktreeResult> {
+export async function createRunWorktree(options: CreateWorktreeOptions): Promise<CreateWorktreeResult> {
   const repoDir = options.repoDir?.trim();
   const taskName = options.taskName?.trim();
   if (!repoDir) {
@@ -392,11 +380,7 @@ export async function createRunWorktree(
   // Sidecar для будущей очистки (W-2): путь, ветка, репозиторий и время.
   // Лежит рядом с worktree каталогом, а не внутри рабочей копии.
   try {
-    await fs.writeFile(
-      `${worktreePath}.json`,
-      JSON.stringify({ ...worktree, taskName }, null, 2),
-      "utf8",
-    );
+    await fs.writeFile(`${worktreePath}.json`, JSON.stringify({ ...worktree, taskName }, null, 2), "utf8");
   } catch {
     // Метаданные не критичны для запуска: worktree уже готов.
   }
@@ -549,9 +533,7 @@ async function isEmptyDirectory(target: string): Promise<boolean> {
  * зарегистрированный в git (или оставшийся каталог со sidecar) и только
  * ветка с префиксом `agent-steward/`. Повторный вызов идемпотентен.
  */
-export async function removeRunWorktree(
-  options: RemoveWorktreeOptions,
-): Promise<RemoveWorktreeResult> {
+export async function removeRunWorktree(options: RemoveWorktreeOptions): Promise<RemoveWorktreeResult> {
   const requested = options.path?.trim();
   if (!requested) {
     return { ok: false, error: "Не задан путь worktree." };
@@ -619,8 +601,7 @@ export async function removeRunWorktree(
     // Удаляем такой остаток только если он похож на worktree плагина (имя
     // вида `<segment>-<stamp>-<hex6>` либо явная ветка `agent-steward/`) и
     // пуст: чужие каталоги внутри rootDir по-прежнему не трогаем.
-    const ownedByPlugin =
-      Boolean(branch?.startsWith(BRANCH_PREFIX)) || isGeneratedWorktreePath(target);
+    const ownedByPlugin = Boolean(branch?.startsWith(BRANCH_PREFIX)) || isGeneratedWorktreePath(target);
     if (!ownedByPlugin || !(await isEmptyDirectory(target))) {
       return {
         ok: false,
@@ -639,9 +620,7 @@ export async function removeRunWorktree(
       } catch (err: unknown) {
         return {
           ok: false,
-          error: `Не удалось удалить worktree «${target}»: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
+          error: `Не удалось удалить worktree «${target}»: ${err instanceof Error ? err.message : String(err)}`,
         };
       }
     }
@@ -651,9 +630,7 @@ export async function removeRunWorktree(
     } catch (err: unknown) {
       return {
         ok: false,
-        error: `Не удалось удалить каталог worktree «${target}»: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        error: `Не удалось удалить каталог worktree «${target}»: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }
@@ -737,9 +714,7 @@ async function releaseCleanupLock(rootDir: string): Promise<void> {
  * (моложе порога) не трогаются, поэтому активный запуск не будет удалён.
  * Каталоги без sidecar не удаляются — это чужие данные.
  */
-export async function cleanupStaleWorktrees(
-  options: StaleCleanupOptions = {},
-): Promise<StaleCleanupResult> {
+export async function cleanupStaleWorktrees(options: StaleCleanupOptions = {}): Promise<StaleCleanupResult> {
   const rootDir = options.rootDir?.trim() || WORKTREE_ROOT_DIR;
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_STALE_AFTER_MS;
   const now = options.now ?? Date.now();
@@ -763,9 +738,7 @@ export async function cleanupStaleWorktrees(
         }
         sidecar = parsed;
       } catch (err: unknown) {
-        result.errors.push(
-          `Повреждённый sidecar «${entry.name}»: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        result.errors.push(`Повреждённый sidecar «${entry.name}»: ${err instanceof Error ? err.message : String(err)}`);
         continue;
       }
 
@@ -807,9 +780,7 @@ export async function cleanupStaleWorktrees(
     }
   } catch (err: unknown) {
     result.errors.push(
-      `Не удалось прочитать каталог worktree «${rootDir}»: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `Не удалось прочитать каталог worktree «${rootDir}»: ${err instanceof Error ? err.message : String(err)}`,
     );
   } finally {
     await releaseCleanupLock(rootDir);
@@ -899,9 +870,7 @@ function claimLabel(claim: WriteClaim): string {
  * порядка передачи: первая пара в первом по алфавиту спорном worktree всегда
  * одна и та же. Функция чистая — вход не меняется, исключения не бросает.
  */
-export function detectCompetingWriteClaims(
-  claims: readonly WriteClaimInput[],
-): WriteClaimConflict | null {
+export function detectCompetingWriteClaims(claims: readonly WriteClaimInput[]): WriteClaimConflict | null {
   const byWorktree = new Map<string, WriteClaim[]>();
   for (const raw of claims) {
     const claim = normalizeWriteClaim(raw);
@@ -913,14 +882,11 @@ export function detectCompetingWriteClaims(
   }
   const worktrees = [...byWorktree.keys()].sort(compareText);
   for (const worktree of worktrees) {
-    const group = [...(byWorktree.get(worktree) ?? [])].sort((a, b) =>
-      compareText(writeClaimKey(a), writeClaimKey(b)),
-    );
+    const group = [...(byWorktree.get(worktree) ?? [])].sort((a, b) => compareText(writeClaimKey(a), writeClaimKey(b)));
     if (group.length < 2) continue;
     const first = group[0];
     const second = group[1];
-    const reason: WriteClaimConflictReason =
-      first.session !== second.session ? "different-session" : "different-id";
+    const reason: WriteClaimConflictReason = first.session !== second.session ? "different-session" : "different-id";
     return {
       worktree,
       reason,

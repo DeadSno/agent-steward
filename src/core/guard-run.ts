@@ -16,11 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  evaluateGuards,
-  GUARD_SKIP_EXIT_CODE,
-  normalizeTaskGuards,
-} from "./guard.js";
+import { evaluateGuards, GUARD_SKIP_EXIT_CODE, normalizeTaskGuards } from "./guard.js";
 
 interface HelperArgs {
   cwd?: string;
@@ -55,10 +51,7 @@ function parseArgs(argv: string[]): { args: HelperArgs; error?: string } {
 }
 
 function usage(): string {
-  return [
-    "Использование:",
-    '  guard-run.js --cwd <dir> --guards-b64 "<base64 json>" [--json]',
-  ].join("\n");
+  return ["Использование:", '  guard-run.js --cwd <dir> --guards-b64 "<base64 json>" [--json]'].join("\n");
 }
 
 /** Точка входа для тестов: возвращает exit code, ничего не завершает. */

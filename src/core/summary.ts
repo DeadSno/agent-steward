@@ -62,10 +62,7 @@ const SYSTEM_PROMPT = [
 
 class SummaryParseFailure extends Error {
   constructor(
-    readonly failure:
-      | "invalid-json"
-      | "invalid-schema"
-      | "invalid-response",
+    readonly failure: "invalid-json" | "invalid-schema" | "invalid-response",
     message: string,
   ) {
     super(message);
@@ -92,10 +89,7 @@ function buildMessages(input: SummaryInput): { role: string; content: string }[]
     task: input.taskName,
     status: input.status,
     error: input.error ?? null,
-    durationSeconds:
-      typeof input.durationMs === "number"
-        ? Math.round(input.durationMs / 100) / 10
-        : null,
+    durationSeconds: typeof input.durationMs === "number" ? Math.round(input.durationMs / 100) / 10 : null,
     tokens: input.tokens ?? null,
     costUsd: input.costUsd ?? null,
   };
@@ -182,11 +176,7 @@ function formatDuration(ms: number): string {
  * Детерминированное саммари без модели: те же три строки, но усечением.
  * Всегда возвращает 1–3 непустые строки.
  */
-export function truncateSummary(
-  input: SummaryInput,
-  maxLines: number,
-  maxChars: number,
-): string[] {
+export function truncateSummary(input: SummaryInput, maxLines: number, maxChars: number): string[] {
   const lines: string[] = [];
   lines.push(`${input.taskName}: ${input.status}`.slice(0, maxChars));
   if (input.error) {
@@ -242,10 +232,7 @@ export async function summarizeNotification(
 
   const { url, protocol } = resolveEndpoint(baseUrl);
   const timeoutMs =
-    options.timeoutMs ??
-    (Number.isFinite(settings.timeoutMs) && settings.timeoutMs > 0
-      ? settings.timeoutMs
-      : 8_000);
+    options.timeoutMs ?? (Number.isFinite(settings.timeoutMs) && settings.timeoutMs > 0 ? settings.timeoutMs : 8_000);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -254,26 +241,26 @@ export async function summarizeNotification(
     const body =
       protocol === "openai"
         ? {
-          model,
-          messages,
-          temperature: 0,
-          stream: false,
-          response_format: {
-            type: "json_schema",
-            json_schema: {
-              name: "notification_summary",
-              strict: true,
-              schema: SUMMARY_SCHEMA,
+            model,
+            messages,
+            temperature: 0,
+            stream: false,
+            response_format: {
+              type: "json_schema",
+              json_schema: {
+                name: "notification_summary",
+                strict: true,
+                schema: SUMMARY_SCHEMA,
+              },
             },
-          },
-        }
+          }
         : {
-          model,
-          messages,
-          stream: false,
-          format: SUMMARY_SCHEMA,
-          options: { temperature: 0 },
-        };
+            model,
+            messages,
+            stream: false,
+            format: SUMMARY_SCHEMA,
+            options: { temperature: 0 },
+          };
 
     const guarded = await runGuardedNetwork(
       {
@@ -306,11 +293,7 @@ export async function summarizeNotification(
       clearTimeout(timer);
       return fallback("invalid-response");
     }
-    const lines = parseSummary(
-      contentFromBody(parsed, protocol),
-      maxLines,
-      maxChars,
-    );
+    const lines = parseSummary(contentFromBody(parsed, protocol), maxLines, maxChars);
     clearTimeout(timer);
     return {
       ok: true,
@@ -329,8 +312,6 @@ export async function summarizeNotification(
 }
 
 /** Провайдер из настроек триажа: baseUrl/model используются те же. */
-export function summaryProviderFromTriage(
-  triage: TriageSettings | undefined,
-): SummaryProvider {
+export function summaryProviderFromTriage(triage: TriageSettings | undefined): SummaryProvider {
   return { baseUrl: triage?.baseUrl, model: triage?.model };
 }

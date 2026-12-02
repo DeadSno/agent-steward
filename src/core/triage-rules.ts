@@ -38,8 +38,7 @@ export const DEFAULT_TRIAGE_RULES: readonly TriageRule[] = [
     id: "error-permission",
     field: "error",
     operator: "regex",
-    value:
-      "permission denied|access denied|eacces|unauthorized|forbidden|доступ запрещ|нет прав",
+    value: "permission denied|access denied|eacces|unauthorized|forbidden|доступ запрещ|нет прав",
     category: "permission",
     severity: "high",
     confidence: 0.9,
@@ -50,8 +49,7 @@ export const DEFAULT_TRIAGE_RULES: readonly TriageRule[] = [
     id: "error-network",
     field: "error",
     operator: "regex",
-    value:
-      "econnrefused|enotfound|eai_again|network error|connection reset|dns|сеть недоступна|соединение",
+    value: "econnrefused|enotfound|eai_again|network error|connection reset|dns|сеть недоступна|соединение",
     category: "network",
     severity: "high",
     confidence: 0.85,
@@ -84,8 +82,7 @@ export const DEFAULT_TRIAGE_RULES: readonly TriageRule[] = [
     id: "task-important",
     field: "task",
     operator: "regex",
-    value:
-      "deploy|release|publish|production|backup|restore|migrat|релиз|бэкап|миграц",
+    value: "deploy|release|publish|production|backup|restore|migrat|релиз|бэкап|миграц",
     category: "unknown",
     severity: "high",
     confidence: 0.8,
@@ -194,23 +191,19 @@ export function evaluateTriageRules(
 ): TriageRuleResult {
   const ordered = (rules ?? [])
     .map((rule, index) => ({ rule, index }))
-    .sort(
-      (a, b) =>
-        (b.rule.priority ?? 0) - (a.rule.priority ?? 0) || a.index - b.index,
-    );
+    .sort((a, b) => (b.rule.priority ?? 0) - (a.rule.priority ?? 0) || a.index - b.index);
 
   for (const { rule } of ordered) {
     if (!matches(rule, input)) continue;
 
-    const category = (rule.category ?? "unknown");
-    const severity = (rule.severity ?? "medium");
+    const category = rule.category ?? "unknown";
+    const severity = rule.severity ?? "medium";
     const confidence =
       typeof rule.confidence === "number" && Number.isFinite(rule.confidence)
         ? Math.min(1, Math.max(0, rule.confidence))
         : 0.8;
     const reason =
-      rule.reason?.trim() ||
-      `Правило "${conditionLabel(rule)}" совпало: ${rule.field} ${rule.operator} ${rule.value}.`;
+      rule.reason?.trim() || `Правило "${conditionLabel(rule)}" совпало: ${rule.field} ${rule.operator} ${rule.value}.`;
 
     return {
       matched: true,

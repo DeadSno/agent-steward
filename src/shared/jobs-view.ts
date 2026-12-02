@@ -1,31 +1,29 @@
 import { getSchedulerBackend } from "../core/scheduler/index.js";
 import { latestHistoryByTask, loadHistory, type HistoryRecord } from "../history.js";
-import {
-  loadTaskDefinitions,
-  type TaskDefinition,
-} from "../task-transfer.js";
+import { loadTaskDefinitions, type TaskDefinition } from "../task-transfer.js";
 import type { ScheduledTaskInfo } from "../types.js";
 
-export type JobStatus = "running" | "success" | "error" | "partial" | "skipped" | "needs-resolution" | "idle" | "unknown"
+export type JobStatus =
+  "running" | "success" | "error" | "partial" | "skipped" | "needs-resolution" | "idle" | "unknown";
 
 export interface JobView {
-  name: string
-  status: JobStatus
+  name: string;
+  status: JobStatus;
   /** Задача поставлена на паузу в планировщике ОС. */
-  paused?: boolean
-  nextRun?: string
-  lastRun?: string
+  paused?: boolean;
+  nextRun?: string;
+  lastRun?: string;
   /** Для клона матрицы — имя родительской задачи. */
-  matrixParentId?: string
+  matrixParentId?: string;
   /** true — задача является родителем матрицы (шаблоном fan-out). */
-  isMatrixParent?: boolean
+  isMatrixParent?: boolean;
 }
 
 /** Строка панели: задача и её отступ в дереве матрицы. */
 export interface JobDisplayRow {
-  job: JobView
+  job: JobView;
   /** 0 — корневая задача, 1 — клон матрицы. */
-  depth: number
+  depth: number;
 }
 
 /**
@@ -83,7 +81,7 @@ export function nextJobSelection(
   let index = rows.findIndex((row) => row.job.name.toLowerCase() === current);
   if (index === -1) index = delta > 0 ? -1 : 0;
   const step = delta === 0 ? 1 : delta;
-  index = ((index + step) % rows.length + rows.length) % rows.length;
+  index = (((index + step) % rows.length) + rows.length) % rows.length;
   return rows[index]?.job.name;
 }
 
@@ -91,11 +89,7 @@ export function nextJobSelection(
  * Готовит текст лога для диалога TUI: оставляет последние строки и
  * подставляет пояснение, если лога ещё нет.
  */
-export function formatJobLog(
-  logs: string | undefined,
-  error: string | undefined,
-  maxLines = 40,
-): string {
+export function formatJobLog(logs: string | undefined, error: string | undefined, maxLines = 40): string {
   const source = logs?.trim() ? logs : error?.trim();
   if (!source) return "Лог пуст.";
   const limit = Math.max(1, Math.min(Math.floor(maxLines), 200));
@@ -201,9 +195,7 @@ export function buildJobsView(
   definitions: readonly TaskDefinition[],
 ): JobView[] {
   const latest = latestHistoryByTask(history);
-  const defs = new Map(
-    definitions.map((definition) => [definition.name.toLowerCase(), definition]),
-  );
+  const defs = new Map(definitions.map((definition) => [definition.name.toLowerCase(), definition]));
   return tasks.map((task) => {
     const name = task.taskName;
     const record = latest.get(name.toLowerCase());
@@ -216,9 +208,7 @@ export function buildJobsView(
       nextRun: task.nextRunTime,
       lastRun: task.lastRunTime,
       ...(matrixParentId ? { matrixParentId } : {}),
-      ...(definition?.matrix || definition?.isMatrixParent
-        ? { isMatrixParent: true }
-        : {}),
+      ...(definition?.matrix || definition?.isMatrixParent ? { isMatrixParent: true } : {}),
     };
   });
 }

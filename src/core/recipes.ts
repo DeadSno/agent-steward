@@ -9,11 +9,7 @@
  */
 import { stringify as stringifyYaml } from "yaml";
 import { suggestRecipe } from "./agents-advanced.js";
-import type {
-  RecipeConfig,
-  RecipeHistoryEntry,
-  RunMemory,
-} from "./agents-advanced.js";
+import type { RecipeConfig, RecipeHistoryEntry, RunMemory } from "./agents-advanced.js";
 import type { TaskDefinition } from "../task-transfer.js";
 import { planPipelineApply, type PipelineApplyPlan } from "./pipeline-apply.js";
 import { parsePipelineYaml } from "./pipeline-io.js";
@@ -127,8 +123,7 @@ const RECIPES: GatePassedRecipe[] = [
     id: "open-spec",
     title: "Открытый spec pipeline",
     taskType: "pipeline-spec",
-    description:
-      "Рецепт-describe: DAG, гейты и бюджеты в открытом формате. Гейт пройден в S-1.",
+    description: "Рецепт-describe: DAG, гейты и бюджеты в открытом формате. Гейт пройден в S-1.",
     yaml: OPEN_SPEC_RECIPE_YAML,
     tags: ["pipeline", "open-spec", "dag"],
     gates: [
@@ -208,9 +203,7 @@ function stepKey(stepId: string, command: string): string {
 
 /** Все рецепты библиотеки в детерминированном порядке (копии, не оригиналы). */
 export function listRecipes(): GatePassedRecipe[] {
-  return [...RECIPES]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((recipe) => clone(recipe));
+  return [...RECIPES].sort((a, b) => a.id.localeCompare(b.id)).map((recipe) => clone(recipe));
 }
 
 /** Рецепт по id или `undefined`. Возвращается копия. */
@@ -300,9 +293,7 @@ export function verifyRecipe(recipe: GatePassedRecipe): RecipeVerification {
       return;
     }
     if (!gate.command?.trim() || normalizedCommand(step.qualityGate ?? "") !== normalizedCommand(gate.command)) {
-      reasons.push(
-        `${path}: команда гейта не совпадает с qualityGate шага «${gate.stepId}».`,
-      );
+      reasons.push(`${path}: команда гейта не совпадает с qualityGate шага «${gate.stepId}».`);
       return;
     }
 
@@ -331,9 +322,7 @@ export function verifyRecipe(recipe: GatePassedRecipe): RecipeVerification {
   for (const step of spec.steps) {
     const qualityGate = step.qualityGate?.trim();
     if (qualityGate && !covered.has(stepKey(step.id, qualityGate))) {
-      reasons.push(
-        `Шаг «${step.id}» объявляет гейт «${qualityGate}», но не имеет gate-passed доказательства.`,
-      );
+      reasons.push(`Шаг «${step.id}» объявляет гейт «${qualityGate}», но не имеет gate-passed доказательства.`);
     }
   }
 
@@ -490,14 +479,10 @@ export function recipeSelectionCriteria(
   if (firstPassRate !== null && sampleSize >= 3) {
     if (firstPassRate < 0.5) {
       strategy = "thorough";
-      reasons.push(
-        `first_pass_rate ${firstPassRate.toFixed(2)} < 0.5 — выбран конфиг thorough.`,
-      );
+      reasons.push(`first_pass_rate ${firstPassRate.toFixed(2)} < 0.5 — выбран конфиг thorough.`);
     } else if (firstPassRate >= 0.9) {
       strategy = "fast";
-      reasons.push(
-        `first_pass_rate ${firstPassRate.toFixed(2)} >= 0.9 — выбран конфиг fast.`,
-      );
+      reasons.push(`first_pass_rate ${firstPassRate.toFixed(2)} >= 0.9 — выбран конфиг fast.`);
     } else {
       reasons.push(`first_pass_rate ${firstPassRate.toFixed(2)} — сохранён конфиг ${strategy}.`);
     }
@@ -523,9 +508,7 @@ export function recipeSelectionCriteria(
 }
 
 /** Конфиг конвейера с учётом first_pass_rate (совместим с suggestRecipe). */
-export function smartRecipeConfig(
-  history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined,
-): RecipeConfig {
+export function smartRecipeConfig(history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined): RecipeConfig {
   const criteria = recipeSelectionCriteria(history);
   const base = suggestRecipe(history);
   if (criteria.strategy === base.strategy) return base;
@@ -549,9 +532,7 @@ export function selectSmartRecipe(
   let candidates = verified;
   if (wanted) {
     candidates = verified.filter(
-      (recipe) =>
-        recipe.taskType.toLowerCase() === wanted ||
-        recipe.tags.some((tag) => tag.toLowerCase() === wanted),
+      (recipe) => recipe.taskType.toLowerCase() === wanted || recipe.tags.some((tag) => tag.toLowerCase() === wanted),
     );
   }
   if (candidates.length === 0) {
@@ -656,9 +637,7 @@ export function buildPipelineFromRecipe(
   for (const warning of roundTrip.warnings) {
     reasons.push(`warning: ${warning.path}: ${warning.message}`);
   }
-  reasons.push(
-    `Конвейер «${spec.name}»: ${roundTrip.spec.steps.length} шагов, gate-команды сохранены.`,
-  );
+  reasons.push(`Конвейер «${spec.name}»: ${roundTrip.spec.steps.length} шагов, gate-команды сохранены.`);
   return { kind: "smart-pipeline-build", ok: true, spec: roundTrip.spec, yaml, errors, reasons };
 }
 

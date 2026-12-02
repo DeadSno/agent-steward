@@ -45,11 +45,7 @@ export function extractScopePaths(text: string): string[] {
     const candidate = lead[0].replace(/[`"'\[\].]+$/g, "").trim();
     if (candidate && looksLikePath(candidate)) {
       // SCOPE может содержать директории вида src/core/scheduler/*.
-      result.push(
-        candidate.endsWith("/*") || candidate.endsWith("\\*")
-          ? candidate.slice(0, -2)
-          : candidate,
-      );
+      result.push(candidate.endsWith("/*") || candidate.endsWith("\\*") ? candidate.slice(0, -2) : candidate);
     }
     if (lead[0] !== value) break;
   }
@@ -124,11 +120,7 @@ function scopePathKey(item: string, root: string): string {
   return path.normalize(resolved).split(path.sep).join("/");
 }
 
-export function validateScopePaths(
-  paths: string[],
-  root: string,
-  opts?: ScopeCheckOptions | string[],
-): ScopeCheck {
+export function validateScopePaths(paths: string[], root: string, opts?: ScopeCheckOptions | string[]): ScopeCheck {
   // QA-PORT-2: явный флаг разрешает любые отсутствующие SCOPE-пути (например,
   // намерение создания expressed не текстом промпта).
   if (!Array.isArray(opts) && opts?.allowCreate === true) {
@@ -149,20 +141,12 @@ export function validateScopePaths(
 }
 
 /** PL-79 / PL-82 / PL-119: pre-flight проверка SCOPE из промпта задачи. */
-export function preflightScope(
-  prompt: string,
-  root: string,
-  opts?: ScopeCheckOptions | string[],
-): ScopeCheck {
-  const options: ScopeCheckOptions = Array.isArray(opts)
-    ? { filesCreate: opts }
-    : (opts ?? {});
+export function preflightScope(prompt: string, root: string, opts?: ScopeCheckOptions | string[]): ScopeCheck {
+  const options: ScopeCheckOptions = Array.isArray(opts) ? { filesCreate: opts } : (opts ?? {});
   // QA-PORT-2: «создай новый файл X» + «SCOPE: X» — X ещё не существует, но
   // это ожидаемо. Объединяем с явным filesCreate; strict-режим можно вернуть
   // через recognizeCreateIntent: false.
-  const inferred = options.recognizeCreateIntent === false
-    ? []
-    : extractCreateIntentPaths(prompt);
+  const inferred = options.recognizeCreateIntent === false ? [] : extractCreateIntentPaths(prompt);
   return validateScopePaths(extractScopePaths(prompt), root, {
     ...options,
     filesCreate: [...(options.filesCreate ?? []), ...inferred],
@@ -205,9 +189,7 @@ export function planParallelExecution(input: {
     allowed,
     worktree: input.worktree === true || parallel,
     worktreeKey,
-    reason: allowed
-      ? null
-      : `maxConcurrent=${max} достигнут: запущено ${running}. Задача пропущена.`,
+    reason: allowed ? null : `maxConcurrent=${max} достигнут: запущено ${running}. Задача пропущена.`,
   };
 }
 
@@ -241,7 +223,8 @@ export function planRuntimeIsolation(input: {
       ? null
       : "PL-106: уже запущена другая задача без worktree в этом чек-ауте. " +
         "Дождитесь её завершения или создайте задачу с worktree: true (" +
-        input.taskName + ").",
+        input.taskName +
+        ").",
   };
 }
 
@@ -304,10 +287,7 @@ export function detectStaleTask(input: {
 }
 
 /** PL-99: читает ROADMAP/CHANGELOG и git diff задачи перед запуском. */
-async function checkStaleTaskBeforeRun(
-  taskName: string,
-  checkoutRoot?: string,
-): Promise<StaleVerdict | null> {
+async function checkStaleTaskBeforeRun(taskName: string, checkoutRoot?: string): Promise<StaleVerdict | null> {
   let definition: ReturnType<typeof getTask>;
   try {
     definition = getTask(taskName);
@@ -315,9 +295,7 @@ async function checkStaleTaskBeforeRun(
     return null;
   }
   if (!definition) return null;
-  const id = [definition.name, definition.prompt]
-    .map((text) => /\bPL-\d+\b/i.exec(text ?? "")?.[0])
-    .find(Boolean);
+  const id = [definition.name, definition.prompt].map((text) => /\bPL-\d+\b/i.exec(text ?? "")?.[0]).find(Boolean);
   if (!id) return null;
   const root = checkoutRoot || definition.workingDirectory?.trim() || process.cwd();
   const [roadmap, changelog] = await Promise.all([
@@ -388,10 +366,7 @@ export async function releaseOrphanedRunLocks(input: {
   ownerPid?: number | null;
 }): Promise<string[]> {
   const stem = sanitizeName(input.taskName);
-  const candidates = [
-    path.join(LOCK_DIR, `${stem}.lock`),
-    path.join(LOCK_DIR, `${stem}.lock.d`),
-  ];
+  const candidates = [path.join(LOCK_DIR, `${stem}.lock`), path.join(LOCK_DIR, `${stem}.lock.d`)];
   const checkoutRoot = input.checkoutRoot?.trim();
   if (checkoutRoot) {
     const checkout = checkoutLockPath(checkoutRoot);
@@ -409,18 +384,13 @@ export async function releaseOrphanedRunLocks(input: {
     if (!stat.isFile() && !stat.isDirectory()) continue;
     let content = "";
     try {
-      content = await fs.readFile(
-        isDir ? path.join(lockPath, "pid") : lockPath,
-        "utf8",
-      );
+      content = await fs.readFile(isDir ? path.join(lockPath, "pid") : lockPath, "utf8");
     } catch {
       // Нет токена — решение принимаем по времени изменения файла.
     }
     const token = parseLockToken(content);
     if (token.pid !== null) {
-      const ownPid =
-        typeof input.ownerPid === "number" && input.ownerPid > 0 &&
-        token.pid === input.ownerPid;
+      const ownPid = typeof input.ownerPid === "number" && input.ownerPid > 0 && token.pid === input.ownerPid;
       // Чужой живой владелец — не трогаем его критическую секцию.
       if (!ownPid && isProcessAlive(token.pid)) continue;
     } else if (Date.now() - stat.mtimeMs < LOCK_TOKEN_GRACE_MS) {
@@ -458,9 +428,7 @@ export interface CheckoutLockVerdict {
  * который обёртка всё равно вытеснит, поэтому пропускать запуск не нужно.
  * Ошибки чтения трактуем fail-open: обёртка остаётся последней защитой.
  */
-export async function activeCheckoutLock(
-  checkoutRoot: string,
-): Promise<CheckoutLockVerdict | null> {
+export async function activeCheckoutLock(checkoutRoot: string): Promise<CheckoutLockVerdict | null> {
   const lockPath = checkoutLockPath(checkoutRoot);
   let stat: fsSync.Stats;
   try {
@@ -471,10 +439,7 @@ export async function activeCheckoutLock(
   if (!stat.isFile() && !stat.isDirectory()) return null;
   let content = "";
   try {
-    content = await fs.readFile(
-      stat.isDirectory() ? path.join(lockPath, "pid") : lockPath,
-      "utf8",
-    );
+    content = await fs.readFile(stat.isDirectory() ? path.join(lockPath, "pid") : lockPath, "utf8");
   } catch {
     // Нет токена — решение принимаем по времени изменения файла.
   }
@@ -580,17 +545,12 @@ export function describeDeferredRun(input: {
   nextRun?: string | null;
   pollMs?: number;
 }): DeferredRunDescription {
-  const pollMs =
-    typeof input.pollMs === "number" && Number.isFinite(input.pollMs)
-      ? Math.max(0, input.pollMs)
-      : 2500;
+  const pollMs = typeof input.pollMs === "number" && Number.isFinite(input.pollMs) ? Math.max(0, input.pollMs) : 2500;
   const seconds = Math.max(0.1, pollMs / 1000);
   const windowLabel = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1);
   const trigger = input.triggerType?.trim() || "cron";
   const nextRun = input.nextRun?.trim() || null;
-  const scheduled = nextRun
-    ? ` Ближайший запланированный запуск: ${nextRun}.`
-    : "";
+  const scheduled = nextRun ? ` Ближайший запланированный запуск: ${nextRun}.` : "";
   return {
     deferred: true,
     reason:

@@ -8,12 +8,7 @@
  * загрузки плагинных пакетов; `createRuntime`/`createToolSpecs` остаются в
  * корневом entrypoint'е `agent-steward` и предназначены только для адаптера.
  */
-export {
-  createRuntimeCore,
-  type RuntimeContextLike,
-  type SchedulerRuntime,
-  type RuntimeDeps,
-} from "./runtime.js";
+export { createRuntimeCore, type RuntimeContextLike, type SchedulerRuntime, type RuntimeDeps } from "./runtime.js";
 // P-3.1: публичный контракт инвокера — тоже контекст-free (только node:child_process).
 export {
   HARNESS_VALUES,
@@ -31,10 +26,7 @@ export {
   type InvocationResult,
 } from "./invokers/agent-invoker.js";
 // S-1: открытый spec pipeline (DAG/гейты/бюджеты) без OpenCode-контекста.
-export {
-  parsePipelineYaml,
-  type PipelineParseResult,
-} from "./core/pipeline-io.js";
+export { parsePipelineYaml, type PipelineParseResult } from "./core/pipeline-io.js";
 export {
   OPEN_PIPELINE_FORMAT,
   OPEN_PIPELINE_SPEC_VERSION,

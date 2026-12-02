@@ -1,0 +1,7 @@
+dist/
+node_modules/
+legacy/
+reports/
+*.log
+gui-experimental*.cjs
+package-lock.json

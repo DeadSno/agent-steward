@@ -52,7 +52,9 @@ export function redactDebug(value: unknown): string {
   const seen = new WeakSet<object>();
   const scrub = (input: unknown): unknown => {
     if (typeof input === "string") {
-      return input.replace(BEARER, "Bearer <redacted>").replace(SECRET_ASSIGNMENT, (_all, key, sep, quote) => `${key}${sep}${quote}<redacted>`);
+      return input
+        .replace(BEARER, "Bearer <redacted>")
+        .replace(SECRET_ASSIGNMENT, (_all, key, sep, quote) => `${key}${sep}${quote}<redacted>`);
     }
     if (Array.isArray(input)) return input.map(scrub);
     if (input && typeof input === "object") {

@@ -66,14 +66,7 @@ function safeString(value: unknown): string {
 }
 
 /** Палитра цветных маркеров для GUI/дашборда. */
-export const WORKSPACE_COLORS = [
-  "#5b8def",
-  "#2fb67c",
-  "#e0a03a",
-  "#d15c8a",
-  "#8b6fe8",
-  "#3aa8b8",
-];
+export const WORKSPACE_COLORS = ["#5b8def", "#2fb67c", "#e0a03a", "#d15c8a", "#8b6fe8", "#3aa8b8"];
 
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -81,26 +74,20 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * Нормализует пары env: ключи — валидные имена переменных, значения — строки.
  * Бросает понятную ошибку при нарушении (её показывает GUI/RPC).
  */
-export function normalizeWorkspaceEnv(
-  value: unknown,
-): Record<string, string> | undefined {
+export function normalizeWorkspaceEnv(value: unknown): Record<string, string> | undefined {
   if (value == null) return undefined;
   if (typeof value !== "object" || Array.isArray(value)) {
     throw new Error("env должен быть объектом «ключ → значение».");
   }
   const entries = Object.entries(value as Record<string, unknown>);
   if (entries.length > MAX_WORKSPACE_ENV_PAIRS) {
-    throw new Error(
-      `Слишком много env-переменных: ${entries.length} (максимум ${MAX_WORKSPACE_ENV_PAIRS}).`,
-    );
+    throw new Error(`Слишком много env-переменных: ${entries.length} (максимум ${MAX_WORKSPACE_ENV_PAIRS}).`);
   }
   const result: Record<string, string> = {};
   for (const [rawKey, rawValue] of entries) {
     const key = String(rawKey).trim();
     if (!ENV_KEY_RE.test(key)) {
-      throw new Error(
-        `Недопустимое имя env-переменной '${rawKey}': нужны латиница, цифры и '_', не с цифры.`,
-      );
+      throw new Error(`Недопустимое имя env-переменной '${rawKey}': нужны латиница, цифры и '_', не с цифры.`);
     }
     if (rawValue == null) {
       result[key] = "";
@@ -123,9 +110,7 @@ export function parseEnvFileContent(content: string): Record<string, string> {
   for (const line of String(content).split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    const withoutExport = trimmed.startsWith("export ")
-      ? trimmed.slice("export ".length).trim()
-      : trimmed;
+    const withoutExport = trimmed.startsWith("export ") ? trimmed.slice("export ".length).trim() : trimmed;
     const eq = withoutExport.indexOf("=");
     if (eq <= 0) continue;
     const key = withoutExport.slice(0, eq).trim();
@@ -204,9 +189,7 @@ export function resolveWorkspaceEnv(
 ): Record<string, string> {
   const resolved = resolveWorkspaceEnvDetailed(workspace, allowedSecretNames);
   if (resolved.missing.length > 0) {
-    console.warn(
-      `[workspace] "${workspace?.name ?? ""}": не найдены секреты: ${resolved.missing.join(", ")}`,
-    );
+    console.warn(`[workspace] "${workspace?.name ?? ""}": не найдены секреты: ${resolved.missing.join(", ")}`);
   }
   return resolved.env;
 }
@@ -282,10 +265,7 @@ export function writeWorkspaceEnvFile(
     }
     return undefined;
   }
-  const body =
-    keys
-      .map((key) => `${key}=${String(env[key]).replace(/\r?\n/g, " ")}`)
-      .join("\n") + "\n";
+  const body = keys.map((key) => `${key}=${String(env[key]).replace(/\r?\n/g, " ")}`).join("\n") + "\n";
   mkdirSync(workspaceEnvDir(pluginDir), { recursive: true });
   writeFileSync(file, body, { encoding: "utf8", mode: 0o600 });
   if (process.platform !== "win32") {
@@ -373,11 +353,11 @@ export function readGitRemote(workspacePath: string): string | undefined {
 /** Текущая git-ветка (для dry-run preview); undefined вне git-репозитория. */
 export function readGitBranch(workspacePath: string): string | undefined {
   try {
-    const result = spawnSync(
-      "git",
-      ["-C", workspacePath, "rev-parse", "--abbrev-ref", "HEAD"],
-      { encoding: "utf8", timeout: 5000, windowsHide: true },
-    );
+    const result = spawnSync("git", ["-C", workspacePath, "rev-parse", "--abbrev-ref", "HEAD"], {
+      encoding: "utf8",
+      timeout: 5000,
+      windowsHide: true,
+    });
     if (result.status !== 0) return undefined;
     const branch = String(result.stdout || "").trim();
     return branch || undefined;
@@ -388,27 +368,25 @@ export function readGitBranch(workspacePath: string): string | undefined {
 
 /** Все workspace (по имени). */
 export function listWorkspaces(): Workspace[] {
-  const rows = getDb()
-    .prepare("SELECT * FROM workspaces ORDER BY name COLLATE NOCASE ASC")
-    .all() as Record<string, unknown>[];
+  const rows = getDb().prepare("SELECT * FROM workspaces ORDER BY name COLLATE NOCASE ASC").all() as Record<
+    string,
+    unknown
+  >[];
   return rows.map(rowToWorkspace);
 }
 
 /** Workspace по id. */
 export function getWorkspace(id: string): Workspace | undefined {
   if (!id) return undefined;
-  const row = getDb()
-    .prepare("SELECT * FROM workspaces WHERE id = ?")
-    .get(id) as Record<string, unknown> | undefined;
+  const row = getDb().prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   return row ? rowToWorkspace(row) : undefined;
 }
 
 /** Workspace по пути (без учёта регистра, как в Windows). */
 export function getWorkspaceByPath(workspacePath: string): Workspace | undefined {
   const normalized = normalizePath(workspacePath);
-  const row = getDb()
-    .prepare("SELECT * FROM workspaces WHERE lower(path) = lower(?) LIMIT 1")
-    .get(normalized) as Record<string, unknown> | undefined;
+  const row = getDb().prepare("SELECT * FROM workspaces WHERE lower(path) = lower(?) LIMIT 1").get(normalized) as
+    Record<string, unknown> | undefined;
   return row ? rowToWorkspace(row) : undefined;
 }
 
@@ -433,9 +411,7 @@ export function addWorkspace(input: AddWorkspaceInput): Workspace {
   }
 
   const id = randomUUID();
-  const color =
-    input.color?.trim() ||
-    WORKSPACE_COLORS[listWorkspaces().length % WORKSPACE_COLORS.length];
+  const color = input.color?.trim() || WORKSPACE_COLORS[listWorkspaces().length % WORKSPACE_COLORS.length];
   const createdAt = new Date().toISOString();
   const gitRemote = readGitRemote(workspacePath);
   const env = normalizeWorkspaceEnv(input.env);
@@ -491,11 +467,7 @@ export function updateWorkspace(id: string, patch: UpdateWorkspacePatch): Worksp
           ? readGitRemote(nextPath)
           : existing.gitRemote;
   const nextEnv =
-    patch.env === null
-      ? undefined
-      : patch.env !== undefined
-        ? normalizeWorkspaceEnv(patch.env)
-        : existing.env;
+    patch.env === null ? undefined : patch.env !== undefined ? normalizeWorkspaceEnv(patch.env) : existing.env;
   const nextEnvFile =
     patch.envFile === null
       ? undefined
@@ -552,8 +524,6 @@ export function deleteWorkspace(id: string): boolean {
 
 /** Количество workspace (для сводок и тестов). */
 export function countWorkspaces(): number {
-  const row = getDb()
-    .prepare("SELECT COUNT(*) AS count FROM workspaces")
-    .get() as Record<string, unknown> | undefined;
+  const row = getDb().prepare("SELECT COUNT(*) AS count FROM workspaces").get() as Record<string, unknown> | undefined;
   return Number(row?.count) || 0;
 }

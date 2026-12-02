@@ -7,12 +7,7 @@
  * здесь только типы и чистая валидация. Маппинг в TaskDefinition и
  * идемпотентный apply — задачи P2-33.T2.
  */
-import {
-  isValidIanaTimeZone,
-  normalizeCron,
-  parseCron,
-  validateLaunchWindow,
-} from "./schedule-v2.js";
+import { isValidIanaTimeZone, normalizeCron, parseCron, validateLaunchWindow } from "./schedule-v2.js";
 import { safeStringify } from "../text.js";
 import { validateModelId, validateTaskName } from "../types.js";
 import { normalizeTaskGuards, type TaskGuards } from "./guard.js";
@@ -31,13 +26,7 @@ export const MAX_STEP_ID_LENGTH = 64;
  * зависимость другого шага (`needs` непустой). Это позволяет описывать
  * pipeline целиком, не придумывая каждому шагу cron.
  */
-export type PipelineTrigger =
-  | "cron"
-  | "file"
-  | "git"
-  | "mcp-event"
-  | "once"
-  | "dag";
+export type PipelineTrigger = "cron" | "file" | "git" | "mcp-event" | "once" | "dag";
 
 export type PipelineMatrixStrategy = "parallel" | "sequential";
 export type PipelineMatrixFailureMode = "continue" | "stop";
@@ -130,14 +119,7 @@ export interface PipelineValidationResult {
   warnings: PipelineIssue[];
 }
 
-const TRIGGERS: ReadonlySet<string> = new Set([
-  "cron",
-  "file",
-  "git",
-  "mcp-event",
-  "once",
-  "dag",
-]);
+const TRIGGERS: ReadonlySet<string> = new Set(["cron", "file", "git", "mcp-event", "once", "dag"]);
 const MATRIX_STRATEGIES: ReadonlySet<string> = new Set(["parallel", "sequential"]);
 const MATRIX_FAILURE_MODES: ReadonlySet<string> = new Set(["continue", "stop"]);
 const MATRIX_AGGREGATIONS: ReadonlySet<string> = new Set(["summary", "per-task"]);
@@ -243,10 +225,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
   }
 
   if (input.version !== PIPELINE_VERSION) {
-    err(
-      "version",
-      `Поддерживается только version: ${PIPELINE_VERSION} (получено: ${JSON.stringify(input.version)}).`,
-    );
+    err("version", `Поддерживается только version: ${PIPELINE_VERSION} (получено: ${JSON.stringify(input.version)}).`);
   }
 
   let pipelineName: string | null = null;
@@ -259,10 +238,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
     } else if (/[\u0000-\u001f\u007f]/.test(name)) {
       err("name", "Имя pipeline не должно содержать управляющие символы.");
     } else if (!PIPELINE_NAME_RE.test(name)) {
-      err(
-        "name",
-        "Имя pipeline может содержать буквы, цифры, пробел, «_», «-» и «.».",
-      );
+      err("name", "Имя pipeline может содержать буквы, цифры, пробел, «_», «-» и «.».");
     } else {
       pipelineName = name;
     }
@@ -291,10 +267,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
     err("steps", "Pipeline должен содержать хотя бы один шаг.");
   }
   if (steps.length > MAX_PIPELINE_STEPS) {
-    err(
-      "steps",
-      `Слишком много шагов: ${steps.length}, максимум ${MAX_PIPELINE_STEPS}.`,
-    );
+    err("steps", `Слишком много шагов: ${steps.length}, максимум ${MAX_PIPELINE_STEPS}.`);
   }
 
   const idToIndex = new Map<string, number>();
@@ -321,10 +294,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
     } else {
       const id = rawId.trim();
       if (id.length > MAX_STEP_ID_LENGTH) {
-        err(
-          `${path}.id`,
-          `id шага слишком длинный (${id.length}, максимум ${MAX_STEP_ID_LENGTH}).`,
-        );
+        err(`${path}.id`, `id шага слишком длинный (${id.length}, максимум ${MAX_STEP_ID_LENGTH}).`);
       } else if (!STEP_ID_RE.test(id)) {
         err(
           `${path}.id`,
@@ -364,10 +334,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
       const candidate = pipelineStepTaskName(pipelineName, stepId);
       const nameError = validateTaskName(candidate);
       if (nameError) {
-        err(
-          `${path}.name`,
-          `Автоматическое имя задачи «${candidate}» недопустимо: ${nameError}`,
-        );
+        err(`${path}.name`, `Автоматическое имя задачи «${candidate}» недопустимо: ${nameError}`);
       } else {
         effectiveName = candidate;
       }
@@ -376,10 +343,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
       const key = effectiveName.toLowerCase();
       const previous = usedTaskNames.get(key);
       if (previous !== undefined) {
-        err(
-          `${path}.name`,
-          `Имя задачи «${effectiveName}» уже используется шагом steps[${previous}].`,
-        );
+        err(`${path}.name`, `Имя задачи «${effectiveName}» уже используется шагом steps[${previous}].`);
       } else {
         usedTaskNames.set(key, index);
       }
@@ -462,10 +426,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
       err(`${path}.notBefore`, windowError);
     }
     if (raw.activeDays !== undefined) {
-      if (
-        !Array.isArray(raw.activeDays) ||
-        raw.activeDays.some((day) => !isInteger(day) || day < 0 || day > 6)
-      ) {
+      if (!Array.isArray(raw.activeDays) || raw.activeDays.some((day) => !isInteger(day) || day < 0 || day > 6)) {
         err(`${path}.activeDays`, "activeDays — массив целых чисел 0…6 (0 = воскресенье).");
       }
     }
@@ -478,10 +439,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
   for (const entry of needsByStep) {
     entry.needs.forEach((need, needIndex) => {
       if (!idToIndex.has(need.toLowerCase())) {
-        err(
-          `${entry.path}.needs[${needIndex}]`,
-          `Шаг «${need}» не найден среди id шагов pipeline.`,
-        );
+        err(`${entry.path}.needs[${needIndex}]`, `Шаг «${need}» не найден среди id шагов pipeline.`);
       }
     });
   }
@@ -586,11 +544,7 @@ function validateTriggerAndSchedule(
   }
 }
 
-function validateCron(
-  value: unknown,
-  path: string,
-  err: (path: string, message: string) => void,
-): void {
+function validateCron(value: unknown, path: string, err: (path: string, message: string) => void): void {
   if (!isNonEmptyString(value)) {
     err(path, "schedule должен быть непустой cron-строкой.");
     return;
@@ -603,11 +557,7 @@ function validateCron(
   }
 }
 
-function validateModelField(
-  value: unknown,
-  path: string,
-  err: (path: string, message: string) => void,
-): void {
+function validateModelField(value: unknown, path: string, err: (path: string, message: string) => void): void {
   if (value === undefined) return;
   if (!isNonEmptyString(value)) {
     err(path, "model должен быть непустой строкой вида provider/model.");
@@ -619,11 +569,7 @@ function validateModelField(
   }
 }
 
-function validateOptionalString(
-  value: unknown,
-  path: string,
-  err: (path: string, message: string) => void,
-): void {
+function validateOptionalString(value: unknown, path: string, err: (path: string, message: string) => void): void {
   if (value !== undefined && typeof value !== "string") {
     err(path, "Ожидалась строка.");
   }
@@ -725,9 +671,7 @@ function validateMatrix(
   }
 }
 
-function findDependencyCycle(
-  entries: { path: string; id: string; needs: string[] }[],
-): string[] | null {
+function findDependencyCycle(entries: { path: string; id: string; needs: string[] }[]): string[] | null {
   const graph = new Map<string, string[]>();
   const display = new Map<string, string>();
   for (const entry of entries) {
@@ -752,9 +696,7 @@ function findDependencyCycle(
       const state = color.get(dependency) ?? WHITE;
       if (state === GRAY) {
         const start = stack.indexOf(dependency);
-        return [...stack.slice(start), dependency].map(
-          (key) => display.get(key) ?? key,
-        );
+        return [...stack.slice(start), dependency].map((key) => display.get(key) ?? key);
       }
       if (state === WHITE) {
         const found = visit(dependency);

@@ -8,24 +8,20 @@ import { promisify } from "node:util";
 import iconv from "iconv-lite";
 import { quoteCmdArg } from "../opencode-cli.js";
 import type { ScheduledTaskInfo } from "../../types.js";
-import { TASK_FOLDER, TASK_FOLDER_NAME, LEGACY_TASK_FOLDER_NAME, taskFolderNameForProfile, legacyTaskFolderNameForProfile, getPluginDir } from "../../types.js";
+import {
+  TASK_FOLDER,
+  TASK_FOLDER_NAME,
+  LEGACY_TASK_FOLDER_NAME,
+  taskFolderNameForProfile,
+  legacyTaskFolderNameForProfile,
+  getPluginDir,
+} from "../../types.js";
 import { getProfileName } from "../../profiles.js";
-import {
-  buildScheduleFlags,
-  convertCronToSchTasks,
-  nextMonthlyStartBoundary,
-} from "../cron-to-schtasks.js";
-import {
-  buildWindowsOneShotFlags,
-  formatDateByLocalePattern,
-} from "../one-shot.js";
+import { buildScheduleFlags, convertCronToSchTasks, nextMonthlyStartBoundary } from "../cron-to-schtasks.js";
+import { buildWindowsOneShotFlags, formatDateByLocalePattern } from "../one-shot.js";
 import { buildWindowsHiddenTaskCommand, ensureHiddenLauncher } from "../ps-wrapper.js";
 import { needsPollMode } from "../schedule-v2.js";
-import type {
-  CreateTaskOptions,
-  RunTaskResult,
-  SchedulerBackend,
-} from "./types.js";
+import type { CreateTaskOptions, RunTaskResult, SchedulerBackend } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -61,11 +57,10 @@ async function getWindowsLocale(): Promise<string | undefined> {
   if (windowsLocaleCache === null) {
     windowsLocaleCache = (async () => {
       try {
-        const { stdout } = await execFileAsync(
-          "powershell.exe",
-          ["-NoProfile", "-Command", "(Get-Culture).Name"],
-          { maxBuffer: MAX_OUTPUT_BUFFER, windowsHide: true },
-        );
+        const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-Command", "(Get-Culture).Name"], {
+          maxBuffer: MAX_OUTPUT_BUFFER,
+          windowsHide: true,
+        });
         return String(stdout).trim() || undefined;
       } catch {
         return undefined;
@@ -102,22 +97,14 @@ function formatCronBoundary(date: Date): string {
  * из-за чего `update_task` терял ОС-задачу без definition в SQLite.
  * Некорректные/уже локализованные значения возвращаются как есть (fail-open).
  */
-export function formatCronBoundaryForLocale(
-  boundary: string,
-  format = "dd.MM.yyyy",
-  locale?: string,
-): string {
+export function formatCronBoundaryForLocale(boundary: string, format = "dd.MM.yyyy", locale?: string): string {
   const match = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(boundary);
   if (!match) return boundary;
   const day = Number(match[1]);
   const month = Number(match[2]);
   const year = Number(match[3]);
   const date = new Date(year, month - 1, day);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
     return boundary;
   }
   return formatDateByLocalePattern(date, format, locale);
@@ -136,25 +123,11 @@ export function cronStartBoundary(schedule: string, now: Date = new Date()): str
   const fields = schedule.trim().split(/\s+/);
   if (fields.length === 5) {
     const [minute, hour, dayOfMonth, month, dayOfWeek] = fields;
-    if (
-      /^\d+$/.test(minute) &&
-      /^\d+$/.test(hour) &&
-      /^\d+$/.test(dayOfMonth) &&
-      dayOfWeek === "*"
-    ) {
+    if (/^\d+$/.test(minute) && /^\d+$/.test(hour) && /^\d+$/.test(dayOfMonth) && dayOfWeek === "*") {
       const monthNumber = month === "*" ? null : Number(month);
-      if (
-        monthNumber === null ||
-        (Number.isInteger(monthNumber) && monthNumber >= 1 && monthNumber <= 12)
-      ) {
+      if (monthNumber === null || (Number.isInteger(monthNumber) && monthNumber >= 1 && monthNumber <= 12)) {
         try {
-          return nextMonthlyStartBoundary(
-            Number(dayOfMonth),
-            monthNumber,
-            now,
-            Number(hour),
-            Number(minute),
-          );
+          return nextMonthlyStartBoundary(Number(dayOfMonth), monthNumber, now, Number(hour), Number(minute));
         } catch {
           // 31-е число в коротком месяце и т.п. — fallback на общую дату ниже.
         }
@@ -226,16 +199,15 @@ export async function getOemCodePage(): Promise<number> {
     return oemCodePageCache;
   }
   try {
-    const { stdout } = await execFileAsync("reg", [
-      "query",
-      "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage",
-      "/v",
-      "OEMCP",
-    ], {
-      windowsHide: true,
-      encoding: "buffer",
-      maxBuffer: 64 * 1024,
-    });
+    const { stdout } = await execFileAsync(
+      "reg",
+      ["query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage", "/v", "OEMCP"],
+      {
+        windowsHide: true,
+        encoding: "buffer",
+        maxBuffer: 64 * 1024,
+      },
+    );
     // reg query выводит в OEM-кодировке, но цифры кода страницы — ASCII,
     // поэтому декодировать можно через cp866/utf8 — цифры не пострадают.
     const text = decodeConsoleOutputSync(stdout);
@@ -337,17 +309,9 @@ export interface SchtasksResult {
  * случае не меняется. schtasks часто возвращает общий код `1`, поэтому
  * текстовая эвристика остаётся основным фолбэком.
  */
-export function explainSchtasksError(
-  code: number | null,
-  text: string,
-): string | null {
+export function explainSchtasksError(code: number | null, text: string): string | null {
   // HRESULT-коды приходят как знаковые 32-битные числа; приводим к unsigned.
-  const unsigned =
-    typeof code === "number" && Number.isFinite(code)
-      ? code < 0
-        ? code >>> 0
-        : code
-      : null;
+  const unsigned = typeof code === "number" && Number.isFinite(code) ? (code < 0 ? code >>> 0 : code) : null;
 
   const byCode: Record<number, string> = {
     267009: "Задача сейчас выполняется.",
@@ -366,14 +330,8 @@ export function explainSchtasksError(
 
   const lower = text.toLowerCase();
   const byText: [string[], string][] = [
-    [
-      ["access is denied", "отказано в доступе"],
-      "Нет прав на операцию с задачей (access denied).",
-    ],
-    [
-      ["cannot find", "не удалось найти", "не найдено"],
-      "Задача или файл не найдены.",
-    ],
+    [["access is denied", "отказано в доступе"], "Нет прав на операцию с задачей (access denied)."],
+    [["cannot find", "не удалось найти", "не найдено"], "Задача или файл не найдены."],
     [
       ["already running", "currently running", "уже выполняется", "уже запущена", "сейчас выполняется"],
       "Задача уже выполняется.",
@@ -446,9 +404,7 @@ export async function runSchtasks(args: string[]): Promise<SchtasksResult> {
   } catch (err) {
     const e = err as { message?: string; code?: number | null };
     const stdout = await decodeConsoleOutput(errorBuffer(err, "stdout"));
-    const stderr =
-      (await decodeConsoleOutput(errorBuffer(err, "stderr"))) ||
-      stderrFromExecMessage(e.message ?? "");
+    const stderr = (await decodeConsoleOutput(errorBuffer(err, "stderr"))) || stderrFromExecMessage(e.message ?? "");
     const failure = new SchtasksError(
       `schtasks error: ${buildErrorDetails(err, stdout, stderr)}`,
       e.code ?? null,
@@ -503,24 +459,17 @@ export const UAC_TIMEOUT_MS = 120_000;
  */
 export function isAccessDeniedError(err: unknown): boolean {
   const e = (err ?? {}) as { code?: number | null; stderr?: string };
-  const code =
-    typeof e.code === "number" && Number.isFinite(e.code) ? e.code >>> 0 : null;
+  const code = typeof e.code === "number" && Number.isFinite(e.code) ? e.code >>> 0 : null;
   if (code === 0x80070005 || code === 5) return true;
   const stderr = String(e.stderr ?? "");
   // The HRESULT must end an error line; a quoted task name containing
   // 0x80070005 must not be mistaken for the error code.
   const hresultLine = /^[ \t]*(?:ERROR:[ \t]*)?[^"\r\n]*\b0x80070005\b[ \t]*\)?\.?[ \t]*$/im;
-  return (
-    /^\s*(?:ERROR:\s*)?(?:Access is denied|Отказано в доступе)\.?\s*$/im.test(stderr) ||
-    hresultLine.test(stderr)
-  );
+  return /^\s*(?:ERROR:\s*)?(?:Access is denied|Отказано в доступе)\.?\s*$/im.test(stderr) || hresultLine.test(stderr);
 }
 
 /** Нужен ли UAC-фолбэк для этих аргументов (только изменяющие команды). */
-export function shouldTryElevation(
-  args: string[],
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function shouldTryElevation(args: string[], env: NodeJS.ProcessEnv = process.env): boolean {
   const flag = (env[NO_UAC_ENV] ?? "").trim().toLowerCase();
   if (flag === "1" || flag === "true" || flag === "yes" || flag === "on") return false;
   if (!ELEVATABLE_FLAGS.has((args[0] ?? "").toLowerCase())) return false;
@@ -557,9 +506,7 @@ export async function runSchtasksElevated(
   opts: { verb?: string | null; exe?: string; timeoutMs?: number } = {},
 ): Promise<SchtasksResult> {
   const verb = opts.verb === undefined ? "runas" : opts.verb;
-  const exe =
-    opts.exe ??
-    path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "schtasks.exe");
+  const exe = opts.exe ?? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "schtasks.exe");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "agent-steward-uac-"));
   const codeFile = path.join(dir, "code.txt");
   const specFile = path.join(dir, "spec.json");
@@ -623,10 +570,7 @@ export async function runSchtasksElevated(
 let elevationUnavailable = false;
 
 /** Повтор команды с повышением; при отказе сохраняется исходная ошибка. */
-async function runSchtasksWithElevation(
-  args: string[],
-  failure: SchtasksError,
-): Promise<SchtasksResult> {
+async function runSchtasksWithElevation(args: string[], failure: SchtasksError): Promise<SchtasksResult> {
   if (elevationUnavailable) {
     throw new SchtasksError(
       `${failure.message} | повышение уже отклонено в этой сессии — перезапустите OpenCode с правами администратора`,
@@ -670,10 +614,7 @@ async function runSchtasksWithElevation(
 
 /** Формирует полное имя задачи с папкой плагина. */
 export function taskFullName(name: string): string {
-  if (
-    name.startsWith(WINDOWS_TASK_PREFIX) ||
-    name.startsWith(LEGACY_WINDOWS_TASK_PREFIX)
-  ) {
+  if (name.startsWith(WINDOWS_TASK_PREFIX) || name.startsWith(LEGACY_WINDOWS_TASK_PREFIX)) {
     return name;
   }
   return WINDOWS_TASK_PREFIX + name;
@@ -728,10 +669,7 @@ export function preferNewFolderTasks(
     const key = shortName(fullName).toLowerCase();
     if (!key) continue;
     const existing = preferred.get(key);
-    if (
-      !existing ||
-      (isNew(fullName) && !isNew(existing.taskName || ""))
-    ) {
+    if (!existing || (isNew(fullName) && !isNew(existing.taskName || ""))) {
       preferred.set(key, task);
     }
   }
@@ -764,9 +702,7 @@ export class WindowsScheduler implements SchedulerBackend {
 
   /** Полное имя задачи (\OpenCode\<профиль>\<name>) для этого бэкенда. */
   private fullName(name: string): string {
-    return name.startsWith(this.taskPrefix) || name.startsWith(this.legacyTaskPrefix)
-      ? name
-      : this.taskPrefix + name;
+    return name.startsWith(this.taskPrefix) || name.startsWith(this.legacyTaskPrefix) ? name : this.taskPrefix + name;
   }
 
   /** Оба возможных полных имени: новое и старое (для поиска legacy-задач). */
@@ -799,14 +735,9 @@ export class WindowsScheduler implements SchedulerBackend {
       // Настоящий one-shot: Windows сам удалит задачу из расписания после
       // единственного запуска, повторных срабатываний не будет.
       if (!options.runAt) {
-        throw new Error(
-          `Задача "${name}": для triggerType=once не передано время runAt.`,
-        );
+        throw new Error(`Задача "${name}": для triggerType=once не передано время runAt.`);
       }
-      const [dateFormat, locale] = await Promise.all([
-        getWindowsDateFormat(),
-        getWindowsLocale(),
-      ]);
+      const [dateFormat, locale] = await Promise.all([getWindowsDateFormat(), getWindowsLocale()]);
       scheduleFlags = buildWindowsOneShotFlags(options.runAt, dateFormat, locale);
     } else if (triggerType && triggerType !== "cron") {
       // Файловый или MCP-триггер: однократный запуск в далёком будущем.
@@ -814,14 +745,7 @@ export class WindowsScheduler implements SchedulerBackend {
       // Дата форматируется в формате системной локали (P1-8), а не захардкожена
       // под русскую DD.MM.YYYY.
       const dateFormat = await getWindowsDateFormat();
-      scheduleFlags = [
-        "/sc",
-        "ONCE",
-        "/sd",
-        await buildNeverDate(dateFormat),
-        "/st",
-        "00:00",
-      ];
+      scheduleFlags = ["/sc", "ONCE", "/sd", await buildNeverDate(dateFormat), "/st", "00:00"];
     } else {
       // Выражения, которые Windows не выражает нативно (список через запятую, L, #,
       // именованные месяцы и т.д.), падают в минутный опрос + gate во враппере.
@@ -847,20 +771,13 @@ export class WindowsScheduler implements SchedulerBackend {
     let detectedDateFormat: string | undefined;
     let detectedLocale: string | undefined;
     if (!triggerType || triggerType === "cron") {
-      const [dateFormat, locale] = await Promise.all([
-        getWindowsDateFormat(),
-        getWindowsLocale(),
-      ]);
+      const [dateFormat, locale] = await Promise.all([getWindowsDateFormat(), getWindowsLocale()]);
       detectedDateFormat = dateFormat;
       detectedLocale = locale;
       for (let i = 0; i < scheduleFlags.length - 1; i += 1) {
         if (scheduleFlags[i] === "/sd") {
           rawStartBoundaries.push(scheduleFlags[i + 1]);
-          scheduleFlags[i + 1] = formatCronBoundaryForLocale(
-            scheduleFlags[i + 1],
-            dateFormat,
-            locale,
-          );
+          scheduleFlags[i + 1] = formatCronBoundaryForLocale(scheduleFlags[i + 1], dateFormat, locale);
           break;
         }
       }
@@ -872,10 +789,7 @@ export class WindowsScheduler implements SchedulerBackend {
       if (options.avoidCatchUp && !scheduleFlags.includes("/sd")) {
         const raw = cronStartBoundary(schedule);
         rawStartBoundaries.push(raw);
-        scheduleFlags.push(
-          "/sd",
-          formatCronBoundaryForLocale(raw, dateFormat, locale),
-        );
+        scheduleFlags.push("/sd", formatCronBoundaryForLocale(raw, dateFormat, locale));
       }
     }
 
@@ -903,13 +817,7 @@ export class WindowsScheduler implements SchedulerBackend {
     // V009-6: если Get-Culture и schtasks расходятся в формате /sd, пробуем
     // остальные форматы, не меняя остальные флаги и не создавая задачу дважды.
     const sdFormats = [
-      ...new Set([
-        detectedDateFormat || "dd.MM.yyyy",
-        "dd.MM.yyyy",
-        "M/d/yyyy",
-        "MM/dd/yyyy",
-        "yyyy-MM-dd",
-      ]),
+      ...new Set([detectedDateFormat || "dd.MM.yyyy", "dd.MM.yyyy", "M/d/yyyy", "MM/dd/yyyy", "yyyy-MM-dd"]),
     ];
     const attempts: string[][] = [args];
     if (rawStartBoundaries.length > 0) {
@@ -918,11 +826,7 @@ export class WindowsScheduler implements SchedulerBackend {
         let boundaryIndex = 0;
         for (let i = 0; i < attempt.length - 1; i += 1) {
           if (attempt[i] === "/sd" && boundaryIndex < rawStartBoundaries.length) {
-            attempt[i + 1] = formatCronBoundaryForLocale(
-              rawStartBoundaries[boundaryIndex],
-              format,
-              detectedLocale,
-            );
+            attempt[i + 1] = formatCronBoundaryForLocale(rawStartBoundaries[boundaryIndex], format, detectedLocale);
             boundaryIndex += 1;
           }
         }
@@ -973,8 +877,7 @@ export class WindowsScheduler implements SchedulerBackend {
         );
       }
 
-      const alreadyExists =
-        text.includes("already exists") || text.includes("уже существует");
+      const alreadyExists = text.includes("already exists") || text.includes("уже существует");
 
       if (alreadyExists) {
         throw new SchtasksError(
@@ -985,9 +888,7 @@ export class WindowsScheduler implements SchedulerBackend {
       }
 
       throw new SchtasksError(
-        `Не удалось создать задачу "${name}": ${
-          err.stderr || err.message || "неизвестная ошибка schtasks"
-        }`,
+        `Не удалось создать задачу "${name}": ${err.stderr || err.message || "неизвестная ошибка schtasks"}`,
         err.code,
         err.stderr,
       );
@@ -1005,12 +906,7 @@ export class WindowsScheduler implements SchedulerBackend {
     if (this.legacyTaskPrefix === this.taskPrefix) return;
     const legacyFull = this.legacyTaskPrefix + this.shortName(name);
     try {
-      await runSchtasks([
-        "/delete",
-        "/tn",
-        legacyFull.replace(/^\\+/, ""),
-        "/f",
-      ]);
+      await runSchtasks(["/delete", "/tn", legacyFull.replace(/^\\+/, ""), "/f"]);
     } catch {
       // Дубликата нет или нет прав — создание уже прошло, не мешаем.
     }
@@ -1035,23 +931,17 @@ export class WindowsScheduler implements SchedulerBackend {
       return [];
     }
 
-    const allTasks = parseListOutput(result.stdout).filter((task) =>
-      Boolean(task.taskName),
-    );
+    const allTasks = parseListOutput(result.stdout).filter((task) => Boolean(task.taskName));
     const filtered = allTasks.filter((task) => {
       const name = task.taskName || "";
-      return (
-        name.startsWith(this.taskPrefix) ||
-        name.startsWith(this.legacyTaskPrefix)
-      );
+      return name.startsWith(this.taskPrefix) || name.startsWith(this.legacyTaskPrefix);
     });
 
     // Fallback: если структурный парсер не распознал ключи (нестандартная
     // локаль/кодировка), вытаскиваем имена задач по префиксу папки.
     if (
       filtered.length === 0 &&
-      (result.stdout.includes(this.taskFolderName) ||
-        result.stdout.includes(this.legacyTaskFolderName))
+      (result.stdout.includes(this.taskFolderName) || result.stdout.includes(this.legacyTaskFolderName))
     ) {
       const names = new Set<string>();
       const folderPattern = `${TASK_FOLDER}[\\\\/](?:${this.taskFolderName}|${this.legacyTaskFolderName})[\\\\/]`;
@@ -1065,9 +955,9 @@ export class WindowsScheduler implements SchedulerBackend {
         // QW-15.2: даже в fallback-ветке дубли из legacy-папки не должны
         // вытеснять запись из новой папки.
         const candidates = Array.from(names).map((nm) => ({ taskName: nm }));
-        return preferNewFolderTasks(candidates, this.taskPrefix, this.legacyTaskPrefix).map(
-          (task) => ({ taskName: this.shortName(task.taskName || "") }),
-        );
+        return preferNewFolderTasks(candidates, this.taskPrefix, this.legacyTaskPrefix).map((task) => ({
+          taskName: this.shortName(task.taskName || ""),
+        }));
       }
     }
 
@@ -1097,11 +987,7 @@ export class WindowsScheduler implements SchedulerBackend {
     }
     if (isTaskNotFoundError(lastError)) return;
     const err = lastError as { code?: number | null; stderr?: string };
-    throw new SchtasksError(
-      `Не удалось удалить задачу "${name}"`,
-      err?.code ?? null,
-      err?.stderr ?? "",
-    );
+    throw new SchtasksError(`Не удалось удалить задачу "${name}"`, err?.code ?? null, err?.stderr ?? "");
   }
 
   /** Ставит задачу на паузу (/disable). */
@@ -1122,11 +1008,7 @@ export class WindowsScheduler implements SchedulerBackend {
       }
     }
     const err = lastError as { code?: number | null; stderr?: string };
-    throw new SchtasksError(
-      `Не удалось поставить задачу "${name}" на паузу`,
-      err?.code ?? null,
-      err?.stderr ?? "",
-    );
+    throw new SchtasksError(`Не удалось поставить задачу "${name}" на паузу`, err?.code ?? null, err?.stderr ?? "");
   }
 
   /** Снимает задачу с паузы (/enable). */
@@ -1147,11 +1029,7 @@ export class WindowsScheduler implements SchedulerBackend {
       }
     }
     const err = lastError as { code?: number | null; stderr?: string };
-    throw new SchtasksError(
-      `Не удалось снять задачу "${name}" с паузы`,
-      err?.code ?? null,
-      err?.stderr ?? "",
-    );
+    throw new SchtasksError(`Не удалось снять задачу "${name}" с паузы`, err?.code ?? null, err?.stderr ?? "");
   }
 
   /**
@@ -1161,9 +1039,7 @@ export class WindowsScheduler implements SchedulerBackend {
   private async isTaskRunning(name: string): Promise<boolean> {
     try {
       const tasks = await this.listTasks();
-      const task = tasks.find(
-        (t) => (t.taskName ?? "").toLowerCase() === name.toLowerCase(),
-      );
+      const task = tasks.find((t) => (t.taskName ?? "").toLowerCase() === name.toLowerCase());
       return /running|выполняется/i.test(task?.status ?? "");
     } catch {
       return false;
@@ -1214,9 +1090,7 @@ export class WindowsScheduler implements SchedulerBackend {
 
         const text = errorDetails.toLowerCase();
         const saysAlreadyRunning =
-          text.includes("already running") ||
-          text.includes("уже выполняется") ||
-          text.includes("уже запущена");
+          text.includes("already running") || text.includes("уже выполняется") || text.includes("уже запущена");
 
         if (saysAlreadyRunning || (await this.isTaskRunning(name))) {
           return { alreadyRunning: true };
@@ -1225,20 +1099,13 @@ export class WindowsScheduler implements SchedulerBackend {
         // Новая папка пуста — задача могла остаться в legacy-папке.
         // taskMissing — решение по коду выхода читающего /query (повышенный
         // путь без вывода); isTaskNotFoundText — прежнее поведение upstream.
-        if (
-          (isTaskNotFoundText(errorDetails) || e.taskMissing === true) &&
-          i < candidates.length - 1
-        ) {
+        if ((isTaskNotFoundText(errorDetails) || e.taskMissing === true) && i < candidates.length - 1) {
           continue;
         }
 
         throw err instanceof SchtasksError
           ? err
-          : new SchtasksError(
-            `schtasks error: ${errorDetails}`,
-            e.code ?? null,
-            e.stderr ?? "",
-          );
+          : new SchtasksError(`schtasks error: ${errorDetails}`, e.code ?? null, e.stderr ?? "");
       }
     }
     throw new SchtasksError(
@@ -1279,12 +1146,7 @@ export async function migrateWindowsTaskActionsToHiddenLauncher(): Promise<{
       for (const fullName of backend.fullNames(name)) {
         const queryName = fullName.replace(/^\\+/, "");
         try {
-          const { stdout } = await runSchtasks([
-            "/query",
-            "/tn",
-            queryName,
-            "/xml",
-          ]);
+          const { stdout } = await runSchtasks(["/query", "/tn", queryName, "/xml"]);
           const commandMatch = /<Command>([\s\S]*?)<\/Command>/i.exec(stdout);
           const rawCommand = commandMatch?.[1]?.trim() ?? "";
           if (!rawCommand || /wscript\.exe/i.test(rawCommand)) {
@@ -1293,13 +1155,7 @@ export async function migrateWindowsTaskActionsToHiddenLauncher(): Promise<{
             break;
           }
           const command = rawCommand.replace(/^"+|"+$/g, "");
-          await runSchtasks([
-            "/change",
-            "/tn",
-            queryName,
-            "/tr",
-            buildWindowsHiddenTaskCommand(command, launcherPath),
-          ]);
+          await runSchtasks(["/change", "/tn", queryName, "/tr", buildWindowsHiddenTaskCommand(command, launcherPath)]);
           stats.migrated += 1;
           done = true;
           break;
@@ -1406,7 +1262,7 @@ export function setTaskField(task: Record<string, string>, key: string, value: s
     aufgabenname: "taskName",
     "nächste ausführungszeit": "nextRunTime",
     "nächste laufzeit": "nextRunTime",
-    "anmeldemodus": "logonMode",
+    anmeldemodus: "logonMode",
     "letzte laufzeit": "lastRunTime",
     "letztes ergebnis": "lastResult",
     // French (FR)
@@ -1442,25 +1298,24 @@ export function setTaskField(task: Record<string, string>, key: string, value: s
     "ostatnie uruchomienie": "lastRunTime",
     "ostatni wynik": "lastResult",
     // Chinese (ZH)
-    "文件夹": "folder",
-    "任务名": "taskName",
-    "任务名称": "taskName",
-    "要运行的任务": "taskToRun",
-    "运行的任务": "taskToRun",
-    "下次运行时间": "nextRunTime",
-    "下一次运行时间": "nextRunTime",
-    "状态": "status",
-    "登录模式": "logonMode",
-    "登录状态": "logonMode",
-    "上次运行时间": "lastRunTime",
-    "上一次运行时间": "lastRunTime",
-    "上次结果": "lastResult",
-    "作者": "author",
-    "注释": "comment",
+    文件夹: "folder",
+    任务名: "taskName",
+    任务名称: "taskName",
+    要运行的任务: "taskToRun",
+    运行的任务: "taskToRun",
+    下次运行时间: "nextRunTime",
+    下一次运行时间: "nextRunTime",
+    状态: "status",
+    登录模式: "logonMode",
+    登录状态: "logonMode",
+    上次运行时间: "lastRunTime",
+    上一次运行时间: "lastRunTime",
+    上次结果: "lastResult",
+    作者: "author",
+    注释: "comment",
   };
 
-  const field =
-    map[keyLower] ?? map[keyLower.replace(/\s+/g, "")];
+  const field = map[keyLower] ?? map[keyLower.replace(/\s+/g, "")];
   if (field) {
     task[field] = value;
   }

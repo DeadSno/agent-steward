@@ -24,11 +24,7 @@ import type { HookSettings } from "./settings.js";
  */
 
 /** Заголовки, в которых может прийти HMAC-подпись. */
-const SIGNATURE_HEADERS = [
-  "x-scheduler-signature",
-  "x-hub-signature-256",
-  "x-signature-256",
-] as const;
+const SIGNATURE_HEADERS = ["x-scheduler-signature", "x-hub-signature-256", "x-signature-256"] as const;
 
 /** Заголовки, в которых может прийти токен (альтернатива query-параметру). */
 const TOKEN_HEADERS = ["x-scheduler-token", "x-gitlab-token"] as const;
@@ -67,11 +63,7 @@ export function signHookPayload(secret: string, body: Buffer | string): string {
  * HMAC с привязкой к timestamp: подписывается `<timestamp>.<сырое тело>`.
  * Используется, когда защита от replay включена (toleranceSeconds > 0).
  */
-export function signHookPayloadWithTimestamp(
-  secret: string,
-  timestamp: string,
-  body: Buffer | string,
-): string {
+export function signHookPayloadWithTimestamp(secret: string, timestamp: string, body: Buffer | string): string {
   const payload = Buffer.isBuffer(body) ? body : Buffer.from(body, "utf8");
   const prefixed = Buffer.concat([Buffer.from(`${timestamp}.`, "utf8"), payload]);
   return signHookPayload(secret, prefixed);
@@ -113,7 +105,10 @@ export function verifyHookSignature(
   if (!/^sha256=/i.test(normalized) && !/^[a-f0-9]{64}$/i.test(normalized)) {
     return false;
   }
-  const provided = normalized.replace(/^sha256=/i, "").trim().toLowerCase();
+  const provided = normalized
+    .replace(/^sha256=/i, "")
+    .trim()
+    .toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(provided)) return false;
   const expected = (
     timestamp ? signHookPayloadWithTimestamp(secret, timestamp, body) : signHookPayload(secret, body)
@@ -190,8 +185,7 @@ export function authenticateHookRequest(input: HookAuthInput): HookAuthResult {
   }
   const timestampValue = input.timestamp?.trim() || null;
   // Защита от replay включается только вместе с подписью и ненулевым окном.
-  const needsSignedTimestamp =
-    settings.requireSignature && settings.timestampToleranceSeconds > 0;
+  const needsSignedTimestamp = settings.requireSignature && settings.timestampToleranceSeconds > 0;
   if (settings.requireSignature) {
     if (!settings.secret) {
       return {
@@ -215,30 +209,19 @@ export function authenticateHookRequest(input: HookAuthInput): HookAuthResult {
       };
     }
     if (
-      !verifyHookSignature(
-        settings.secret,
-        input.body,
-        input.signature,
-        needsSignedTimestamp ? timestampValue : null,
-      )
+      !verifyHookSignature(settings.secret, input.body, input.signature, needsSignedTimestamp ? timestampValue : null)
     ) {
       return { ok: false, status: 401, error: "Неверная HMAC-подпись." };
     }
   }
-  const timestamp = verifyHookTimestamp(
-    timestampValue,
-    settings.timestampToleranceSeconds,
-    input.nowMs,
-  );
+  const timestamp = verifyHookTimestamp(timestampValue, settings.timestampToleranceSeconds, input.nowMs);
   if (!timestamp.ok) {
     return { ok: false, status: 401, error: timestamp.reason };
   }
   return { ok: true, status: 200 };
 }
 
-export type BodyReadResult =
-  | { ok: true; body: Buffer }
-  | { ok: false; status: number; error: string };
+export type BodyReadResult = { ok: true; body: Buffer } | { ok: false; status: number; error: string };
 
 /**
  * Читает тело запроса с ограничением размера.
@@ -246,10 +229,7 @@ export type BodyReadResult =
  * Лишние байты не накапливаются в памяти: после превышения лимита поток
  * дочитывается и отбрасывается, чтобы клиент получил внятный 413, а не reset.
  */
-export function readRequestBody(
-  req: http.IncomingMessage,
-  maxBytes: number,
-): Promise<BodyReadResult> {
+export function readRequestBody(req: http.IncomingMessage, maxBytes: number): Promise<BodyReadResult> {
   return new Promise((resolve) => {
     const limit = Math.max(1, Math.floor(maxBytes) || 1);
     let size = 0;
@@ -288,9 +268,7 @@ export function readRequestBody(
       finish({
         ok: false,
         status: 400,
-        error: `Не удалось прочитать тело запроса: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        error: `Не удалось прочитать тело запроса: ${err instanceof Error ? err.message : String(err)}`,
       });
     });
   });

@@ -69,9 +69,7 @@ function roundUsd(value: number): number {
 
 /** Начало UTC-дня, в котором находится `now`. */
 export function startOfUtcDay(now: Date): Date {
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
 /** Начало UTC-недели (понедельник 00:00), в которой находится `now`. */
@@ -106,9 +104,7 @@ function computeUsage(
     // Расход относится к моменту завершения: запуск, начатый до полуночи,
     // но закончившийся внутри периода, должен попасть именно в этот период.
     // Для старых записей без finishedAt сохраняем прежнюю атрибуцию по startedAt.
-    const finishedMs = record.finishedAt
-      ? new Date(record.finishedAt).getTime()
-      : NaN;
+    const finishedMs = record.finishedAt ? new Date(record.finishedAt).getTime() : NaN;
     const startedMs = new Date(record.startedAt).getTime();
     const time = Number.isFinite(finishedMs) ? finishedMs : startedMs;
     if (!Number.isFinite(time) || time < startMs || time > endMs) continue;
@@ -155,11 +151,7 @@ export function buildBudgetReport(
 }
 
 /** Причина решения гейта запуска. */
-export type BudgetGateReason =
-  | "disabled"
-  | "within_limit"
-  | "day_exceeded"
-  | "week_exceeded";
+export type BudgetGateReason = "disabled" | "within_limit" | "day_exceeded" | "week_exceeded";
 
 /** Решение: можно ли начинать новый запуск. */
 export interface BudgetGateDecision {
@@ -198,8 +190,7 @@ export function evaluateBudgetGate(
 /** Человекочитаемая причина пропуска; пустая строка, если запуск разрешён. */
 export function formatBudgetSkipMessage(decision: BudgetGateDecision): string {
   if (decision.allowed) return "";
-  const usage =
-    decision.period === "week" ? decision.report.week : decision.report.day;
+  const usage = decision.period === "week" ? decision.report.week : decision.report.day;
   const label = decision.period === "week" ? "weekly" : "daily";
   return `Budget limit exceeded: ${label} spend $${usage.spentUsd.toFixed(2)} of $${usage.limitUsd.toFixed(2)} — run skipped.`;
 }
@@ -211,8 +202,7 @@ export function formatBudgetSkipMessage(decision: BudgetGateDecision): string {
  */
 export function formatBudgetAlertMessage(decision: BudgetGateDecision): string {
   if (decision.allowed) return "";
-  const usage =
-    decision.period === "week" ? decision.report.week : decision.report.day;
+  const usage = decision.period === "week" ? decision.report.week : decision.report.day;
   const label = decision.period === "week" ? "Weekly" : "Daily";
   return `⚠️ Agent-steward budget alert: ${label} spend $${usage.spentUsd.toFixed(2)} of $${usage.limitUsd.toFixed(2)} — new runs are paused.`;
 }
@@ -226,11 +216,7 @@ export function formatBudgetAlertMessage(decision: BudgetGateDecision): string {
  * логика, что у глобального бюджетного гейта E-1.2, но в разрезе одной задачи.
  * Fail-open: лимит 0/undefined отключает проверку, запуски не блокируются.
  */
-export type TaskTokenBudgetReason =
-  | "no_budget"
-  | "within_limit"
-  | "day_exceeded"
-  | "week_exceeded";
+export type TaskTokenBudgetReason = "no_budget" | "within_limit" | "day_exceeded" | "week_exceeded";
 
 export interface TaskTokenBudgetDecision {
   allowed: boolean;
@@ -247,12 +233,7 @@ function normalizeTokenBudget(value: number | undefined): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
-function maxRunTokensInWindow(
-  records: AnalyticsRecord[],
-  taskKey: string,
-  startMs: number,
-  endMs: number,
-): number {
+function maxRunTokensInWindow(records: AnalyticsRecord[], taskKey: string, startMs: number, endMs: number): number {
   let max = 0;
   for (const record of records) {
     if (record.status === "running") continue;
@@ -260,9 +241,7 @@ function maxRunTokensInWindow(
     // Расход относится к моменту завершения (как и в глобальном бюджете):
     // запуск, начатый в прошлом периоде, но закончившийся в текущем, учитывается
     // именно в текущем. Для легаси-записей без finishedAt — по startedAt.
-    const finishedMs = record.finishedAt
-      ? new Date(record.finishedAt).getTime()
-      : NaN;
+    const finishedMs = record.finishedAt ? new Date(record.finishedAt).getTime() : NaN;
     const startedMs = new Date(record.startedAt).getTime();
     const time = Number.isFinite(finishedMs) ? finishedMs : startedMs;
     if (!Number.isFinite(time) || time < startMs || time > endMs) continue;
@@ -297,12 +276,7 @@ export function evaluateTaskTokenBudgetGate(
   if (!budget || !key) return base;
 
   const endMs = now.getTime();
-  const dayMax = maxRunTokensInWindow(
-    records,
-    key,
-    startOfUtcDay(now).getTime(),
-    endMs,
-  );
+  const dayMax = maxRunTokensInWindow(records, key, startOfUtcDay(now).getTime(), endMs);
   if (dayMax > budget) {
     return {
       ...base,
@@ -312,12 +286,7 @@ export function evaluateTaskTokenBudgetGate(
       period: "day",
     };
   }
-  const weekMax = maxRunTokensInWindow(
-    records,
-    key,
-    startOfUtcWeek(now).getTime(),
-    endMs,
-  );
+  const weekMax = maxRunTokensInWindow(records, key, startOfUtcWeek(now).getTime(), endMs);
   if (weekMax > budget) {
     return {
       ...base,
@@ -331,9 +300,7 @@ export function evaluateTaskTokenBudgetGate(
 }
 
 /** Человекочитаемая причина пропуска; пустая строка, если запуск разрешён. */
-export function formatTaskTokenBudgetSkipMessage(
-  decision: TaskTokenBudgetDecision,
-): string {
+export function formatTaskTokenBudgetSkipMessage(decision: TaskTokenBudgetDecision): string {
   if (decision.allowed) return "";
   const period = decision.period === "week" ? "weekly" : "daily";
   return `Task token budget exceeded: "${decision.taskName}" used ${decision.maxRunTokens} tokens in one run (${period} limit ${decision.tokenBudget}) — run skipped.`;
@@ -463,9 +430,7 @@ export interface TokenEfficiencyScore {
  * Fail-open: пустой список, только незавершённые записи и записи без валидных
  * токенов дают нули и пустой `scoreByModel` — без NaN/Infinity и без выбросов.
  */
-export function tokenEfficiencyScore(
-  records: AnalyticsRecord[],
-): TokenEfficiencyScore {
+export function tokenEfficiencyScore(records: AnalyticsRecord[]): TokenEfficiencyScore {
   const list = Array.isArray(records) ? records : [];
   const byModel = new Map<string, ModelEfficiencyRow>();
   let runs = 0;
@@ -546,25 +511,16 @@ export interface SpendForecast {
  * Fail-open: пустая история/все `running`/невалидные даты дают нули и
  * `confidence: "low"` — без NaN и Infinity.
  */
-export function forecastSpend(
-  records: AnalyticsRecord[],
-  days = 7,
-  now = new Date(),
-): SpendForecast {
+export function forecastSpend(records: AnalyticsRecord[], days = 7, now = new Date()): SpendForecast {
   const windowDays = Math.max(1, Math.floor(Number(days) || 7));
-  const endMs =
-    now instanceof Date && Number.isFinite(now.getTime())
-      ? now.getTime()
-      : Date.now();
+  const endMs = now instanceof Date && Number.isFinite(now.getTime()) ? now.getTime() : Date.now();
   const startMs = endMs - windowDays * 24 * 60 * 60 * 1000;
   let spent = 0;
   let basedOnRuns = 0;
 
   for (const record of Array.isArray(records) ? records : []) {
     if (!record || record.status === "running") continue;
-    const finishedMs = record.finishedAt
-      ? new Date(record.finishedAt).getTime()
-      : NaN;
+    const finishedMs = record.finishedAt ? new Date(record.finishedAt).getTime() : NaN;
     const startedMs = new Date(record.startedAt).getTime();
     const time = Number.isFinite(finishedMs) ? finishedMs : startedMs;
     if (!Number.isFinite(time) || time < startMs || time > endMs) continue;
@@ -578,8 +534,7 @@ export function forecastSpend(
   const projectedUsd = roundUsd(dailyRateUsd * windowDays);
   let confidence: ForecastConfidence = "low";
   if (basedOnRuns >= windowDays * 2) confidence = "high";
-  else if (basedOnRuns >= Math.max(1, Math.ceil(windowDays / 2)))
-    confidence = "medium";
+  else if (basedOnRuns >= Math.max(1, Math.ceil(windowDays / 2))) confidence = "medium";
 
   return { projectedUsd, dailyRateUsd, basedOnRuns, confidence };
 }

@@ -107,10 +107,7 @@ function isIsoDate(value: unknown): value is string {
  * Любое невалидное доказательство или рецепт означает отказ — политика
  * "ответ только с проверкой" не допускает частичной веры непроверенному.
  */
-export function verifyChatAnswer(
-  input: VerifiedChatInput,
-  options?: VerifiedChatOptions,
-): VerifiedChatDecision {
+export function verifyChatAnswer(input: VerifiedChatInput, options?: VerifiedChatOptions): VerifiedChatDecision {
   if (!isRecord(input)) {
     throw new Error("S-5: вход должен быть объектом с полями answer и evidence.");
   }
@@ -149,25 +146,16 @@ export function verifyChatAnswer(
       ) {
         accepted.gates += 1;
       } else {
-        reasons.push(
-          `${label}: гейт должен быть objective/passed с источником, командой и ISO-датой.`,
-        );
+        reasons.push(`${label}: гейт должен быть objective/passed с источником, командой и ISO-датой.`);
       }
       continue;
     }
 
     const source = item as ChatSourceEvidence;
-    if (
-      nonEmpty(source.source) &&
-      nonEmpty(source.locator) &&
-      nonEmpty(source.quote) &&
-      isIsoDate(source.checkedAt)
-    ) {
+    if (nonEmpty(source.source) && nonEmpty(source.locator) && nonEmpty(source.quote) && isIsoDate(source.checkedAt)) {
       accepted.sources += 1;
     } else {
-      reasons.push(
-        `${label}: источник должен содержать путь, якорь, цитату и ISO-дату проверки.`,
-      );
+      reasons.push(`${label}: источник должен содержать путь, якорь, цитату и ISO-дату проверки.`);
     }
   }
 
@@ -193,9 +181,7 @@ export function verifyChatAnswer(
 
   const totalAccepted = accepted.gates + accepted.sources + accepted.recipes;
   if (reasons.length === 0 && totalAccepted < minEvidence) {
-    reasons.push(
-      `Недостаточно проверенных доказательств: ${totalAccepted} из ${minEvidence}.`,
-    );
+    reasons.push(`Недостаточно проверенных доказательств: ${totalAccepted} из ${minEvidence}.`);
   }
 
   const delivered = reasons.length === 0;

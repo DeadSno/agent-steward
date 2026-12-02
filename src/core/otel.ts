@@ -56,10 +56,7 @@ function toUnixNano(value: string | null | undefined): string | null {
 function hashIds(record: StoredHistoryRecord): { traceId: string; spanId: string } {
   const digest = crypto
     .createHash("sha256")
-    .update(
-      `${record.taskName}|${record.startedAt}|${record.id ?? 0}`,
-      "utf8",
-    )
+    .update(`${record.taskName}|${record.startedAt}|${record.id ?? 0}`, "utf8")
     .digest("hex");
   return { traceId: digest.slice(0, 32), spanId: digest.slice(32, 48) };
 }

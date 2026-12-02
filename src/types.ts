@@ -15,9 +15,7 @@ export function taskFolderNameForProfile(profile: string = getProfileName()): st
 }
 
 /** Историческое имя папки/блока задач — для чтения и удаления старых задач. */
-export function legacyTaskFolderNameForProfile(
-  profile: string = getProfileName(),
-): string {
+export function legacyTaskFolderNameForProfile(profile: string = getProfileName()): string {
   return profile === "default" ? "windows-scheduler" : `windows-scheduler-${profile}`;
 }
 
@@ -63,15 +61,46 @@ export const STALE_LOCK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  */
 export function sanitizeName(name: string): string {
   const translit: Record<string, string> = {
-    а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e",
-    ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m",
-    н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u",
-    ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sch",
-    ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
+    а: "a",
+    б: "b",
+    в: "v",
+    г: "g",
+    д: "d",
+    е: "e",
+    ё: "e",
+    ж: "zh",
+    з: "z",
+    и: "i",
+    й: "y",
+    к: "k",
+    л: "l",
+    м: "m",
+    н: "n",
+    о: "o",
+    п: "p",
+    р: "r",
+    с: "s",
+    т: "t",
+    у: "u",
+    ф: "f",
+    х: "h",
+    ц: "ts",
+    ч: "ch",
+    ш: "sh",
+    щ: "sch",
+    ъ: "",
+    ы: "y",
+    ь: "",
+    э: "e",
+    ю: "yu",
+    я: "ya",
   };
 
   let result = name.toLowerCase();
-  result = result.split("").map((c) => translit[c] || c).join("");
+  result = result
+    .split("")
+    .map((c) => translit[c] || c)
+    .join("");
   // QW-14.3: кириллица транслитерируется, но CJK/греческий/арабский и др.
   // заменяются дефисами — «任务一» и «任务二» оба давали «task» и молча
   // конфликтовали. Добавляем короткий детерминированный хеш original name,
@@ -182,10 +211,7 @@ export const ScheduleJobArgs = z.object({
     .describe(
       "Имя задачи (уникально в рамках префикса OpenCode\\agent-steward; legacy OpenCode\\windows-scheduler поддерживается)",
     ),
-  schedule: z
-    .string()
-    .min(1)
-    .describe("5-полевое cron-выражение (минута час день_месяца месяц день_недели)"),
+  schedule: z.string().min(1).describe("5-полевое cron-выражение (минута час день_месяца месяц день_недели)"),
   prompt: z.string().min(1).describe("Промпт, который передаётся в opencode run при запуске задачи"),
   timeoutSeconds: z
     .number()
@@ -194,10 +220,7 @@ export const ScheduleJobArgs = z.object({
     .optional()
     .default(3600)
     .describe("Таймаут выполнения задачи в секундах (по умолчанию 3600)"),
-  workdir: z
-    .string()
-    .optional()
-    .describe("Рабочая директория для выполнения opencode run (по умолчанию текущая)"),
+  workdir: z.string().optional().describe("Рабочая директория для выполнения opencode run (по умолчанию текущая)"),
 });
 
 export type ScheduleJobArgs = z.infer<typeof ScheduleJobArgs>;

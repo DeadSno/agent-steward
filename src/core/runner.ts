@@ -48,10 +48,7 @@ export interface RunnerResult {
 }
 
 /** Транспорт для явного выполнения; по умолчанию — spawn без shell. */
-export type CommandInvoke = (
-  command: string,
-  args: readonly string[],
-) => Promise<RunnerResult>;
+export type CommandInvoke = (command: string, args: readonly string[]) => Promise<RunnerResult>;
 
 /** Минимальный интерфейс Runner: имя, доступность, команда, выполнение. */
 export interface Runner {
@@ -154,8 +151,7 @@ export function runnerModelRequirementIssue(
   model: string | null | undefined,
 ): RunnerModelRequirementIssue | null {
   if (!runner) return null;
-  const explicitTransport =
-    runner.optOut === true || runner.kind === "docker" || runner.kind === "ssh";
+  const explicitTransport = runner.optOut === true || runner.kind === "docker" || runner.kind === "ssh";
   if (!explicitTransport) return null;
   const effectiveModel = typeof model === "string" ? model.trim() : "";
   if (effectiveModel) return null;
@@ -163,8 +159,7 @@ export function runnerModelRequirementIssue(
     code: "RUNNER_MODEL_REQUIRED",
     message:
       "ST-82.2: явный runner без модели запускает харнесс с моделью `default` и зависает до PL-138 (осиротевший запуск).",
-    hint:
-      "Укажите model (например, opencode/hy4-flash-free) или autoSelectModel:true; для локальной модели задайте рабочий provider/model.",
+    hint: "Укажите model (например, opencode/hy4-flash-free) или autoSelectModel:true; для локальной модели задайте рабочий provider/model.",
   };
 }
 
@@ -208,11 +203,10 @@ export function resolveNodeExecutable(deps: NodeLookupDeps = {}): string {
     deps.which ??
     ((binary: string): string | null => {
       try {
-        const result = spawnSync(
-          process.platform === "win32" ? "where" : "which",
-          [binary],
-          { encoding: "utf8", windowsHide: true },
-        );
+        const result = spawnSync(process.platform === "win32" ? "where" : "which", [binary], {
+          encoding: "utf8",
+          windowsHide: true,
+        });
         if (result.status !== 0) return null;
         return (
           result.stdout
@@ -245,10 +239,7 @@ export function encodeRunnerAgentDefaults(defaults: RunnerAgentDefaults): {
 } {
   return {
     commandPath: resolveNodeExecutable(),
-    args: [
-      RUNNER_BRIDGE_PATH,
-      Buffer.from(JSON.stringify(defaults), "utf8").toString("base64"),
-    ],
+    args: [RUNNER_BRIDGE_PATH, Buffer.from(JSON.stringify(defaults), "utf8").toString("base64")],
   };
 }
 

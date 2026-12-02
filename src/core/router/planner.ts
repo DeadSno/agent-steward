@@ -60,7 +60,10 @@ const HEURISTIC_KEYWORDS: readonly { taskType: string; keywords: readonly string
   { taskType: "github_create_pr", keywords: ["pull request", "merge request", " pr ", "pr ", "пуш", "push"] },
   { taskType: "jira_update_task", keywords: ["jira", "джира", "тикет", "ticket", "задач"] },
   { taskType: "run_tests", keywords: ["тест", "test", "прогон", "проверк"] },
-  { taskType: "apply_diff", keywords: ["исправ", "поправ", "измени", "правк", "patch", "diff", "refactor", "рефактор"] },
+  {
+    taskType: "apply_diff",
+    keywords: ["исправ", "поправ", "измени", "правк", "patch", "diff", "refactor", "рефактор"],
+  },
   { taskType: "write_file", keywords: ["запиши", "создай", "напиши", "write", "сохрани"] },
   { taskType: "read_file", keywords: ["прочит", "прочитай", "посмотр", "открой", "read", "inspect"] },
 ]);
@@ -99,7 +102,12 @@ export function decomposeHeuristically(mission: string, maxSteps: number = DEFAU
   }
   const fragments = text
     .split(STEP_SPLIT_PATTERN)
-    .map((fragment) => fragment.trim().replace(/^[-*\d.)\s]+/u, "").trim())
+    .map((fragment) =>
+      fragment
+        .trim()
+        .replace(/^[-*\d.)\s]+/u, "")
+        .trim(),
+    )
     .filter((fragment) => fragment.length > 0);
 
   const steps = fragments.slice(0, Math.max(1, maxSteps)).map((fragment) => ({
@@ -144,7 +152,9 @@ function normalizeSteps(raw: unknown, maxSteps: number): MissionStep[] {
 }
 
 function buildPlan(mission: string, steps: MissionStep[], source: PlanSource): MissionPlan {
-  const ambiguousTaskTypes = [...new Set(steps.filter((step) => !isStaticTaskType(step.taskType)).map((step) => step.taskType))];
+  const ambiguousTaskTypes = [
+    ...new Set(steps.filter((step) => !isStaticTaskType(step.taskType)).map((step) => step.taskType)),
+  ];
   return { mission, steps, source, ambiguousTaskTypes };
 }
 

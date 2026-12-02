@@ -143,9 +143,7 @@ function addToArray(matchText: string, pkg: string): string {
   const trimmed = before.replace(/\s+$/, "");
   const trailing = before.slice(trimmed.length);
   const lastLine = trimmed.split("\n").pop() ?? "";
-  const commentAt = Math.min(
-    ...[lastLine.indexOf("//"), lastLine.indexOf("/*")].filter((index) => index >= 0),
-  );
+  const commentAt = Math.min(...[lastLine.indexOf("//"), lastLine.indexOf("/*")].filter((index) => index >= 0));
   // Не дописываем пакет в строковый комментарий: закрываем предыдущий элемент
   // запятой до комментария и переносим пакет на новую строку с тем же отступом.
   if (Number.isFinite(commentAt)) {
@@ -236,23 +234,14 @@ function insertKey(text: string, key: ConfigKey, pkg: string): string {
  * - если ключей нет — вставляем новый ключ в верхний объект.
  * Повторный вызов на уже изменённом тексте возвращает его без изменений.
  */
-export function applyConfigEntry(
-  jsoncText: string,
-  key: ConfigKey,
-  pkg: string = INSTALL_PACKAGE,
-): string {
+export function applyConfigEntry(jsoncText: string, key: ConfigKey, pkg: string = INSTALL_PACKAGE): string {
   if (typeof jsoncText !== "string" || !jsoncText.includes("{")) return jsoncText;
   const pattern = /"(plugins|plugin)"\s*:\s*\[([^\]]*)\]/g;
   const matches = [...jsoncText.matchAll(pattern)];
   const target = matches.find((match) => match[1] === key);
   if (target) {
     const start = target.index ?? 0;
-    return replaceRange(
-      jsoncText,
-      start,
-      start + target[0].length,
-      addToArray(target[0], pkg),
-    );
+    return replaceRange(jsoncText, start, start + target[0].length, addToArray(target[0], pkg));
   }
   const other = matches.find((match) => match[1] !== key);
   if (other) {

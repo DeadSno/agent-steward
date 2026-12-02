@@ -29,7 +29,7 @@ export function parseUsageFromText(text: string): ParsedUsage | null {
   const reportedTotal = matchNumber(TOKEN_PATTERNS[2]);
   const costMatch = /\$\s?([\d.]+)/.exec(text);
   const costUsd = costMatch ? Number(costMatch[1]) : null;
-  const totalTokens = reportedTotal ?? ((inputTokens ?? 0) + (outputTokens ?? 0));
+  const totalTokens = reportedTotal ?? (inputTokens ?? 0) + (outputTokens ?? 0);
   if (inputTokens === null && outputTokens === null && reportedTotal === null && costUsd === null) return null;
   return {
     inputTokens: inputTokens ?? 0,

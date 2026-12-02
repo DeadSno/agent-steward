@@ -3,11 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { PLUGIN_DIR, type MigrationHistoryRow } from "../types.js";
 import { getDb, isDatabaseEmpty, withTransaction } from "./index.js";
-import {
-  LEGACY_METRICS_TASK,
-  upsertMetricsRow,
-  type TaskMetricsRow,
-} from "./metrics-repo.js";
+import { LEGACY_METRICS_TASK, upsertMetricsRow, type TaskMetricsRow } from "./metrics-repo.js";
 
 /**
  * Безопасная миграция JSON → SQLite (Спринт 12).
@@ -80,9 +76,7 @@ async function loadJsonFile(file: string): Promise<LoadedFile> {
     try {
       return { path: file, exists: true, value: JSON.parse(raw) };
     } catch (err: unknown) {
-      throw new Error(
-        `Некорректный JSON в ${path.basename(file)}: ${errorText(err)}`,
-      );
+      throw new Error(`Некорректный JSON в ${path.basename(file)}: ${errorText(err)}`);
     }
   } catch (err: unknown) {
     if (isErrnoException(err) && err.code === "ENOENT") {
@@ -116,9 +110,7 @@ function normalizeHistoryRow(raw: unknown): MigrationHistoryRow | null {
   if (!taskName || !startedAt) return null;
 
   const status =
-    raw.status === "success" || raw.status === "partial" || raw.status === "timeout"
-      ? raw.status
-      : "error";
+    raw.status === "success" || raw.status === "partial" || raw.status === "timeout" ? raw.status : "error";
 
   return {
     taskName,
@@ -140,14 +132,10 @@ function normalizeHistoryRow(raw: unknown): MigrationHistoryRow | null {
  * Выполняет миграцию. Возвращает статистику; если БД не пуста или JSON нет —
  * migrated: false и нули.
  */
-export async function migrateJsonToDb(
-  pluginDir: string = PLUGIN_DIR,
-): Promise<MigrationResult> {
+export async function migrateJsonToDb(pluginDir: string = PLUGIN_DIR): Promise<MigrationResult> {
   if (!isDatabaseEmpty()) return { ...EMPTY_RESULT };
 
-  const files = await Promise.all(
-    JSON_FILES.map((name) => loadJsonFile(path.join(pluginDir, name))),
-  );
+  const files = await Promise.all(JSON_FILES.map((name) => loadJsonFile(path.join(pluginDir, name))));
   if (!files.some((file) => file.exists)) return { ...EMPTY_RESULT };
 
   const byName = new Map<string, LoadedFile>();
@@ -186,19 +174,12 @@ export async function migrateJsonToDb(
       // workdir → workingDirectory, как в старом loadTaskDefinitions().
       const definition: JsonRecord = { ...item, name };
       const legacyWorkdir = definition.workdir;
-      if (
-        definition.workingDirectory === undefined &&
-        typeof legacyWorkdir === "string" &&
-        legacyWorkdir.trim()
-      ) {
+      if (definition.workingDirectory === undefined && typeof legacyWorkdir === "string" && legacyWorkdir.trim()) {
         definition.workingDirectory = legacyWorkdir.trim();
       }
       delete definition.workdir;
 
-      const createdAt =
-        typeof definition.createdAt === "string" && definition.createdAt
-          ? definition.createdAt
-          : now;
+      const createdAt = typeof definition.createdAt === "string" && definition.createdAt ? definition.createdAt : now;
       definition.createdAt = createdAt;
 
       insertTask.run(name, JSON.stringify(definition), createdAt, now);
@@ -231,9 +212,7 @@ export async function migrateJsonToDb(
     }
 
     // --- templates ---
-    const insertTemplate = db.prepare(
-      "INSERT INTO templates (id, name, definition_json) VALUES (?, ?, ?)",
-    );
+    const insertTemplate = db.prepare("INSERT INTO templates (id, name, definition_json) VALUES (?, ?, ?)");
     const seenTemplates = new Set<string>();
     for (const item of templateItems) {
       if (!isRecord(item)) continue;
@@ -241,8 +220,7 @@ export async function migrateJsonToDb(
       const name = typeof item.name === "string" ? item.name.trim() : "";
       if (!name) continue;
       const legacyId = item.id;
-      const id =
-        typeof legacyId === "string" && legacyId.trim() ? legacyId.trim() : randomUUID();
+      const id = typeof legacyId === "string" && legacyId.trim() ? legacyId.trim() : randomUUID();
       const key = id.toLowerCase();
       if (seenTemplates.has(key)) continue;
       seenTemplates.add(key);
@@ -301,11 +279,7 @@ export async function migrateJsonToDb(
         costUsd: Math.max(0, (toNumber(legacyMetrics.costUsd) ?? 0) - migrated.costUsd),
       };
 
-      if (
-        extra.total > 0 ||
-        extra.tokens > 0 ||
-        extra.costUsd > 0
-      ) {
+      if (extra.total > 0 || extra.tokens > 0 || extra.costUsd > 0) {
         perTask.set(LEGACY_METRICS_TASK, {
           taskName: LEGACY_METRICS_TASK,
           total: extra.total,
@@ -334,9 +308,7 @@ export async function migrateJsonToDb(
       await fs.rename(file.path, backup);
       backups.push(path.basename(backup));
     } catch (err: unknown) {
-      console.error(
-        `[migrate] Не удалось переименовать ${path.basename(file.path)} в .bak: ${errorText(err)}`,
-      );
+      console.error(`[migrate] Не удалось переименовать ${path.basename(file.path)} в .bak: ${errorText(err)}`);
     }
   }
 

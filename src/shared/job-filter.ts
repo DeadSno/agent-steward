@@ -5,15 +5,7 @@
  * поэтому результат мгновенный и не зависит от перезагрузки данных.
  */
 
-export type JobFilterStatus =
-  | "all"
-  | "running"
-  | "success"
-  | "error"
-  | "partial"
-  | "skipped"
-  | "idle"
-  | "unknown";
+export type JobFilterStatus = "all" | "running" | "success" | "error" | "partial" | "skipped" | "idle" | "unknown";
 
 export interface FilterableJob {
   name: string;
@@ -45,10 +37,7 @@ export function isJobFilterActive(options: JobFilterOptions): boolean {
 }
 
 /** Применяет фильтр по имени и статусу, сохраняя исходный порядок. */
-export function filterJobs<T extends FilterableJob>(
-  jobs: readonly T[],
-  options: JobFilterOptions = {},
-): T[] {
+export function filterJobs<T extends FilterableJob>(jobs: readonly T[], options: JobFilterOptions = {}): T[] {
   const query = options.query?.trim().toLowerCase() ?? "";
   const status = options.status && options.status !== "all" ? options.status : "";
   if (!query && !status) return [...jobs];

@@ -11,12 +11,7 @@
  */
 import { sanitizeName } from "../types.js";
 import type { MatrixConfig, TaskDefinition } from "../task-transfer.js";
-import {
-  getTask,
-  listMatrixClones,
-  listTasks,
-  saveTask,
-} from "../db/tasks-repo.js";
+import { getTask, listMatrixClones, listTasks, saveTask } from "../db/tasks-repo.js";
 import { getHistory, getLatestHistoryByTask, recordRun } from "../db/history-repo.js";
 import { notifyMatrixCompletion } from "../notifications.js";
 import { getWorkspace } from "../workspaces.js";
@@ -84,9 +79,7 @@ export function isMatrixCompleteName(name: string): boolean {
 export function expandMatrixTask(task: TaskDefinition): TaskDefinition[] {
   const matrix = task.matrix;
   if (!matrix || !Array.isArray(matrix.workspaceIds) || matrix.workspaceIds.length === 0) {
-    throw new Error(
-      t("matrix.error.workspaceIdsEmpty", { task: task.name }),
-    );
+    throw new Error(t("matrix.error.workspaceIdsEmpty", { task: task.name }));
   }
 
   const clones: TaskDefinition[] = [];
@@ -104,9 +97,7 @@ export function expandMatrixTask(task: TaskDefinition): TaskDefinition[] {
     }
     const name = matrixCloneName(task.name, workspace.name);
     if (usedNames.has(name.toLowerCase())) {
-      throw new Error(
-        t("matrix.error.duplicateCloneName", { task: task.name, name }),
-      );
+      throw new Error(t("matrix.error.duplicateCloneName", { task: task.name, name }));
     }
     usedNames.add(name.toLowerCase());
 
@@ -151,9 +142,7 @@ export function expandMatrixTask(task: TaskDefinition): TaskDefinition[] {
   }
 
   if (clones.length === 0) {
-    throw new Error(
-      t("matrix.error.cloneCreation", { task: task.name }),
-    );
+    throw new Error(t("matrix.error.cloneCreation", { task: task.name }));
   }
   return clones;
 }
@@ -209,9 +198,7 @@ export function isKnownMatrix(name: string): boolean {
   if (!trimmed) return false;
   if (getTask(trimmed)?.matrix) return true;
   const prefix = `${trimmed}-matrix-`.toLowerCase();
-  return getLatestHistoryByTask(5000).some((record) =>
-    (record.taskName ?? "").trim().toLowerCase().startsWith(prefix),
-  );
+  return getLatestHistoryByTask(5000).some((record) => (record.taskName ?? "").trim().toLowerCase().startsWith(prefix));
 }
 
 /** Источник клона для агрегации: определение задачи или запись истории. */
@@ -307,9 +294,9 @@ export function aggregateMatrixResults(parentId: string): MatrixAggregate {
       }) +
       (firstError?.error
         ? t("matrix.aggregate.stoppedFirst", {
-          name: firstError.name,
-          error: firstError.error,
-        })
+            name: firstError.name,
+            error: firstError.error,
+          })
         : "");
   } else {
     status = "partial";
@@ -344,18 +331,11 @@ export interface MatrixRunResult {
 }
 
 /** Эффективный лимит одновременных клонов матрицы (Спринт 17). */
-export function resolveMatrixConcurrency(
-  matrix: MatrixConfig | undefined,
-  totalClones: number,
-): number {
+export function resolveMatrixConcurrency(matrix: MatrixConfig | undefined, totalClones: number): number {
   const total = Math.max(1, totalClones);
   if (!matrix) return total;
   if ((matrix.strategy ?? "parallel") === "sequential") return 1;
-  if (
-    typeof matrix.concurrency === "number" &&
-    Number.isFinite(matrix.concurrency) &&
-    matrix.concurrency >= 1
-  ) {
+  if (typeof matrix.concurrency === "number" && Number.isFinite(matrix.concurrency) && matrix.concurrency >= 1) {
     return Math.min(total, Math.floor(matrix.concurrency));
   }
   return total;
@@ -393,8 +373,7 @@ export async function runMatrix(task: TaskDefinition): Promise<MatrixRunResult> 
   }
   // Очередь параллельных клонов сверх лимита сохраняется в определении
   // родителя, чтобы пережить перезапуск плагина.
-  const queued =
-    strategy === "parallel" ? clones.slice(concurrency).map((c) => c.name) : [];
+  const queued = strategy === "parallel" ? clones.slice(concurrency).map((c) => c.name) : [];
 
   for (const clone of toStart) {
     try {
@@ -409,9 +388,7 @@ export async function runMatrix(task: TaskDefinition): Promise<MatrixRunResult> 
       errors.push(`${clone.name}: ${message}`);
       logMatrixEvent(task.name, "start_failed", { cloneName: clone.name, error: message });
       if (failureMode === "stop") {
-        const rest = clones
-          .slice(clones.indexOf(clone) + 1)
-          .map((c) => c.name);
+        const rest = clones.slice(clones.indexOf(clone) + 1).map((c) => c.name);
         skipped.push(...rest);
         break;
       }
@@ -419,8 +396,7 @@ export async function runMatrix(task: TaskDefinition): Promise<MatrixRunResult> 
   }
 
   // stop + ошибка запуска: очередь не имеет смысла — вся матрица остановлена.
-  const queueToSave =
-    failureMode === "stop" && errors.length > 0 ? [] : queued;
+  const queueToSave = failureMode === "stop" && errors.length > 0 ? [] : queued;
   try {
     saveTask({ ...task, matrixQueue: queueToSave.length > 0 ? queueToSave : undefined });
   } catch (err: unknown) {
@@ -453,9 +429,7 @@ export async function runMatrix(task: TaskDefinition): Promise<MatrixRunResult> 
  * завершения текущего. Вызывается из record-history после финиша клона.
  * Возвращает имя запущенного клона или undefined.
  */
-export async function advanceSequentialMatrix(
-  cloneName: string,
-): Promise<string | undefined> {
+export async function advanceSequentialMatrix(cloneName: string): Promise<string | undefined> {
   const clone = getTask(cloneName);
   if (!clone?.matrixParentId) return undefined;
   const parent = getTask(clone.matrixParentId);
@@ -468,9 +442,7 @@ export async function advanceSequentialMatrix(
     const index = workspaceId ? workspaceOrder.indexOf(workspaceId) : -1;
     return index < 0 ? Number.MAX_SAFE_INTEGER : index;
   };
-  const ordered = clones
-    .slice()
-    .sort((a, b) => orderIndex(a.workspaceId) - orderIndex(b.workspaceId));
+  const ordered = clones.slice().sort((a, b) => orderIndex(a.workspaceId) - orderIndex(b.workspaceId));
   const index = ordered.findIndex((c) => c.name.toLowerCase() === cloneName.toLowerCase());
   if (index < 0) return undefined;
 
@@ -512,9 +484,7 @@ export async function advanceSequentialMatrix(
  *    пока не заполнены свободные слоты.
  * Возвращает имена запущенных клонов.
  */
-export async function advanceMatrixAfterClone(
-  cloneName: string,
-): Promise<string[]> {
+export async function advanceMatrixAfterClone(cloneName: string): Promise<string[]> {
   const sequentialNext = await advanceSequentialMatrix(cloneName);
   if (sequentialNext) return [sequentialNext];
 
@@ -530,9 +500,7 @@ export async function advanceMatrixAfterClone(
 
   const clones = listMatrixClones(parent.name);
   const concurrency = resolveMatrixConcurrency(parent.matrix, clones.length);
-  const running = clones.filter(
-    (item) => latestCloneStatus(item.name).status === "running",
-  ).length;
+  const running = clones.filter((item) => latestCloneStatus(item.name).status === "running").length;
   let slots = Math.max(0, concurrency - running);
   if (slots === 0) return [];
 
@@ -626,10 +594,8 @@ export function removeMatrixChildren(parentName: string): string[] {
   const removed: string[] = [];
   const all = listTasks();
   for (const definition of all) {
-    const isClone =
-      definition.matrixParentId?.trim().toLowerCase() === parentName.trim().toLowerCase();
-    const isAggregator =
-      definition.name.trim().toLowerCase() === matrixCompleteName(parentName).toLowerCase();
+    const isClone = definition.matrixParentId?.trim().toLowerCase() === parentName.trim().toLowerCase();
+    const isAggregator = definition.name.trim().toLowerCase() === matrixCompleteName(parentName).toLowerCase();
     if (isClone || isAggregator) removed.push(definition.name);
   }
   return removed;
@@ -676,9 +642,7 @@ export function planMatrixSync(parent: TaskDefinition): MatrixSyncPlan {
   }
   const desired = expandMatrixTask(parent);
   const existing = listMatrixClones(parent.name);
-  const byName = new Map(
-    existing.map((definition) => [definition.name.toLowerCase(), definition]),
-  );
+  const byName = new Map(existing.map((definition) => [definition.name.toLowerCase(), definition]));
   const desiredNames = new Set(desired.map((definition) => definition.name.toLowerCase()));
 
   const create: TaskDefinition[] = [];
@@ -699,9 +663,7 @@ export function planMatrixSync(parent: TaskDefinition): MatrixSyncPlan {
       // Выполняющийся клон не трогаем: не обновляем, не удаляем.
       running.push(current.name);
       if (cloneSignature(current) !== cloneSignature(wanted)) {
-        warnings.push(
-          t("matrix.clone.runningChanges", { name: current.name }),
-        );
+        warnings.push(t("matrix.clone.runningChanges", { name: current.name }));
       }
       continue;
     }
@@ -715,9 +677,7 @@ export function planMatrixSync(parent: TaskDefinition): MatrixSyncPlan {
     const latest = latestCloneStatus(current.name);
     if (latest.status === "running") {
       running.push(current.name);
-      warnings.push(
-        t("matrix.clone.runningDeletion", { name: current.name }),
-      );
+      warnings.push(t("matrix.clone.runningDeletion", { name: current.name }));
       continue;
     }
     remove.push(current.name);
@@ -749,10 +709,7 @@ export interface MatrixSyncResult {
  * Синхронизирует клонов матрицы с её текущим определением, не удаляя
  * выполняющиеся клоны. Используется при update_task матрицы (Спринт 17).
  */
-export async function syncMatrixFamily(
-  parent: TaskDefinition,
-  hooks: MatrixSyncHooks = {},
-): Promise<MatrixSyncResult> {
+export async function syncMatrixFamily(parent: TaskDefinition, hooks: MatrixSyncHooks = {}): Promise<MatrixSyncResult> {
   const plan = planMatrixSync(parent);
 
   for (const name of plan.remove) {
@@ -778,9 +735,7 @@ export async function syncMatrixFamily(
 }
 
 /** Имя родителя по имени агрегатора (`<parent>-matrix-complete`). */
-export function matrixParentOfCompleteTask(
-  taskName: string,
-): string | undefined {
+export function matrixParentOfCompleteTask(taskName: string): string | undefined {
   const trimmed = taskName.trim();
   if (!isMatrixCompleteName(trimmed)) return undefined;
   const parent = trimmed.slice(0, -MATRIX_COMPLETE_SUFFIX.length).trim();
@@ -796,9 +751,7 @@ export interface MatrixFamilyPlan {
   children: string[];
 }
 
-export function planMatrixFamilyDelete(
-  taskName: string,
-): MatrixFamilyPlan | undefined {
+export function planMatrixFamilyDelete(taskName: string): MatrixFamilyPlan | undefined {
   const definition = getTask(taskName);
   if (!definition?.matrix) return undefined;
   return {
@@ -813,9 +766,7 @@ export function planMatrixFamilyDelete(
  * с «пустым» workspace в списке и навсегда в статусе running.
  * Возвращает текст ошибки или undefined, если удаление разрешено.
  */
-export function getMatrixDeletionGuard(
-  taskName: string,
-): string | undefined {
+export function getMatrixDeletionGuard(taskName: string): string | undefined {
   const definition = getTask(taskName);
   const parentId = definition?.matrixParentId?.trim();
   if (!parentId) return undefined;
@@ -956,9 +907,7 @@ export function cloneFileKey(cloneName: string): string {
  * пишет агрегированную запись истории для родителя (status может быть
  * success/error/partial) и запускает matrix-complete, если он создан.
  */
-export async function finalizeMatrixIfComplete(
-  cloneName: string,
-): Promise<MatrixAggregate | undefined> {
+export async function finalizeMatrixIfComplete(cloneName: string): Promise<MatrixAggregate | undefined> {
   const clone = getTask(cloneName);
   const parentId = clone?.matrixParentId?.trim();
   if (!parentId) return undefined;
@@ -989,11 +938,7 @@ export async function finalizeMatrixIfComplete(
 
   try {
     const finalStatus: "success" | "error" | "partial" =
-      aggregate.status === "success"
-        ? "success"
-        : aggregate.status === "partial"
-          ? "partial"
-          : "error";
+      aggregate.status === "success" ? "success" : aggregate.status === "partial" ? "partial" : "error";
     recordRun(
       parent.name,
       finalStatus,
@@ -1020,9 +965,7 @@ export async function finalizeMatrixIfComplete(
     logMatrixEvent(parent.name, "aggregated", {
       status: finalStatus,
       runId: aggregateRunId,
-      reason:
-        `total=${aggregate.totalCount}, success=${aggregate.successCount}, ` +
-        `error=${aggregate.errorCount}`,
+      reason: `total=${aggregate.totalCount}, success=${aggregate.successCount}, ` + `error=${aggregate.errorCount}`,
     });
   } catch (err: unknown) {
     logMatrixEvent(parent.name, "aggregate_failed", {

@@ -95,9 +95,7 @@ export class TaskRegistry {
     const entries: unknown[] = parsed as unknown[];
     return entries.filter(
       (entry): entry is RegistryEntry =>
-        isRecord(entry) &&
-        typeof entry.name === "string" &&
-        typeof entry.command === "string",
+        isRecord(entry) && typeof entry.name === "string" && typeof entry.command === "string",
     );
   }
 
@@ -116,10 +114,7 @@ export class TaskRegistry {
         err,
       );
     } catch (renameErr) {
-      console.error(
-        `[scheduler] Не удалось переместить повреждённый реестр ${this.file} в ${target}.`,
-        renameErr,
-      );
+      console.error(`[scheduler] Не удалось переместить повреждённый реестр ${this.file} в ${target}.`, renameErr);
     }
     throw new Error(
       `Реестр задач повреждён.${moved} Восстановите ${this.file} вручную или удалите маркер ${this.blockedPath}.`,
@@ -171,9 +166,7 @@ export class TaskRegistry {
 
   async upsert(entry: RegistryEntry): Promise<void> {
     await this.mutate((entries) => {
-      const index = entries.findIndex(
-        (e) => e.name.toLowerCase() === entry.name.toLowerCase(),
-      );
+      const index = entries.findIndex((e) => e.name.toLowerCase() === entry.name.toLowerCase());
       if (index === -1) entries.push(entry);
       else entries[index] = entry;
     });
@@ -181,18 +174,14 @@ export class TaskRegistry {
 
   async remove(name: string): Promise<void> {
     await this.mutate((entries) => {
-      const index = entries.findIndex(
-        (e) => e.name.toLowerCase() === name.toLowerCase(),
-      );
+      const index = entries.findIndex((e) => e.name.toLowerCase() === name.toLowerCase());
       if (index !== -1) entries.splice(index, 1);
     });
   }
 
   async setPaused(name: string, paused: boolean): Promise<void> {
     await this.mutate((entries) => {
-      const entry = entries.find(
-        (e) => e.name.toLowerCase() === name.toLowerCase(),
-      );
+      const entry = entries.find((e) => e.name.toLowerCase() === name.toLowerCase());
       if (entry) entry.paused = paused;
     });
   }

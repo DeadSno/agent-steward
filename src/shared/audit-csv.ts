@@ -42,14 +42,10 @@ export function escapeCsvCell(value: unknown): string {
  * модуль, чтобы CSV из GUI и из инструмента маскировали одинаково.
  */
 export function maskAuditDetails(details: unknown): string {
-  const text =
-    typeof details === "string" ? details : details == null ? "" : JSON.stringify(details);
+  const text = typeof details === "string" ? details : details == null ? "" : JSON.stringify(details);
   return text
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer ****")
-    .replace(
-      /(token|secret|password|api[_-]?key|authorization)["']?\s*[:=]\s*["']?[^"',;\s]+/gi,
-      "$1: ****",
-    );
+    .replace(/(token|secret|password|api[_-]?key|authorization)["']?\s*[:=]\s*["']?[^"',;\s]+/gi, "$1: ****");
 }
 
 /** Собирает CSV с BOM и CRLF — готов к открытию в Excel. */

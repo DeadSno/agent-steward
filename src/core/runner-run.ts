@@ -6,12 +6,7 @@
  * Мост разворачивает конфиг, присоединяет аргументы харнесса и исполняет
  * финальную команду через выбранный транспорт (local/docker/ssh) с fail-open.
  */
-import {
-  decodeRunnerAgentDefaults,
-  resolveRunner,
-  spawnInvoke,
-  type RunnerLaunch,
-} from "./runner.js";
+import { decodeRunnerAgentDefaults, resolveRunner, spawnInvoke, type RunnerLaunch } from "./runner.js";
 
 const [token, ...rest] = process.argv.slice(2);
 
@@ -24,9 +19,7 @@ let defaults;
 try {
   defaults = decodeRunnerAgentDefaults(token);
 } catch (error) {
-  console.error(
-    `[runner-run] некорректная конфигурация: ${error instanceof Error ? error.message : String(error)}`,
-  );
+  console.error(`[runner-run] некорректная конфигурация: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(2);
 }
 

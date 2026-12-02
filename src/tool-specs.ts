@@ -22,13 +22,15 @@ export interface ToolResultLike {
   readonly output?: unknown;
   readonly content?:
     | string
-    | readonly (| { readonly type: "text"; readonly text: string }
+    | readonly (
+        | { readonly type: "text"; readonly text: string }
         | {
             readonly type: "file";
             readonly uri: string;
             readonly mime: string;
             readonly name?: string;
-          })[];
+          }
+      )[];
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 

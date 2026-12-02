@@ -25,20 +25,21 @@ function parsePort(argv: string[]): number | undefined {
 
 export function dashboardDeps(): DashboardDeps {
   return {
-    getTasks: async () => listTasks().map((task) => ({
-      name: task.name,
-      schedule: task.schedule,
-      status: task.paused ? "paused" : "enabled",
-      nextRun: task.runAt ?? null,
-      triggerType: task.triggerType,
-      watchPath: task.watchPath ?? null,
-      model: task.model ?? null,
-      priority: task.priority ?? null,
-      dependsOn: task.dependsOn ?? null,
-      workspaceId: task.workspaceId ?? null,
-      matrix: task.matrix ?? null,
-      harness: task.harness,
-    })),
+    getTasks: async () =>
+      listTasks().map((task) => ({
+        name: task.name,
+        schedule: task.schedule,
+        status: task.paused ? "paused" : "enabled",
+        nextRun: task.runAt ?? null,
+        triggerType: task.triggerType,
+        watchPath: task.watchPath ?? null,
+        model: task.model ?? null,
+        priority: task.priority ?? null,
+        dependsOn: task.dependsOn ?? null,
+        workspaceId: task.workspaceId ?? null,
+        matrix: task.matrix ?? null,
+        harness: task.harness,
+      })),
     runTask: async (name: string) => {
       await requestImmediateRun(name);
       return {};

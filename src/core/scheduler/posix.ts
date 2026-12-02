@@ -1,11 +1,7 @@
 import { spawn } from "node:child_process";
 import type { ScheduledTaskInfo } from "../../types.js";
 import { TaskRegistry, type RegistryEntry } from "./registry.js";
-import type {
-  CreateTaskOptions,
-  RunTaskResult,
-  SchedulerBackend,
-} from "./types.js";
+import type { CreateTaskOptions, RunTaskResult, SchedulerBackend } from "./types.js";
 
 /**
  * Общая база для LinuxScheduler и MacScheduler.
@@ -143,9 +139,7 @@ export abstract class PosixSchedulerBase implements SchedulerBackend {
       child.once("error", (error) => resolve(error));
     });
     if (spawnError) {
-      throw new Error(
-        `Не удалось запустить задачу "${name}": ${spawnError.message}`,
-      );
+      throw new Error(`Не удалось запустить задачу "${name}": ${spawnError.message}`);
     }
     child.unref();
 

@@ -40,13 +40,7 @@ export interface GitTriggerTask {
 }
 
 export type GitCheckStatus =
-  | "no-repo"
-  | "baseline"
-  | "no-changes"
-  | "branch-mismatch"
-  | "ignored"
-  | "changed"
-  | "error";
+  "no-repo" | "baseline" | "no-changes" | "branch-mismatch" | "ignored" | "changed" | "error";
 
 export interface GitCheckResult {
   status: GitCheckStatus;
@@ -141,8 +135,7 @@ export async function gitChangedFiles(
 function branchMatches(branch: string | null, pattern?: string): boolean {
   if (!pattern?.trim()) return true;
   if (!branch) return false;
-  const normalize = (value: string) =>
-    process.platform === "win32" ? value.toLowerCase() : value;
+  const normalize = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
   const target = normalize(branch);
   const patterns = pattern
     .split(",")
@@ -247,10 +240,7 @@ export async function checkGitTrigger(
       from: state.commitSha,
       files,
       matched: [],
-      message:
-        files.length === 0
-          ? t("gitTrigger.noChanges")
-          : t("gitTrigger.ignored", { count: files.length }),
+      message: files.length === 0 ? t("gitTrigger.noChanges") : t("gitTrigger.ignored", { count: files.length }),
     };
   }
 
@@ -371,9 +361,7 @@ export class GitTriggerManager {
       }
     } catch (err: unknown) {
       console.error(
-        `[agent-steward] git-триггер «${managed.def.name}»: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[agent-steward] git-триггер «${managed.def.name}»: ${err instanceof Error ? err.message : String(err)}`,
       );
     } finally {
       managed.busy = false;

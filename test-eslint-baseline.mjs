@@ -133,8 +133,13 @@ check("QA-A2.7: CI использует lint:strict после Lint, baseline-г
   assert.ok(ci.indexOf("npm run lint:strict") > ci.indexOf("npm run lint\n"));
 });
 
-check("package.json: скрипт lint:strict и тест подключены в npm test", () => {
-  assert.equal(pkg.scripts["lint:strict"], "eslint src --max-warnings=0");
+check("package.json: скрипты lint/format и тест подключены в npm test", () => {
+  // ST-86.1: точное сравнение ломалось при любой правке лент-скрипта — проверяем состав.
+  assert.ok(pkg.scripts["lint:strict"].includes("eslint src"));
+  assert.ok(pkg.scripts["lint:strict"].includes("--max-warnings=0"));
+  assert.ok(pkg.scripts.lint.includes("eslint src"));
+  assert.equal(pkg.scripts["format"], "prettier --write src");
+  assert.equal(pkg.scripts["format:check"], "prettier --check src");
   assert.equal(pkg.scripts["lint:baseline"], "node scripts/check-eslint-baseline.mjs");
   assert.equal(pkg.scripts["lint:baseline:update"], "node scripts/check-eslint-baseline.mjs --update");
   assert.equal(pkg.scripts["test:eslint-baseline"], "node test-eslint-baseline.mjs");
@@ -148,6 +153,50 @@ check("QW-14.1: в flat-конфиге нет несуществующего @ty
   assert.ok(!config.includes("База: eslint:recommended"));
   assert.ok(config.includes("@typescript-eslint/recommended-type-checked + stylistic-type-checked"));
 });
+
+check("ST-86.1: Prettier отдельным слоем, ESLint без правил форматирования", () => {
+  const config = fs.readFileSync(path.join(root, "eslint.config.mjs"), "utf8");
+  for (const rule of ["semi", "quotes", "indent", "comma-dangle"]) {
+    assert.ok(!new RegExp(`"${rule}"\\s*:`).test(config), `ESLint всё ещё задаёт ${rule}`);
+  }
+  assert.equal(pkg.devDependencies.prettier, "3.10.1");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, ".prettierrc.json"), "utf8")), {
+    semi: true,
+    singleQuote: false,
+    trailingComma: "all",
+    tabWidth: 2,
+    printWidth: 120,
+    endOfLine: "lf",
+  });
+  assert.ok(fs.existsSync(path.join(root, ".prettierignore")));
+  assert.ok(pkg.scripts.lint.includes("prettier --check src"));
+  assert.ok(pkg.scripts["lint:strict"].includes("prettier --check src"));
+  assert.ok(ci.includes("npm run format:check"));
+  const agents = fs.readFileSync(path.join(root, "AGENTS.md"), "utf8");
+  assert.ok(agents.includes("npm run format"));
+});
+
+check("ST-86.1: негатив — возврат semi/quotes в ESLint детектируется", () => {
+  const config = fs.readFileSync(path.join(root, "eslint.config.mjs"), "utf8");
+  assert.ok(!/"semi"\s*:\s*\["error"/.test(config));
+  assert.ok(!/"quotes"\s*:\s*\["error"/.test(config));
+});
+
+// ST-86.1: формат исходников должен совпадать с конфигурацией на диске.
+const prettierBin = path.join(root, "node_modules", "prettier", "bin", "prettier.cjs");
+check("ST-86.1: реальный прогон prettier --check src даёт 0", () => {
+  const result = spawnSync(process.execPath, [prettierBin, "--check", "src"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  assert.ifError(result.error);
+  assert.equal(
+    result.status,
+    0,
+    `Prettier завершился с кодом ${result.status}. stdout: ${(result.stdout ?? "").slice(0, 2000)}`,
+  );
+}, !fs.existsSync(prettierBin));
 
 // QA-D316-1: baseline «0 errors» должен совпадать с реальным прогоном ESLint.
 // Воспроизведение: npm run lint падал с exit 1 при 23 errors, хотя

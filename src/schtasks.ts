@@ -6,12 +6,7 @@
  * @deprecated Используйте WindowsScheduler из ./core/scheduler/index.js.
  */
 import type { ScheduledTaskInfo } from "./types.js";
-import {
-  SchtasksError,
-  WindowsScheduler,
-  runSchtasks,
-  taskFullName,
-} from "./core/scheduler/windows.js";
+import { SchtasksError, WindowsScheduler, runSchtasks, taskFullName } from "./core/scheduler/windows.js";
 import { getTaskLogs } from "./core/scheduler/logs.js";
 
 export { SchtasksError, runSchtasks, taskFullName, getTaskLogs };
@@ -25,20 +20,8 @@ const backend = new WindowsScheduler();
  *
  * @deprecated Используйте backend.createTask({ name, command, schedule }).
  */
-export async function createTask(
-  name: string,
-  trCommand: string,
-  scheduleFlags: string[],
-): Promise<void> {
-  const args = [
-    "/create",
-    "/tn",
-    taskFullName(name),
-    "/tr",
-    trCommand,
-    ...scheduleFlags,
-    "/f",
-  ];
+export async function createTask(name: string, trCommand: string, scheduleFlags: string[]): Promise<void> {
+  const args = ["/create", "/tn", taskFullName(name), "/tr", trCommand, ...scheduleFlags, "/f"];
   const result = await runSchtasks(args);
   if (result.code !== 0) {
     throw new SchtasksError(

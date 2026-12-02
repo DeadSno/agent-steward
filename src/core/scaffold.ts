@@ -146,9 +146,7 @@ export function scaffoldFromRecipe(
 
   const verification = verifyRecipe(recipe);
   if (!verification.ok) {
-    throw new Error(
-      `Рецепт «${recipe.id}» не прошёл проверку gate-passed: ${verification.reasons.join(" ")}`,
-    );
+    throw new Error(`Рецепт «${recipe.id}» не прошёл проверку gate-passed: ${verification.reasons.join(" ")}`);
   }
 
   const includeGateScript = options.includeGateScript ?? true;
@@ -166,9 +164,7 @@ export function scaffoldFromRecipe(
     .sort((a, b) => a.localeCompare(b))
     .filter((name) => !overwrite && existsSync(path.join(resolvedTarget, name)));
   if (collisions.length > 0) {
-    throw new Error(
-      `Файлы уже существуют: ${collisions.join(", ")}. Используйте overwrite: true или --force.`,
-    );
+    throw new Error(`Файлы уже существуют: ${collisions.join(", ")}. Используйте overwrite: true или --force.`);
   }
 
   mkdirSync(resolvedTarget, { recursive: true });
@@ -190,11 +186,7 @@ export function scaffoldFromRecipe(
 }
 
 /** Разворачивает рецепт по id из библиотеки S-4. */
-export function scaffoldFromRecipeId(
-  id: string,
-  targetDir: string,
-  options: ScaffoldOptions = {},
-): ScaffoldResult {
+export function scaffoldFromRecipeId(id: string, targetDir: string, options: ScaffoldOptions = {}): ScaffoldResult {
   if (typeof id !== "string" || id.trim().length === 0) {
     throw new Error("Не указан id рецепта.");
   }

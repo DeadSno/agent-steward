@@ -166,15 +166,16 @@ function byteLength(value: string): number {
 function normalizeErrors(error: string | string[] | undefined): string[] {
   if (error === undefined) return [];
   const list = Array.isArray(error) ? error : [error];
-  return list
-    .filter((item) => typeof item === "string" && item.length > 0)
-    .map((item) => redactSecretsInText(item));
+  return list.filter((item) => typeof item === "string" && item.length > 0).map((item) => redactSecretsInText(item));
 }
 
 function fitText(value: string, limitChars: number): { text: string; truncated: boolean } {
   if (value.length <= limitChars) return { text: value, truncated: false };
   if (limitChars <= 0) return { text: "", truncated: value.length > 0 };
-  return { text: value.slice(0, Math.max(0, limitChars - TRUNCATION_MARKER.length)) + TRUNCATION_MARKER, truncated: true };
+  return {
+    text: value.slice(0, Math.max(0, limitChars - TRUNCATION_MARKER.length)) + TRUNCATION_MARKER,
+    truncated: true,
+  };
 }
 
 /** Урезает выход, ошибки и файлы до тех пор, пока JSON не уложится в лимит. */
@@ -318,7 +319,9 @@ function renderArtifactBlock(artifact: RunArtifact): string {
     ? `гейт: objective=${artifact.gate.objective ? "true" : "false"}, passed=${artifact.gate.passed ? "true" : "false"}, attempts=${artifact.gate.attempts ?? 1}${artifact.gate.stepId ? `, step=${artifact.gate.stepId}` : ""}`
     : "гейт: отсутствует";
   const files = artifact.input.files.length ? artifact.input.files.map((f) => `  - ${f}`).join("\n") : "  - (нет)";
-  const errors = artifact.errors.length ? artifact.errors.map((e) => `  - ${e.replace(/\r?\n/g, " ")}`).join("\n") : "  - (нет)";
+  const errors = artifact.errors.length
+    ? artifact.errors.map((e) => `  - ${e.replace(/\r?\n/g, " ")}`).join("\n")
+    : "  - (нет)";
   return [
     `### Прогон ${artifact.runId} — ${artifact.taskName}`,
     `- Вход: sha256=${artifact.input.sha256}, символов=${artifact.input.charCount}`,

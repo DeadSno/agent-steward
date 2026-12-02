@@ -1,12 +1,7 @@
 /** @jsxImportSource @opentui/solid */
-import type {
-  TuiCommand,
-  TuiDialogSelectOption,
-  TuiPlugin,
-  TuiPluginModule,
-} from "@opencode-ai/plugin/tui"
-import { getSchedulerBackend } from "./core/scheduler/index"
-import { getTaskLogs } from "./core/scheduler/logs"
+import type { TuiCommand, TuiDialogSelectOption, TuiPlugin, TuiPluginModule } from "@opencode-ai/plugin/tui";
+import { getSchedulerBackend } from "./core/scheduler/index";
+import { getTaskLogs } from "./core/scheduler/logs";
 import {
   formatJobLog,
   getJobsView,
@@ -14,17 +9,17 @@ import {
   nextJobSelection,
   statusIcon,
   type JobView,
-} from "./shared/jobs-view"
+} from "./shared/jobs-view";
 
-const PLUGIN_ID = "opencode-windows-scheduler.tui"
-const ROUTE_NAME = "scheduler"
-const GROUP = "Планировщик Windows"
-const SELECTED_KEY = "opencode-windows-scheduler.selected"
+const PLUGIN_ID = "opencode-windows-scheduler.tui";
+const ROUTE_NAME = "scheduler";
+const GROUP = "Планировщик Windows";
+const SELECTED_KEY = "opencode-windows-scheduler.selected";
 
-type JobAction = "run" | "pause" | "resume" | "log"
+type JobAction = "run" | "pause" | "resume" | "log";
 
 function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
+  return err instanceof Error ? err.message : String(err);
 }
 
 /**
@@ -38,16 +33,13 @@ function errorText(err: unknown): string {
  * V1-слот называется `sidebar_content` (в V2 — `sidebar.content`).
  */
 export const tuiV1: TuiPlugin = async (api) => {
-  let jobs: JobView[] = await getJobsView(api)
-  let selected =
-    api.kv.get<string>(SELECTED_KEY, "") ||
-    groupJobsForDisplay(jobs)[0]?.job.name ||
-    ""
-  let disposed = false
-  let unregisterRoute: (() => void) | undefined
+  let jobs: JobView[] = await getJobsView(api);
+  let selected = api.kv.get<string>(SELECTED_KEY, "") || groupJobsForDisplay(jobs)[0]?.job.name || "";
+  let disposed = false;
+  let unregisterRoute: (() => void) | undefined;
 
   function rows() {
-    return groupJobsForDisplay(jobs)
+    return groupJobsForDisplay(jobs);
   }
 
   function panel() {
@@ -71,7 +63,7 @@ export const tuiV1: TuiPlugin = async (api) => {
         <text>Клик — действия · Ctrl+Shift+J — меню</text>
         <text>Ctrl+Shift+↑/↓ — выбор · Ctrl+Shift+Enter — открыть</text>
       </box>
-    )
+    );
   }
 
   /**
@@ -79,62 +71,57 @@ export const tuiV1: TuiPlugin = async (api) => {
    * Поэтому все обновления идут через маршрут, а слот остаётся статичным.
    */
   function registerRoute(): void {
-    unregisterRoute?.()
-    unregisterRoute = api.route.register([
-      { name: ROUTE_NAME, render: () => panel() },
-    ])
+    unregisterRoute?.();
+    unregisterRoute = api.route.register([{ name: ROUTE_NAME, render: () => panel() }]);
   }
 
   function redrawRoute(): void {
-    registerRoute()
+    registerRoute();
     if (api.route.current.name === ROUTE_NAME) {
-      api.route.navigate(ROUTE_NAME)
+      api.route.navigate(ROUTE_NAME);
     }
   }
 
   function persistSelection(): void {
-    api.kv.set(SELECTED_KEY, selected)
+    api.kv.set(SELECTED_KEY, selected);
   }
 
   async function refresh(): Promise<void> {
     try {
-      const next = await getJobsView(api)
-      if (disposed) return
-      jobs = next
+      const next = await getJobsView(api);
+      if (disposed) return;
+      jobs = next;
       if (!jobs.some((job) => job.name === selected)) {
-        selected = rows()[0]?.job.name ?? ""
-        persistSelection()
+        selected = rows()[0]?.job.name ?? "";
+        persistSelection();
       }
-      redrawRoute()
+      redrawRoute();
     } catch {
       // Планировщик может быть временно недоступен — оставляем прошлый снимок.
     }
   }
 
   function showAlert(title: string, message: string): void {
-    const close = () => api.ui.dialog.clear()
+    const close = () => api.ui.dialog.clear();
     api.ui.dialog.replace(
       () => (
         <api.ui.Dialog size="large" onClose={close}>
           <api.ui.DialogAlert title={title} message={message} onConfirm={close} />
         </api.ui.Dialog>
       ),
-      close
-    )
+      close,
+    );
   }
 
-  function choose<Value>(
-    title: string,
-    options: TuiDialogSelectOption<Value>[]
-  ): Promise<Value | undefined> {
+  function choose<Value>(title: string, options: TuiDialogSelectOption<Value>[]): Promise<Value | undefined> {
     return new Promise((resolve) => {
-      let settled = false
+      let settled = false;
       const done = (value?: Value) => {
-        if (settled) return
-        settled = true
-        api.ui.dialog.clear()
-        resolve(value)
-      }
+        if (settled) return;
+        settled = true;
+        api.ui.dialog.clear();
+        resolve(value);
+      };
       api.ui.dialog.replace(
         () => (
           <api.ui.Dialog size="medium" onClose={() => done(undefined)}>
@@ -146,57 +133,55 @@ export const tuiV1: TuiPlugin = async (api) => {
             />
           </api.ui.Dialog>
         ),
-        () => done(undefined)
-      )
-    })
+        () => done(undefined),
+      );
+    });
   }
 
   async function showLog(job: JobView): Promise<void> {
     try {
-      const result = await getTaskLogs(job.name, 200)
-      showAlert(`Лог: ${job.name}`, formatJobLog(result.logs, result.error, 40))
+      const result = await getTaskLogs(job.name, 200);
+      showAlert(`Лог: ${job.name}`, formatJobLog(result.logs, result.error, 40));
     } catch (err) {
       api.ui.toast({
         title: GROUP,
         message: `Не удалось прочитать лог «${job.name}»: ${errorText(err)}`,
         variant: "error",
-      })
+      });
     }
   }
 
   async function runAction(job: JobView, action: JobAction): Promise<void> {
     try {
       if (action === "log") {
-        await showLog(job)
-        return
+        await showLog(job);
+        return;
       }
-      const backend = getSchedulerBackend()
+      const backend = getSchedulerBackend();
       if (action === "run") {
-        const result = await backend.runTask(job.name)
+        const result = await backend.runTask(job.name);
         api.ui.toast({
           title: GROUP,
-          message: result.alreadyRunning
-            ? `«${job.name}» уже выполняется`
-            : `Запущено: ${job.name}`,
+          message: result.alreadyRunning ? `«${job.name}» уже выполняется` : `Запущено: ${job.name}`,
           variant: result.alreadyRunning ? "warning" : "success",
-        })
+        });
       } else {
-        const shouldPause = action === "pause"
-        if (shouldPause) await backend.pauseTask(job.name)
-        else await backend.resumeTask(job.name)
+        const shouldPause = action === "pause";
+        if (shouldPause) await backend.pauseTask(job.name);
+        else await backend.resumeTask(job.name);
         api.ui.toast({
           title: GROUP,
           message: shouldPause ? `Пауза: ${job.name}` : `Возобновлено: ${job.name}`,
           variant: "success",
-        })
+        });
       }
-      await refresh()
+      await refresh();
     } catch (err) {
       api.ui.toast({
         title: GROUP,
         message: `Не удалось выполнить действие для «${job.name}»: ${errorText(err)}`,
         variant: "error",
-      })
+      });
     }
   }
 
@@ -215,26 +200,24 @@ export const tuiV1: TuiPlugin = async (api) => {
       {
         title: job.paused ? "▶ Возобновить" : "⏸ Поставить на паузу",
         value: job.paused ? "resume" : "pause",
-        description: job.paused
-          ? "Снять задачу с паузы в планировщике ОС"
-          : "Приостановить запуски в планировщике ОС",
+        description: job.paused ? "Снять задачу с паузы в планировщике ОС" : "Приостановить запуски в планировщике ОС",
       },
       {
         title: "📜 Показать лог",
         value: "log",
         description: "Последние 40 строк вывода задачи",
       },
-    ]
+    ];
 
-    const action = await choose<JobAction>(`Задача: ${job.name}`, options)
-    if (!action || disposed) return
-    await runAction(job, action)
+    const action = await choose<JobAction>(`Задача: ${job.name}`, options);
+    if (!action || disposed) return;
+    await runAction(job, action);
   }
 
   async function chooseJob(): Promise<void> {
     if (jobs.length === 0) {
-      api.ui.toast({ title: GROUP, message: "Задач пока нет", variant: "warning" })
-      return
+      api.ui.toast({ title: GROUP, message: "Задач пока нет", variant: "warning" });
+      return;
     }
     const name = await choose<string>(
       "Планировщик: выберите задачу",
@@ -244,27 +227,27 @@ export const tuiV1: TuiPlugin = async (api) => {
         description: `${statusIcon(job.status)}${job.paused ? " пауза" : ""}${
           job.nextRun ? ` · следующий запуск: ${job.nextRun}` : ""
         }`,
-      }))
-    )
-    if (!name || disposed) return
-    const job = jobs.find((item) => item.name === name)
-    if (job) await openActions(job)
+      })),
+    );
+    if (!name || disposed) return;
+    const job = jobs.find((item) => item.name === name);
+    if (job) await openActions(job);
   }
 
   function moveSelection(delta: number): void {
-    const name = nextJobSelection(rows(), selected, delta)
-    if (!name) return
-    selected = name
-    persistSelection()
-    redrawRoute()
+    const name = nextJobSelection(rows(), selected, delta);
+    if (!name) return;
+    selected = name;
+    persistSelection();
+    redrawRoute();
   }
 
   function openSelected(): void {
-    const job = jobs.find((item) => item.name === selected)
-    if (job) void openActions(job)
+    const job = jobs.find((item) => item.name === selected);
+    if (job) void openActions(job);
   }
 
-  registerRoute()
+  registerRoute();
 
   // Слот V1 статичен: политика API не даёт его перерегистрировать.
   // Полный обновляемый список доступен на маршруте /scheduler.
@@ -272,70 +255,68 @@ export const tuiV1: TuiPlugin = async (api) => {
     slots: {
       sidebar_content: () => panel(),
     },
-  })
+  });
 
-  const disposeCommands = api.command?.register(
-    (): TuiCommand[] => [
-      {
-        title: "Планировщик: действия с задачей",
-        value: "opencode-windows-scheduler.actions",
-        description: "Запустить, поставить на паузу или возобновить задачу",
-        category: GROUP,
-        keybind: "ctrl+shift+j",
-        onSelect: () => chooseJob(),
-      },
-      {
-        title: "Планировщик: открыть панель",
-        value: "opencode-windows-scheduler.open-panel",
-        description: "Открыть список задач на весь экран",
-        category: GROUP,
-        onSelect: () => api.route.navigate(ROUTE_NAME),
-      },
-      {
-        title: "Планировщик: обновить список",
-        value: "opencode-windows-scheduler.refresh",
-        category: GROUP,
-        onSelect: () => refresh(),
-      },
-      {
-        title: "Планировщик: предыдущая задача",
-        value: "opencode-windows-scheduler.previous",
-        category: GROUP,
-        keybind: "ctrl+shift+up",
-        onSelect: () => moveSelection(-1),
-      },
-      {
-        title: "Планировщик: следующая задача",
-        value: "opencode-windows-scheduler.next",
-        category: GROUP,
-        keybind: "ctrl+shift+down",
-        onSelect: () => moveSelection(1),
-      },
-      {
-        title: "Планировщик: действия с выбранной задачей",
-        value: "opencode-windows-scheduler.open-selected",
-        category: GROUP,
-        keybind: "ctrl+shift+enter",
-        onSelect: () => openSelected(),
-      },
-    ]
-  )
+  const disposeCommands = api.command?.register((): TuiCommand[] => [
+    {
+      title: "Планировщик: действия с задачей",
+      value: "opencode-windows-scheduler.actions",
+      description: "Запустить, поставить на паузу или возобновить задачу",
+      category: GROUP,
+      keybind: "ctrl+shift+j",
+      onSelect: () => chooseJob(),
+    },
+    {
+      title: "Планировщик: открыть панель",
+      value: "opencode-windows-scheduler.open-panel",
+      description: "Открыть список задач на весь экран",
+      category: GROUP,
+      onSelect: () => api.route.navigate(ROUTE_NAME),
+    },
+    {
+      title: "Планировщик: обновить список",
+      value: "opencode-windows-scheduler.refresh",
+      category: GROUP,
+      onSelect: () => refresh(),
+    },
+    {
+      title: "Планировщик: предыдущая задача",
+      value: "opencode-windows-scheduler.previous",
+      category: GROUP,
+      keybind: "ctrl+shift+up",
+      onSelect: () => moveSelection(-1),
+    },
+    {
+      title: "Планировщик: следующая задача",
+      value: "opencode-windows-scheduler.next",
+      category: GROUP,
+      keybind: "ctrl+shift+down",
+      onSelect: () => moveSelection(1),
+    },
+    {
+      title: "Планировщик: действия с выбранной задачей",
+      value: "opencode-windows-scheduler.open-selected",
+      category: GROUP,
+      keybind: "ctrl+shift+enter",
+      onSelect: () => openSelected(),
+    },
+  ]);
 
   const timer = setInterval(() => {
-    void refresh()
-  }, 5000)
+    void refresh();
+  }, 5000);
   if (typeof timer === "object" && timer !== null && "unref" in timer) {
-    ;(timer as { unref?: () => void }).unref?.()
+    (timer as { unref?: () => void }).unref?.();
   }
 
   api.lifecycle.onDispose(() => {
-    disposed = true
-    clearInterval(timer)
-    unregisterRoute?.()
-    disposeCommands?.()
-  })
-}
+    disposed = true;
+    clearInterval(timer);
+    unregisterRoute?.();
+    disposeCommands?.();
+  });
+};
 
-const moduleDefinition: TuiPluginModule = { id: PLUGIN_ID, tui: tuiV1 }
+const moduleDefinition: TuiPluginModule = { id: PLUGIN_ID, tui: tuiV1 };
 
-export default moduleDefinition
+export default moduleDefinition;

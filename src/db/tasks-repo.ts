@@ -37,9 +37,7 @@ function rowToDefinition(row: unknown): TaskDefinition {
 
 /** Все определения задач (по алфавиту). */
 export function listTasks(): TaskDefinition[] {
-  const rows = getDb()
-    .prepare("SELECT definition_json FROM tasks ORDER BY name COLLATE NOCASE ASC")
-    .all();
+  const rows = getDb().prepare("SELECT definition_json FROM tasks ORDER BY name COLLATE NOCASE ASC").all();
   return rows.map(rowToDefinition);
 }
 
@@ -52,17 +50,14 @@ export function listMatrixClones(parentName: string): TaskDefinition[] {
   if (!target) return [];
   return listTasks().filter(
     (definition) =>
-      typeof definition.matrixParentId === "string" &&
-      definition.matrixParentId.trim().toLowerCase() === target,
+      typeof definition.matrixParentId === "string" && definition.matrixParentId.trim().toLowerCase() === target,
   );
 }
 
 /** Определение по имени без учёта регистра. */
 export function getTask(name: string): TaskDefinition | undefined {
   const row: unknown = getDb()
-    .prepare(
-      "SELECT definition_json FROM tasks WHERE lower(name) = lower(?) LIMIT 1",
-    )
+    .prepare("SELECT definition_json FROM tasks WHERE lower(name) = lower(?) LIMIT 1")
     .get(name);
   return row ? rowToDefinition(row) : undefined;
 }
@@ -80,9 +75,7 @@ export function saveTask(definition: TaskDefinition): void {
   const instance = getDb();
   const safe = redactTaskDefinitionSecrets(definition);
   const existing: unknown = instance
-    .prepare(
-      "SELECT name, definition_json, created_at FROM tasks WHERE lower(name) = lower(?) LIMIT 1",
-    )
+    .prepare("SELECT name, definition_json, created_at FROM tasks WHERE lower(name) = lower(?) LIMIT 1")
     .get(safe.name);
   const existingRow = isRecord(existing) ? existing : undefined;
 
@@ -90,9 +83,7 @@ export function saveTask(definition: TaskDefinition): void {
   if (existingRow) {
     try {
       const parsed: unknown = JSON.parse(safeStringify(existingRow.definition_json));
-      existingCreatedAt = isRecord(parsed)
-        ? (parsed.createdAt as string | undefined)
-        : undefined;
+      existingCreatedAt = isRecord(parsed) ? (parsed.createdAt as string | undefined) : undefined;
     } catch {
       existingCreatedAt = undefined;
     }
@@ -100,8 +91,7 @@ export function saveTask(definition: TaskDefinition): void {
 
   const now = new Date().toISOString();
   const { workdir, ...rest } = safe;
-  const workingDirectory =
-    rest.workingDirectory?.trim() || workdir?.trim() || undefined;
+  const workingDirectory = rest.workingDirectory?.trim() || workdir?.trim() || undefined;
   const createdAt =
     safe.createdAt ??
     existingCreatedAt ??
@@ -128,36 +118,19 @@ export function saveTask(definition: TaskDefinition): void {
       .prepare(
         "UPDATE tasks SET name = ?, definition_json = ?, created_at = ?, updated_at = ?, matrix_parent_id = ?, is_matrix_parent = ? WHERE name = ?",
       )
-      .run(
-        safe.name,
-        json,
-        createdAt,
-        now,
-        matrixParentId,
-        isMatrixParent,
-        safeStringify(existingRow.name),
-      );
+      .run(safe.name, json, createdAt, now, matrixParentId, isMatrixParent, safeStringify(existingRow.name));
   } else {
     instance
       .prepare(
         "INSERT INTO tasks (name, definition_json, created_at, updated_at, matrix_parent_id, is_matrix_parent) VALUES (?, ?, ?, ?, ?, ?)",
       )
-      .run(
-        safe.name,
-        json,
-        createdAt,
-        now,
-        matrixParentId,
-        isMatrixParent,
-      );
+      .run(safe.name, json, createdAt, now, matrixParentId, isMatrixParent);
   }
 }
 
 /** Удаляет задачу по имени без учёта регистра. */
 export function deleteTask(name: string): boolean {
-  const result = getDb()
-    .prepare("DELETE FROM tasks WHERE lower(name) = lower(?)")
-    .run(name);
+  const result = getDb().prepare("DELETE FROM tasks WHERE lower(name) = lower(?)").run(name);
   return Number(result.changes) > 0;
 }
 

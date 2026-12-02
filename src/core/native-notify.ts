@@ -61,14 +61,7 @@ export function buildNativeNotificationCommand(
   if (platform === "win32") {
     return {
       command: "powershell.exe",
-      args: [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        WINDOWS_TOAST_SCRIPT,
-      ],
+      args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS_TOAST_SCRIPT],
       env: {
         OCS_NOTIFY_TITLE: title,
         OCS_NOTIFY_BODY: body,

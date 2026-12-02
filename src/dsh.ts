@@ -83,9 +83,7 @@ export function submitDshJob(ctx: DshToolContext, name: string, prompt: string):
 }
 
 export function skillTemplatePath(): string {
-  const fromModule = fileURLToPath(
-    new URL("../.agents/skills/agent-steward/SKILL.md", import.meta.url),
-  );
+  const fromModule = fileURLToPath(new URL("../.agents/skills/agent-steward/SKILL.md", import.meta.url));
   if (existsSync(fromModule)) return fromModule;
   // PL-109: при junction `dist/` realpath модуля указывает в другой worktree,
   // где нет `.agents/`. Нужный файл лежит в текущем чек-ауте — ищем его там.

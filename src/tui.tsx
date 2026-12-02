@@ -1,8 +1,8 @@
 /** @jsxImportSource @opentui/solid */
-import { Plugin } from "@opencode/plugin/tui"
-import { getSchedulerBackend } from "./core/scheduler/index"
-import { getTaskLogs } from "./core/scheduler/logs"
-import { tuiV1 } from "./tui-v1"
+import { Plugin } from "@opencode/plugin/tui";
+import { getSchedulerBackend } from "./core/scheduler/index";
+import { getTaskLogs } from "./core/scheduler/logs";
+import { tuiV1 } from "./tui-v1";
 import {
   formatJobLog,
   getJobsView,
@@ -10,9 +10,9 @@ import {
   nextJobSelection,
   statusIcon,
   type JobView,
-} from "./shared/jobs-view"
+} from "./shared/jobs-view";
 
-type JobAction = "run" | "pause" | "resume" | "log"
+type JobAction = "run" | "pause" | "resume" | "log";
 
 /**
  * TUI-часть плагина: панель "Планировщик Windows" в боковой панели терминала.
@@ -28,11 +28,11 @@ export const v2Tui = Plugin.define({
   async setup(ctx) {
     // Первый снимок загружаем до регистрации слота, чтобы не показывать
     // пустую панель при старте. Ошибки чтения не должны ломать TUI.
-    let initialJobs: JobView[] = []
+    let initialJobs: JobView[] = [];
     try {
-      initialJobs = await getJobsView(ctx)
+      initialJobs = await getJobsView(ctx);
     } catch {
-      initialJobs = []
+      initialJobs = [];
     }
 
     // Не используем solid-js сигналы: TUI-рантайм и локальный node_modules
@@ -43,23 +43,23 @@ export const v2Tui = Plugin.define({
         jobs: initialJobs,
         selected: groupJobsForDisplay(initialJobs)[0]?.job.name ?? "",
       },
-    })
+    });
 
-    let disposed = false
+    let disposed = false;
 
     async function refresh(): Promise<void> {
       try {
-        const jobs = await getJobsView(ctx)
-        if (disposed) return
+        const jobs = await getJobsView(ctx);
+        if (disposed) return;
         await setState((draft) => {
-          draft.jobs = jobs
+          draft.jobs = jobs;
           // Сохраняем выбор между обновлениями; если задача исчезла,
           // выделяем первую строку, чтобы клавиатурные команды оставались рабочими.
-          const stillExists = jobs.some((job) => job.name === draft.selected)
+          const stillExists = jobs.some((job) => job.name === draft.selected);
           if (!stillExists) {
-            draft.selected = groupJobsForDisplay(jobs)[0]?.job.name ?? ""
+            draft.selected = groupJobsForDisplay(jobs)[0]?.job.name ?? "";
           }
-        })
+        });
       } catch {
         // Планировщик может быть временно недоступен (например, нет прав
         // на schtasks). Оставляем последний успешный список на экране.
@@ -68,69 +68,59 @@ export const v2Tui = Plugin.define({
 
     async function showLog(job: JobView): Promise<void> {
       try {
-        const result = await getTaskLogs(job.name, 200)
+        const result = await getTaskLogs(job.name, 200);
         await ctx.ui.dialog.alert({
           title: `Лог: ${job.name}`,
           message: formatJobLog(result.logs, result.error, 40),
-        })
+        });
       } catch (err) {
         ctx.ui.toast.show({
           title: "Планировщик Windows",
-          message: `Не удалось прочитать лог «${job.name}»: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
+          message: `Не удалось прочитать лог «${job.name}»: ${err instanceof Error ? err.message : String(err)}`,
           variant: "error",
-        })
+        });
       }
     }
 
     /** Перемещает выделение по видимому списку задач. */
     async function moveSelection(delta: number): Promise<void> {
-      const name = nextJobSelection(
-        groupJobsForDisplay(state.jobs),
-        state.selected,
-        delta
-      )
-      if (!name || disposed) return
+      const name = nextJobSelection(groupJobsForDisplay(state.jobs), state.selected, delta);
+      if (!name || disposed) return;
       await setState((draft) => {
-        draft.selected = name
-      })
+        draft.selected = name;
+      });
     }
 
     async function openSelected(): Promise<void> {
-      const job = state.jobs.find((item) => item.name === state.selected)
-      if (job) await openActions(job)
+      const job = state.jobs.find((item) => item.name === state.selected);
+      if (job) await openActions(job);
     }
 
     async function runAction(job: JobView, action: JobAction): Promise<void> {
       try {
         if (action === "log") {
-          await showLog(job)
-          return
+          await showLog(job);
+          return;
         }
-        const backend = getSchedulerBackend()
+        const backend = getSchedulerBackend();
         if (action === "run") {
-          const result = await backend.runTask(job.name)
+          const result = await backend.runTask(job.name);
           ctx.ui.toast.show({
             title: "Планировщик Windows",
-            message: result.alreadyRunning
-              ? `«${job.name}» уже выполняется`
-              : `Запущено: ${job.name}`,
+            message: result.alreadyRunning ? `«${job.name}» уже выполняется` : `Запущено: ${job.name}`,
             variant: result.alreadyRunning ? "warning" : "success",
-          })
+          });
         } else {
-          const shouldPause = action === "pause"
-          if (shouldPause) await backend.pauseTask(job.name)
-          else await backend.resumeTask(job.name)
+          const shouldPause = action === "pause";
+          if (shouldPause) await backend.pauseTask(job.name);
+          else await backend.resumeTask(job.name);
           ctx.ui.toast.show({
             title: "Планировщик Windows",
-            message: shouldPause
-              ? `Пауза: ${job.name}`
-              : `Возобновлено: ${job.name}`,
+            message: shouldPause ? `Пауза: ${job.name}` : `Возобновлено: ${job.name}`,
             variant: "success",
-          })
+          });
         }
-        await refresh()
+        await refresh();
       } catch (err) {
         ctx.ui.toast.show({
           title: "Планировщик Windows",
@@ -138,56 +128,54 @@ export const v2Tui = Plugin.define({
             err instanceof Error ? err.message : String(err)
           }`,
           variant: "error",
-        })
+        });
       }
     }
 
     async function openActions(job: JobView): Promise<void> {
       try {
         const options: Array<{
-          title: string
-          value: JobAction
-          description?: string
-          disabled?: boolean
-        }> = []
+          title: string;
+          value: JobAction;
+          description?: string;
+          disabled?: boolean;
+        }> = [];
         options.push({
           title: "▶ Запустить сейчас",
           value: "run",
           description: job.matrixParentId
             ? "Клон матрицы запускается через родительскую задачу"
             : job.status === "running"
-            ? "Задача уже выполняется"
-            : "Запустить задачу немедленно",
+              ? "Задача уже выполняется"
+              : "Запустить задачу немедленно",
           disabled: Boolean(job.matrixParentId),
-        })
+        });
         options.push({
           title: job.paused ? "▶ Возобновить" : "⏸ Поставить на паузу",
           value: job.paused ? "resume" : "pause",
           description: job.paused
             ? "Снять задачу с паузы в планировщике ОС"
             : "Приостановить запуски в планировщике ОС",
-        })
+        });
         options.push({
           title: "📜 Показать лог",
           value: "log",
           description: "Последние 40 строк вывода задачи",
-        })
+        });
 
         const action = await ctx.ui.dialog.select<JobAction>({
           title: `Задача: ${job.name}`,
           placeholder: "Выберите действие",
           options,
-        })
-        if (!action || disposed) return
-        await runAction(job, action)
+        });
+        if (!action || disposed) return;
+        await runAction(job, action);
       } catch (err) {
         ctx.ui.toast.show({
           title: "Планировщик Windows",
-          message: `Не удалось открыть действия: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
+          message: `Не удалось открыть действия: ${err instanceof Error ? err.message : String(err)}`,
           variant: "error",
-        })
+        });
       }
     }
 
@@ -198,8 +186,8 @@ export const v2Tui = Plugin.define({
             title: "Планировщик Windows",
             message: "Задач пока нет",
             variant: "warning",
-          })
-          return
+          });
+          return;
         }
         const name = await ctx.ui.dialog.select<string>({
           title: "Планировщик: выберите задачу",
@@ -211,18 +199,16 @@ export const v2Tui = Plugin.define({
               job.paused ? " пауза" : ""
             }${job.nextRun ? ` · следующий запуск: ${job.nextRun}` : ""}`,
           })),
-        })
-        if (!name || disposed) return
-        const job = state.jobs.find((item) => item.name === name)
-        if (job) await openActions(job)
+        });
+        if (!name || disposed) return;
+        const job = state.jobs.find((item) => item.name === name);
+        if (job) await openActions(job);
       } catch (err) {
         ctx.ui.toast.show({
           title: "Планировщик Windows",
-          message: `Не удалось открыть список задач: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
+          message: `Не удалось открыть список задач: ${err instanceof Error ? err.message : String(err)}`,
           variant: "error",
-        })
+        });
       }
     }
 
@@ -237,7 +223,7 @@ export const v2Tui = Plugin.define({
           palette: true,
           bind: "ctrl+shift+j",
           run: () => {
-            void chooseJob()
+            void chooseJob();
           },
         },
         {
@@ -246,7 +232,7 @@ export const v2Tui = Plugin.define({
           group: "Планировщик Windows",
           palette: true,
           run: () => {
-            void refresh()
+            void refresh();
           },
         },
         {
@@ -256,7 +242,7 @@ export const v2Tui = Plugin.define({
           palette: true,
           bind: "ctrl+shift+up",
           run: () => {
-            void moveSelection(-1)
+            void moveSelection(-1);
           },
         },
         {
@@ -266,7 +252,7 @@ export const v2Tui = Plugin.define({
           palette: true,
           bind: "ctrl+shift+down",
           run: () => {
-            void moveSelection(1)
+            void moveSelection(1);
           },
         },
         {
@@ -276,18 +262,18 @@ export const v2Tui = Plugin.define({
           palette: true,
           bind: "ctrl+shift+enter",
           run: () => {
-            void openSelected()
+            void openSelected();
           },
         },
       ],
-    }))
+    }));
 
     const timer = setInterval(() => {
-      void refresh()
-    }, 5000)
+      void refresh();
+    }, 5000);
     // Не держим событийный цикл, если TUI закрывается между тиками.
     if (typeof timer === "object" && timer !== null && "unref" in timer) {
-      ;(timer as { unref?: () => void }).unref?.()
+      (timer as { unref?: () => void }).unref?.();
     }
 
     ctx.ui.slot({
@@ -313,17 +299,17 @@ export const v2Tui = Plugin.define({
           <text>Ctrl+Shift+↑/↓ — выбор · Ctrl+Shift+Enter — открыть</text>
         </box>
       ),
-    })
+    });
 
     return () => {
-      disposed = true
-      clearInterval(timer)
-    }
+      disposed = true;
+      clearInterval(timer);
+    };
   },
-})
+});
 
 /**
  * Один и тот же TUI-модуль обслуживает обе линии: V2 читает `setup`,
  * V1 — `tui`. Лишнее поле каждая линия игнорирует.
  */
-export default { ...v2Tui, tui: tuiV1 }
+export default { ...v2Tui, tui: tuiV1 };

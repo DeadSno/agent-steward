@@ -25,8 +25,7 @@ export const VERIFICATION_COST_PER_CHECK_USD = 0.002;
 export const VERIFICATION_CACHE_MAX_ENTRIES = 256;
 
 /** Ссылка на методику — её показывают GUI и дашборд рядом с оценкой. */
-export const SAVINGS_METHODOLOGY_URL =
-  "https://github.com/DeadSno/agent-steward/blob/main/docs/SAVINGS.md#methodology";
+export const SAVINGS_METHODOLOGY_URL = "https://github.com/DeadSno/agent-steward/blob/main/docs/SAVINGS.md#methodology";
 
 /** Один вход проверки (objective gate / eval). */
 export interface VerificationCheck {
@@ -175,9 +174,8 @@ export function recomputeVerificationBudget(
   receipts: readonly VerificationReceipt[],
   options: { costPerCheckUsd?: number; maxEntries?: number } = {},
 ): VerificationCacheStats {
-  const costPerCheck = positiveNumber(options.costPerCheckUsd)
-    || positiveNumber(receipts[0]?.costUsd)
-    || VERIFICATION_COST_PER_CHECK_USD;
+  const costPerCheck =
+    positiveNumber(options.costPerCheckUsd) || positiveNumber(receipts[0]?.costUsd) || VERIFICATION_COST_PER_CHECK_USD;
   const maxEntries = Math.max(1, Math.floor(options.maxEntries ?? VERIFICATION_CACHE_MAX_ENTRIES));
   const seen = new Map<string, true>();
   const restored: VerificationReceipt[] = [];
@@ -341,21 +339,16 @@ function roundUsd(value: number): number {
  * локальную модель или уже оплаченную подписку — деньги за токены не списаны,
  * но при облачном провайдере они бы стоили `tokens / 1000 * reference`.
  */
-export function computeSavings(
-  records: SavingsRecord[],
-  options: ComputeSavingsOptions = {},
-): SavingsReport {
-  const reference = positiveNumber(options.referenceCostPer1kTokensUsd)
-    || CLOUD_REFERENCE_COST_PER_1K_TOKENS_USD;
+export function computeSavings(records: SavingsRecord[], options: ComputeSavingsOptions = {}): SavingsReport {
+  const reference = positiveNumber(options.referenceCostPer1kTokensUsd) || CLOUD_REFERENCE_COST_PER_1K_TOKENS_USD;
   const topLimit = Math.max(1, Math.floor(options.topLimit ?? 10));
   const verificationCache = computeVerificationBudget(options.verificationChecks ?? [], {
     costPerCheckUsd: options.verificationCostPerCheckUsd,
     maxEntries: options.verificationCacheMaxEntries,
   });
   const verificationCostUsd = verificationCache.costUsd;
-  const escalatedRunIds = options.escalatedRunIds instanceof Set
-    ? options.escalatedRunIds
-    : new Set<number>(options.escalatedRunIds ?? []);
+  const escalatedRunIds =
+    options.escalatedRunIds instanceof Set ? options.escalatedRunIds : new Set<number>(options.escalatedRunIds ?? []);
 
   let runs = 0;
   let tokens = 0;
@@ -379,8 +372,7 @@ export function computeSavings(
     // попадает в контрфактику «локальная модель сэкономила», но виден в
     // отдельной строке ledger и всё ещё учитывается в totalCostUsd.
     const recordId = Number(record.id);
-    const escalated = record.escalated === true
-      || (Number.isFinite(recordId) && escalatedRunIds.has(recordId));
+    const escalated = record.escalated === true || (Number.isFinite(recordId) && escalatedRunIds.has(recordId));
     if (escalated) {
       escalatedRuns += 1;
       escalationTokens += recordTokens;

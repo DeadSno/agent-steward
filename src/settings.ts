@@ -2,7 +2,17 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getPluginDir } from "./types.js";
-import { DEFAULT_LOCALE, DEFAULT_LOCALE_MODE, normalizeLocale, normalizeLocaleMode, SUPPORTED_LOCALES, messageIn, t, type Locale, type LocaleMode } from "./i18n.js";
+import {
+  DEFAULT_LOCALE,
+  DEFAULT_LOCALE_MODE,
+  normalizeLocale,
+  normalizeLocaleMode,
+  SUPPORTED_LOCALES,
+  messageIn,
+  t,
+  type Locale,
+  type LocaleMode,
+} from "./i18n.js";
 import {
   DEFAULT_PERMISSION_POLICY,
   normalizeEgressPolicy,
@@ -77,25 +87,13 @@ export type TriageFallback = "rules" | "notify" | "skip";
 export type TriageRuleField = "status" | "task" | "error" | "cost";
 
 /** Оператор сравнения правила. */
-export type TriageRuleOperator =
-  | "equals"
-  | "contains"
-  | "regex"
-  | "gt"
-  | "lt"
-  | "gte"
-  | "lte";
+export type TriageRuleOperator = "equals" | "contains" | "regex" | "gt" | "lt" | "gte" | "lte";
 
 /** Что делать с уведомлением при совпадении правила. */
 export type TriageRuleAction = "notify" | "skip";
 
 /** Категория и серьёзность, которые выставляет правило. */
-export type TriageRuleCategory =
-  | "quality"
-  | "timeout"
-  | "permission"
-  | "network"
-  | "unknown";
+export type TriageRuleCategory = "quality" | "timeout" | "permission" | "network" | "unknown";
 export type TriageRuleSeverity = "low" | "medium" | "high";
 
 /**
@@ -452,10 +450,7 @@ export interface SchedulerSettings {
  * Чистая проверка: не читает файлы и не обращается к сети.
  */
 export function telegramCommandsEnabled(
-  settings:
-    | { notifications?: { telegram?: { enabled?: boolean } } | null }
-    | null
-    | undefined,
+  settings: { notifications?: { telegram?: { enabled?: boolean } } | null } | null | undefined,
 ): boolean {
   return settings?.notifications?.telegram?.enabled === true;
 }
@@ -504,10 +499,7 @@ export function defaultAuditSettings(): AuditSettings {
  * Приводит бюджетные лимиты к безопасному виду (Экономика v2, E-1.1).
  * Отрицательные и нечисловые значения откатываются к дефолту; 0 = без лимита.
  */
-export function normalizeBudgetSettings(
-  value: unknown,
-  fallback: BudgetSettings,
-): BudgetSettings {
+export function normalizeBudgetSettings(value: unknown, fallback: BudgetSettings): BudgetSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
@@ -524,8 +516,7 @@ export function normalizeBudgetSettings(
  * чтобы пользователю достаточно было только включить отправку чекбоксом.
  * Отправка всё равно остаётся opt-in (`enabled: false`).
  */
-export const DEFAULT_FEEDBACK_ENDPOINT =
-  "https://agent-steward-feedback.agent-steward.workers.dev/report";
+export const DEFAULT_FEEDBACK_ENDPOINT = "https://agent-steward-feedback.agent-steward.workers.dev/report";
 
 /** По умолчанию канал автору выключен, логи не прикладываются. */
 export const DEFAULT_FEEDBACK_SETTINGS: FeedbackSettings = {
@@ -546,10 +537,7 @@ export function defaultFeedbackSettings(): FeedbackSettings {
  * Валидация настроек обратной связи. Неверный URL не отбрасывает всю секцию —
  * он заменяется пустым (fail-open): отправка деградирует до outbox.
  */
-export function normalizeFeedbackSettings(
-  value: unknown,
-  fallback: FeedbackSettings,
-): FeedbackSettings {
+export function normalizeFeedbackSettings(value: unknown, fallback: FeedbackSettings): FeedbackSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
@@ -578,13 +566,10 @@ export function normalizeFeedbackSettings(
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
     endpoint,
     includeLogs: typeof raw.includeLogs === "boolean" ? raw.includeLogs : fallback.includeLogs,
-    contactEmail:
-      typeof raw.contactEmail === "string" ? raw.contactEmail.trim().slice(0, 254) : fallback.contactEmail,
+    contactEmail: typeof raw.contactEmail === "string" ? raw.contactEmail.trim().slice(0, 254) : fallback.contactEmail,
     maxPerHour: normalizeIntInRange(raw.maxPerHour, fallback.maxPerHour, 1, 100),
     autoReportRepeatErrors:
-      typeof raw.autoReportRepeatErrors === "boolean"
-        ? raw.autoReportRepeatErrors
-        : fallback.autoReportRepeatErrors,
+      typeof raw.autoReportRepeatErrors === "boolean" ? raw.autoReportRepeatErrors : fallback.autoReportRepeatErrors,
     autoReportRepeatThreshold: normalizeIntInRange(
       raw.autoReportRepeatThreshold,
       fallback.autoReportRepeatThreshold,
@@ -600,10 +585,7 @@ export function defaultPermissionsSettings(): PermissionSettings {
 }
 
 /** Приводит настройки прав к безопасному виду. */
-function normalizePermissionsSettings(
-  value: unknown,
-  fallback: PermissionSettings,
-): PermissionSettings {
+function normalizePermissionsSettings(value: unknown, fallback: PermissionSettings): PermissionSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
@@ -615,20 +597,14 @@ function normalizePermissionsSettings(
 }
 
 /** Приводит настройки аудита к безопасному виду. */
-function normalizeAuditSettings(
-  value: unknown,
-  fallback: AuditSettings,
-): AuditSettings {
+function normalizeAuditSettings(value: unknown, fallback: AuditSettings): AuditSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
   const raw = value as Partial<AuditSettings>;
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
-    retentionDays: normalizeRetentionLimit(
-      raw.retentionDays,
-      fallback.retentionDays,
-    ),
+    retentionDays: normalizeRetentionLimit(raw.retentionDays, fallback.retentionDays),
     maxRecords: normalizeRetentionLimit(raw.maxRecords, fallback.maxRecords),
   };
 }
@@ -674,26 +650,18 @@ function normalizeRetentionLimit(value: unknown, fallback: number): number {
 }
 
 /** Приводит настройки ретеншна к безопасному виду. */
-function normalizeHistorySettings(
-  value: unknown,
-  fallback: HistorySettings,
-): HistorySettings {
+function normalizeHistorySettings(value: unknown, fallback: HistorySettings): HistorySettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
   const raw = value as Partial<HistorySettings>;
   const lastCleanupAt =
-    typeof raw.lastCleanupAt === "string" && raw.lastCleanupAt.trim()
-      ? raw.lastCleanupAt.trim()
-      : null;
+    typeof raw.lastCleanupAt === "string" && raw.lastCleanupAt.trim() ? raw.lastCleanupAt.trim() : null;
   return {
     retentionDays: normalizeRetentionLimit(raw.retentionDays, fallback.retentionDays),
     maxRecords: normalizeRetentionLimit(raw.maxRecords, fallback.maxRecords),
     lastCleanupAt,
-    lastCleanupDeleted: normalizeRetentionLimit(
-      raw.lastCleanupDeleted,
-      fallback.lastCleanupDeleted,
-    ),
+    lastCleanupDeleted: normalizeRetentionLimit(raw.lastCleanupDeleted, fallback.lastCleanupDeleted),
   };
 }
 
@@ -804,24 +772,14 @@ function normalizeWinterMode(value: unknown, fallback: boolean): boolean {
 }
 
 /** Приводит значение к конечному целому в диапазоне [min, max]. */
-function normalizeIntInRange(
-  value: unknown,
-  fallback: number,
-  min: number,
-  max: number,
-): number {
+function normalizeIntInRange(value: unknown, fallback: number, min: number, max: number): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, Math.floor(n)));
 }
 
 /** Приводит число с плавающей точкой к безопасному диапазону. */
-function normalizeFloatInRange(
-  value: unknown,
-  fallback: number,
-  min: number,
-  max: number,
-): number {
+function normalizeFloatInRange(value: unknown, fallback: number, min: number, max: number): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
@@ -845,19 +803,12 @@ function normalizeNameList(value: unknown, fallback: string[]): string[] {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 /** Приводит parse_mode Telegram к допустимому значению. */
-function normalizeTelegramParseMode(
-  value: unknown,
-  fallback: TelegramParseMode,
-): TelegramParseMode {
-  return value === "" || value === "HTML" || value === "Markdown" || value === "MarkdownV2"
-    ? value
-    : fallback;
+function normalizeTelegramParseMode(value: unknown, fallback: TelegramParseMode): TelegramParseMode {
+  return value === "" || value === "HTML" || value === "Markdown" || value === "MarkdownV2" ? value : fallback;
 }
 
 /** Проверяет http(s)-базу API; иначе возвращает fallback. */
@@ -879,23 +830,15 @@ function normalizeHttpBase(value: unknown, fallback: string): string {
  * текст остаётся как есть. Иначе сохранённые при первой установке дефолты
  * навсегда застывали бы на языке установки.
  */
-function localizedTemplate(
-  value: unknown,
-  key: string,
-  fallback: string,
-): string {
+function localizedTemplate(value: unknown, key: string, fallback: string): string {
   const raw = typeof value === "string" && value.trim() ? value : fallback;
-  const builtin = SUPPORTED_LOCALES.some(
-    (locale) => messageIn(locale, key) === raw,
-  );
+  const builtin = SUPPORTED_LOCALES.some((locale) => messageIn(locale, key) === raw);
   return builtin ? t(key) : raw;
 }
 
 /** Приводит режим триажа к допустимому значению. */
 function normalizeTriageMode(value: unknown, fallback: TriageMode): TriageMode {
-  return value === "off" || value === "rules" || value === "llm" || value === "auto"
-    ? value
-    : fallback;
+  return value === "off" || value === "rules" || value === "llm" || value === "auto" ? value : fallback;
 }
 
 /**
@@ -918,15 +861,7 @@ function normalizeConfidence(value: unknown, fallback: number): number {
 }
 
 const TRIAGE_RULE_FIELDS: readonly TriageRuleField[] = ["status", "task", "error", "cost"];
-const TRIAGE_RULE_OPERATORS: readonly TriageRuleOperator[] = [
-  "equals",
-  "contains",
-  "regex",
-  "gt",
-  "lt",
-  "gte",
-  "lte",
-];
+const TRIAGE_RULE_OPERATORS: readonly TriageRuleOperator[] = ["equals", "contains", "regex", "gt", "lt", "gte", "lte"];
 const TRIAGE_RULE_CATEGORIES: readonly TriageRuleCategory[] = [
   "quality",
   "timeout",
@@ -948,9 +883,7 @@ function normalizeTriageRule(value: unknown): TriageRule | null {
   const raw = asRecord(value);
   if (!raw) return null;
 
-  const field = TRIAGE_RULE_FIELDS.includes(raw.field as TriageRuleField)
-    ? (raw.field as TriageRuleField)
-    : null;
+  const field = TRIAGE_RULE_FIELDS.includes(raw.field as TriageRuleField) ? (raw.field as TriageRuleField) : null;
   const operator = TRIAGE_RULE_OPERATORS.includes(raw.operator as TriageRuleOperator)
     ? (raw.operator as TriageRuleOperator)
     : null;
@@ -988,17 +921,12 @@ function normalizeTriageRule(value: unknown): TriageRule | null {
     rule.reason = raw.reason.trim().slice(0, 300);
   }
   const priority = Number(raw.priority);
-  rule.priority = Number.isFinite(priority)
-    ? Math.min(10_000, Math.max(-10_000, Math.trunc(priority)))
-    : 0;
+  rule.priority = Number.isFinite(priority) ? Math.min(10_000, Math.max(-10_000, Math.trunc(priority))) : 0;
   return rule;
 }
 
 /** Нормализует массив правил; undefined сохраняет встроенный набор. */
-function normalizeTriageRules(
-  value: unknown,
-  fallback: TriageRule[] | undefined,
-): TriageRule[] | undefined {
+function normalizeTriageRules(value: unknown, fallback: TriageRule[] | undefined): TriageRule[] | undefined {
   if (value === undefined) return fallback?.map((rule) => ({ ...rule }));
   if (!Array.isArray(value)) return fallback?.map((rule) => ({ ...rule }));
   return value
@@ -1008,10 +936,7 @@ function normalizeTriageRules(
 }
 
 /** Нормализует настройки shadow-режима триажа. */
-function normalizeTriageShadow(
-  value: unknown,
-  fallback: TriageShadowSettings,
-): TriageShadowSettings {
+function normalizeTriageShadow(value: unknown, fallback: TriageShadowSettings): TriageShadowSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
@@ -1019,36 +944,22 @@ function normalizeTriageShadow(
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
     days: normalizeIntInRange(raw.days, fallback.days, 1, 365),
-    startedAt:
-      typeof raw.startedAt === "string" && raw.startedAt.trim()
-        ? raw.startedAt.trim()
-        : null,
+    startedAt: typeof raw.startedAt === "string" && raw.startedAt.trim() ? raw.startedAt.trim() : null,
   };
 }
 
-function normalizeDedupSettings(
-  value: unknown,
-  fallback: NotificationDedupSettings,
-): NotificationDedupSettings {
+function normalizeDedupSettings(value: unknown, fallback: NotificationDedupSettings): NotificationDedupSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
   const raw = value as Partial<NotificationDedupSettings>;
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
-    windowMinutes: normalizeIntInRange(
-      raw.windowMinutes,
-      fallback.windowMinutes,
-      1,
-      10_080,
-    ),
+    windowMinutes: normalizeIntInRange(raw.windowMinutes, fallback.windowMinutes, 1, 10_080),
     suppressDuplicates:
-      typeof raw.suppressDuplicates === "boolean"
-        ? raw.suppressDuplicates
-        : fallback.suppressDuplicates,
+      typeof raw.suppressDuplicates === "boolean" ? raw.suppressDuplicates : fallback.suppressDuplicates,
     importantStatuses:
-      Array.isArray(raw.importantStatuses) &&
-      raw.importantStatuses.every((s) => typeof s === "string")
+      Array.isArray(raw.importantStatuses) && raw.importantStatuses.every((s) => typeof s === "string")
         ? raw.importantStatuses.map((s) => String(s)).slice(0, 32)
         : fallback.importantStatuses,
     maxCount: normalizeIntInRange(raw.maxCount, fallback.maxCount, 1, 10_000),
@@ -1056,22 +967,14 @@ function normalizeDedupSettings(
 }
 
 /** Нормализация настроек батчинга (BN-4). */
-function normalizeBatchSettings(
-  value: unknown,
-  fallback: NotificationBatchSettings,
-): NotificationBatchSettings {
+function normalizeBatchSettings(value: unknown, fallback: NotificationBatchSettings): NotificationBatchSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
   const raw = value as Partial<NotificationBatchSettings>;
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
-    windowSeconds: normalizeIntInRange(
-      raw.windowSeconds,
-      fallback.windowSeconds,
-      1,
-      300,
-    ),
+    windowSeconds: normalizeIntInRange(raw.windowSeconds, fallback.windowSeconds, 1, 300),
     maxItems: normalizeIntInRange(raw.maxItems, fallback.maxItems, 2, 100),
   };
 }
@@ -1088,35 +991,15 @@ function normalizeEmbeddingSettings(
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
     suppressDuplicates:
-      typeof raw.suppressDuplicates === "boolean"
-        ? raw.suppressDuplicates
-        : fallback.suppressDuplicates,
-    windowMinutes: normalizeIntInRange(
-      raw.windowMinutes,
-      fallback.windowMinutes,
-      1,
-      10_080,
-    ),
-    threshold: normalizeFloatInRange(
-      raw.threshold,
-      fallback.threshold,
-      0,
-      1,
-    ),
-    maxVectors: normalizeIntInRange(
-      raw.maxVectors,
-      fallback.maxVectors,
-      100,
-      100_000,
-    ),
+      typeof raw.suppressDuplicates === "boolean" ? raw.suppressDuplicates : fallback.suppressDuplicates,
+    windowMinutes: normalizeIntInRange(raw.windowMinutes, fallback.windowMinutes, 1, 10_080),
+    threshold: normalizeFloatInRange(raw.threshold, fallback.threshold, 0, 1),
+    maxVectors: normalizeIntInRange(raw.maxVectors, fallback.maxVectors, 100, 100_000),
   };
 }
 
 /** Нормализует настройки саммари уведомлений (Спринт 31.3). */
-function normalizeSummarySettings(
-  value: unknown,
-  fallback: NotificationSummarySettings,
-): NotificationSummarySettings {
+function normalizeSummarySettings(value: unknown, fallback: NotificationSummarySettings): NotificationSummarySettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ...fallback };
   }
@@ -1124,12 +1007,7 @@ function normalizeSummarySettings(
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
     maxLines: normalizeIntInRange(raw.maxLines, fallback.maxLines, 1, 3),
-    maxCharsPerLine: normalizeIntInRange(
-      raw.maxCharsPerLine,
-      fallback.maxCharsPerLine,
-      20,
-      500,
-    ),
+    maxCharsPerLine: normalizeIntInRange(raw.maxCharsPerLine, fallback.maxCharsPerLine, 20, 500),
     timeoutMs: normalizeIntInRange(raw.timeoutMs, fallback.timeoutMs, 1000, 120_000),
   };
 }
@@ -1160,9 +1038,7 @@ export function startShadow(shadow: TriageShadowSettings | undefined): TriageSha
  * Настройки shadow после сохранения: включённый режим без даты старта
  * получает текущий момент, выключенный — сбрасывает дату.
  */
-export function settleShadowOnSave(
-  shadow: TriageShadowSettings | undefined,
-): TriageShadowSettings {
+export function settleShadowOnSave(shadow: TriageShadowSettings | undefined): TriageShadowSettings {
   if (!shadow) return startShadow(undefined);
   if (!shadow.enabled) return { ...shadow, startedAt: null };
   return startShadow(shadow);
@@ -1174,42 +1050,24 @@ export function settleShadowOnSave(
  * Экспортируется, чтобы RPC-сравнение «до/после» валидировало пользовательский
  * ввод той же схемой, что и сохранённые настройки.
  */
-export function normalizeTriageSettings(
-  value: unknown,
-  fallback: TriageSettings,
-): TriageSettings {
-  const fallbackShadow =
-    fallback.shadow ?? defaultNotifications().triage!.shadow!;
+export function normalizeTriageSettings(value: unknown, fallback: TriageSettings): TriageSettings {
+  const fallbackShadow = fallback.shadow ?? defaultNotifications().triage!.shadow!;
   const raw = asRecord(value);
   const rules = normalizeTriageRules(raw?.rules, fallback.rules);
   return {
     mode: normalizeTriageMode(raw?.mode, fallback.mode),
     baseUrl: normalizeHttpBase(raw?.baseUrl, fallback.baseUrl),
-    model:
-      typeof raw?.model === "string" && raw.model.trim()
-        ? raw.model.trim().slice(0, 200)
-        : fallback.model,
-    timeoutMs: normalizeIntInRange(
-      raw?.timeoutMs,
-      fallback.timeoutMs,
-      1_000,
-      120_000,
-    ),
+    model: typeof raw?.model === "string" && raw.model.trim() ? raw.model.trim().slice(0, 200) : fallback.model,
+    timeoutMs: normalizeIntInRange(raw?.timeoutMs, fallback.timeoutMs, 1_000, 120_000),
     fallback: normalizeTriageFallback(raw?.fallback, fallback.fallback),
-    confidenceThreshold: normalizeConfidence(
-      raw?.confidenceThreshold,
-      fallback.confidenceThreshold,
-    ),
+    confidenceThreshold: normalizeConfidence(raw?.confidenceThreshold, fallback.confidenceThreshold),
     ...(rules !== undefined ? { rules } : {}),
     shadow: normalizeTriageShadow(raw?.shadow, fallbackShadow),
   };
 }
 
 /** Приводит настройки уведомлений к безопасному виду. */
-function normalizeNotifications(
-  value: unknown,
-  fallback: NotificationSettings,
-): NotificationSettings {
+function normalizeNotifications(value: unknown, fallback: NotificationSettings): NotificationSettings {
   const fallbackWebhook = fallback.webhook ?? defaultNotifications().webhook!;
   const fallbackTemplates = fallback.templates ?? defaultNotifications().templates!;
   const fallbackFilters = fallback.filters ?? { include: [], exclude: [] };
@@ -1261,75 +1119,35 @@ function normalizeNotifications(
       : fallbackDigest.frequency;
 
   const lastSentAt =
-    typeof rawDigest?.lastSentAt === "string" && rawDigest.lastSentAt.trim()
-      ? rawDigest.lastSentAt.trim()
-      : null;
+    typeof rawDigest?.lastSentAt === "string" && rawDigest.lastSentAt.trim() ? rawDigest.lastSentAt.trim() : null;
 
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
-    onlyOnError:
-      typeof raw.onlyOnError === "boolean" ? raw.onlyOnError : fallback.onlyOnError,
+    onlyOnError: typeof raw.onlyOnError === "boolean" ? raw.onlyOnError : fallback.onlyOnError,
     webhook: {
-      enabled:
-        typeof rawWebhook?.enabled === "boolean"
-          ? rawWebhook.enabled
-          : fallbackWebhook.enabled,
-      url:
-        typeof rawWebhook?.url === "string"
-          ? rawWebhook.url.trim()
-          : fallbackWebhook.url,
-      timeoutMs: normalizeIntInRange(
-        rawWebhook?.timeoutMs,
-        fallbackWebhook.timeoutMs,
-        1_000,
-        120_000,
-      ),
-      retryCount: normalizeIntInRange(
-        rawWebhook?.retryCount,
-        fallbackWebhook.retryCount,
-        0,
-        5,
-      ),
-      retryDelayMs: normalizeIntInRange(
-        rawWebhook?.retryDelayMs,
-        fallbackWebhook.retryDelayMs,
-        100,
-        60_000,
-      ),
+      enabled: typeof rawWebhook?.enabled === "boolean" ? rawWebhook.enabled : fallbackWebhook.enabled,
+      url: typeof rawWebhook?.url === "string" ? rawWebhook.url.trim() : fallbackWebhook.url,
+      timeoutMs: normalizeIntInRange(rawWebhook?.timeoutMs, fallbackWebhook.timeoutMs, 1_000, 120_000),
+      retryCount: normalizeIntInRange(rawWebhook?.retryCount, fallbackWebhook.retryCount, 0, 5),
+      retryDelayMs: normalizeIntInRange(rawWebhook?.retryDelayMs, fallbackWebhook.retryDelayMs, 100, 60_000),
     },
     templates: {
-      success: localizedTemplate(
-        rawTemplates?.success,
-        "notify.task.success",
-        fallbackTemplates.success,
-      ),
-      error: localizedTemplate(
-        rawTemplates?.error,
-        "notify.task.error",
-        fallbackTemplates.error,
-      ),
+      success: localizedTemplate(rawTemplates?.success, "notify.task.success", fallbackTemplates.success),
+      error: localizedTemplate(rawTemplates?.error, "notify.task.error", fallbackTemplates.error),
     },
     filters: {
       include: normalizeNameList(rawFilters?.include, fallbackFilters.include),
       exclude: normalizeNameList(rawFilters?.exclude, fallbackFilters.exclude),
     },
     telegram: {
-      enabled:
-        typeof rawTelegram?.enabled === "boolean"
-          ? rawTelegram.enabled
-          : fallbackTelegram.enabled,
+      enabled: typeof rawTelegram?.enabled === "boolean" ? rawTelegram.enabled : fallbackTelegram.enabled,
       botToken:
         typeof rawTelegram?.botToken === "string"
           ? rawTelegram.botToken.trim().slice(0, 512)
           : fallbackTelegram.botToken,
       chatId:
-        typeof rawTelegram?.chatId === "string"
-          ? rawTelegram.chatId.trim().slice(0, 128)
-          : fallbackTelegram.chatId,
-      parseMode: normalizeTelegramParseMode(
-        rawTelegram?.parseMode,
-        fallbackTelegram.parseMode,
-      ),
+        typeof rawTelegram?.chatId === "string" ? rawTelegram.chatId.trim().slice(0, 128) : fallbackTelegram.chatId,
+      parseMode: normalizeTelegramParseMode(rawTelegram?.parseMode, fallbackTelegram.parseMode),
       disableNotification:
         typeof rawTelegram?.disableNotification === "boolean"
           ? rawTelegram.disableNotification
@@ -1347,81 +1165,38 @@ function normalizeNotifications(
       apiBase: normalizeHttpBase(rawTelegram?.apiBase, fallbackTelegram.apiBase),
     },
     native: {
-      enabled:
-        typeof rawNative?.enabled === "boolean"
-          ? rawNative.enabled
-          : fallbackNative.enabled,
-      sound:
-        typeof rawNative?.sound === "boolean"
-          ? rawNative.sound
-          : fallbackNative.sound,
+      enabled: typeof rawNative?.enabled === "boolean" ? rawNative.enabled : fallbackNative.enabled,
+      sound: typeof rawNative?.sound === "boolean" ? rawNative.sound : fallbackNative.sound,
     },
     quietHours: {
-      enabled:
-        typeof rawQuiet?.enabled === "boolean"
-          ? rawQuiet.enabled
-          : fallbackQuiet.enabled,
+      enabled: typeof rawQuiet?.enabled === "boolean" ? rawQuiet.enabled : fallbackQuiet.enabled,
       from: normalizeDailyTime(rawQuiet?.from, fallbackQuiet.from),
       to: normalizeDailyTime(rawQuiet?.to, fallbackQuiet.to),
     },
     dashboardUrl:
-      typeof raw.dashboardUrl === "string"
-        ? raw.dashboardUrl.trim().slice(0, 500)
-        : (fallback.dashboardUrl ?? ""),
+      typeof raw.dashboardUrl === "string" ? raw.dashboardUrl.trim().slice(0, 500) : (fallback.dashboardUrl ?? ""),
     matrix: {
-      enabled:
-        typeof rawMatrix?.enabled === "boolean"
-          ? rawMatrix.enabled
-          : fallbackMatrix.enabled,
-      onPartial:
-        typeof rawMatrix?.onPartial === "boolean"
-          ? rawMatrix.onPartial
-          : fallbackMatrix.onPartial,
-      onAllFailed:
-        typeof rawMatrix?.onAllFailed === "boolean"
-          ? rawMatrix.onAllFailed
-          : fallbackMatrix.onAllFailed,
-      stuckAfterMinutes: normalizeIntInRange(
-        rawMatrix?.stuckAfterMinutes,
-        fallbackMatrix.stuckAfterMinutes,
-        0,
-        10_080,
-      ),
+      enabled: typeof rawMatrix?.enabled === "boolean" ? rawMatrix.enabled : fallbackMatrix.enabled,
+      onPartial: typeof rawMatrix?.onPartial === "boolean" ? rawMatrix.onPartial : fallbackMatrix.onPartial,
+      onAllFailed: typeof rawMatrix?.onAllFailed === "boolean" ? rawMatrix.onAllFailed : fallbackMatrix.onAllFailed,
+      stuckAfterMinutes: normalizeIntInRange(rawMatrix?.stuckAfterMinutes, fallbackMatrix.stuckAfterMinutes, 0, 10_080),
     },
     digest: {
-      enabled:
-        typeof rawDigest?.enabled === "boolean"
-          ? rawDigest.enabled
-          : fallbackDigest.enabled,
+      enabled: typeof rawDigest?.enabled === "boolean" ? rawDigest.enabled : fallbackDigest.enabled,
       frequency,
       time: normalizeDailyTime(rawDigest?.time, fallbackDigest.time),
       lastSentAt,
     },
     triage: normalizeTriageSettings(rawTriage, fallbackTriage),
-    dedup: normalizeDedupSettings(
-      raw.dedup,
-      fallback.dedup ?? defaultNotifications().dedup!,
-    ),
-    batch: normalizeBatchSettings(
-      raw.batch,
-      fallback.batch ?? defaultNotifications().batch!,
-    ),
-    embedding: normalizeEmbeddingSettings(
-      raw.embedding,
-      fallback.embedding ?? defaultNotifications().embedding!,
-    ),
-    summary: normalizeSummarySettings(
-      raw.summary,
-      fallback.summary ?? defaultNotifications().summary!,
-    ),
+    dedup: normalizeDedupSettings(raw.dedup, fallback.dedup ?? defaultNotifications().dedup!),
+    batch: normalizeBatchSettings(raw.batch, fallback.batch ?? defaultNotifications().batch!),
+    embedding: normalizeEmbeddingSettings(raw.embedding, fallback.embedding ?? defaultNotifications().embedding!),
+    summary: normalizeSummarySettings(raw.summary, fallback.summary ?? defaultNotifications().summary!),
   };
 }
 
 /** Приводит настройки интеграций к безопасному виду. */
-function normalizeIntegrations(
-  value: unknown,
-  fallback: IntegrationSettings,
-): IntegrationSettings {
+function normalizeIntegrations(value: unknown, fallback: IntegrationSettings): IntegrationSettings {
   const fallbackHooks = fallback.hooks ?? defaultIntegrations().hooks;
   const raw = asRecord(value);
   const rawHooks = asRecord(raw?.hooks);
@@ -1433,22 +1208,12 @@ function normalizeIntegrations(
 
   return {
     hooks: {
-      enabled:
-        typeof rawHooks?.enabled === "boolean"
-          ? rawHooks.enabled
-          : fallbackHooks.enabled,
+      enabled: typeof rawHooks?.enabled === "boolean" ? rawHooks.enabled : fallbackHooks.enabled,
       token: readCredential(rawHooks?.token, fallbackHooks.token),
       secret: readCredential(rawHooks?.secret, fallbackHooks.secret),
       requireSignature:
-        typeof rawHooks?.requireSignature === "boolean"
-          ? rawHooks.requireSignature
-          : fallbackHooks.requireSignature,
-      maxBodyBytes: normalizeIntInRange(
-        rawHooks?.maxBodyBytes,
-        fallbackHooks.maxBodyBytes,
-        1_024,
-        MAX_HOOK_BODY_BYTES,
-      ),
+        typeof rawHooks?.requireSignature === "boolean" ? rawHooks.requireSignature : fallbackHooks.requireSignature,
+      maxBodyBytes: normalizeIntInRange(rawHooks?.maxBodyBytes, fallbackHooks.maxBodyBytes, 1_024, MAX_HOOK_BODY_BYTES),
       timestampToleranceSeconds: normalizeIntInRange(
         rawHooks?.timestampToleranceSeconds,
         fallbackHooks.timestampToleranceSeconds,
@@ -1472,36 +1237,18 @@ export async function loadSettings(): Promise<SchedulerSettings> {
     const raw = await fs.readFile(getSettingsFilePath(), "utf8");
     const parsed = JSON.parse(raw) as Partial<SchedulerSettings> | null;
     return {
-      maxConcurrent: normalizeMaxConcurrent(
-        parsed?.maxConcurrent,
-        DEFAULT_MAX_CONCURRENT,
-      ),
+      maxConcurrent: normalizeMaxConcurrent(parsed?.maxConcurrent, DEFAULT_MAX_CONCURRENT),
       locale: normalizeLocaleMode(parsed?.locale, DEFAULT_LOCALE_MODE),
       uiLocale: normalizeLocale(parsed?.uiLocale, DEFAULT_LOCALE),
-      winterMode: normalizeWinterMode(
-        parsed?.winterMode,
-        DEFAULT_WINTER_MODE,
-      ),
-      notifications: normalizeNotifications(
-        parsed?.notifications,
-        fallbackNotifications,
-      ),
+      winterMode: normalizeWinterMode(parsed?.winterMode, DEFAULT_WINTER_MODE),
+      notifications: normalizeNotifications(parsed?.notifications, fallbackNotifications),
       history: normalizeHistorySettings(parsed?.history, fallbackHistory),
-      integrations: normalizeIntegrations(
-        parsed?.integrations,
-        fallbackIntegrations,
-      ),
+      integrations: normalizeIntegrations(parsed?.integrations, fallbackIntegrations),
       audit: normalizeAuditSettings(parsed?.audit, fallbackAudit),
-      permissions: normalizePermissionsSettings(
-        parsed?.permissions,
-        fallbackPermissions,
-      ),
+      permissions: normalizePermissionsSettings(parsed?.permissions, fallbackPermissions),
       budgets: normalizeBudgetSettings(parsed?.budgets, fallbackBudgets),
       feedback: normalizeFeedbackSettings(parsed?.feedback, fallbackFeedback),
-      nativeScheduler: normalizeNativeSchedulerSettings(
-        parsed?.nativeScheduler,
-        DEFAULT_NATIVE_SCHEDULER_SETTINGS,
-      ),
+      nativeScheduler: normalizeNativeSchedulerSettings(parsed?.nativeScheduler, DEFAULT_NATIVE_SCHEDULER_SETTINGS),
     };
   } catch {
     return {
@@ -1522,55 +1269,34 @@ export async function loadSettings(): Promise<SchedulerSettings> {
 }
 
 /** Сохраняет настройки (частичное обновление поверх текущих). */
-export async function saveSettings(
-  patch: Partial<SchedulerSettings>,
-): Promise<SchedulerSettings> {
+export async function saveSettings(patch: Partial<SchedulerSettings>): Promise<SchedulerSettings> {
   const current = await loadSettings();
   const next: SchedulerSettings = {
     maxConcurrent:
       patch.maxConcurrent !== undefined
         ? normalizeMaxConcurrent(patch.maxConcurrent, current.maxConcurrent)
         : current.maxConcurrent,
-    locale:
-      patch.locale !== undefined
-        ? normalizeLocaleMode(patch.locale, current.locale)
-        : current.locale,
-    uiLocale:
-      patch.uiLocale !== undefined
-        ? normalizeLocale(patch.uiLocale, current.uiLocale)
-        : current.uiLocale,
+    locale: patch.locale !== undefined ? normalizeLocaleMode(patch.locale, current.locale) : current.locale,
+    uiLocale: patch.uiLocale !== undefined ? normalizeLocale(patch.uiLocale, current.uiLocale) : current.uiLocale,
     winterMode:
-      patch.winterMode !== undefined
-        ? normalizeWinterMode(patch.winterMode, current.winterMode)
-        : current.winterMode,
+      patch.winterMode !== undefined ? normalizeWinterMode(patch.winterMode, current.winterMode) : current.winterMode,
     notifications:
       patch.notifications !== undefined
         ? normalizeNotifications(patch.notifications, current.notifications)
         : current.notifications,
-    history:
-      patch.history !== undefined
-        ? normalizeHistorySettings(patch.history, current.history)
-        : current.history,
+    history: patch.history !== undefined ? normalizeHistorySettings(patch.history, current.history) : current.history,
     integrations:
       patch.integrations !== undefined
         ? normalizeIntegrations(patch.integrations, current.integrations)
         : current.integrations,
-    audit:
-      patch.audit !== undefined
-        ? normalizeAuditSettings(patch.audit, current.audit)
-        : current.audit,
+    audit: patch.audit !== undefined ? normalizeAuditSettings(patch.audit, current.audit) : current.audit,
     permissions:
       patch.permissions !== undefined
         ? normalizePermissionsSettings(patch.permissions, current.permissions)
         : current.permissions,
-    budgets:
-      patch.budgets !== undefined
-        ? normalizeBudgetSettings(patch.budgets, current.budgets)
-        : current.budgets,
+    budgets: patch.budgets !== undefined ? normalizeBudgetSettings(patch.budgets, current.budgets) : current.budgets,
     feedback:
-      patch.feedback !== undefined
-        ? normalizeFeedbackSettings(patch.feedback, current.feedback)
-        : current.feedback,
+      patch.feedback !== undefined ? normalizeFeedbackSettings(patch.feedback, current.feedback) : current.feedback,
     nativeScheduler:
       patch.nativeScheduler !== undefined
         ? normalizeNativeSchedulerSettings(patch.nativeScheduler, current.nativeScheduler)

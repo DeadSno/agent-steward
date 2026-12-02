@@ -123,14 +123,13 @@ async function main(): Promise<number> {
 
   const days = daysArg
     ? normalizeActiveDays(
-      daysArg
-        .split(",")
-        .map((value) => Number(value.trim()))
-        .filter((value) => Number.isFinite(value)),
-    )
+        daysArg
+          .split(",")
+          .map((value) => Number(value.trim()))
+          .filter((value) => Number.isFinite(value)),
+      )
     : undefined;
-  const policy: "skip" | "postpone" | "run" =
-    policyArg === "skip" || policyArg === "run" ? policyArg : "postpone";
+  const policy: "skip" | "postpone" | "run" = policyArg === "skip" || policyArg === "run" ? policyArg : "postpone";
 
   const now = nowArg ? new Date(nowArg) : new Date();
   if (Number.isNaN(now.getTime())) {
@@ -200,9 +199,7 @@ async function main(): Promise<number> {
       }
       if (missed === null) return 3;
       if (catchupFile) writeCatchupMarker(catchupFile, missed);
-      console.error(
-        `[schedule-gate] BN-1: догнан пропущенный cron-тик ${new Date(missed).toISOString()}.`,
-      );
+      console.error(`[schedule-gate] BN-1: догнан пропущенный cron-тик ${new Date(missed).toISOString()}.`);
     }
   }
 
@@ -230,9 +227,7 @@ async function main(): Promise<number> {
       const wait = Math.max(0, state.nextOpenAt.getTime() - now.getTime());
       if (wait <= 0) return 0;
       if (wait > MAX_POSTPONE_MS) {
-        console.error(
-          `[schedule-gate] ${state.reason ?? "вне окна"} — до открытия больше 12 часов, тик пропущен.`,
-        );
+        console.error(`[schedule-gate] ${state.reason ?? "вне окна"} — до открытия больше 12 часов, тик пропущен.`);
         return 3;
       }
 
@@ -250,9 +245,7 @@ async function main(): Promise<number> {
       }
 
       console.error(
-        `[schedule-gate] ${state.reason ?? "Вне окна"} — запуск перенесён на ~${Math.round(
-          wait / 60000,
-        )} мин.`,
+        `[schedule-gate] ${state.reason ?? "Вне окна"} — запуск перенесён на ~${Math.round(wait / 60000)} мин.`,
       );
       let remaining = wait;
       while (remaining > 0) {

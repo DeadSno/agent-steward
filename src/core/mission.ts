@@ -36,12 +36,7 @@ import {
   type PolicyLimits,
   type RiskClass,
 } from "./permissions.js";
-import {
-  ensureWrapper,
-  lockFilePath,
-  writePromptFile,
-  writeWrapperCmd,
-} from "./ps-wrapper.js";
+import { ensureWrapper, lockFilePath, writePromptFile, writeWrapperCmd } from "./ps-wrapper.js";
 import {
   generateSessionId,
   normalizeSessionMode,
@@ -51,11 +46,7 @@ import {
 } from "./session.js";
 import { writeBashWrapper } from "./wrappers/bash.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
-import {
-  encodeRunnerAgentDefaults,
-  normalizeRunnerConfig,
-  type RunnerConfig,
-} from "./runner.js";
+import { encodeRunnerAgentDefaults, normalizeRunnerConfig, type RunnerConfig } from "./runner.js";
 
 /**
  * Маркер начала прогона в логе задачи/миссии.
@@ -104,10 +95,7 @@ function tailBufferToString(buffer: Buffer, truncated: boolean): string {
 }
 
 /** Синхронный вариант чтения хвоста (для recorder, который работает синхронно). */
-export function readTaskLogTailSync(
-  filePath: string,
-  maxBytes = TASK_LOG_TAIL_BYTES,
-): string {
+export function readTaskLogTailSync(filePath: string, maxBytes = TASK_LOG_TAIL_BYTES): string {
   let fd: number | undefined;
   try {
     fd = fsSync.openSync(filePath, "r");
@@ -131,10 +119,7 @@ export function readTaskLogTailSync(
 }
 
 /** Асинхронный вариант чтения хвоста для get_task_logs (ошибки пробрасывает). */
-export async function readTaskLogTail(
-  filePath: string,
-  maxBytes = TASK_LOG_TAIL_BYTES,
-): Promise<string> {
+export async function readTaskLogTail(filePath: string, maxBytes = TASK_LOG_TAIL_BYTES): Promise<string> {
   let handle: fsSync.promises.FileHandle | undefined;
   try {
     handle = await fs.open(filePath, "r");
@@ -289,9 +274,7 @@ const requireFromCore = createRequire(import.meta.url);
 function recorderPath(): string {
   const resolved = requireFromCore.resolve("./record-history.js");
   if (!resolved.endsWith(".ts")) return resolved;
-  return resolved
-    .replace(/([\\/])src([\\/])/, "$1dist$2")
-    .replace(/\.ts$/, ".js");
+  return resolved.replace(/([\\/])src([\\/])/, "$1dist$2").replace(/\.ts$/, ".js");
 }
 
 function assertNonEmpty(value: unknown, label: string): string {
@@ -390,11 +373,7 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
     model: input.model?.trim() || undefined,
     session,
     sessionId: input.sessionId?.trim() || undefined,
-    timeoutSeconds: positiveInt(
-      input.timeoutSeconds,
-      "timeoutSeconds",
-      DEFAULT_TIMEOUT_SECONDS,
-    ),
+    timeoutSeconds: positiveInt(input.timeoutSeconds, "timeoutSeconds", DEFAULT_TIMEOUT_SECONDS),
     gate: input.gate?.trim() || undefined,
     gateTimeoutSeconds:
       input.gateTimeoutSeconds === undefined
@@ -441,11 +420,7 @@ interface WrapperPlan {
 }
 
 /** Готовит обёртку с lock/таймаутом/политикой/Quality Gate, но без ОС. */
-async function prepareWrapper(
-  spec: MissionSpec,
-  context: RunContext,
-  taskName: string,
-): Promise<WrapperPlan> {
+async function prepareWrapper(spec: MissionSpec, context: RunContext, taskName: string): Promise<WrapperPlan> {
   const sanitized = sanitizeName(taskName);
   const logFile = path.join(LOG_DIR, `${sanitized}.log`);
   const promptFile = await writePromptFile(taskName, spec.prompt);
@@ -478,19 +453,15 @@ async function prepareWrapper(
   // ST-63.4: local runner идёт напрямую через харнесс; мост runner-run нужен
   // только для docker/ssh (иначе обёртка пыталась выполнить токен через CLI).
   const bridgeRunner =
-    runner &&
-    (runner.kind === "docker" || runner.kind === "ssh") &&
-    runner.optOut !== true
-      ? runner
-      : undefined;
+    runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true ? runner : undefined;
   const runnerDefaults = bridgeRunner
     ? (() => {
-      const built = resolveInvoker("opencode").buildCommand({ env: {} });
-      return encodeRunnerAgentDefaults({
-        runner: bridgeRunner,
-        harness: { commandPath: built.commandPath, args: built.args },
-      });
-    })()
+        const built = resolveInvoker("opencode").buildCommand({ env: {} });
+        return encodeRunnerAgentDefaults({
+          runner: bridgeRunner,
+          harness: { commandPath: built.commandPath, args: built.args },
+        });
+      })()
     : undefined;
 
   if (process.platform === "win32") {
@@ -570,15 +541,15 @@ async function runWrapperProcess(
     const child =
       process.platform === "win32"
         ? spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${wrapperPath}"`], {
-          cwd,
-          windowsHide: true,
-          env: process.env,
-        })
+            cwd,
+            windowsHide: true,
+            env: process.env,
+          })
         : spawn("bash", [wrapperPath], {
-          cwd,
-          windowsHide: true,
-          env: process.env,
-        });
+            cwd,
+            windowsHide: true,
+            env: process.env,
+          });
 
     let stdout = "";
     let stderr = "";
@@ -615,11 +586,7 @@ async function runWrapperProcess(
         finish(null);
         return;
       }
-      finish(
-        `Обёртка миссии завершилась с кодом ${code ?? "null"}${
-          signal ? ` (сигнал ${signal})` : ""
-        }.`,
-      );
+      finish(`Обёртка миссии завершилась с кодом ${code ?? "null"}${signal ? ` (сигнал ${signal})` : ""}.`);
     });
   });
 }
@@ -656,10 +623,7 @@ export function createMissionWrapperExecutor(
  * `activeWorkspaces` и не пишет ledger (`runs`/`run_steps`) — это контракт, а не
  * утечка контекста. Поэтому несколько dry-run в одном `cwd` проходят параллельно.
  */
-export async function runMission(
-  input: MissionSpec,
-  dependencies: MissionDependencies = {},
-): Promise<MissionResult> {
+export async function runMission(input: MissionSpec, dependencies: MissionDependencies = {}): Promise<MissionResult> {
   const spec = normalizeMissionSpec(input);
   const taskName = spec.taskName ?? newMissionName();
   spec.taskName = taskName;
@@ -685,9 +649,7 @@ export async function runMission(
   const workspaceKey = path.resolve(context.cwd);
   const running = activeWorkspaces.get(workspaceKey);
   if (running) {
-    throw new Error(
-      `В workspace ${workspaceKey} уже выполняется миссия "${running}". Дождитесь её завершения.`,
-    );
+    throw new Error(`В workspace ${workspaceKey} уже выполняется миссия "${running}". Дождитесь её завершения.`);
   }
   activeWorkspaces.set(workspaceKey, taskName);
 

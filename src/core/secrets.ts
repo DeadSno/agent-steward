@@ -103,10 +103,7 @@ function withSecretsLock<T>(fn: () => T): T {
         // Лок исчез между stat и read — повторяем попытку.
       }
       if (Date.now() >= deadline) {
-        throw new Error(
-          "Не удалось получить блокировку хранилища секретов за " +
-            `${SECRETS_LOCK_TIMEOUT_MS} мс.`,
-        );
+        throw new Error("Не удалось получить блокировку хранилища секретов за " + `${SECRETS_LOCK_TIMEOUT_MS} мс.`);
       }
       sleepSync(25);
     }
@@ -156,9 +153,7 @@ let keyCache: { stamp: string; key: Buffer } | null = null;
 
 function warn(message: string, err: unknown): void {
   try {
-    console.warn(
-      `[secrets] ${message}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    console.warn(`[secrets] ${message}: ${err instanceof Error ? err.message : String(err)}`);
   } catch {
     // console может быть недоступен — молча игнорируем.
   }
@@ -168,9 +163,7 @@ function warn(message: string, err: unknown): void {
 export function validateSecretName(name: string): string {
   const value = String(name ?? "").trim();
   if (!SECRET_NAME_RE.test(value)) {
-    throw new Error(
-      "Имя секрета: латиница, цифры, '_', '.', '-', от 1 до 64 символов.",
-    );
+    throw new Error("Имя секрета: латиница, цифры, '_', '.', '-', от 1 до 64 символов.");
   }
   return value;
 }
@@ -210,22 +203,16 @@ function currentWindowsUser(): string {
  */
 function restrictWindowsAcl(file: string): void {
   try {
-    const result = spawnSync(
-      "icacls",
-      [file, "/inheritance:r", "/grant:r", `${currentWindowsUser()}:F`],
-      { windowsHide: true, stdio: "ignore" },
-    );
+    const result = spawnSync("icacls", [file, "/inheritance:r", "/grant:r", `${currentWindowsUser()}:F`], {
+      windowsHide: true,
+      stdio: "ignore",
+    });
     if (result.status === 0) return;
-    throw new Error(
-      result.error?.message ?? `icacls завершился с кодом ${result.status}`,
-    );
+    throw new Error(result.error?.message ?? `icacls завершился с кодом ${result.status}`);
   } catch (err) {
     if (windowsAclWarned) return;
     windowsAclWarned = true;
-    warn(
-      "не удалось ограничить ACL файла секретов; ключ может быть доступен другим локальным пользователям",
-      err,
-    );
+    warn("не удалось ограничить ACL файла секретов; ключ может быть доступен другим локальным пользователям", err);
   }
 }
 
@@ -344,10 +331,7 @@ function readFileSafe(): SecretsFile {
             iv: record.iv,
             tag: record.tag,
             data: record.data,
-            updatedAt:
-              typeof record.updatedAt === "string"
-                ? record.updatedAt
-                : new Date(0).toISOString(),
+            updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : new Date(0).toISOString(),
           };
         }
       }
@@ -395,17 +379,10 @@ function encryptValue(name: string, value: string, key: Buffer): StoredSecret {
 }
 
 function decryptValue(name: string, entry: StoredSecret, key: Buffer): string {
-  const decipher = crypto.createDecipheriv(
-    "aes-256-gcm",
-    key,
-    Buffer.from(entry.iv, "base64"),
-  );
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(entry.iv, "base64"));
   decipher.setAAD(Buffer.from(name, "utf8"));
   decipher.setAuthTag(Buffer.from(entry.tag, "base64"));
-  return Buffer.concat([
-    decipher.update(Buffer.from(entry.data, "base64")),
-    decipher.final(),
-  ]).toString("utf8");
+  return Buffer.concat([decipher.update(Buffer.from(entry.data, "base64")), decipher.final()]).toString("utf8");
 }
 
 /** Сохраняет (или перезаписывает) секрет. Значение не логируется. */
@@ -487,10 +464,7 @@ export function listSecrets(): SecretListItem[] {
 }
 
 /** Подставляет все ссылки `${secret:NAME}` в строку. Если задан allowedSecretNames — заменяются только ссылки на имена из этого списка (scoped-инъекция), остальные оставляются без изменений. */
-export function expandSecretRefs(
-  value: string,
-  allowedSecretNames?: string[],
-): { value: string; missing: string[] } {
+export function expandSecretRefs(value: string, allowedSecretNames?: string[]): { value: string; missing: string[] } {
   const missing = new Set<string>();
   const allowed = allowedSecretNames ? new Set(allowedSecretNames) : null;
   const result = String(value ?? "").replace(SECRET_REF_RE, (_match, name: string) => {
@@ -562,10 +536,7 @@ function knownSecretValues(): string[] {
  * Вырезает из произвольного текста известные значения секретов и типовые
  * присваивания вида `TOKEN=...` / `password: ...`.
  */
-export function redactSecretsInText(
-  text: unknown,
-  options?: { genericPatterns?: boolean },
-): string {
+export function redactSecretsInText(text: unknown, options?: { genericPatterns?: boolean }): string {
   const source = typeof text === "string" ? text : safeStringify(text ?? "");
   if (!source) return source;
   let result = source;

@@ -45,18 +45,16 @@ export const ADMIN_EXTRA_TOOL_NAMES = [
 
 /** Неизвестное/пустое значение безопасно даёт самый дешёвый профиль. */
 export function resolveToolProfile(env: NodeJS.ProcessEnv = process.env): ToolProfile {
-  const raw = String(env[TOOL_PROFILE_ENV] ?? "").trim().toLowerCase();
+  const raw = String(env[TOOL_PROFILE_ENV] ?? "")
+    .trim()
+    .toLowerCase();
   return raw === "admin" || raw === "all" ? raw : "core";
 }
 
 /** Пустой набор означает «без фильтрации» (профиль `all`). */
 export function profileToolNames(profile: ToolProfile): ReadonlySet<string> {
   if (profile === "all") return new Set<string>();
-  return new Set<string>(
-    profile === "admin"
-      ? [...CORE_TOOL_NAMES, ...ADMIN_EXTRA_TOOL_NAMES]
-      : CORE_TOOL_NAMES,
-  );
+  return new Set<string>(profile === "admin" ? [...CORE_TOOL_NAMES, ...ADMIN_EXTRA_TOOL_NAMES] : CORE_TOOL_NAMES);
 }
 
 export function filterToolSpecsByProfile<T extends { name: string }>(

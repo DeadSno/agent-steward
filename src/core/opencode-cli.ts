@@ -16,10 +16,7 @@
  * `windowsVerbatimArguments`, а кавычки экранируются удвоением в `quoteCmdArg`.
  */
 import { execFile } from "node:child_process";
-import {
-  validateCmdLineText,
-  validateModelReference,
-} from "./task-name.js";
+import { validateCmdLineText, validateModelReference } from "./task-name.js";
 
 /** Готовая команда для `execFile`/`execFileSync`. */
 export interface OpencodeCommand {
@@ -73,10 +70,7 @@ export function quoteCmdArg(arg: string): string {
 }
 
 /** Команда запуска OpenCode для указанной платформы (чистая функция). */
-export function opencodeCommandFor(
-  platform: NodeJS.Platform,
-  args: string[],
-): OpencodeCommand {
+export function opencodeCommandFor(platform: NodeJS.Platform, args: string[]): OpencodeCommand {
   if (platform !== "win32") return { file: "opencode", args: args.slice() };
   const line = ["opencode", ...args].map(quoteCmdArg).join(" ");
   return { file: "cmd.exe", args: ["/d", "/s", "/c", line] };
@@ -102,10 +96,7 @@ export function normalizeModelKey(model: string | null | undefined): string {
  * провайдера → любая бесплатная → первая отличная. Для окружения с
  * `opencode/hy4-flash-free` это даёт рабочий фолбэк без смены провайдера.
  */
-export function chooseFallbackModel(
-  current: string,
-  available: readonly string[],
-): string | null {
+export function chooseFallbackModel(current: string, available: readonly string[]): string | null {
   const currentKey = normalizeModelKey(current);
   const candidates: string[] = [];
   const seen = new Set<string>();
@@ -119,17 +110,9 @@ export function chooseFallbackModel(
   if (candidates.length === 0) return null;
 
   const provider = currentKey.split("/", 1)[0] ?? "";
-  const sameProvider = candidates.filter((m) =>
-    normalizeModelKey(m).startsWith(`${provider}/`),
-  );
+  const sameProvider = candidates.filter((m) => normalizeModelKey(m).startsWith(`${provider}/`));
   const isFree = (m: string): boolean => /-free$/i.test(normalizeModelKey(m));
-  return (
-    sameProvider.find(isFree) ??
-    sameProvider[0] ??
-    candidates.find(isFree) ??
-    candidates[0] ??
-    null
-  );
+  return sameProvider.find(isFree) ?? sameProvider[0] ?? candidates.find(isFree) ?? candidates[0] ?? null;
 }
 
 /**
@@ -155,9 +138,10 @@ export function modelAvailabilityWarning(
   if (available.some((m) => normalizeModelKey(m) === key)) return null;
 
   const fallback = chooseFallbackModel(model, available);
-  const gate = typeof qualityGate === "string" && qualityGate.trim()
-    ? ` Сохраните qualityGate без изменений: «${qualityGate.trim()}».`
-    : " Сохраните qualityGate задачи без изменений.";
+  const gate =
+    typeof qualityGate === "string" && qualityGate.trim()
+      ? ` Сохраните qualityGate без изменений: «${qualityGate.trim()}».`
+      : " Сохраните qualityGate задачи без изменений.";
   return (
     `PL-76: модель «${model.trim()}» недоступна у настроенного провайдера ` +
     "(Free usage limit reached / модель не найдена в opencode models)." +
@@ -169,13 +153,7 @@ export function modelAvailabilityWarning(
 }
 
 /** ST-65.25: провайдеры, которые работают только при локальном сервере. */
-const LOCAL_MODEL_PROVIDERS: ReadonlySet<string> = new Set([
-  "ollama",
-  "lmstudio",
-  "llamacpp",
-  "vllm",
-  "local",
-]);
+const LOCAL_MODEL_PROVIDERS: ReadonlySet<string> = new Set(["ollama", "lmstudio", "llamacpp", "vllm", "local"]);
 
 /** ST-65.25: локальный ли провайдер модели. */
 export function isLocalModelProvider(provider: string | null | undefined): boolean {
@@ -219,22 +197,19 @@ export function modelAvailabilityIssue(
   if (available.some((candidate) => normalizeModelKey(candidate) === key)) return null;
 
   const provider = key.split("/", 1)[0] ?? "";
-  const providerModels = available.filter((candidate) =>
-    normalizeModelKey(candidate).startsWith(`${provider}/`),
-  );
+  const providerModels = available.filter((candidate) => normalizeModelKey(candidate).startsWith(`${provider}/`));
   const fallback = chooseFallbackModel(requested, available);
-  const gate = typeof qualityGate === "string" && qualityGate.trim()
-    ? ` Сохраните qualityGate без изменений: «${qualityGate.trim()}».`
-    : " Сохраните qualityGate задачи без изменений.";
+  const gate =
+    typeof qualityGate === "string" && qualityGate.trim()
+      ? ` Сохраните qualityGate без изменений: «${qualityGate.trim()}».`
+      : " Сохраните qualityGate задачи без изменений.";
   const listed = available
     .map((candidate) => candidate.trim())
     .filter(Boolean)
     .slice(0, 10)
     .join(", ");
   const more = available.length > 10 ? ` и ещё ${available.length - 10}` : "";
-  const fallbackNote = fallback
-    ? ` Запасная модель: «${fallback}».`
-    : " Запасных моделей в списке доступных нет.";
+  const fallbackNote = fallback ? ` Запасная модель: «${fallback}».` : " Запасных моделей в списке доступных нет.";
 
   if (isLocalModelProvider(provider) && providerModels.length === 0) {
     return {
@@ -283,11 +258,7 @@ export function modelAvailabilityIssue(
  * `cwd` (PL-97) нужен возобновлённым шагам: агент должен стартовать в том же
  * рабочем каталоге, что и исходный прогон.
  */
-export function runOpencode(
-  args: string[],
-  timeoutMs = 30_000,
-  cwd?: string,
-): Promise<RunOpencodeResult> {
+export function runOpencode(args: string[], timeoutMs = 30_000, cwd?: string): Promise<RunOpencodeResult> {
   let command: OpencodeCommand;
   try {
     command = opencodeCommand(args);

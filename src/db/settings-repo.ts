@@ -7,9 +7,7 @@ import { safeStringify } from "../text.js";
  */
 
 export function getSetting<T>(key: string, fallback: T): T {
-  const row: unknown = getDb()
-    .prepare("SELECT value_json FROM settings WHERE key = ? LIMIT 1")
-    .get(key);
+  const row: unknown = getDb().prepare("SELECT value_json FROM settings WHERE key = ? LIMIT 1").get(key);
   if (typeof row !== "object" || row === null) return fallback;
   try {
     return JSON.parse(safeStringify((row as { value_json?: unknown }).value_json)) as T;

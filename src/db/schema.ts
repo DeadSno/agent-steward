@@ -601,9 +601,7 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
       }
       const columnsAfter = tableColumns(db, "capability_map");
       if (columnsAfter.includes("first_pass_count")) {
-        db.exec(
-          "UPDATE capability_map SET first_pass_count = runs_passed WHERE first_pass_count IS NULL",
-        );
+        db.exec("UPDATE capability_map SET first_pass_count = runs_passed WHERE first_pass_count IS NULL");
       }
     },
   },

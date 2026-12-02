@@ -75,9 +75,7 @@ export function shouldRotateSession(runCount: number, maxRuns: number): boolean 
  * осталась прежней. При смене режима или id сессии счётчик начинается заново.
  */
 export function preservedSessionRunCount(
-  previous:
-    | { session?: SessionMode; sessionId?: string; sessionRunCount?: number }
-    | undefined,
+  previous: { session?: SessionMode; sessionId?: string; sessionRunCount?: number } | undefined,
   session: SessionMode,
   sessionId: string | undefined,
 ): number {
@@ -96,10 +94,7 @@ export function sessionStatePath(taskName: string): string {
  * непосредственно перед запуском opencode. `undefined` удаляет файл.
  * Никогда не бросает.
  */
-export async function writeSessionStateFile(
-  taskName: string,
-  sessionId: string | undefined,
-): Promise<void> {
+export async function writeSessionStateFile(taskName: string, sessionId: string | undefined): Promise<void> {
   try {
     const file = sessionStatePath(taskName);
     await fs.mkdir(WRAPPER_DIR, { recursive: true });
@@ -109,10 +104,7 @@ export async function writeSessionStateFile(
       await fs.unlink(file).catch(() => undefined);
     }
   } catch (error) {
-    console.warn(
-      `[session] Не удалось обновить файл сессии задачи "${taskName}":`,
-      error,
-    );
+    console.warn(`[session] Не удалось обновить файл сессии задачи "${taskName}":`, error);
   }
 }
 
@@ -142,9 +134,7 @@ export async function rotateSessionIfNeeded(taskName: string): Promise<void> {
         const result = await runOpencode(["session", "delete", oldSessionId]);
         if (!result.ok) {
           deleteError = result.error ?? "неизвестная ошибка";
-          console.warn(
-            `[session] Не удалось удалить сессию ${oldSessionId} задачи "${taskName}": ${deleteError}`,
-          );
+          console.warn(`[session] Не удалось удалить сессию ${oldSessionId} задачи "${taskName}": ${deleteError}`);
         }
       }
 

@@ -14,9 +14,7 @@
  */
 
 /** Порог «зависших» ворот; переопределяется для тестов через env. */
-export const SHUTDOWN_STALE_GATE_MS = Number(
-  process.env.AGENT_STEWARD_SHUTDOWN_STALE_MS ?? 30_000,
-);
+export const SHUTDOWN_STALE_GATE_MS = Number(process.env.AGENT_STEWARD_SHUTDOWN_STALE_MS ?? 30_000);
 
 export interface ShutdownWaitResult {
   timedOut: boolean;

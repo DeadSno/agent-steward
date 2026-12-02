@@ -44,14 +44,10 @@ interface SqliteDatabase {
   close(): void;
 }
 
-function loadDatabaseSync(): new (
-  location: string,
-  options?: Record<string, unknown>
-) => SqliteDatabase {
-  const mod = nodeRequire("node:sqlite") as { DatabaseSync: new (
-    location: string,
-    options?: Record<string, unknown>
-  ) => SqliteDatabase };
+function loadDatabaseSync(): new (location: string, options?: Record<string, unknown>) => SqliteDatabase {
+  const mod = nodeRequire("node:sqlite") as {
+    DatabaseSync: new (location: string, options?: Record<string, unknown>) => SqliteDatabase;
+  };
   return mod.DatabaseSync;
 }
 
@@ -69,13 +65,13 @@ export function findOpenCodeDb(
   const candidates =
     platform === "win32" && env.APPDATA
       ? [
-        path.join(env.APPDATA, "opencode", "opencode.db"),
-        path.join(home, ".local", "share", "opencode", "opencode.db"),
-      ]
+          path.join(env.APPDATA, "opencode", "opencode.db"),
+          path.join(home, ".local", "share", "opencode", "opencode.db"),
+        ]
       : [
-        path.join(home, ".local", "share", "opencode", "opencode.db"),
-        path.join(home, ".config", "opencode", "opencode.db"),
-      ];
+          path.join(home, ".local", "share", "opencode", "opencode.db"),
+          path.join(home, ".config", "opencode", "opencode.db"),
+        ];
 
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
 }
@@ -94,12 +90,14 @@ function parseCacheTokens(
   data: Record<string, unknown>,
   tokensObj: Record<string, unknown>,
 ): { read: number; write: number } {
-  const cache = tokensObj.cache && typeof tokensObj.cache === "object" && !Array.isArray(tokensObj.cache)
-    ? (tokensObj.cache as Record<string, unknown>)
-    : {};
-  const normalized = data.usage && typeof data.usage === "object" && !Array.isArray(data.usage)
-    ? (data.usage as Record<string, unknown>)
-    : {};
+  const cache =
+    tokensObj.cache && typeof tokensObj.cache === "object" && !Array.isArray(tokensObj.cache)
+      ? (tokensObj.cache as Record<string, unknown>)
+      : {};
+  const normalized =
+    data.usage && typeof data.usage === "object" && !Array.isArray(data.usage)
+      ? (data.usage as Record<string, unknown>)
+      : {};
   return {
     read: asFiniteNumber(cache.read) || asFiniteNumber(normalized.cacheReadInputTokens),
     write: asFiniteNumber(cache.write) || asFiniteNumber(normalized.cacheWriteInputTokens),
@@ -126,9 +124,10 @@ function parseMessageData(raw: unknown): {
   if (data.role !== "assistant") return null;
 
   const tokensRaw = data.tokens;
-  const tokensObj = tokensRaw && typeof tokensRaw === "object" && !Array.isArray(tokensRaw)
-    ? (tokensRaw as Record<string, unknown>)
-    : {};
+  const tokensObj =
+    tokensRaw && typeof tokensRaw === "object" && !Array.isArray(tokensRaw)
+      ? (tokensRaw as Record<string, unknown>)
+      : {};
   const cacheTokens = parseCacheTokens(data, tokensObj);
   // OpenCode иногда пишет только total, иногда input/output/reasoning.
   const tokens =
@@ -139,9 +138,10 @@ function parseMessageData(raw: unknown): {
       cacheTokens.read +
       cacheTokens.write;
 
-  const messagePath = data.path && typeof data.path === "object" && !Array.isArray(data.path)
-    ? (data.path as Record<string, unknown>)
-    : {};
+  const messagePath =
+    data.path && typeof data.path === "object" && !Array.isArray(data.path)
+      ? (data.path as Record<string, unknown>)
+      : {};
 
   return {
     tokens,
@@ -157,9 +157,7 @@ function parseMessageData(raw: unknown): {
  * Суммирует usage ассистентских сообщений за окно времени.
  * Возвращает null, если БД недоступна (не искать токены в логах впустую).
  */
-export function collectOpenCodeUsage(
-  options: CollectOpenCodeUsageOptions,
-): OpenCodeUsage | null {
+export function collectOpenCodeUsage(options: CollectOpenCodeUsageOptions): OpenCodeUsage | null {
   const dbPath = options.dbPath ?? findOpenCodeDb(options.env, options.platform);
   if (!dbPath || !fs.existsSync(dbPath)) return null;
 
@@ -200,8 +198,7 @@ export function collectOpenCodeUsage(
       result.cacheReadTokens += message.cacheReadTokens;
       result.cacheWriteTokens += message.cacheWriteTokens;
       result.messages += 1;
-      result.providers[message.provider] =
-        (result.providers[message.provider] ?? 0) + message.tokens;
+      result.providers[message.provider] = (result.providers[message.provider] ?? 0) + message.tokens;
     }
     return result;
   } catch {

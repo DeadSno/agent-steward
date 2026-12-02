@@ -84,9 +84,7 @@ export function createMigrationBackup(
 
   const integrity = db.prepare("PRAGMA integrity_check").all() as { integrity_check?: string }[];
   if (integrity.length !== 1 || String(integrity[0]?.integrity_check).toLowerCase() !== "ok") {
-    throw new Error(
-      `Миграционный бэкап: PRAGMA integrity_check не прошёл (${JSON.stringify(integrity)})`,
-    );
+    throw new Error(`Миграционный бэкап: PRAGMA integrity_check не прошёл (${JSON.stringify(integrity)})`);
   }
   // В WAL часть данных живёт в отдельном файле; чекпойнт делает снимок полным.
   try {
@@ -96,8 +94,7 @@ export function createMigrationBackup(
     // вернёт консистентную картинку, а верификация ниже это подтвердит.
   }
 
-  const bytes =
-    (canSerialize ? db.serialize?.() : undefined) ?? fs.readFileSync(path.resolve(dbFile));
+  const bytes = (canSerialize ? db.serialize?.() : undefined) ?? fs.readFileSync(path.resolve(dbFile));
   if (!bytes?.length) throw new Error("Миграционный бэкап: снимок БД пуст");
   const sha = checksum(bytes);
   const dir = path.join(path.dirname(path.resolve(dbFile)), `${path.basename(dbFile)}.migration-backups`);

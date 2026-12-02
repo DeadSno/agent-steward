@@ -115,12 +115,7 @@ export interface TournamentBudget {
 }
 
 /** Причина остановки турнира (все значения фиксированы протоколом). */
-export type TournamentStopReason =
-  | "no-candidates"
-  | "invalid-input"
-  | "budget-exhausted"
-  | "early-lead"
-  | "complete";
+export type TournamentStopReason = "no-candidates" | "invalid-input" | "budget-exhausted" | "early-lead" | "complete";
 
 /** План изолированных артефактов, готовый к записи вызывающей стороной. */
 export interface TournamentArtifactPlan {
@@ -199,10 +194,7 @@ export function planTournamentArtifacts(
   const ids = rows.map((row) => row.id);
   const fallbackRunId = `t-${stableDigest({ ids, winner: result?.winner ?? null })}`;
   const runIdRaw = options?.runId;
-  const runId =
-    typeof runIdRaw === "string" && runIdRaw
-      ? safeArtifactId(runIdRaw)
-      : fallbackRunId;
+  const runId = typeof runIdRaw === "string" && runIdRaw ? safeArtifactId(runIdRaw) : fallbackRunId;
   const rootRaw = options?.root;
   const root =
     typeof rootRaw === "string" && rootRaw
@@ -255,15 +247,9 @@ export function runTournamentWithBudget(
   const maxCostUsd = budgetNumber(b.maxCostUsd, 0);
   const maxTokens = budgetNumber(b.maxTokens, 2000);
   const perRunTimeoutMs = budgetNumber(b.perRunTimeoutMs, 180000);
-  const invalid = [
-    limitCandidates,
-    maxRuns,
-    minRuns,
-    minDelta,
-    maxCostUsd,
-    maxTokens,
-    perRunTimeoutMs,
-  ].some((value) => value === null);
+  const invalid = [limitCandidates, maxRuns, minRuns, minDelta, maxCostUsd, maxTokens, perRunTimeoutMs].some(
+    (value) => value === null,
+  );
   const empty = (stopReason: TournamentStopReason): TournamentRunResult => {
     const plan = planTournamentArtifacts({ winner: null, results: [] });
     plan.manifest.stopReason = stopReason;
@@ -304,15 +290,8 @@ export function runTournamentWithBudget(
     }
     rows.push({ id, score: total / runCount, rank: 0 });
 
-    if (
-      stopReason === "complete" &&
-      rows.length >= 2 &&
-      rows.length < chosen.length &&
-      runCount >= minRuns!
-    ) {
-      const ordered = [...rows].sort(
-        (a, b) => b.score - a.score || compareStrings(a.id, b.id),
-      );
+    if (stopReason === "complete" && rows.length >= 2 && rows.length < chosen.length && runCount >= minRuns!) {
+      const ordered = [...rows].sort((a, b) => b.score - a.score || compareStrings(a.id, b.id));
       if (ordered[0].score - ordered[1].score > minDelta!) {
         stopReason = "early-lead";
         break;
@@ -350,9 +329,7 @@ export function runTournamentWithBudget(
  * `pass`/`fail` с `capabilityUpdated: true`. `flake`/`infra_fail`, отсутствие
  * вердикта, провал гейта, малый балл и остановка по бюджету запрещают запись.
  */
-export function shouldPromoteTournamentWinner(
-  input?: TournamentPromotionInput | null,
-): TournamentPromotionDecision {
+export function shouldPromoteTournamentWinner(input?: TournamentPromotionInput | null): TournamentPromotionDecision {
   const result = input?.result ?? null;
   const winner = result?.winner ?? null;
   const base: TournamentPromotionDecision = {
@@ -488,10 +465,7 @@ export function matchEventPattern(
     } else aggregate = null;
     const low = finiteOrNull(pattern.min);
     const high = finiteOrNull(pattern.max);
-    const matched =
-      aggregate !== null &&
-      (low === null || aggregate >= low) &&
-      (high === null || aggregate <= high);
+    const matched = aggregate !== null && (low === null || aggregate >= low) && (high === null || aggregate <= high);
     return { matched, indices, aggregate };
   }
 
@@ -623,7 +597,7 @@ export function rememberRun(
   const storedLimit = previous ? finiteOrNull(previous.limit) : null;
   const requested = finiteOrNull(limit);
   const cap = Math.max(0, Math.trunc(requested ?? storedLimit ?? DEFAULT_MEMORY_LIMIT));
-  const totalRuns = (previous ? finiteOrNull(previous.totalRuns) ?? 0 : 0) + 1;
+  const totalRuns = (previous ? (finiteOrNull(previous.totalRuns) ?? 0) : 0) + 1;
 
   const aged: RunMemoryEntry[] = [];
   for (const entry of asArray<RunMemoryEntry>(previous?.entries) ?? []) {
@@ -640,9 +614,7 @@ export function rememberRun(
     });
   }
 
-  const id = record && typeof record === "object"
-    ? String(record.runId ?? record.hash ?? "")
-    : "";
+  const id = record && typeof record === "object" ? String(record.runId ?? record.hash ?? "") : "";
   const fresh: RunMemoryEntry = {
     hash: hashId(id),
     metrics: sanitizeMetrics(record?.metrics),
@@ -688,9 +660,10 @@ function metricValues(entries: readonly RecipeHistoryEntry[], key: string): numb
     const metrics = entry.metrics && typeof entry.metrics === "object" ? entry.metrics : null;
     // ST-65.30: метрики могут лежать прямо в записи (без вложенного metrics).
     // Раньше в этом случае raw был undefined и history молча игнорировалась.
-    const raw = metrics && Object.prototype.hasOwnProperty.call(metrics, key)
-      ? metrics[key]
-      : (entry as Record<string, unknown>)[key];
+    const raw =
+      metrics && Object.prototype.hasOwnProperty.call(metrics, key)
+        ? metrics[key]
+        : (entry as Record<string, unknown>)[key];
     if (typeof raw === "boolean") values.push(raw ? 1 : 0);
     else {
       const value = finiteOrNull(raw);
@@ -712,13 +685,10 @@ function average(values: readonly number[]): number | null {
  * прогоны с высокой оценкой → `fast`; остальные и пустая история →
  * {@link DEFAULT_RECIPE}. Поддерживается как массив записей, так и `RunMemory`.
  */
-export function suggestRecipe(
-  history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined,
-): RecipeConfig {
+export function suggestRecipe(history: readonly RecipeHistoryEntry[] | RunMemory | null | undefined): RecipeConfig {
   const direct = asArray<RecipeHistoryEntry>(history);
-  const memoryEntries = !direct && history && typeof history === "object"
-    ? asArray<RunMemoryEntry>((history as RunMemory).entries)
-    : null;
+  const memoryEntries =
+    !direct && history && typeof history === "object" ? asArray<RunMemoryEntry>((history as RunMemory).entries) : null;
   const entries = (direct ?? memoryEntries ?? []) as readonly RecipeHistoryEntry[];
   if (entries.length === 0) return { ...DEFAULT_RECIPE };
 

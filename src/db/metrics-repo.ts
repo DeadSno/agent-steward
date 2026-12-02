@@ -64,12 +64,7 @@ function rowToMetrics(input: unknown): TaskMetricsRow {
 }
 
 /** Инкремент метрик без собственной транзакции (для использования внутри recordRun). */
-export function incrementMetricsUnsafe(
-  taskName: string,
-  status: TaskStatus,
-  tokens = 0,
-  costUsd = 0,
-): void {
+export function incrementMetricsUnsafe(taskName: string, status: TaskStatus, tokens = 0, costUsd = 0): void {
   // error — только ошибки и таймауты; partial и skipped хранятся отдельно
   // (skipped увеличивает только total: запуск не расходовал токены и не завершился).
   const success = status === "success" ? 1 : 0;
@@ -94,20 +89,13 @@ export function incrementMetricsUnsafe(
 }
 
 /** Атомарно увеличивает счётчики задачи: +1 запуск, +1 success/error, токены, стоимость. */
-export function incrementMetrics(
-  taskName: string,
-  status: TaskStatus,
-  tokens?: number,
-  costUsd?: number,
-): void {
+export function incrementMetrics(taskName: string, status: TaskStatus, tokens?: number, costUsd?: number): void {
   incrementMetricsUnsafe(taskName, status, tokens, costUsd);
 }
 
 /** Метрики одной задачи (нули, если задача ещё не запускалась). */
 export function getMetrics(taskName: string): TaskMetricsRow {
-  const row: unknown = getDb()
-    .prepare("SELECT * FROM metrics WHERE lower(task_name) = lower(?) LIMIT 1")
-    .get(taskName);
+  const row: unknown = getDb().prepare("SELECT * FROM metrics WHERE lower(task_name) = lower(?) LIMIT 1").get(taskName);
   if (!row) {
     return { taskName, total: 0, success: 0, error: 0, partial: 0, tokens: 0, costUsd: 0 };
   }
@@ -116,9 +104,7 @@ export function getMetrics(taskName: string): TaskMetricsRow {
 
 /** Метрики всех реальных задач (служебные строки исключены). */
 export function getAllMetrics(includeInternal = false): TaskMetricsRow[] {
-  const rows: unknown[] = getDb()
-    .prepare("SELECT * FROM metrics ORDER BY task_name COLLATE NOCASE ASC")
-    .all();
+  const rows: unknown[] = getDb().prepare("SELECT * FROM metrics ORDER BY task_name COLLATE NOCASE ASC").all();
   return rows.map(rowToMetrics).filter((row) => includeInternal || !isInternalTaskName(row.taskName));
 }
 
@@ -201,11 +187,7 @@ function isDailyRow(value: unknown): value is Record<string, unknown> {
 export function getDailyMetrics(days = 14, now = new Date()): DailyMetricsRow[] {
   const windowDays = Math.min(366, Math.max(1, Math.floor(Number(days) || 14)));
   const since = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate() - windowDays + 1,
-    ),
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - windowDays + 1),
   ).toISOString();
   const rows: unknown[] = getDb()
     .prepare(

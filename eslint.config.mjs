@@ -5,6 +5,8 @@ import tseslint from "typescript-eslint";
  * Проверяет только src/ — mjs/js тест-файлы не трогаем.
  * База: @typescript-eslint/recommended-type-checked + stylistic-type-checked
  * (eslint:recommended здесь не подключён — @eslint/js не является зависимостью).
+ * ST-86.1: ESLint отвечает только за семантику; semi/quotes/indent/comma-dangle
+ * перенесены в Prettier (.prettierrc.json, npm run format / format:check).
  * Семейство no-unsafe-* и prefer-nullish-coalescing — warn, а не error:
  * в коде много преднамеренных any/|| из до-ESLint эпохи; они не должны
  * падать CI, но подсвечиваются в редакторе.
@@ -47,10 +49,7 @@ export default tseslint.config(
       ...tseslint.configs.stylisticTypeChecked
     ],
     rules: {
-      "semi": ["error", "always"],
-      "quotes": ["error", "double", { "avoidEscape": true }],
-      "indent": ["error", 2, { "SwitchCase": 1 }],
-      "comma-dangle": ["error", "always-multiline"],
+      // ST-86.1: форматирование — зона Prettier, здесь только семантика.
       // QW-14.1: у `@typescript-eslint` нет правила `no-console` — используется core-правило.
       "no-console": "off",
       "@typescript-eslint/no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }],

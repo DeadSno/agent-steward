@@ -88,11 +88,7 @@ function errorMessage(err: unknown): string {
  * Если шаг остался `failed` после падения — выполняется `retryStep`, и номер
  * попытки увеличивается, а не начинается заново.
  */
-export function beginStepAttempt(
-  runId: string,
-  stepName: string,
-  options: BeginStepOptions = {},
-): RunStepRecord {
+export function beginStepAttempt(runId: string, stepName: string, options: BeginStepOptions = {}): RunStepRecord {
   if (options.startRun !== false) {
     const run = requireRun(runId);
     if (run.status === "pending") startRun(runId);
@@ -116,11 +112,7 @@ export function beginStepAttempt(
  * осиротевшим после {@link STEP_LEASE_MS}. Возвращает false, если шаг уже
  * не `running`.
  */
-export function renewStepLease(
-  runId: string,
-  stepName: string,
-  leaseMs: number = STEP_LEASE_MS,
-): boolean {
+export function renewStepLease(runId: string, stepName: string, leaseMs: number = STEP_LEASE_MS): boolean {
   const step = requireStep(runId, stepName);
   if (step.status !== "running") return false;
   return renewStepLeaseRow(step.id, buildLease(leaseMs));
@@ -135,21 +127,13 @@ function buildLease(leaseMs: number = STEP_LEASE_MS): StepLease {
 }
 
 /** Закрывает попытку успехом: running → passed, сохраняет output. */
-export function recordStepSuccess(
-  runId: string,
-  stepName: string,
-  output?: unknown,
-): RunStepRecord {
+export function recordStepSuccess(runId: string, stepName: string, output?: unknown): RunStepRecord {
   completeStep(runId, stepName, "passed", { output });
   return requireStep(runId, stepName);
 }
 
 /** Закрывает попытку ошибкой: running → failed, сохраняет текст ошибки. */
-export function recordStepFailure(
-  runId: string,
-  stepName: string,
-  error: unknown,
-): RunStepRecord {
+export function recordStepFailure(runId: string, stepName: string, error: unknown): RunStepRecord {
   completeStep(runId, stepName, "failed", { error: errorMessage(error) });
   return requireStep(runId, stepName);
 }
@@ -231,10 +215,7 @@ export interface RecoverStepsOptions {
  * `attempt` не сбрасывается — следующая попытка получит `attempt + 1` через
  * `retryStep`, поэтому номер попытки переживает падение процесса и восстановление.
  */
-export function recoverInterruptedSteps(
-  runId?: string,
-  options: RecoverStepsOptions = {},
-): RunStepRecord[] {
+export function recoverInterruptedSteps(runId?: string, options: RecoverStepsOptions = {}): RunStepRecord[] {
   const running = listRunningSteps(runId);
   if (running.length === 0) return [];
 
@@ -291,18 +272,11 @@ function requireStep(runId: string, stepName: string): RunStepRecord {
   return step;
 }
 
-function completeStep(
-  runId: string,
-  stepName: string,
-  status: "passed" | "failed",
-  options: FinishOptions,
-): void {
+function completeStep(runId: string, stepName: string, status: "passed" | "failed", options: FinishOptions): void {
   const step = requireStep(runId, stepName);
   if (step.status !== "running") {
     // Повторная запись результата — ошибка вызывающего кода, а не «тихий» пропуск.
-    throw new Error(
-      `Шаг ${runId}/${stepName} не выполняется (статус ${step.status}), запись ${status} невозможна.`,
-    );
+    throw new Error(`Шаг ${runId}/${stepName} не выполняется (статус ${step.status}), запись ${status} невозможна.`);
   }
   finishStep(step.id, status, options);
 }
@@ -367,8 +341,7 @@ export function markInterruptedRunWithPartialEdits(
   const partial = options.partialWorktreeEdits !== false;
   const stepsRecovered = recoverInterruptedSteps(runId, { now: timestamp }).length;
   // pending/paused не имеют перехода в failed — фиксируем отмену.
-  const status: "failed" | "cancelled" =
-    run.status === "running" ? "failed" : "cancelled";
+  const status: "failed" | "cancelled" = run.status === "running" ? "failed" : "cancelled";
   finishRun(runId, status, { error });
 
   withTransaction(() => {

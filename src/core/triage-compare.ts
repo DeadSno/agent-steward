@@ -11,11 +11,7 @@
  */
 import { decideTriage, type TriageDecision } from "./triage-chain.js";
 import type { TriageInput } from "./triage.js";
-import {
-  defaultNotifications,
-  normalizeTriageSettings,
-  type TriageSettings,
-} from "../settings.js";
+import { defaultNotifications, normalizeTriageSettings, type TriageSettings } from "../settings.js";
 import { formatNotificationMessage } from "../notifications.js";
 import { t } from "../i18n.js";
 
@@ -100,9 +96,7 @@ function toCompared(
   dedupCount: number,
 ): ComparedDecision {
   const suppressed = decision.action === "skip";
-  const message = suppressed
-    ? baseMessage
-    : baseMessage + (dedupCount > 1 ? " " + dedupCountSuffix(dedupCount) : "");
+  const message = suppressed ? baseMessage : baseMessage + (dedupCount > 1 ? " " + dedupCountSuffix(dedupCount) : "");
   return {
     action: decision.action,
     source: decision.source,
@@ -174,10 +168,7 @@ export async function compareTriage(
   dedupCount = 1,
   timeoutMs = DEFAULT_COMPARE_TIMEOUT_MS,
 ): Promise<CompareTriageResult> {
-  const durationMs =
-    typeof input.durationMs === "number" && Number.isFinite(input.durationMs)
-      ? input.durationMs
-      : 0;
+  const durationMs = typeof input.durationMs === "number" && Number.isFinite(input.durationMs) ? input.durationMs : 0;
   const baseMessage = formatNotificationMessage(
     {
       taskName: input.taskName,
@@ -233,34 +224,22 @@ export async function compareTriage(
       confidence: {
         before: before.verdict?.confidence ?? null,
         after: after.verdict?.confidence ?? null,
-        changed: changed(
-          before.verdict?.confidence ?? null,
-          after.verdict?.confidence ?? null,
-        ),
+        changed: changed(before.verdict?.confidence ?? null, after.verdict?.confidence ?? null),
       },
       category: {
         before: before.verdict?.category ?? null,
         after: after.verdict?.category ?? null,
-        changed: changed(
-          before.verdict?.category ?? null,
-          after.verdict?.category ?? null,
-        ),
+        changed: changed(before.verdict?.category ?? null, after.verdict?.category ?? null),
       },
       severity: {
         before: before.verdict?.severity ?? null,
         after: after.verdict?.severity ?? null,
-        changed: changed(
-          before.verdict?.severity ?? null,
-          after.verdict?.severity ?? null,
-        ),
+        changed: changed(before.verdict?.severity ?? null, after.verdict?.severity ?? null),
       },
       reason: {
         before: before.verdict?.reason ?? null,
         after: after.verdict?.reason ?? null,
-        changed: changed(
-          before.verdict?.reason ?? null,
-          after.verdict?.reason ?? null,
-        ),
+        changed: changed(before.verdict?.reason ?? null, after.verdict?.reason ?? null),
       },
       suppressed: {
         before: before.suppressed,

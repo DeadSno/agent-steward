@@ -12,11 +12,7 @@
  * сгенерированную политику, а не попытки вызова инструментов.
  */
 import { isAbsolute, resolve } from "node:path";
-import {
-  detectCompetingWriteClaims,
-  type WriteClaimConflict,
-  type WriteClaimInput,
-} from "./worktree.js";
+import { detectCompetingWriteClaims, type WriteClaimConflict, type WriteClaimInput } from "./worktree.js";
 
 /** Действия OpenCode v2, которые понимает permissions. */
 export const PERMISSION_ACTIONS = [
@@ -71,10 +67,7 @@ export function isRiskClass(value: unknown): value is RiskClass {
 }
 
 /** Приводит произвольное значение к известному классу (для аудита/старых данных). */
-export function normalizeRiskClass(
-  value: unknown,
-  fallback: RiskClass = DEFAULT_RISK_CLASS,
-): RiskClass {
+export function normalizeRiskClass(value: unknown, fallback: RiskClass = DEFAULT_RISK_CLASS): RiskClass {
   return isRiskClass(value) ? value : fallback;
 }
 
@@ -214,9 +207,7 @@ export interface CompiledPermissionPolicy extends RiskBaseline {
  * Приоритет: явный denylist > явный allowlist > базовая таблица риск-класса;
  * явная политика заменяет политику класса, но не расширяет список инструментов.
  */
-export function compilePermissionPolicy(
-  input: CompilePermissionInput = {},
-): CompiledPermissionPolicy {
+export function compilePermissionPolicy(input: CompilePermissionInput = {}): CompiledPermissionPolicy {
   const riskClass = normalizeRiskClass(input.riskClass);
   const baseline = RISK_POLICY_BASELINE[riskClass];
   const policy = input.policy == null ? baseline.policy : normalizePolicy(input.policy, baseline.policy);
@@ -229,9 +220,7 @@ export function compilePermissionPolicy(
   // алиасами того же действия (например, bash/shell). Явный denylist всегда выигрывает.
   const deniedTools = explicitDenied ?? (explicitAllowed ? [] : [...baseline.deniedTools]);
   const deniedSet = new Set(explicitDenied ?? []);
-  const allowedTools = (explicitAllowed ?? baseline.allowedTools).filter(
-    (tool) => !deniedSet.has(tool),
-  );
+  const allowedTools = (explicitAllowed ?? baseline.allowedTools).filter((tool) => !deniedSet.has(tool));
 
   return {
     riskClass,
@@ -263,11 +252,7 @@ export interface EgressPolicy {
 
 /** Причина решения egress-политики — пишется в аудит и отчёт. */
 export type EgressDecisionReason =
-  | "no-policy"
-  | "allowed-host"
-  | "allowed-api"
-  | "blocked-host"
-  | "invalid-destination";
+  "no-policy" | "allowed-host" | "allowed-api" | "blocked-host" | "invalid-destination";
 
 /** Решение по одному исходящему обращению. */
 export interface EgressDecision {
@@ -327,11 +312,7 @@ function normalizeHostEntry(value: unknown): string | null {
 /** Нормализует whitelist хостов (trim, lower-case, дедуп, без пустых). */
 export function normalizeEgressHosts(value: readonly unknown[] | null | undefined): string[] {
   return Array.from(
-    new Set(
-      (value ?? [])
-        .map(normalizeHostEntry)
-        .filter((host): host is string => host != null && host.length > 0),
-    ),
+    new Set((value ?? []).map(normalizeHostEntry).filter((host): host is string => host != null && host.length > 0)),
   );
 }
 
@@ -342,18 +323,8 @@ function normalizeApiEntry(value: unknown): string | null {
 }
 
 function normalizeApiList(value: unknown): string[] {
-  const raw = Array.isArray(value)
-    ? value
-    : typeof value === "string" && value.trim()
-      ? value.split(",")
-      : [];
-  return Array.from(
-    new Set(
-      raw
-        .map(normalizeApiEntry)
-        .filter((api): api is string => api != null && api.length > 0),
-    ),
-  );
+  const raw = Array.isArray(value) ? value : typeof value === "string" && value.trim() ? value.split(",") : [];
+  return Array.from(new Set(raw.map(normalizeApiEntry).filter((api): api is string => api != null && api.length > 0)));
 }
 
 /**
@@ -374,11 +345,7 @@ export function normalizeEgressPolicy(value: unknown): EgressPolicy | null {
     apiSource = obj.allowedApis ?? obj.apis;
   }
   const allowedHosts = normalizeEgressHosts(
-    Array.isArray(hostSource)
-      ? hostSource
-      : typeof hostSource === "string" && hostSource.trim()
-        ? [hostSource]
-        : [],
+    Array.isArray(hostSource) ? hostSource : typeof hostSource === "string" && hostSource.trim() ? [hostSource] : [],
   );
   const allowedApis = normalizeApiList(apiSource);
   if (allowedHosts.length === 0 && allowedApis.length === 0) return null;
@@ -391,9 +358,7 @@ export function extractEgressHost(destination: string): string | null {
   const trimmed = destination.trim();
   if (!trimmed || /\s/.test(trimmed)) return null;
   try {
-    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
-      ? trimmed
-      : `http://${trimmed}`;
+    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`;
     const host = new URL(withScheme).hostname.toLowerCase().replace(/\.$/, "");
     return host || null;
   } catch {
@@ -574,25 +539,14 @@ function normalizeWriteScopeRoot(value: unknown, baseDir: string): string {
 }
 
 function normalizeWriteScopeList(value: unknown, baseDir: string): string[] {
-  const raw = Array.isArray(value)
-    ? value
-    : typeof value === "string" && value.trim()
-      ? value.split(/[;,]/)
-      : [];
+  const raw = Array.isArray(value) ? value : typeof value === "string" && value.trim() ? value.split(/[;,]/) : [];
   return Array.from(
-    new Set(
-      raw
-        .map((item) => normalizeWriteScopeRoot(item, baseDir))
-        .filter((item) => item.length > 0),
-    ),
+    new Set(raw.map((item) => normalizeWriteScopeRoot(item, baseDir)).filter((item) => item.length > 0)),
   );
 }
 
 /** Приводит scoped-конфиг write-scope к нормализованной политике. */
-export function normalizeWriteScopePolicy(
-  value: unknown,
-  baseDir: string = process.cwd(),
-): WriteScopePolicy {
+export function normalizeWriteScopePolicy(value: unknown, baseDir: string = process.cwd()): WriteScopePolicy {
   const root = resolve(baseDir);
   const fallback: WriteScopePolicy = {
     allowedRoot: root,
@@ -679,20 +633,9 @@ export function checkWriteScope(input: WriteScopeCheckInput): WriteScopeDecision
     return decision(true, "within-scope", resolved, "путь записи внутри write-scope");
   }
   if (policy.allowOutside) {
-    return decision(
-      true,
-      "outside-allowed",
-      resolved,
-      "запись вне write-scope разрешена явным opt-in",
-      true,
-    );
+    return decision(true, "outside-allowed", resolved, "запись вне write-scope разрешена явным opt-in", true);
   }
-  return decision(
-    false,
-    "outside-denied",
-    resolved,
-    `путь записи вне write-scope (${scopeRoot}) и не разрешён явно`,
-  );
+  return decision(false, "outside-denied", resolved, `путь записи вне write-scope (${scopeRoot}) и не разрешён явно`);
 }
 
 /** Базовые политики: какие действия разрешены без учёта списков задачи. */
@@ -755,23 +698,14 @@ export function normalizePolicy(
   value: unknown,
   fallback: PermissionPolicy = DEFAULT_PERMISSION_POLICY,
 ): PermissionPolicy {
-  return typeof value === "string" &&
-    (PERMISSION_POLICIES as readonly string[]).includes(value)
+  return typeof value === "string" && (PERMISSION_POLICIES as readonly string[]).includes(value)
     ? (value as PermissionPolicy)
     : fallback;
 }
 
 /** Нормализует список инструментов: trim, lower-case, без пустых и дублей. */
-export function normalizeToolList(
-  value: readonly string[] | null | undefined,
-): string[] {
-  return Array.from(
-    new Set(
-      (value ?? [])
-        .map((tool) => String(tool).trim().toLowerCase())
-        .filter(Boolean),
-    ),
-  );
+export function normalizeToolList(value: readonly string[] | null | undefined): string[] {
+  return Array.from(new Set((value ?? []).map((tool) => String(tool).trim().toLowerCase()).filter(Boolean)));
 }
 
 function actionsForTools(tools: Iterable<string>): Set<PermissionAction> {
@@ -870,9 +804,7 @@ export function buildOpencodeConfig(input: PermissionInput = {}): string {
 
 /** Краткое описание политики для лога задачи. */
 export function formatPolicyLog(effective: EffectivePermissions): string {
-  const denied = effective.permissions
-    .filter((p) => p.effect === "deny")
-    .map((p) => p.action);
+  const denied = effective.permissions.filter((p) => p.effect === "deny").map((p) => p.action);
   const legacyShell = effective.legacyShell ? ", legacyShell=true" : "";
   return `policy=${effective.policy}${legacyShell}, denied=${denied.length > 0 ? denied.join(",") : "none"}`;
 }

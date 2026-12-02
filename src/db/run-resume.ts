@@ -1,11 +1,4 @@
-import {
-  finishRun,
-  listRunSteps,
-  reopenRun,
-  startRun,
-  type RunRecord,
-  type RunStepRecord,
-} from "./runs-repo.js";
+import { finishRun, listRunSteps, reopenRun, startRun, type RunRecord, type RunStepRecord } from "./runs-repo.js";
 import {
   listRunningSteps,
   recoverInterruptedSteps,
@@ -128,7 +121,14 @@ function prepareResume(runId: string, options: ResumeOptions): ResumePlan {
 export function resumeRunSync(runId: string, options: ResumeOptions): ResumeResult {
   const { steps, startIndex } = prepareResume(runId, options);
   if (startIndex === -1) {
-    return finalize(runId, null, null, [], steps.map((step) => step.stepName), []);
+    return finalize(
+      runId,
+      null,
+      null,
+      [],
+      steps.map((step) => step.stepName),
+      [],
+    );
   }
 
   const resumedFrom = steps[startIndex].stepName;
@@ -172,13 +172,17 @@ export function resumeRunSync(runId: string, options: ResumeOptions): ResumeResu
 }
 
 /** Асинхронный вариант `resumeRunSync` для шагов с I/O. */
-export async function resumeRun(
-  runId: string,
-  options: ResumeOptions,
-): Promise<ResumeResult> {
+export async function resumeRun(runId: string, options: ResumeOptions): Promise<ResumeResult> {
   const { steps, startIndex } = prepareResume(runId, options);
   if (startIndex === -1) {
-    return finalize(runId, null, null, [], steps.map((step) => step.stepName), []);
+    return finalize(
+      runId,
+      null,
+      null,
+      [],
+      steps.map((step) => step.stepName),
+      [],
+    );
   }
 
   const resumedFrom = steps[startIndex].stepName;
@@ -235,9 +239,7 @@ function finalize(
 
   let steps = listRunSteps(runId);
   const failed = steps.find((step) => step.status === "failed") ?? null;
-  const unfinished = steps.some(
-    (step) => step.status === "pending" || step.status === "running",
-  );
+  const unfinished = steps.some((step) => step.status === "pending" || step.status === "running");
   let run = requireRun(runId);
 
   if (!failed && !unfinished) {

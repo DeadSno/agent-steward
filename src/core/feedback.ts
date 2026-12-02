@@ -113,7 +113,10 @@ export interface AntispamRow {
   hash: string;
 }
 
-type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<{
+type FetchLike = (
+  url: string,
+  init?: Record<string, unknown>,
+) => Promise<{
   ok: boolean;
   status: number;
   text: () => Promise<string>;
@@ -177,10 +180,7 @@ function clamp(value: string | undefined, max: number): string | undefined {
 }
 
 /** Собирает payload по контракту F-1.1. Никакой сети — только данные. */
-export function buildFeedbackPayload(
-  input: FeedbackBuildInput,
-  env: FeedbackBuildEnv = {},
-): FeedbackPayload {
+export function buildFeedbackPayload(input: FeedbackBuildInput, env: FeedbackBuildEnv = {}): FeedbackPayload {
   const now = input.now ?? new Date();
   const payload: FeedbackPayload = {
     schemaVersion: FEEDBACK_SCHEMA_VERSION,
@@ -310,7 +310,12 @@ export async function sendFeedbackOnce(
 export async function sendFeedbackWithRetry(
   payload: FeedbackPayload,
   endpoint: string,
-  options: { retries?: number; baseDelayMs?: number; sleepFn?: (ms: number) => Promise<void>; fetchImpl?: FetchLike } = {},
+  options: {
+    retries?: number;
+    baseDelayMs?: number;
+    sleepFn?: (ms: number) => Promise<void>;
+    fetchImpl?: FetchLike;
+  } = {},
 ): Promise<FeedbackSendResult> {
   const retries = options.retries ?? FEEDBACK_MAX_RETRIES;
   const delay = options.baseDelayMs ?? FEEDBACK_BACKOFF_MS;
@@ -342,12 +347,7 @@ export function enqueueOutbox(payload: FeedbackPayload): void {
     `INSERT OR IGNORE INTO feedback_outbox
       (id, report_id, payload_json, attempts, created_at)
      VALUES (?, ?, ?, 0, ?)`,
-  ).run(
-    payload.reportId,
-    payload.reportId,
-    JSON.stringify(payload),
-    new Date().toISOString(),
-  );
+  ).run(payload.reportId, payload.reportId, JSON.stringify(payload), new Date().toISOString());
 }
 
 export function listOutbox(limit = 20): OutboxRow[] {
@@ -363,9 +363,8 @@ function deleteOutbox(reportId: string): void {
 }
 
 function recordOutboxAttempt(reportId: string, error: string): void {
-  const row = getDb()
-    .prepare("SELECT attempts FROM feedback_outbox WHERE report_id = ?")
-    .get(reportId) as { attempts?: number } | undefined;
+  const row = getDb().prepare("SELECT attempts FROM feedback_outbox WHERE report_id = ?").get(reportId) as
+    { attempts?: number } | undefined;
   const attempts = (row?.attempts ?? 0) + 1;
   if (attempts >= FEEDBACK_OUTBOX_MAX_ATTEMPTS) {
     deleteOutbox(reportId);
@@ -461,11 +460,7 @@ export interface RepeatErrorEvent {
 
 /** Причина отказа гейта авто-отчёта (UX-3.8.2). */
 export type AutoReportBlockReason =
-  | "opt_in_required"
-  | "feedback_disabled"
-  | "not_repeated"
-  | "duplicate"
-  | "rate_limited";
+  "opt_in_required" | "feedback_disabled" | "not_repeated" | "duplicate" | "rate_limited";
 
 /** Решение гейта: только решение, без сети и без фоновой отправки. */
 export interface AutoReportDecision {
@@ -476,11 +471,7 @@ export interface AutoReportDecision {
 }
 
 /** Считает одинаковые crash/error в окне последнего часа (60 минут). */
-export function countRepeatErrors(
-  events: RepeatErrorEvent[],
-  description: string,
-  now: Date,
-): number {
+export function countRepeatErrors(events: RepeatErrorEvent[], description: string, now: Date): number {
   const hash = descriptionHash(description);
   const hourAgo = now.getTime() - 60 * 60_000;
   return events.filter((event) => {
@@ -560,9 +551,7 @@ export interface ReportFeedbackOptions {
  * Если приёмник не настроен или отключён, destination=author деградирует
  * до local (fail-open), что честно отражается в `mode`.
  */
-export async function reportFeedback(
-  options: ReportFeedbackOptions,
-): Promise<FeedbackReportResult> {
+export async function reportFeedback(options: ReportFeedbackOptions): Promise<FeedbackReportResult> {
   const now = options.now ?? new Date();
   const logRedactOptions = {
     secrets: options.secrets,
@@ -570,9 +559,7 @@ export async function reportFeedback(
     redactEmails: true,
   };
   const descRedactOptions = { ...logRedactOptions, redactEmails: false };
-  const redactedLogs = options.redactedLogs
-    ? redactText(options.redactedLogs, logRedactOptions)
-    : undefined;
+  const redactedLogs = options.redactedLogs ? redactText(options.redactedLogs, logRedactOptions) : undefined;
   const payload = buildFeedbackPayload(
     {
       description: redactText(options.description, descRedactOptions),
@@ -597,12 +584,7 @@ export async function reportFeedback(
     };
   }
 
-  const antispam = evaluateAntispam(
-    recentAntispam(now),
-    payload.description,
-    now,
-    options.settings.maxPerHour,
-  );
+  const antispam = evaluateAntispam(recentAntispam(now), payload.description, now, options.settings.maxPerHour);
   if (!antispam.allowed) {
     return {
       success: true,

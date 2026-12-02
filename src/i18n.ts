@@ -79,9 +79,7 @@ function candidateCatalogDirs(): string[] {
       const checkoutLocales = path.resolve(cwd, "locales");
       const isDevCheckout =
         fs.existsSync(path.join(cwd, "src", "i18n.ts")) &&
-        SUPPORTED_LOCALES.every((locale) =>
-          fs.existsSync(path.join(checkoutLocales, `${locale}.json`)),
-        );
+        SUPPORTED_LOCALES.every((locale) => fs.existsSync(path.join(checkoutLocales, `${locale}.json`)));
       if (isDevCheckout) {
         // Исходный чек-аут — актуальный источник каталогов, даже если модуль
         // загружен через junction из более старой dev-установки: иначе ru/en/zh
@@ -111,9 +109,7 @@ const pluralRules = new Map<Locale, Intl.PluralRules>();
  */
 function envLocale(): string | undefined {
   try {
-    return typeof process !== "undefined" && process.env
-      ? process.env.OPENCODE_SCHEDULER_LOCALE
-      : undefined;
+    return typeof process !== "undefined" && process.env ? process.env.OPENCODE_SCHEDULER_LOCALE : undefined;
   } catch {
     return undefined;
   }
@@ -125,10 +121,7 @@ let currentLocale: Locale = INITIAL_LOCALE;
 
 /** true, если значение — поддерживаемая локаль. */
 export function isLocale(value: unknown): value is Locale {
-  return (
-    typeof value === "string" &&
-    (SUPPORTED_LOCALES as readonly string[]).includes(value)
-  );
+  return typeof value === "string" && (SUPPORTED_LOCALES as readonly string[]).includes(value);
 }
 
 /** true, если значение — допустимый режим локали (включая `auto`). */
@@ -141,28 +134,19 @@ export function isLocaleMode(value: unknown): value is LocaleMode {
  * `en-GB` → `en`, `ru-RU` → `ru`; неизвестное значение → `fallback`.
  * Регистр и разделитель (`-` или `_`) не важны.
  */
-export function mapAppLocale(
-  value: unknown,
-  fallback: Locale = DEFAULT_LOCALE,
-): Locale {
+export function mapAppLocale(value: unknown, fallback: Locale = DEFAULT_LOCALE): Locale {
   if (typeof value !== "string") return fallback;
   const base = value.trim().toLowerCase().split(/[-_]/)[0];
   return isLocale(base) ? base : fallback;
 }
 
 /** Приводит произвольное значение к поддерживаемой локали (с учётом BCP 47). */
-export function normalizeLocale(
-  value: unknown,
-  fallback: Locale = DEFAULT_LOCALE,
-): Locale {
+export function normalizeLocale(value: unknown, fallback: Locale = DEFAULT_LOCALE): Locale {
   return mapAppLocale(value, fallback);
 }
 
 /** Приводит значение к режиму локали: `auto` или поддерживаемая локаль. */
-export function normalizeLocaleMode(
-  value: unknown,
-  fallback: LocaleMode = DEFAULT_LOCALE_MODE,
-): LocaleMode {
+export function normalizeLocaleMode(value: unknown, fallback: LocaleMode = DEFAULT_LOCALE_MODE): LocaleMode {
   if (value === LOCALE_AUTO) return LOCALE_AUTO;
   if (typeof value === "string") {
     const base = value.trim().toLowerCase().split(/[-_]/)[0];
@@ -224,11 +208,7 @@ function readCatalog(locale: Locale): Record<string, string> {
         }
       }
     } catch (err: unknown) {
-      console.error(
-        `[i18n] Не удалось прочитать ${file}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.error(`[i18n] Не удалось прочитать ${file}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -244,10 +224,7 @@ function readCatalog(locale: Locale): Record<string, string> {
  * `locales/*.json` и `t()` возвращает сырые ключи. GUI импортирует JSON на
  * этапе сборки и кладёт его сюда — файлы на диске больше не нужны.
  */
-export function registerCatalog(
-  locale: Locale,
-  messages: Record<string, unknown>,
-): void {
+export function registerCatalog(locale: Locale, messages: Record<string, unknown>): void {
   const parsed: Record<string, string> = {};
   for (const [key, value] of Object.entries(messages)) {
     if (typeof value === "string" && value.length > 0) parsed[key] = value;
@@ -362,12 +339,7 @@ function parsePluralBranches(text: string): Record<string, string> {
  * Разворачивает шаблон: `{name}` и `{count, plural, …}`.
  * `count` передаётся только внутри плюральной ветки — там `#` становится числом.
  */
-function renderTemplate(
-  template: string,
-  locale: Locale,
-  params: Record<string, unknown>,
-  count?: number,
-): string {
+function renderTemplate(template: string, locale: Locale, params: Record<string, unknown>, count?: number): string {
   let out = "";
   let i = 0;
   while (i < template.length) {
@@ -400,11 +372,7 @@ function stringifyParam(value: unknown): string {
   return String(value);
 }
 
-function renderExpression(
-  body: string,
-  locale: Locale,
-  params: Record<string, unknown>,
-): string {
+function renderExpression(body: string, locale: Locale, params: Record<string, unknown>): string {
   const comma = topLevelCommaIndex(body);
   const name = (comma === -1 ? body : body.slice(0, comma)).trim();
   const value = params[name];

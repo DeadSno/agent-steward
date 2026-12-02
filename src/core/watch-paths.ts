@@ -30,8 +30,7 @@ export function normalizeWatchPath(watchPath: string, baseDir: string): string {
   // Конфиг задач кросс-платформенный: на POSIX обратный слэш не является
   // разделителем, но пользователь мог вставить Windows-путь. Трактуем его
   // как разделитель до проверки traversal, иначе `..\evil` проскочит.
-  const normalizedInput =
-    process.platform === "win32" ? trimmed : trimmed.replace(/\\/g, "/");
+  const normalizedInput = process.platform === "win32" ? trimmed : trimmed.replace(/\\/g, "/");
 
   // Абсолютный путь — явное намерение пользователя, оставляем как есть.
   if (isAbsolute(trimmed) || /^[A-Za-z]:[\\/]/.test(trimmed)) {
@@ -41,9 +40,7 @@ export function normalizeWatchPath(watchPath: string, baseDir: string): string {
   const resolved = resolve(baseDir, normalizedInput);
   const rel = relative(baseDir, resolved);
   if (rel === ".." || rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) || isAbsolute(rel)) {
-    throw new Error(
-      `Путь наблюдения выходит за пределы рабочей директории задачи: "${trimmed}".`,
-    );
+    throw new Error(`Путь наблюдения выходит за пределы рабочей директории задачи: "${trimmed}".`);
   }
   return resolved;
 }

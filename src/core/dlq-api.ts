@@ -22,11 +22,7 @@ import {
   type DlqEntry,
   type DlqStatus,
 } from "../db/run-dlq.js";
-import {
-  hasDurableExecution,
-  resumeDurableRunExecution,
-  type ResumeDurableExecutionOptions,
-} from "./run-panel-api.js";
+import { hasDurableExecution, resumeDurableRunExecution, type ResumeDurableExecutionOptions } from "./run-panel-api.js";
 
 /** Фильтр списка: конкретный статус или все записи. */
 export type DlqFilter = DlqStatus | "all";
@@ -55,9 +51,7 @@ function errorText(err: unknown): string {
 
 /** Неизвестный статус трактуем как `open`: безопасный дефолт очереди. */
 export function normalizeDlqFilter(value: unknown): DlqFilter {
-  return value === "all" || value === "retried" || value === "discarded" || value === "open"
-    ? value
-    : "open";
+  return value === "all" || value === "retried" || value === "discarded" || value === "open" ? value : "open";
 }
 
 function normalizeLimit(value: unknown, fallback = 100): number {

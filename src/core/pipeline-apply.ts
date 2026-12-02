@@ -80,10 +80,7 @@ export function pipelineTaskSignature(task: TaskDefinition): string {
 }
 
 function samePipeline(task: TaskDefinition, pipelineName: string): boolean {
-  return (
-    typeof task.pipelineName === "string" &&
-    task.pipelineName.toLowerCase() === pipelineName.toLowerCase()
-  );
+  return typeof task.pipelineName === "string" && task.pipelineName.toLowerCase() === pipelineName.toLowerCase();
 }
 
 /**

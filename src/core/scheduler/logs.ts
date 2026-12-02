@@ -10,21 +10,14 @@ export function isRetriableLogReadError(code: unknown): boolean {
 }
 
 /** Retry fs.readFile while the writer still holds the log (emit_event / immediate get_task_logs race). */
-export async function readLogWithRetry(
-  logPath: string,
-  attempts = 6,
-  delayMs = 50,
-): Promise<string> {
+export async function readLogWithRetry(logPath: string, attempts = 6, delayMs = 50): Promise<string> {
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
       return await fs.readFile(logPath, "utf8");
     } catch (err: unknown) {
       lastErr = err;
-      if (
-        !isRetriableLogReadError((err as NodeJS.ErrnoException).code) ||
-        i === attempts - 1
-      ) {
+      if (!isRetriableLogReadError((err as NodeJS.ErrnoException).code) || i === attempts - 1) {
         throw err;
       }
       await new Promise((resolve) => setTimeout(resolve, delayMs * (i + 1)));
@@ -37,21 +30,14 @@ export async function readLogWithRetry(
  * BN-3: читает только хвост лога с тем же retry на EBUSY, что и полное чтение.
  * O(размера хвоста), а не O(размера всего файла).
  */
-export async function readLogTailWithRetry(
-  logPath: string,
-  attempts = 6,
-  delayMs = 50,
-): Promise<string> {
+export async function readLogTailWithRetry(logPath: string, attempts = 6, delayMs = 50): Promise<string> {
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
       return await readTaskLogTail(logPath);
     } catch (err: unknown) {
       lastErr = err;
-      if (
-        !isRetriableLogReadError((err as NodeJS.ErrnoException).code) ||
-        i === attempts - 1
-      ) {
+      if (!isRetriableLogReadError((err as NodeJS.ErrnoException).code) || i === attempts - 1) {
         throw err;
       }
       await new Promise((resolve) => setTimeout(resolve, delayMs * (i + 1)));
@@ -127,9 +113,7 @@ export async function resolveTaskLogPath(name: string): Promise<string> {
     }
   }
 
-  const matches = logBases.filter(
-    (base) => base === slug || base.startsWith(`${slug}-`),
-  );
+  const matches = logBases.filter((base) => base === slug || base.startsWith(`${slug}-`));
   if (matches.length > 0) {
     matches.sort((a, b) => a.length - b.length || a.localeCompare(b));
     return path.join(LOG_DIR, `${matches[0]}.log`);
@@ -146,10 +130,7 @@ export async function resolveTaskLogPath(name: string): Promise<string> {
  * PL-67: если прямой файл отсутствует, путь резолвится по реестру задач
  * либо по шаблону `<slug>*.log` (короткое/префиксное имя).
  */
-export async function getTaskLogs(
-  name: string,
-  limit = 50,
-): Promise<{ logs: string; error?: string }> {
+export async function getTaskLogs(name: string, limit = 50): Promise<{ logs: string; error?: string }> {
   const logPath = await resolveTaskLogPath(name);
   try {
     // PowerShell 5.1 пишет UTF-8 с BOM — убираем его, чтобы GUI не показывал мусор.
@@ -158,9 +139,7 @@ export async function getTaskLogs(
     // ST-65.36: маркер Run started пишется после pre-flight — возвращаем
     // hook/stdout хуков вместе с основным сегментом последнего прогона.
     const tail = await readLogTailWithRetry(logPath);
-    const content = [extractPreFlightLogLines(tail), extractLastRunLog(tail)]
-      .filter(Boolean)
-      .join("\n");
+    const content = [extractPreFlightLogLines(tail), extractLastRunLog(tail)].filter(Boolean).join("\n");
     const lines = content.split(/\r?\n/).filter((line) => line.trim());
     if (lines.length === 0) {
       return {

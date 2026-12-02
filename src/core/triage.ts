@@ -11,12 +11,7 @@ import type { EgressGuardOptions } from "./permissions.js";
  * `{ ok: false }`, а не выбрасываются наружу.
  */
 
-export type TriageCategory =
-  | "quality"
-  | "timeout"
-  | "permission"
-  | "network"
-  | "unknown";
+export type TriageCategory = "quality" | "timeout" | "permission" | "network" | "unknown";
 
 export type TriageSeverity = "low" | "medium" | "high";
 
@@ -66,13 +61,7 @@ export interface TriageOptions extends EgressGuardOptions {
   retryDelayMs?: number;
 }
 
-const CATEGORIES: readonly TriageCategory[] = [
-  "quality",
-  "timeout",
-  "permission",
-  "network",
-  "unknown",
-];
+const CATEGORIES: readonly TriageCategory[] = ["quality", "timeout", "permission", "network", "unknown"];
 const SEVERITIES: readonly TriageSeverity[] = ["low", "medium", "high"];
 
 /** Схема вердикта. Она же уходит модели в `format` / `response_format`. */
@@ -256,9 +245,7 @@ export async function classifyNotification(
   const { url, protocol } = resolveEndpoint(settings.baseUrl);
   const messages = buildMessages(input);
   const timeoutMs =
-    Number.isFinite(settings.timeoutMs) && settings.timeoutMs > 0
-      ? Math.floor(settings.timeoutMs)
-      : 60_000;
+    Number.isFinite(settings.timeoutMs) && settings.timeoutMs > 0 ? Math.floor(settings.timeoutMs) : 60_000;
   const maxAttempts = Math.max(1, 1 + Math.max(0, options.retries ?? 1));
   const retryDelayMs = Math.max(0, options.retryDelayMs ?? 300);
 
@@ -281,26 +268,26 @@ export async function classifyNotification(
       const body: Record<string, unknown> =
         protocol === "openai"
           ? {
-            model,
-            messages,
-            temperature: 0,
-            stream: false,
-            response_format: {
-              type: "json_schema",
-              json_schema: {
-                name: "notification_triage",
-                strict: true,
-                schema: TRIAGE_SCHEMA,
+              model,
+              messages,
+              temperature: 0,
+              stream: false,
+              response_format: {
+                type: "json_schema",
+                json_schema: {
+                  name: "notification_triage",
+                  strict: true,
+                  schema: TRIAGE_SCHEMA,
+                },
               },
-            },
-          }
+            }
           : {
-            model,
-            messages,
-            stream: false,
-            format: TRIAGE_SCHEMA,
-            options: { temperature: 0 },
-          };
+              model,
+              messages,
+              stream: false,
+              format: TRIAGE_SCHEMA,
+              options: { temperature: 0 },
+            };
 
       const guarded = await runGuardedNetwork(
         {
@@ -364,19 +351,11 @@ export async function classifyNotification(
       }
     } catch (err: unknown) {
       const aborted = controller.signal.aborted;
-      const failure: TriageFailure = aborted
-        ? "timeout"
-        : err instanceof ParseFailure
-          ? err.failure
-          : "network";
+      const failure: TriageFailure = aborted ? "timeout" : err instanceof ParseFailure ? err.failure : "network";
       last = {
         ok: false,
         failure,
-        error: aborted
-          ? `Таймаут ${timeoutMs} мс.`
-          : err instanceof Error
-            ? err.message
-            : String(err),
+        error: aborted ? `Таймаут ${timeoutMs} мс.` : err instanceof Error ? err.message : String(err),
         attempts: attempt,
         latencyMs: Date.now() - startedAt,
         model,

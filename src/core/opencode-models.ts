@@ -52,20 +52,10 @@ export const DEFAULT_MODEL_PRICE_PER_MILLION: Record<string, number> = {
 export const DEFAULT_PRICE_PER_MILLION = 3;
 
 /** What-if модели, если OpenCode недоступен и истории ещё нет. */
-export const DEFAULT_WHAT_IF_MODELS = [
-  "openai/gpt-4o",
-  "deepseek/deepseek-coder",
-];
+export const DEFAULT_WHAT_IF_MODELS = ["openai/gpt-4o", "deepseek/deepseek-coder"];
 
 /** Провайдеры локальных моделей: они не выставляют счёт. */
-const LOCAL_PROVIDERS = new Set([
-  "ollama",
-  "lmstudio",
-  "llamacpp",
-  "llama.cpp",
-  "vllm",
-  "local",
-]);
+const LOCAL_PROVIDERS = new Set(["ollama", "lmstudio", "llamacpp", "llama.cpp", "vllm", "local"]);
 
 const CATALOG_TTL_MS = 60_000;
 const CLI_TTL_MS = 10 * 60_000;
@@ -93,9 +83,7 @@ export function parseModelsCatalog(raw: string): Map<string, ModelCatalogEntry> 
   }
   if (!parsed || typeof parsed !== "object") return result;
 
-  for (const [providerId, provider] of Object.entries(
-    parsed as Record<string, unknown>,
-  )) {
+  for (const [providerId, provider] of Object.entries(parsed as Record<string, unknown>)) {
     const models = (provider as { models?: unknown } | null)?.models;
     if (!models || typeof models !== "object") continue;
     for (const [modelId, model] of Object.entries(models as Record<string, unknown>)) {
@@ -334,9 +322,7 @@ export function selectWhatIfModels(
 }
 
 /** What-If по реальным источникам: история + `opencode models` + каталог цен. */
-export async function resolveWhatIfModels(
-  preferred: string[] = [],
-): Promise<WhatIfSelection> {
+export async function resolveWhatIfModels(preferred: string[] = []): Promise<WhatIfSelection> {
   return selectWhatIfModels(preferred, await listAvailableModels());
 }
 

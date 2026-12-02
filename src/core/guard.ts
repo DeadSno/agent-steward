@@ -57,9 +57,7 @@ export interface GuardEvaluation {
   checks: string[];
 }
 
-export type NormalizeGuardsResult =
-  | { ok: true; guards?: TaskGuards }
-  | { ok: false; error: string };
+export type NormalizeGuardsResult = { ok: true; guards?: TaskGuards } | { ok: false; error: string };
 
 interface GitResult {
   ok: boolean;
@@ -84,11 +82,7 @@ function normalizeRelativePath(raw: string): string | null {
   return trimmed;
 }
 
-function readStringList(
-  raw: unknown,
-  label: string,
-  errors: string[],
-): string[] | undefined {
+function readStringList(raw: unknown, label: string, errors: string[]): string[] | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!Array.isArray(raw)) {
     errors.push(`${label} должен быть массивом строк.`);
@@ -107,9 +101,7 @@ function readStringList(
     }
     const normalized = normalizeRelativePath(item);
     if (!normalized) {
-      errors.push(
-        `${label}: путь «${item}» должен быть относительным и не содержать «.» или «..».`,
-      );
+      errors.push(`${label}: путь «${item}» должен быть относительным и не содержать «.» или «..».`);
       return undefined;
     }
     const key = process.platform === "win32" ? normalized.toLowerCase() : normalized;
@@ -120,10 +112,7 @@ function readStringList(
   return result.length > 0 ? result : undefined;
 }
 
-function normalizeSemantic(
-  raw: unknown,
-  errors: string[],
-): SemanticGuardConfig | undefined {
+function normalizeSemantic(raw: unknown, errors: string[]): SemanticGuardConfig | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!isPlainObject(raw)) {
     errors.push("guards.semantic должен быть объектом.");
@@ -156,9 +145,7 @@ function normalizeSemantic(
       !/^[A-Za-z0-9._/@{}~^-]+$/.test(raw.changedSince) ||
       raw.changedSince.startsWith("-")
     ) {
-      errors.push(
-        "guards.semantic.changedSince должен быть git-ref (буквы, цифры, . _ / @ { } ~ ^ -).",
-      );
+      errors.push("guards.semantic.changedSince должен быть git-ref (буквы, цифры, . _ / @ { } ~ ^ -).");
     } else {
       changedSince = raw.changedSince;
     }
@@ -251,11 +238,7 @@ async function git(cwd: string, args: string[]): Promise<GitResult> {
       ok: false,
       stdout: typeof err.stdout === "string" ? err.stdout : "",
       stderr:
-        typeof err.stderr === "string"
-          ? err.stderr
-          : typeof err.message === "string"
-            ? err.message
-            : String(error),
+        typeof err.stderr === "string" ? err.stderr : typeof err.message === "string" ? err.message : String(error),
     };
   }
 }
@@ -268,7 +251,11 @@ function resolveInside(cwd: string, relative: string): string | null {
   return target;
 }
 
-async function lastOutputLine(command: string, cwd: string, timeoutSeconds: number): Promise<{
+async function lastOutputLine(
+  command: string,
+  cwd: string,
+  timeoutSeconds: number,
+): Promise<{
   code: number | null;
   timedOut: boolean;
   output: string;
@@ -322,10 +309,7 @@ async function lastOutputLine(command: string, cwd: string, timeoutSeconds: numb
  * Выполняет guard-проверки в указанной рабочей директории.
  * Никогда не бросает: любая ошибка означает «пропустить».
  */
-export async function evaluateGuards(
-  guards: TaskGuards,
-  options: { cwd: string },
-): Promise<GuardEvaluation> {
+export async function evaluateGuards(guards: TaskGuards, options: { cwd: string }): Promise<GuardEvaluation> {
   const checks: string[] = [];
   const reasons: string[] = [];
   const cwd = path.resolve(options.cwd);
@@ -392,9 +376,7 @@ export async function evaluateGuards(
           .map((line) => line.replace(/\\/g, "/"));
         const matched = changed.find((file) => matchesAnyGlob(file, semantic.changedPaths));
         if (!matched) {
-          return fail(
-            `нет изменённых путей по шаблонам «${semantic.changedPaths.join(", ")}» (${base})`,
-          );
+          return fail(`нет изменённых путей по шаблонам «${semantic.changedPaths.join(", ")}» (${base})`);
         }
         checks.push(`changedPaths: ${matched}`);
       }
@@ -429,7 +411,6 @@ export async function evaluateGuards(
 
   return { passed: reasons.length === 0, reasons, checks };
 }
-
 
 /**
  * PL-112: lightweight static check for destructive commands inside a task prompt.

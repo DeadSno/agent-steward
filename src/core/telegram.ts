@@ -41,16 +41,10 @@ export interface TelegramSendOptions {
 }
 
 /** Экранирует текст под выбранный parse_mode. */
-export function escapeTelegramText(
-  text: string,
-  parseMode: TelegramParseMode = "",
-): string {
+export function escapeTelegramText(text: string, parseMode: TelegramParseMode = ""): string {
   const value = String(text ?? "");
   if (parseMode === "HTML") {
-    return value
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
   if (parseMode === "MarkdownV2") {
     return value.replace(/([\\_*[\]()~`>#+\-=|{}.!])/g, "\\$1");
@@ -155,10 +149,7 @@ const TELEGRAM_MAX_RETRIES = 3;
  * Старается рвать по переводу строки, не разрывает surrogate pair и
  * экранированный символ MarkdownV2 (`\x`).
  */
-export function splitTelegramMessage(
-  text: string,
-  limit = TELEGRAM_MAX_MESSAGE_LENGTH,
-): string[] {
+export function splitTelegramMessage(text: string, limit = TELEGRAM_MAX_MESSAGE_LENGTH): string[] {
   const value = String(text ?? "");
   const max = Math.max(1, Math.floor(limit));
   if (!value) return [""];
@@ -218,12 +209,7 @@ function formattedLength(text: string, parseMode: TelegramParseMode): number {
  * укладывается в maxFormatted. Старается рвать по переводу строки и никогда
  * не разрывает surrogate pair.
  */
-function cutRawChunk(
-  text: string,
-  start: number,
-  maxFormatted: number,
-  parseMode: TelegramParseMode,
-): number {
+function cutRawChunk(text: string, start: number, maxFormatted: number, parseMode: TelegramParseMode): number {
   let index = start;
   let used = 0;
   let lastNewline = -1;
@@ -255,12 +241,7 @@ function cutRawChunk(
  * сообщениями, и Bot API отвечает 400 «can't parse entities».
  * linkReserve — запас под ссылку на дашборд в последнем чанке.
  */
-function splitRawMessageForSend(
-  text: string,
-  limit: number,
-  parseMode: TelegramParseMode,
-  linkReserve = 0,
-): string[] {
+function splitRawMessageForSend(text: string, limit: number, parseMode: TelegramParseMode, linkReserve = 0): string[] {
   const value = String(text ?? "");
   const max = Math.max(1, Math.floor(limit));
   if (!value) return [""];
@@ -322,24 +303,13 @@ export async function sendTelegramMessage(
 
   const apiBase = resolveApiBase(options.apiBase);
   const parseMode = options.parseMode ?? "";
-  const dashboardUrl =
-    options.includeDashboardLink === false ? null : options.dashboardUrl;
+  const dashboardUrl = options.includeDashboardLink === false ? null : options.dashboardUrl;
   // Ссылку добавляем только в последний чанк, поэтому её длину резервируем
   // заранее: formatTelegramText("") возвращает ровно суффикс со ссылкой.
-  const linkSuffix = dashboardUrl
-    ? formatTelegramText("", parseMode, dashboardUrl)
-    : "";
-  const rawChunks = splitRawMessageForSend(
-    text,
-    TELEGRAM_MAX_MESSAGE_LENGTH,
-    parseMode,
-    linkSuffix.length,
-  );
+  const linkSuffix = dashboardUrl ? formatTelegramText("", parseMode, dashboardUrl) : "";
+  const rawChunks = splitRawMessageForSend(text, TELEGRAM_MAX_MESSAGE_LENGTH, parseMode, linkSuffix.length);
 
-  const timeoutMs = Math.max(
-    1_000,
-    Math.floor(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-  );
+  const timeoutMs = Math.max(1_000, Math.floor(options.timeoutMs ?? DEFAULT_TIMEOUT_MS));
   const fetchImpl = options.fetchImpl ?? fetch;
   const url = `${apiBase}/bot${safeToken}/sendMessage`;
 
@@ -347,11 +317,7 @@ export async function sendTelegramMessage(
     const isLastChunk = chunkIndex === rawChunks.length - 1;
     // Форматируем каждый сырой чанк отдельно: экранированные сущности
     // (&amp;, \*) никогда не разрываются между сообщениями.
-    const chunk = formatTelegramText(
-      rawChunks[chunkIndex],
-      parseMode,
-      isLastChunk ? dashboardUrl : null,
-    );
+    const chunk = formatTelegramText(rawChunks[chunkIndex], parseMode, isLastChunk ? dashboardUrl : null);
     let parseModeForChunk = parseMode;
     let downgradedParseMode = false;
 
@@ -389,21 +355,18 @@ export async function sendTelegramMessage(
 
         if (response.status === 429 && attempt < TELEGRAM_MAX_RETRIES) {
           const parameters = parsed?.parameters;
-          const retryAfter = Number(
-            isRecord(parameters) ? parameters.retry_after : undefined,
-          );
-          const delaySeconds = Number.isFinite(retryAfter) && retryAfter > 0
-            ? Math.min(60, Math.ceil(retryAfter))
-            : Math.min(30, 2 ** attempt);
+          const retryAfter = Number(isRecord(parameters) ? parameters.retry_after : undefined);
+          const delaySeconds =
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(60, Math.ceil(retryAfter))
+              : Math.min(30, 2 ** attempt);
           await sleep(delaySeconds * 1000);
           continue;
         }
 
         const descriptionValue = parsed?.description;
         const description =
-          (typeof descriptionValue === "string" && descriptionValue) ||
-          raw.slice(0, 200) ||
-          `HTTP ${response.status}`;
+          (typeof descriptionValue === "string" && descriptionValue) || raw.slice(0, 200) || `HTTP ${response.status}`;
 
         // Страховка: если Telegram всё равно не разобрал разметку, повторяем
         // тот же чанк без parse_mode — лучше без форматирования, чем потерять
@@ -412,9 +375,7 @@ export async function sendTelegramMessage(
           response.status === 400 &&
           parseModeForChunk &&
           !downgradedParseMode &&
-          /parse entities|can't parse|unsupported start tag|can't find end/i.test(
-            description,
-          )
+          /parse entities|can't parse|unsupported start tag|can't find end/i.test(description)
         ) {
           console.warn(
             `[notify] Telegram отклонил разметку (${sanitizeErrorText(
@@ -428,9 +389,7 @@ export async function sendTelegramMessage(
         }
 
         if (!response.ok || parsed?.ok === false) {
-          throw new Error(
-            `Telegram API: ${sanitizeErrorText(description, safeToken)}`,
-          );
+          throw new Error(`Telegram API: ${sanitizeErrorText(description, safeToken)}`);
         }
         break;
       } catch (err: unknown) {
@@ -498,13 +457,7 @@ export interface TelegramCommandDeps {
 }
 
 const TELEGRAM_PAUSE_ALIASES = new Set(["pause", "p", "hold"]);
-const TELEGRAM_RESUME_ALIASES = new Set([
-  "resume",
-  "r",
-  "unpause",
-  "continue",
-  "play",
-]);
+const TELEGRAM_RESUME_ALIASES = new Set(["resume", "r", "unpause", "continue", "play"]);
 /** UUID, короткие ID и имена запусков подходят; пробелы/кавычки — нет. */
 const TELEGRAM_RUN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
@@ -553,9 +506,7 @@ function defaultTelegramCommandDeps(): TelegramCommandDeps {
   return {
     listActiveRuns: () => {
       const listed = listRunPanel({ filter: "active", limit: 100 });
-      return listed.success
-        ? listed.runs.map((run) => ({ id: run.id, status: String(run.status) }))
-        : [];
+      return listed.success ? listed.runs.map((run) => ({ id: run.id, status: String(run.status) })) : [];
     },
     getRunStatus: (runId) => getRun(runId)?.status ?? null,
     pauseRun: (runId) => pauseRunPanel(runId),
@@ -592,12 +543,7 @@ export function handleTelegramCommand(
 
   const parsed = parseTelegramCommand(text);
   if (parsed.type === "unknown") {
-    return fail(
-      "unknown",
-      null,
-      null,
-      "Неизвестная команда. Доступны: /pause [runId], /resume [runId].",
-    );
+    return fail("unknown", null, null, "Неизвестная команда. Доступны: /pause [runId], /resume [runId].");
   }
   if (parsed.error) {
     return fail(parsed.type, null, null, parsed.error);
@@ -621,12 +567,7 @@ export function handleTelegramCommand(
   } else {
     const active = deps.listActiveRuns();
     if (active.length === 0) {
-      return fail(
-        parsed.type,
-        null,
-        null,
-        "Активных запусков нет. Укажите runId: /pause <runId> или /resume <runId>.",
-      );
+      return fail(parsed.type, null, null, "Активных запусков нет. Укажите runId: /pause <runId> или /resume <runId>.");
     }
     runId = active[0].id;
     status = active[0].status || deps.getRunStatus(runId);
@@ -650,21 +591,11 @@ export function handleTelegramCommand(
       text: `Запуск ${runId} уже запущен.`,
     };
   }
-  if (
-    parsed.type === "resume" &&
-    status !== "paused" &&
-    status !== "failed"
-  ) {
-    return fail(
-      "resume",
-      runId,
-      status,
-      `Запуск ${runId} в статусе ${status ?? "unknown"} нельзя возобновить.`,
-    );
+  if (parsed.type === "resume" && status !== "paused" && status !== "failed") {
+    return fail("resume", runId, status, `Запуск ${runId} в статусе ${status ?? "unknown"} нельзя возобновить.`);
   }
 
-  const action =
-    parsed.type === "pause" ? deps.pauseRun(runId) : deps.resumeRun(runId);
+  const action = parsed.type === "pause" ? deps.pauseRun(runId) : deps.resumeRun(runId);
   if (!action.success) {
     const detail = action.error ?? "неизвестная ошибка";
     return fail(
@@ -685,8 +616,6 @@ export function handleTelegramCommand(
     runId,
     status: nextStatus,
     text:
-      parsed.type === "pause"
-        ? `Запуск ${runId} поставлен на паузу.${step}`
-        : `Запуск ${runId} возобновлён.${step}`,
+      parsed.type === "pause" ? `Запуск ${runId} поставлен на паузу.${step}` : `Запуск ${runId} возобновлён.${step}`,
   };
 }

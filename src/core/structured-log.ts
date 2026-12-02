@@ -121,9 +121,7 @@ export const STRUCTURED_LOG_MAX_BYTES = 10 * 1024 * 1024;
 
 function warn(message: string, err: unknown): void {
   try {
-    console.warn(
-      `[structured-log] ${message}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    console.warn(`[structured-log] ${message}: ${err instanceof Error ? err.message : String(err)}`);
   } catch {
     // console может быть недоступен в урезанном окружении — молча игнорируем.
   }
@@ -234,9 +232,7 @@ if (typeof process !== "undefined" && typeof process.on === "function") {
  * Добавляет запись в JSONL-лог. Возвращает true, если событие принято в
  * буфер (реальная запись уходит асинхронно). Не бросает исключений.
  */
-export function appendStructuredLog(
-  record: Omit<StructuredLogRecord, "ts"> & { ts?: string },
-): boolean {
+export function appendStructuredLog(record: Omit<StructuredLogRecord, "ts"> & { ts?: string }): boolean {
   try {
     const payload: StructuredLogRecord = {
       ...record,
@@ -348,9 +344,7 @@ function readLines(file: string): string[] {
  * `limit` по умолчанию 200, максимум 5000 — как у HTTP-эндпоинта.
  * `total` считается до применения limit, чтобы клиент знал полный объём.
  */
-export function readStructuredLogs(
-  filter: ReadStructuredLogsFilter = {},
-): ReadStructuredLogsResult {
+export function readStructuredLogs(filter: ReadStructuredLogsFilter = {}): ReadStructuredLogsResult {
   // Читатель всегда видит все ранее принятые события, даже если асинхронный
   // drain ещё не успел дойти до диска (сохраняем read-after-write).
   flushStructuredLogSync();

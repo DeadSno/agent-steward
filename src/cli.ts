@@ -26,12 +26,7 @@ import { listTasks } from "./db/tasks-repo.js";
 import { loadPipelineFile } from "./core/pipeline-io.js";
 import { toOpenPipelineSpec } from "./core/pipeline-open-spec.js";
 import { buildReliabilityScorecard } from "./core/reliability-scorecard.js";
-import {
-  getRecipe,
-  getRecipeLibrary,
-  verifyAllRecipes,
-  verifyRecipe,
-} from "./core/recipes.js";
+import { getRecipe, getRecipeLibrary, verifyAllRecipes, verifyRecipe } from "./core/recipes.js";
 import { verifyChatAnswer } from "./core/verified-chat.js";
 import { scaffoldFromRecipeId } from "./core/scaffold.js";
 import { executePipelineApply, planPipelineApply } from "./core/pipeline-apply.js";
@@ -234,9 +229,7 @@ async function runValidate(args: string[]): Promise<number> {
     printIssueList("Ошибки:", result.errors);
     printIssueList("Предупреждения:", result.warnings);
     if (result.ok && result.spec) {
-      console.log(
-        `OK: «${result.spec.name}», шагов: ${result.spec.steps.length}`,
-      );
+      console.log(`OK: «${result.spec.name}», шагов: ${result.spec.steps.length}`);
     }
   }
 
@@ -333,24 +326,14 @@ async function runRecipes(args: string[]): Promise<number> {
   if (subcommand === "list") {
     const taskType = flagValue(rest, "--task-type");
     const library = getRecipeLibrary();
-    const recipes = taskType
-      ? library.recipes.filter((recipe) => recipe.taskType === taskType)
-      : library.recipes;
+    const recipes = taskType ? library.recipes.filter((recipe) => recipe.taskType === taskType) : library.recipes;
     if (json) {
-      console.log(
-        JSON.stringify(
-          { ...library, recipeCount: recipes.length, recipes },
-          null,
-          2,
-        ),
-      );
+      console.log(JSON.stringify({ ...library, recipeCount: recipes.length, recipes }, null, 2));
       return 0;
     }
     console.log(`${library.format} v${library.version}: ${recipes.length} рецептов`);
     for (const recipe of recipes) {
-      console.log(
-        `  ${recipe.id} [${recipe.taskType}] — ${recipe.title} (гейтов: ${recipe.gates.length})`,
-      );
+      console.log(`  ${recipe.id} [${recipe.taskType}] — ${recipe.title} (гейтов: ${recipe.gates.length})`);
     }
     console.log(`Методика: ${library.methodologyUrl}`);
     return 0;
@@ -477,9 +460,7 @@ async function runScaffold(args: string[]): Promise<number> {
   }
   console.log(`OK рецепт «${result.recipeId}» развёрнут в ${result.targetDir}`);
   for (const file of result.files) console.log(`  ${file}`);
-  console.log(
-    `Гейты: ${result.verifiedGates}/${result.gateCount} подтверждено; методика: ${result.methodologyUrl}`,
-  );
+  console.log(`Гейты: ${result.verifiedGates}/${result.gateCount} подтверждено; методика: ${result.methodologyUrl}`);
   return 0;
 }
 
@@ -855,9 +836,7 @@ async function main(rawArgv: string[]): Promise<number> {
     const { startStandaloneDashboard } = await import("./serve.js");
     // P-5.1: `command` — это первый аргумент после `serve` (например, --port),
     // а не подкоманда; терять его нельзя, иначе --port игнорируется.
-    await startStandaloneDashboard(
-      [command, ...rest].filter((value): value is string => Boolean(value)),
-    );
+    await startStandaloneDashboard([command, ...rest].filter((value): value is string => Boolean(value)));
     return 0;
   }
   // P-2.3: GitOps-алиас `agent-steward apply -f pipeline.yaml`.

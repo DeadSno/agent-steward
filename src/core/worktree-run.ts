@@ -129,16 +129,12 @@ async function runCreate(args: HelperArgs): Promise<number> {
         `(проверьте репозиторий и существующие worktree: worktree-run.js list --repo "${args.repo}" --json)\n`,
     );
     if (args.json) {
-      process.stdout.write(
-        `${JSON.stringify({ ok: false, repo: args.repo, task: args.task, error: result.error })}\n`,
-      );
+      process.stdout.write(`${JSON.stringify({ ok: false, repo: args.repo, task: args.task, error: result.error })}\n`);
     }
     return 1;
   }
 
-  process.stdout.write(
-    args.json ? `${JSON.stringify(result.worktree)}\n` : `${result.worktree.path}\n`,
-  );
+  process.stdout.write(args.json ? `${JSON.stringify(result.worktree)}\n` : `${result.worktree.path}\n`);
   return 0;
 }
 
@@ -151,10 +147,7 @@ async function runCleanup(args: HelperArgs): Promise<number> {
   if (args.stale) {
     const summary = await cleanupStaleWorktrees({
       rootDir: args.root,
-      maxAgeMs:
-        args.maxAgeHours === undefined
-          ? DEFAULT_STALE_AFTER_MS
-          : args.maxAgeHours * 60 * 60 * 1000,
+      maxAgeMs: args.maxAgeHours === undefined ? DEFAULT_STALE_AFTER_MS : args.maxAgeHours * 60 * 60 * 1000,
     });
     process.stdout.write(
       args.json
@@ -197,17 +190,13 @@ async function runList(args: HelperArgs): Promise<number> {
   const result = await listRepositoryWorktrees(args.repo);
   if (!result.ok) {
     if (args.json) {
-      process.stdout.write(
-        `${JSON.stringify({ ok: false, repo: args.repo, error: result.error })}\n`,
-      );
+      process.stdout.write(`${JSON.stringify({ ok: false, repo: args.repo, error: result.error })}\n`);
     }
     process.stderr.write(`[worktree] ${result.error}\n`);
     return 1;
   }
   if (args.json) {
-    process.stdout.write(
-      `${JSON.stringify({ ok: true, repoRoot: result.repoRoot, worktrees: result.worktrees })}\n`,
-    );
+    process.stdout.write(`${JSON.stringify({ ok: true, repoRoot: result.repoRoot, worktrees: result.worktrees })}\n`);
     return 0;
   }
   for (const worktree of result.worktrees) {
@@ -218,9 +207,7 @@ async function runList(args: HelperArgs): Promise<number> {
       worktree.prunable ? "prunable" : "",
     ].filter(Boolean);
     const suffix = flags.length > 0 ? ` [${flags.join(", ")}]` : "";
-    process.stdout.write(
-      `${worktree.path}\t${worktree.branch ?? "(detached)"}${suffix}\n`,
-    );
+    process.stdout.write(`${worktree.path}\t${worktree.branch ?? "(detached)"}${suffix}\n`);
   }
   return 0;
 }

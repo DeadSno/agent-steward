@@ -27,10 +27,7 @@ import { LOCK_DIR } from "./types.js";
 import { selectCatchUpTasks } from "./core/catch-up.js";
 import { loadHistory } from "./history.js";
 import { loadTaskDefinitions } from "./task-transfer.js";
-import {
-  FILE_TRIGGER_SELF_WRITE_SUPPRESS_MS,
-  FileWatchManager,
-} from "./core/file-watcher.js";
+import { FILE_TRIGGER_SELF_WRITE_SUPPRESS_MS, FileWatchManager } from "./core/file-watcher.js";
 import { GitTriggerManager } from "./core/git-trigger.js";
 
 /** Минимальный контракт контекста, который нужен общему ядру. */
@@ -94,18 +91,14 @@ export async function createRuntimeCore(ctxLike: RuntimeContextLike, deps: Runti
     await migrateJsonToDb();
   } catch (err) {
     console.error(
-      `[migrate] Не удалось мигрировать JSON → SQLite: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `[migrate] Не удалось мигрировать JSON → SQLite: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
   try {
     recoverInterruptedRuns();
   } catch (err) {
     console.error(
-      `[recovery] Не удалось восстановить незавершённые запуски: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `[recovery] Не удалось восстановить незавершённые запуски: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
   // PL-98: проверяем tamper-evident цепочку gate_outcomes при каждом старте.
@@ -114,9 +107,7 @@ export async function createRuntimeCore(ctxLike: RuntimeContextLike, deps: Runti
     verifyGateLedgerIntegrity("startup");
   } catch (err) {
     console.error(
-      `[gate-ledger] Автопроверка цепочки не выполнена: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `[gate-ledger] Автопроверка цепочки не выполнена: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
   // QA-CONSOLE-1: один раз переписываем /tr уже зарегистрированных Windows-задач
@@ -136,11 +127,7 @@ export async function createRuntimeCore(ctxLike: RuntimeContextLike, deps: Runti
       }
     })
     .catch((err: unknown) => {
-      console.error(
-        `[feedback] Ошибка повтора outbox: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.error(`[feedback] Ошибка повтора outbox: ${err instanceof Error ? err.message : String(err)}`);
     });
   // P1-14: pid:-записи fallback'а не переживают перезагрузку. Чистим их и
   // пересоздаём будущие one-shot, иначе после reboot можно убить чужой pid.
@@ -156,9 +143,7 @@ export async function createRuntimeCore(ctxLike: RuntimeContextLike, deps: Runti
       }
     } catch (err) {
       console.error(
-        `[scheduler] Не удалось очистить fallback-записи: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[scheduler] Не удалось очистить fallback-записи: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -180,28 +165,20 @@ export async function createRuntimeCore(ctxLike: RuntimeContextLike, deps: Runti
       }
     })
     .catch((err) => {
-      console.error(
-        `[retention] Не удалось очистить историю: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.error(`[retention] Не удалось очистить историю: ${err instanceof Error ? err.message : String(err)}`);
     });
 
   // Спринт 19: автопродолжение задач, поставленных на паузу до даты.
   // Проверяем сразу при старте и далее раз в 5 минут, пока плагин жив.
   void deps.resumeExpiredPauses().catch((err) => {
     console.error(
-      `[agent-steward] Не удалось проверить автопродолжение: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `[agent-steward] Не удалось проверить автопродолжение: ${err instanceof Error ? err.message : String(err)}`,
     );
   });
   const pausedUntilTimer = setInterval(() => {
     void deps.resumeExpiredPauses().catch((err) => {
       console.error(
-        `[agent-steward] Не удалось проверить автопродолжение: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[agent-steward] Не удалось проверить автопродолжение: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
   }, PAUSED_UNTIL_CHECK_MS);
@@ -212,11 +189,7 @@ export async function createRuntimeCore(ctxLike: RuntimeContextLike, deps: Runti
   const notificationTimer = setInterval(() => {
     void deps.maybeSendDigest().catch(() => undefined);
     void deps.checkStuckMatrices().catch((err) => {
-      console.error(
-        `[agent-steward] Детектор зависших матриц: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.error(`[agent-steward] Детектор зависших матриц: ${err instanceof Error ? err.message : String(err)}`);
     });
   }, NOTIFICATION_CHECK_MS);
   notificationTimer.unref?.();
@@ -257,50 +230,52 @@ export async function createRuntimeCore(ctxLike: RuntimeContextLike, deps: Runti
         }
       }
     } catch (err) {
-      console.error(
-        `[agent-steward] Catch-up ошибка: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      console.error(`[agent-steward] Catch-up ошибка: ${err instanceof Error ? err.message : String(err)}`);
     }
   })();
 
   // Файловые триггеры (File Watchers): задачи с triggerType === "file"
   // запускаются при изменении watchPath через chokidar (с дебаунсом).
-  deps.setFileWatcherManager(new FileWatchManager(async (taskName) => {
-    try {
-      // PL-130: задачу уже запустили — последующие правки наблюдаемого файла
-      // сделаны этим же агентом и не должны вызывать самоповтор (11 лишних
-      // запусков в зонде DS313-FILE-PROBE).
-      // PL-143: окно берётся из AGENT_STEWARD_FILE_SELF_WRITE_SUPPRESS_MS
-      // (по умолчанию FILE_TRIGGER_SELF_WRITE_SUPPRESS_MS); каждое фактическое
-      // подавление логируется в FileWatchManager.onChange с префиксом PL-143.
-      console.log(
-        `[PL-143] Задача "${taskName}": установлено окно подавления self-write ` +
-          `${deps.getFileWatcherManager()?.selfWriteSuppressMs ?? FILE_TRIGGER_SELF_WRITE_SUPPRESS_MS} мс.`,
-      );
-      deps.getFileWatcherManager()?.suppressForTask(taskName);
-      await deps.scheduleEventRun(taskName, "изменение отслеживаемого файла");
-    } catch (err) {
-      console.error(
-        `[agent-steward] Не удалось запустить задачу "${taskName}" по файловому триггеру: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
-  }));
+  deps.setFileWatcherManager(
+    new FileWatchManager(async (taskName) => {
+      try {
+        // PL-130: задачу уже запустили — последующие правки наблюдаемого файла
+        // сделаны этим же агентом и не должны вызывать самоповтор (11 лишних
+        // запусков в зонде DS313-FILE-PROBE).
+        // PL-143: окно берётся из AGENT_STEWARD_FILE_SELF_WRITE_SUPPRESS_MS
+        // (по умолчанию FILE_TRIGGER_SELF_WRITE_SUPPRESS_MS); каждое фактическое
+        // подавление логируется в FileWatchManager.onChange с префиксом PL-143.
+        console.log(
+          `[PL-143] Задача "${taskName}": установлено окно подавления self-write ` +
+            `${deps.getFileWatcherManager()?.selfWriteSuppressMs ?? FILE_TRIGGER_SELF_WRITE_SUPPRESS_MS} мс.`,
+        );
+        deps.getFileWatcherManager()?.suppressForTask(taskName);
+        await deps.scheduleEventRun(taskName, "изменение отслеживаемого файла");
+      } catch (err) {
+        console.error(
+          `[agent-steward] Не удалось запустить задачу "${taskName}" по файловому триггеру: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }),
+  );
 
   // Спринт 27: git-триггеры — опрос HEAD и запуск при новых коммитах,
   // затронувших подходящие файлы.
-  deps.setGitTriggerManager(new GitTriggerManager(async (taskName, info) => {
-    try {
-      await deps.scheduleEventRun(taskName, `новый коммит ${info.head?.slice(0, 7) ?? ""}`);
-    } catch (err) {
-      console.error(
-        `[agent-steward] Не удалось запустить задачу "${taskName}" по git-триггеру: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
-  }));
+  deps.setGitTriggerManager(
+    new GitTriggerManager(async (taskName, info) => {
+      try {
+        await deps.scheduleEventRun(taskName, `новый коммит ${info.head?.slice(0, 7) ?? ""}`);
+      } catch (err) {
+        console.error(
+          `[agent-steward] Не удалось запустить задачу "${taskName}" по git-триггеру: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }),
+  );
   void deps.refreshTriggers();
 
   return {

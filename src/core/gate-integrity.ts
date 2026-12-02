@@ -103,10 +103,7 @@ export function readGateSnapshot(file: string): GateSnapshot | null {
 }
 
 /** Сверяет текущие входы гейта с зафиксированными. При расхождении — fail-closed. */
-export function verifyGateSnapshot(
-  snapshotFile: string,
-  inputs: GateSnapshotInputs,
-): { ok: boolean; reason?: string } {
+export function verifyGateSnapshot(snapshotFile: string, inputs: GateSnapshotInputs): { ok: boolean; reason?: string } {
   const snapshot = readGateSnapshot(snapshotFile);
   if (!snapshot) {
     return { ok: false, reason: "snapshot гейта отсутствует или повреждён" };
@@ -154,16 +151,15 @@ export const WORKTREE_SNAPSHOT_VERSION = 1;
  * совпадает с корневыми тестами и не заходит во вложенные каталоги.
  * Явное значение `AGENT_STEWARD_GATE_GUARD_PATHS` полностью заменяет список.
  */
-export const DEFAULT_GATE_GUARD_PATHS: readonly string[] = [
-  "src",
-  "test-*.mjs",
-  "test-docs.mjs",
-];
+export const DEFAULT_GATE_GUARD_PATHS: readonly string[] = ["src", "test-*.mjs", "test-docs.mjs"];
 
 export function worktreeGuardPaths(env: NodeJS.ProcessEnv = process.env): string[] {
   const raw = env.AGENT_STEWARD_GATE_GUARD_PATHS?.trim();
   if (!raw) return [...DEFAULT_GATE_GUARD_PATHS];
-  const parts = raw.split(/[|;]/).map((item) => item.trim()).filter(Boolean);
+  const parts = raw
+    .split(/[|;]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
   return parts.length ? parts : [...DEFAULT_GATE_GUARD_PATHS];
 }
 
@@ -323,13 +319,7 @@ export interface EffectIntent {
   compensate?(): void | Promise<void>;
 }
 
-export type RecordedEffectStatus =
-  | "pending"
-  | "applied"
-  | "compensated"
-  | "compensate_failed"
-  | "failed"
-  | "aborted";
+export type RecordedEffectStatus = "pending" | "applied" | "compensated" | "compensate_failed" | "failed" | "aborted";
 
 export interface RecordedEffectIntent {
   id: string;
@@ -510,14 +500,9 @@ function resultFromLedger(ledger: EffectIntentLedger): EffectSagaResult {
     outcomeKey: ledger.outcomeKey,
     status: ledger.status,
     appliedIds: ledger.intents.filter((intent) => intent.status === "applied").map((intent) => intent.id),
-    compensatedIds: ledger.intents
-      .filter((intent) => intent.status === "compensated")
-      .map((intent) => intent.id),
+    compensatedIds: ledger.intents.filter((intent) => intent.status === "compensated").map((intent) => intent.id),
     irreversibleAppliedIds: ledger.intents
-      .filter(
-        (intent) =>
-          intent.reversibility === "irreversible" && intent.status === "applied",
-      )
+      .filter((intent) => intent.reversibility === "irreversible" && intent.status === "applied")
       .map((intent) => intent.id),
     failedId: ledger.intents.find((intent) => intent.status === "failed")?.id ?? null,
     reason: ledger.reason,
@@ -668,9 +653,7 @@ export async function applyDeferredEffects(
   const reasonParts = [failureReason ?? "применение эффекта прервано"];
   if (compensatedIds.length > 0) reasonParts.push(`откачены: ${compensatedIds.join(", ")}`);
   if (irreversibleRemaining.length > 0) {
-    reasonParts.push(
-      `необратимые эффекты остались применены: ${irreversibleRemaining.join(", ")}`,
-    );
+    reasonParts.push(`необратимые эффекты остались применены: ${irreversibleRemaining.join(", ")}`);
   }
   if (compensationErrors.length > 0) {
     reasonParts.push(`ошибки компенсации: ${compensationErrors.join("; ")}`);
@@ -727,7 +710,11 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return 2;
     }
     const allow = optionValue(argv, "--allow");
-    captureWorktreeSnapshot(dir, outFile, allow ? { ...process.env, AGENT_STEWARD_GATE_ALLOW_PATHS: allow } : process.env);
+    captureWorktreeSnapshot(
+      dir,
+      outFile,
+      allow ? { ...process.env, AGENT_STEWARD_GATE_ALLOW_PATHS: allow } : process.env,
+    );
     return 0;
   }
   if (argv[0] === "worktree-verify") {
@@ -760,7 +747,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   }
   const gateFile = optionValue(argv, "--gate-file");
   const gateCommand = optionValue(argv, "--gate-command");
-  const gate = gateFile ? readText(gateFile) : gateCommand ?? "";
+  const gate = gateFile ? readText(gateFile) : (gateCommand ?? "");
   const timeoutRaw = Number(optionValue(argv, "--timeout") ?? 300);
   const inputs: GateSnapshotInputs = {
     gate,

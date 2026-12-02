@@ -22,17 +22,8 @@ import {
   type RunStatus,
   type RunStepRecord,
 } from "../db/runs-repo.js";
-import {
-  listRunInjections,
-  pauseRun,
-  type RunInjection,
-  type PauseRunInput,
-} from "../db/run-context.js";
-import {
-  findResumeStep,
-  resumeRun,
-  type StepHandler,
-} from "../db/run-resume.js";
+import { listRunInjections, pauseRun, type RunInjection, type PauseRunInput } from "../db/run-context.js";
+import { findResumeStep, resumeRun, type StepHandler } from "../db/run-resume.js";
 import {
   createOpenCodeExecutor,
   executeExecutionPlan,
@@ -43,11 +34,7 @@ import {
   type StepExecutor,
   type StepExecutorDescriptor,
 } from "./execution.js";
-import {
-  hasApprovalExecutionStarted,
-  markApprovalExecutionStarted,
-  type ApprovalPendingExecution,
-} from "./audit.js";
+import { hasApprovalExecutionStarted, markApprovalExecutionStarted, type ApprovalPendingExecution } from "./audit.js";
 import { createMissionWrapperExecutor } from "./mission.js";
 import { runOpencode } from "./opencode-cli.js";
 import { buildSessionArgs } from "./session.js";
@@ -229,19 +216,13 @@ function toPanelRun(run: RunRecord): RunPanelRun {
 }
 
 /** Список запусков для панели и счётчик активных. */
-export function listRunPanel(
-  options: { filter?: unknown; limit?: unknown } = {},
-): RunPanelListResult {
+export function listRunPanel(options: { filter?: unknown; limit?: unknown } = {}): RunPanelListResult {
   try {
     const filter = normalizeRunPanelFilter(options.filter);
     const limit = normalizeLimit(options.limit);
     const all = listRuns(undefined, MAX_LIMIT);
     const matching = all.filter((run) =>
-      filter === "all"
-        ? true
-        : filter === "active"
-          ? isActiveRun(run)
-          : run.status === filter,
+      filter === "all" ? true : filter === "active" ? isActiveRun(run) : run.status === filter,
     );
     return {
       success: true,
@@ -338,12 +319,7 @@ function durableExecutionFromRun(run: RunRecord): DurableExecutionDescriptor | n
   if (!value || typeof value !== "object") return null;
   const candidate = value as Partial<DurableExecutionDescriptor>;
   const plan = candidate.plan;
-  if (
-    candidate.schema !== 1 ||
-    !candidate.executor ||
-    !plan?.context ||
-    !Array.isArray(plan.steps)
-  ) {
+  if (candidate.schema !== 1 || !candidate.executor || !plan?.context || !Array.isArray(plan.steps)) {
     return null;
   }
   return candidate as DurableExecutionDescriptor;
@@ -359,10 +335,7 @@ function durableExecutionFromRun(run: RunRecord): DurableExecutionDescriptor | n
  * (используется тестами и альтернативными транспортами).
  */
 export async function invokeOpenCodeCli(input: OpenCodeInvocation): Promise<string> {
-  const args = [
-    "run",
-    ...buildSessionArgs(input.session!, input.sessionId ?? undefined),
-  ];
+  const args = ["run", ...buildSessionArgs(input.session!, input.sessionId ?? undefined)];
   if (input.model) args.push("--model", input.model);
   args.push("--", input.prompt);
   const result = await runOpencode(args, 120_000, input.cwd);
@@ -383,9 +356,7 @@ function executorForDescriptor(
   descriptor: StepExecutorDescriptor,
   options: ResumeDurableExecutionOptions,
 ): StepExecutor {
-  const explicit = options.executors?.find(
-    (executor) => executor.descriptor?.kind === descriptor.kind,
-  );
+  const explicit = options.executors?.find((executor) => executor.descriptor?.kind === descriptor.kind);
   if (explicit) return explicit;
 
   if (descriptor.kind === "opencode") {
@@ -397,9 +368,7 @@ function executorForDescriptor(
       timeoutSeconds: descriptor.timeoutSeconds,
     });
   }
-  throw new Error(
-    `Неизвестный дескриптор исполнителя: ${String((descriptor as { kind?: unknown }).kind)}`,
-  );
+  throw new Error(`Неизвестный дескриптор исполнителя: ${String((descriptor as { kind?: unknown }).kind)}`);
 }
 
 /**
@@ -438,9 +407,7 @@ export async function resumeDurableRunExecution(
           throw new Error(`Маршрут ${target.route.target} не исполняется автоматически`);
         }
         if (!executor.supports(target.route)) {
-          throw new Error(
-            `Исполнитель ${executor.id} не поддерживает маршрут ${String(target.route.executor)}`,
-          );
+          throw new Error(`Исполнитель ${executor.id} не поддерживает маршрут ${String(target.route.executor)}`);
         }
         const result = await executor.execute({
           step: target,
@@ -470,10 +437,7 @@ export async function resumeDurableRunExecution(
         executor: executor.id,
         routeSource: target.route.source,
         routeReason: target.route.reason,
-        gateType:
-          typeof plan.context.metadata?.qualityGate === "string"
-            ? plan.context.metadata.qualityGate
-            : null,
+        gateType: typeof plan.context.metadata?.qualityGate === "string" ? plan.context.metadata.qualityGate : null,
         verdict: record.status === "passed" ? "pass" : "fail",
         attempt: record.attempt,
         firstPass: record.attempt === 1,
@@ -484,9 +448,7 @@ export async function resumeDurableRunExecution(
     const finalRun = getRun(runId)!;
     return {
       success: resumed.failedStep === null,
-      ...(resumed.failedStep
-        ? { error: resumed.error ?? `Шаг ${resumed.failedStep} завершился ошибкой` }
-        : {}),
+      ...(resumed.failedStep ? { error: resumed.error ?? `Шаг ${resumed.failedStep} завершился ошибкой` } : {}),
       run: toPanelRun(finalRun),
       stepName: resumed.resumedFrom,
       resumedFrom: resumed.resumedFrom,
@@ -568,9 +530,7 @@ export async function executeApprovedPlan(
     });
     return {
       success: result.status === "passed",
-      ...(result.status === "passed"
-        ? {}
-        : { error: result.error ?? `План завершился: ${result.status}` }),
+      ...(result.status === "passed" ? {} : { error: result.error ?? `План завершился: ${result.status}` }),
       run: result.runId ? toPanelRun(getRun(result.runId)!) : undefined,
       executed: result.steps.map((step) => step.stepName),
     };

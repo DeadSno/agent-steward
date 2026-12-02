@@ -95,10 +95,7 @@ function collectText(value: unknown, out: string[], depth = 0): void {
  * `limit` — максимум элементов (по умолчанию {@link DEFAULT_CONTEXT_LIMIT});
  * 0 даёт пустой список, нечисловое значение — значение по умолчанию.
  */
-export function buildContextArtifact(
-  runSteps: readonly ContextStep[] | null | undefined,
-  limit?: number,
-): string[] {
+export function buildContextArtifact(runSteps: readonly ContextStep[] | null | undefined, limit?: number): string[] {
   const cap = typeof limit === "number" && Number.isFinite(limit) ? Math.trunc(limit) : DEFAULT_CONTEXT_LIMIT;
   if (cap <= 0 || !isContextStepArray(runSteps)) return [];
 
@@ -141,12 +138,8 @@ export interface RoleStep {
  * Reviewer допустим только после `worker`: явный запрос `reviewer` без
  * предыдущего `worker` понижается до `worker` (запрет одиночного ревью).
  */
-export function assignRole(
-  step: RoleStep | string | null | undefined,
-  previousRole?: string | null,
-): AgentRole {
-  const prev: AgentRole | null =
-    previousRole === "worker" || previousRole === "reviewer" ? previousRole : null;
+export function assignRole(step: RoleStep | string | null | undefined, previousRole?: string | null): AgentRole {
+  const prev: AgentRole | null = previousRole === "worker" || previousRole === "reviewer" ? previousRole : null;
   let requested = "";
   if (typeof step === "string") {
     requested = step.trim().toLowerCase();
@@ -163,14 +156,7 @@ export function assignRole(
  * M-3.1: post-mortem и self-correcting retry.
  * ------------------------------------------------------------------------- */
 
-export type PostmortemKind =
-  | "timeout"
-  | "transient"
-  | "validation"
-  | "gate"
-  | "secret"
-  | "quota"
-  | "unknown";
+export type PostmortemKind = "timeout" | "transient" | "validation" | "gate" | "secret" | "quota" | "unknown";
 
 /** Причина отказа и предложенное исправление. */
 export interface Postmortem {
@@ -203,12 +189,7 @@ const CORRECTIONS: Record<PostmortemKind, string> = {
   unknown: "Причина не классифицирована: повтор не выполняется.",
 };
 
-const CORRECTABLE_KINDS = new Set<PostmortemKind>([
-  "timeout",
-  "transient",
-  "validation",
-  "gate",
-]);
+const CORRECTABLE_KINDS = new Set<PostmortemKind>(["timeout", "transient", "validation", "gate"]);
 
 function classifyCause(cause: string): PostmortemKind {
   const text = cause.toLowerCase();
@@ -233,9 +214,7 @@ function classifyCause(cause: string): PostmortemKind {
  * Повтор разрешён только для корректируемых классов (timeout, transient,
  * validation, gate); секреты, квоты и неизвестные ошибки блокируют повтор.
  */
-export function postmortem(
-  stepResult: StepResultLike | string | null | undefined,
-): Postmortem {
+export function postmortem(stepResult: StepResultLike | string | null | undefined): Postmortem {
   let rawError = "";
   let exitCode: number | undefined;
   if (typeof stepResult === "string") {
@@ -458,15 +437,13 @@ export function formalizePostmortem(input: FormalPostmortemInput): FormalPostmor
   const gate =
     rawGate && typeof rawGate === "object" && typeof rawGate.objective === "boolean"
       ? {
-        objective: rawGate.objective,
-        passed: rawGate.passed === true,
-        ...(typeof rawGate.attempts === "number" && Number.isFinite(rawGate.attempts)
-          ? { attempts: normalizePostmortemAttempt(rawGate.attempts) }
-          : {}),
-        ...(optionalPostmortemText(rawGate.stepId)
-          ? { stepId: optionalPostmortemText(rawGate.stepId)! }
-          : {}),
-      }
+          objective: rawGate.objective,
+          passed: rawGate.passed === true,
+          ...(typeof rawGate.attempts === "number" && Number.isFinite(rawGate.attempts)
+            ? { attempts: normalizePostmortemAttempt(rawGate.attempts) }
+            : {}),
+          ...(optionalPostmortemText(rawGate.stepId) ? { stepId: optionalPostmortemText(rawGate.stepId)! } : {}),
+        }
       : null;
   const artifact: PostMortemArtifactRef = {
     runId,
@@ -522,11 +499,7 @@ export function parseFormalPostmortem(raw: unknown): FormalPostmortem | null {
   ) {
     return null;
   }
-  if (
-    typeof record.runId !== "string" ||
-    typeof record.taskName !== "string" ||
-    typeof record.stepName !== "string"
-  ) {
+  if (typeof record.runId !== "string" || typeof record.taskName !== "string" || typeof record.stepName !== "string") {
     return null;
   }
   if (redactSecrets(record.cause) !== record.cause || redactSecrets(record.proposedFix) !== record.proposedFix) {
@@ -598,13 +571,7 @@ export function compileCorrectionContext(
 }
 
 /** Почему повтор запрещён (или причины, по которой он разрешён). */
-export type RetryBlockReason =
-  | "disabled"
-  | "not-correctable"
-  | "budget"
-  | "irreversible"
-  | "attempt-limit"
-  | null;
+export type RetryBlockReason = "disabled" | "not-correctable" | "budget" | "irreversible" | "attempt-limit" | null;
 
 export interface SelfCorrectingRetryOptions {
   attempt: number;
@@ -697,17 +664,14 @@ export function fallbackModel(
   confidence: number | null | undefined,
   options: { threshold?: number } = {},
 ): string | null {
-  const safePrimary =
-    typeof primary === "string" && primary.trim() ? primary.trim() : null;
+  const safePrimary = typeof primary === "string" && primary.trim() ? primary.trim() : null;
   const thresholdRaw = options.threshold;
   const threshold =
     typeof thresholdRaw === "number" && Number.isFinite(thresholdRaw)
       ? Math.max(0, Math.min(1, thresholdRaw))
       : DEFAULT_CONFIDENCE_THRESHOLD;
   const score =
-    typeof confidence === "number" && Number.isFinite(confidence)
-      ? Math.max(0, Math.min(1, confidence))
-      : 1;
+    typeof confidence === "number" && Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 1;
   if (score >= threshold) return safePrimary;
   if (!Array.isArray(available)) return safePrimary;
 

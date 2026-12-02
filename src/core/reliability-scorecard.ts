@@ -9,12 +9,7 @@
  * выборки. Модуль чистый: без БД, HTTP, ОС и `@opencode-*`.
  */
 
-import {
-  computeSavings,
-  type SavingsRecord,
-  type SavingsReport,
-  type VerificationCheck,
-} from "./savings.js";
+import { computeSavings, type SavingsRecord, type SavingsReport, type VerificationCheck } from "./savings.js";
 
 /** Версия формата — меняется при изменении формулы или semantics полей. */
 export const RELIABILITY_SCORECARD_VERSION = "1.0";
@@ -204,10 +199,7 @@ function validateGate(gate: ReliabilityGateOutcome, index: number): void {
   if (gate.escalated !== undefined && typeof gate.escalated !== "boolean") {
     throw new Error(`S-3: у гейта #${index} escalated должен быть boolean.`);
   }
-  if (
-    gate.attempts !== undefined &&
-    (!Number.isInteger(gate.attempts) || gate.attempts < 1)
-  ) {
+  if (gate.attempts !== undefined && (!Number.isInteger(gate.attempts) || gate.attempts < 1)) {
     throw new Error(`S-3: у гейта #${index} attempts должен быть целым ≥ 1.`);
   }
 }
@@ -243,10 +235,7 @@ function buildFirstPassTrend(
   const before = firstPassWindow(previousGates);
   const syntheticGates = now.synthetic + before.synthetic;
   const allMeasured =
-    now.objective > 0 &&
-    before.objective > 0 &&
-    now.measured === now.objective &&
-    before.measured === before.objective;
+    now.objective > 0 && before.objective > 0 && now.measured === now.objective && before.measured === before.objective;
   const allSynthetic =
     now.objective > 0 &&
     before.objective > 0 &&
@@ -293,10 +282,10 @@ export function buildReliabilityScorecard(
   gates.forEach(validateGate);
 
   const topLimit = Math.max(1, Math.floor(options.topLimit ?? 10));
-  const minObjectiveGates = Number.isInteger(options.minObjectiveGates) &&
-    (options.minObjectiveGates!) >= 1
-    ? (options.minObjectiveGates!)
-    : MIN_OBJECTIVE_GATES_FOR_SCORE;
+  const minObjectiveGates =
+    Number.isInteger(options.minObjectiveGates) && options.minObjectiveGates! >= 1
+      ? options.minObjectiveGates!
+      : MIN_OBJECTIVE_GATES_FOR_SCORE;
 
   const savings = computeSavings(runs, {
     referenceCostPer1kTokensUsd: options.referenceCostPer1kTokensUsd,
@@ -353,16 +342,17 @@ export function buildReliabilityScorecard(
   for (const gate of objective) {
     const row = byTask.get(gate.taskName.trim());
     if (!row) continue;
-    row.firstPassRate = row.passed > 0
-      ? roundRate(
-        objective.filter(
-          (item) =>
-            item.taskName.trim() === row.taskName &&
-              item.passed &&
-              (item.attempts === undefined || item.attempts === 1),
-        ).length / row.objective,
-      )
-      : 0;
+    row.firstPassRate =
+      row.passed > 0
+        ? roundRate(
+            objective.filter(
+              (item) =>
+                item.taskName.trim() === row.taskName &&
+                item.passed &&
+                (item.attempts === undefined || item.attempts === 1),
+            ).length / row.objective,
+          )
+        : 0;
     row.passRate = roundRate(row.passed / row.objective);
   }
   const gateRows = [...byTask.values()]
@@ -381,9 +371,7 @@ export function buildReliabilityScorecard(
   };
 
   const hasSample = objective.length >= minObjectiveGates;
-  const score = hasSample
-    ? roundScore(100 * (GATE_WEIGHT * passRate + TOKEN_WEIGHT * savedShare))
-    : null;
+  const score = hasSample ? roundScore(100 * (GATE_WEIGHT * passRate + TOKEN_WEIGHT * savedShare)) : null;
   const confidence: ReliabilityScorecard["confidence"] = !hasSample
     ? "low"
     : objective.length >= 20 && savings.runs >= 20
@@ -401,9 +389,7 @@ export function buildReliabilityScorecard(
     escalationRate,
     verificationCostUsd: savings.verificationCostUsd,
     netEconomyUsd: savings.netEconomyUsd,
-    ...(previousGates.length > 0
-      ? { firstPassTrend: buildFirstPassTrend(gates, previousGates) }
-      : {}),
+    ...(previousGates.length > 0 ? { firstPassTrend: buildFirstPassTrend(gates, previousGates) } : {}),
     score,
     confidence,
     sampleSize: { gates: objective.length, runs: savings.runs, tokens: counted },

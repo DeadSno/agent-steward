@@ -1,11 +1,4 @@
-import type {
-  CommandInvoke,
-  Runner,
-  RunnerCommand,
-  RunnerDeps,
-  RunnerLaunch,
-  RunnerResult,
-} from "./runner.js";
+import type { CommandInvoke, Runner, RunnerCommand, RunnerDeps, RunnerLaunch, RunnerResult } from "./runner.js";
 import { binaryAvailable, spawnInvoke, validateLaunch } from "./runner.js";
 
 export const DEFAULT_SSH_BINARY = "ssh";
@@ -59,8 +52,7 @@ export function createSSHRunner(options: SshRunnerOptions): Runner {
   const binary = deps?.sshBinary ?? DEFAULT_SSH_BINARY;
   const user = (options.user ?? "").trim();
   const target = user ? `${user}@${host}` : host;
-  const invalidTarget =
-    !host || isOptionLike(host) || isOptionLike(user) || /[\r\n\0]/.test(target);
+  const invalidTarget = !host || isOptionLike(host) || isOptionLike(user) || /[\r\n\0]/.test(target);
 
   const runner: Runner = {
     name: "ssh",

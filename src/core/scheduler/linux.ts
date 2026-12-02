@@ -65,9 +65,7 @@ export class LinuxScheduler extends PosixSchedulerBase {
     // Quartz-расширения (L, d#n) и @-макросы (не 5 полей) crontab не понимает —
     // для них "* * * * *" + gate во враппере. Чужая IANA-таймзона тоже уходит
     // в poll: иначе crontab сработает по системному времени задачи.
-    const schedule = needsPosixPollMode(entry.schedule, entry.timezone)
-      ? "* * * * *"
-      : entry.schedule;
+    const schedule = needsPosixPollMode(entry.schedule, entry.timezone) ? "* * * * *" : entry.schedule;
     return `${schedule} ${cmd}`;
   }
 
@@ -99,7 +97,9 @@ export class LinuxScheduler extends PosixSchedulerBase {
       if (/no crontab/i.test(stderr) || /no crontab/i.test(String((err as Error | undefined)?.message ?? ""))) {
         return "";
       }
-      throw new Error(`Не удалось прочитать crontab: ${stderr.trim() || (err as Error | undefined)?.message || String(err)}`);
+      throw new Error(
+        `Не удалось прочитать crontab: ${stderr.trim() || (err as Error | undefined)?.message || String(err)}`,
+      );
     }
   }
 
@@ -118,13 +118,9 @@ export class LinuxScheduler extends PosixSchedulerBase {
     const legacyEnd = "# <<< opencode-scheduler <<<";
     const ownsLegacy = this.ownsLegacyBlock;
     const isBegin = (line: string) =>
-      line === this.blockBegin ||
-      line === this.legacyBlockBegin ||
-      (ownsLegacy && line === legacyBegin);
+      line === this.blockBegin || line === this.legacyBlockBegin || (ownsLegacy && line === legacyBegin);
     const isEnd = (line: string) =>
-      line === this.blockEnd ||
-      line === this.legacyBlockEnd ||
-      (ownsLegacy && line === legacyEnd);
+      line === this.blockEnd || line === this.legacyBlockEnd || (ownsLegacy && line === legacyEnd);
     const lines = content.split(/\r?\n/);
     const result: string[] = [];
     let inside = false;
@@ -153,8 +149,7 @@ export class LinuxScheduler extends PosixSchedulerBase {
     }
     if (inside) {
       throw new Error(
-        `crontab: незакрытый блок плагина с строки ${openAt} — ` +
-          "маркер конца не найден. Файл не изменён.",
+        `crontab: незакрытый блок плагина с строки ${openAt} — ` + "маркер конца не найден. Файл не изменён.",
       );
     }
     return result.join("\n");
@@ -183,9 +178,7 @@ export class LinuxScheduler extends PosixSchedulerBase {
     // не атомарен — параллельные операции разных профилей могли затирать блоки
     // друг друга. Кросс-процессный замок живёт в базовой директории плагина
     // (общей для всех профилей) и ждёт освобождения вместо пропуска.
-    const crontabLock = new LockManager(
-      path.join(getBasePluginDir(), "locks"),
-    );
+    const crontabLock = new LockManager(path.join(getBasePluginDir(), "locks"));
     await withLockWait(
       crontabLock,
       "crontab",
@@ -199,9 +192,7 @@ export class LinuxScheduler extends PosixSchedulerBase {
         const block = this.renderBlock(entries);
 
         // Пустой блок (нет задач) не пишем, чтобы не оставлять мусор в crontab.
-        const hasTasks = block
-          .split("\n")
-          .some((line) => line.trim().startsWith("# task:"));
+        const hasTasks = block.split("\n").some((line) => line.trim().startsWith("# task:"));
         const next = [base, hasTasks ? block : ""].filter(Boolean).join("\n");
         await this.writeCrontab(next ? `${next}\n` : "");
       },
@@ -256,9 +247,7 @@ export class LinuxScheduler extends PosixSchedulerBase {
               reject(
                 new Error(
                   `Не удалось вызвать at и fallback-планировщик: ${
-                    fallbackErr instanceof Error
-                      ? fallbackErr.message
-                      : String(fallbackErr)
+                    fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
                   }`,
                 ),
               );
@@ -266,20 +255,12 @@ export class LinuxScheduler extends PosixSchedulerBase {
           return;
         }
         reject(
-          new Error(
-            `Не удалось вызвать at (установите пакет at): ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          ),
+          new Error(`Не удалось вызвать at (установите пакет at): ${err instanceof Error ? err.message : String(err)}`),
         );
       });
       child.on("close", (code) => {
         if (code !== 0) {
-          reject(
-            new Error(
-              `at завершился с кодом ${code}: ${stderr.trim() || stdout.trim()}`,
-            ),
-          );
+          reject(new Error(`at завершился с кодом ${code}: ${stderr.trim() || stdout.trim()}`));
           return;
         }
         // GNU at пишет «job N at …» в stderr, а не в stdout — ищем в обоих потоках.

@@ -32,11 +32,7 @@ export interface RunnerPayload {
  * Причина возможного fail-open, которую GUI показывает пользователю.
  * `null` — конфигурация полная (или local, которому ничего не нужно).
  */
-export type RunnerFormIssue =
-  | "docker-image-missing"
-  | "ssh-host-missing"
-  | "opt-out"
-  | null;
+export type RunnerFormIssue = "docker-image-missing" | "ssh-host-missing" | "opt-out" | null;
 
 function clean(value: string | null | undefined): string | undefined {
   const trimmed = (value ?? "").trim();

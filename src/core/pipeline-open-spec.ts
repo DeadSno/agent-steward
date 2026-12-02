@@ -136,10 +136,7 @@ export function toOpenPipelineSpec(spec: PipelineSpec): OpenPipelineSpec {
       steps: spec.steps.length,
       maxTimeoutSeconds: timeouts.length > 0 ? Math.max(...timeouts) : null,
       totalTimeoutSeconds: timeouts.length > 0 ? timeouts.reduce((sum, value) => sum + value, 0) : null,
-      maxRetries: Math.max(
-        0,
-        ...spec.steps.map((step) => step.retryCount ?? spec.defaults?.retryCount ?? 0),
-      ),
+      maxRetries: Math.max(0, ...spec.steps.map((step) => step.retryCount ?? spec.defaults?.retryCount ?? 0)),
       gates: gates.length,
     },
     methodologyUrl: OPEN_PIPELINE_METHODOLOGY_URL,

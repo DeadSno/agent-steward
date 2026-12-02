@@ -41,10 +41,7 @@ export interface SqliteDatabase {
   serialize?(): Uint8Array;
 }
 
-type DatabaseSyncCtor = new (
-  location: string,
-  options?: Record<string, unknown>
-) => SqliteDatabase;
+type DatabaseSyncCtor = new (location: string, options?: Record<string, unknown>) => SqliteDatabase;
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -143,13 +140,12 @@ export function getDbStatus(): {
   wal: boolean;
   schemaVersion: number;
   expectedSchemaVersion: number;
-  } {
+} {
   let journalMode = "unknown";
   let schemaVersion = 0;
   try {
     const row: unknown = getDb().prepare("PRAGMA journal_mode;").get();
-    const mode =
-      typeof row === "object" && row !== null ? (row as { journal_mode?: unknown }).journal_mode : undefined;
+    const mode = typeof row === "object" && row !== null ? (row as { journal_mode?: unknown }).journal_mode : undefined;
     journalMode =
       mode == null
         ? "unknown"
@@ -231,7 +227,6 @@ export function isDatabaseEmpty(): boolean {
          (SELECT COUNT(*) FROM templates) AS count`,
     )
     .get();
-  const count =
-    typeof row === "object" && row !== null ? (row as { count?: unknown }).count : undefined;
+  const count = typeof row === "object" && row !== null ? (row as { count?: unknown }).count : undefined;
   return Number(count) === 0;
 }

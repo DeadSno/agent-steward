@@ -112,19 +112,13 @@ function rowToRecord(row: HistoryRow): StoredHistoryRecord {
     costUsd: row.cost_usd == null ? undefined : Number(row.cost_usd),
     model: row.model == null ? undefined : String(row.model),
     preFlightStatus:
-      row.pre_flight_status == null
-        ? undefined
-        : (String(row.pre_flight_status) as "success" | "error" | "skipped"),
+      row.pre_flight_status == null ? undefined : (String(row.pre_flight_status) as "success" | "error" | "skipped"),
     postFlightStatus:
-      row.post_flight_status == null
-        ? undefined
-        : (String(row.post_flight_status) as "success" | "error" | "skipped"),
+      row.post_flight_status == null ? undefined : (String(row.post_flight_status) as "success" | "error" | "skipped"),
     workspaceId: row.workspace_id == null ? null : String(row.workspace_id),
     // QA-A2-T3: JSON.parse возвращает any — сужаем к доменному типу без as any.
-    allowedTools:
-      row.allowed_tools == null ? null : (JSON.parse(String(row.allowed_tools)) as string[]),
-    deniedTools:
-      row.denied_tools == null ? null : (JSON.parse(String(row.denied_tools)) as string[]),
+    allowedTools: row.allowed_tools == null ? null : (JSON.parse(String(row.allowed_tools)) as string[]),
+    deniedTools: row.denied_tools == null ? null : (JSON.parse(String(row.denied_tools)) as string[]),
     ownerPid: row.owner_pid == null ? null : Number(row.owner_pid),
     ownerHost: row.owner_host == null ? null : String(row.owner_host),
     ownerStartedAt: row.owner_started_at == null ? null : String(row.owner_started_at),
@@ -225,9 +219,8 @@ export function finishRun(
   const ok = withTransaction(() => {
     const instance = getDb();
     // QA-A2-T3: граница node:sqlite — get() возвращает any, сужаем к доменному типу.
-    const row = instance
-      .prepare("SELECT finished_at FROM history WHERE id = ?")
-      .get(id) as unknown as Pick<HistoryRow, "finished_at"> | undefined;
+    const row = instance.prepare("SELECT finished_at FROM history WHERE id = ?").get(id) as unknown as
+      Pick<HistoryRow, "finished_at"> | undefined;
     if (!row || row.finished_at != null) return false;
 
     instance
@@ -444,10 +437,7 @@ export function getHistory(
  * периоде, но завершённые в текущем — именно по ним считается расход в
  * `src/core/budget.ts`. Лимит 100000 совпадает с максимумом `getHistory`.
  */
-export function getHistoryForBudget(
-  periodStart: string,
-  limit = 100000,
-): StoredHistoryRecord[] {
+export function getHistoryForBudget(periodStart: string, limit = 100000): StoredHistoryRecord[] {
   const safeLimit = Math.max(1, Math.min(100000, Math.floor(limit) || 1));
   const rows = getDb()
     .prepare(
@@ -502,10 +492,7 @@ export function getHistoryForAnalytics(
 }
 
 /** История запусков, начатых не раньше timestamp (ISO-строка). */
-export function getHistorySince(
-  timestamp: string,
-  limit = 5000,
-): StoredHistoryRecord[] {
+export function getHistorySince(timestamp: string, limit = 5000): StoredHistoryRecord[] {
   const safeLimit = Math.max(1, Math.min(100000, Math.floor(limit) || 1));
   const rows = getDb()
     .prepare(
@@ -570,14 +557,11 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
-export function recoverInterrupted(
-  options: RecoverInterruptedOptions = {},
-): RecoverInterruptedResult {
+export function recoverInterrupted(options: RecoverInterruptedOptions = {}): RecoverInterruptedResult {
   const now = options.now ?? new Date();
   const nowIso = now.toISOString();
   const maxAge =
-    typeof options.maxUnverifiableAgeMs === "number" &&
-    Number.isFinite(options.maxUnverifiableAgeMs)
+    typeof options.maxUnverifiableAgeMs === "number" && Number.isFinite(options.maxUnverifiableAgeMs)
       ? Math.max(0, options.maxUnverifiableAgeMs)
       : UNVERIFIABLE_OWNER_MAX_AGE_MS;
   const hostname = options.hostname ?? os.hostname();
@@ -637,8 +621,7 @@ export function recoverInterrupted(
     for (const row of rows) {
       const ownerPid = row.owner_pid == null ? null : Number(row.owner_pid);
       const ownerHost = row.owner_host == null ? null : String(row.owner_host);
-      const verifiable =
-        ownerPid != null && ownerPid > 0 && ownerHost != null && ownerHost === hostname;
+      const verifiable = ownerPid != null && ownerPid > 0 && ownerHost != null && ownerHost === hostname;
 
       if (verifiable && ownerPid != null && isAlive(ownerPid)) {
         const since = Date.parse(String(row.started_at ?? ""));
@@ -671,16 +654,14 @@ export function recoverInterrupted(
 export function countHistory(): number {
   // QA-A2-T3: граница node:sqlite — get() возвращает any, сужаем к строке счётчика.
   const row = getDb().prepare("SELECT COUNT(*) AS count FROM history").get() as unknown as
-    | { count: unknown }
-    | undefined;
+    { count: unknown } | undefined;
   return Number(row?.count) || 0;
 }
 
 /** Число активных (незавершённых) запусков: глубина очереди для /api/health. */
 export function countRunningRecords(): number {
-  const row = getDb()
-    .prepare("SELECT COUNT(*) AS count FROM history WHERE finished_at IS NULL")
-    .get() as unknown as { count: unknown } | undefined;
+  const row = getDb().prepare("SELECT COUNT(*) AS count FROM history WHERE finished_at IS NULL").get() as unknown as
+    { count: unknown } | undefined;
   return Number(row?.count) || 0;
 }
 
@@ -703,10 +684,7 @@ export function listRunningRecords(): RunningHistoryRecord[] {
        ORDER BY started_at ASC, id ASC`,
     )
     // QA-A2-T3: граница node:sqlite — all() возвращает any[], сужаем к доменному типу.
-    .all() as unknown as Pick<
-      HistoryRow,
-      "id" | "task_name" | "started_at" | "owner_pid" | "owner_host"
-    >[];
+    .all() as unknown as Pick<HistoryRow, "id" | "task_name" | "started_at" | "owner_pid" | "owner_host">[];
   return rows.map((row) => ({
     id: Number(row.id) || 0,
     taskName: String(row.task_name ?? ""),

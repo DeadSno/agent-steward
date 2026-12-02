@@ -192,10 +192,7 @@ function modelForRoute(route: StepRoute, options: RouteContextOptions): string {
  * ARCH-5.1: собрать контекст после роутинга. Тип задачи и модель определяют
  * отбор файлов и окно/бюджет; решение принимается из ledger, а не моделью.
  */
-export function compileContextForRoute(
-  route: StepRoute,
-  options: RouteContextOptions = {},
-): CompiledContext {
+export function compileContextForRoute(route: StepRoute, options: RouteContextOptions = {}): CompiledContext {
   return compileRunContext({
     ...options,
     taskType: route.taskType,

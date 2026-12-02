@@ -181,14 +181,11 @@ function parseRecentRuns(raw: unknown): number[] {
 function rowToRecord(row: Record<string, unknown>): CapabilityRecord {
   const runsTotal = Number(row.runs_total) || 0;
   const runsPassed = Number(row.runs_passed) || 0;
-  const successRate =
-    Number(row.success_rate) || (runsTotal > 0 ? runsPassed / runsTotal : 0);
+  const successRate = Number(row.success_rate) || (runsTotal > 0 ? runsPassed / runsTotal : 0);
   const firstPassCount = Number(row.first_pass_count) || 0;
-  const firstPassRate =
-    runsTotal > 0 ? Math.min(1, firstPassCount / runsTotal) : 0;
+  const firstPassRate = runsTotal > 0 ? Math.min(1, firstPassCount / runsTotal) : 0;
   const last10Runs = parseRecentRuns(row.last_10_runs);
-  const decayed =
-    last10Runs.length > 0 ? decayedSuccessRate(last10Runs) : successRate;
+  const decayed = last10Runs.length > 0 ? decayedSuccessRate(last10Runs) : successRate;
   const taskType = String(row.task_type);
   return {
     taskType,
@@ -212,9 +209,8 @@ function rowToRecord(row: Record<string, unknown>): CapabilityRecord {
 /** Читает статистику по типу задачи или `null`, если данных ещё нет. */
 export function getCapability(taskType: string): CapabilityRecord | null {
   const key = requireTaskType(taskType);
-  const row = getDb()
-    .prepare("SELECT * FROM capability_map WHERE task_type = ?")
-    .get(key) as Record<string, unknown> | undefined;
+  const row = getDb().prepare("SELECT * FROM capability_map WHERE task_type = ?").get(key) as
+    Record<string, unknown> | undefined;
   return row ? rowToRecord(row) : null;
 }
 
@@ -248,9 +244,7 @@ export function recordCapabilityOutcome(outcome: CapabilityOutcome): CapabilityR
   }
   // B13: без явного признака успех считается первым, если попытка одна
   // (или число попыток не передано — обратная совместимость).
-  const firstPass =
-    passed === 1 &&
-    (outcome.firstPass ?? (attempts === undefined || attempts === 1));
+  const firstPass = passed === 1 && (outcome.firstPass ?? (attempts === undefined || attempts === 1));
   const firstPassIncrement = firstPass ? 1 : 0;
 
   return withTransaction(() => {
@@ -263,18 +257,7 @@ export function recordCapabilityOutcome(outcome: CapabilityOutcome): CapabilityR
            task_type, model, runs_total, runs_passed, first_pass_count, success_rate,
            avg_cost_usd, avg_time_ms, last_10_runs, created_at, updated_at
          ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        key,
-        model,
-        passed,
-        firstPassIncrement,
-        passed,
-        cost,
-        time,
-        JSON.stringify([passed]),
-        timestamp,
-        timestamp,
-      );
+      ).run(key, model, passed, firstPassIncrement, passed, cost, time, JSON.stringify([passed]), timestamp, timestamp);
     } else {
       const runsTotal = existing.runsTotal + 1;
       const runsPassed = existing.runsPassed + passed;
@@ -321,10 +304,7 @@ export function recordCapabilityOutcome(outcome: CapabilityOutcome): CapabilityR
  * - `effectiveSuccessRate ≤ 0.30` → `cloud` (эскалация);
  * - между порогами → `review` (нужен человек или облачный ревьюер).
  */
-export function decideCapabilityRoute(
-  taskType: string,
-  thresholds: CapabilityThresholds = {},
-): CapabilityDecision {
+export function decideCapabilityRoute(taskType: string, thresholds: CapabilityThresholds = {}): CapabilityDecision {
   const key = requireTaskType(taskType);
   const localSuccess = thresholds.localSuccess ?? LOCAL_SUCCESS_THRESHOLD;
   const cloudFailure = thresholds.cloudFailure ?? CLOUD_FAILURE_THRESHOLD;
@@ -449,18 +429,7 @@ export function recordLoraAdapterCapability(input: LoraAdapterCapabilityInput): 
            task_type, model, runs_total, runs_passed, first_pass_count, success_rate,
            avg_cost_usd, avg_time_ms, last_10_runs, created_at, updated_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
-      ).run(
-        key,
-        model,
-        runsTotal,
-        runsPassed,
-        firstPassCount,
-        metrics.successRate,
-        cost,
-        time,
-        timestamp,
-        timestamp,
-      );
+      ).run(key, model, runsTotal, runsPassed, firstPassCount, metrics.successRate, cost, time, timestamp, timestamp);
     } else {
       db.prepare(
         `UPDATE capability_map
@@ -468,17 +437,7 @@ export function recordLoraAdapterCapability(input: LoraAdapterCapabilityInput): 
                 success_rate = ?, avg_cost_usd = ?, avg_time_ms = ?, last_10_runs = '[]',
                 updated_at = ?
           WHERE task_type = ?`,
-      ).run(
-        model,
-        runsTotal,
-        runsPassed,
-        firstPassCount,
-        metrics.successRate,
-        cost,
-        time,
-        timestamp,
-        key,
-      );
+      ).run(model, runsTotal, runsPassed, firstPassCount, metrics.successRate, cost, time, timestamp, key);
     }
     const record = getCapability(key);
     if (!record) {
@@ -505,9 +464,7 @@ export function getLoraAdapterCapability(adapterId: string): LoraAdapterCapabili
 export function listLoraAdapterCapabilities(limit = 100): LoraAdapterCapability[] {
   const capped = Math.max(1, Math.floor(limit));
   const rows = getDb()
-    .prepare(
-      "SELECT * FROM capability_map WHERE task_type LIKE ? ORDER BY updated_at DESC, task_type ASC LIMIT ?",
-    )
+    .prepare("SELECT * FROM capability_map WHERE task_type LIKE ? ORDER BY updated_at DESC, task_type ASC LIMIT ?")
     .all(`${LORA_ADAPTER_TASK_PREFIX}%`, capped) as Record<string, unknown>[];
   const entries: LoraAdapterCapability[] = [];
   for (const record of rows.map(rowToRecord)) {
@@ -566,13 +523,10 @@ export function decideCapabilityRouteWithLora(
  * SQLite-карта и публичный in-memory роутер дают одинаковый ответ на одинаковый
  * вход. Явный `confidence` в options перекрывает сохранённую статистику.
  */
-export function decideCapabilityFallbackForType(
-  input: CapabilityFallbackInput,
-): CapabilityFallbackDecision {
+export function decideCapabilityFallbackForType(input: CapabilityFallbackInput): CapabilityFallbackDecision {
   const key = requireTaskType(input.taskType);
   const stored = getCapability(key);
-  const record = input.record
-    ?? (stored ? { ...stored, last10Runs: [...stored.last10Runs] } : null);
+  const record = input.record ?? (stored ? { ...stored, last10Runs: [...stored.last10Runs] } : null);
   return decideCapabilityFallback({ ...input, taskType: key, record });
 }
 
@@ -596,12 +550,7 @@ export const GATE_QUARANTINE_HOURS = 24;
 
 const GATE_QUARANTINE_SETTING_KEY = "gate_quarantine";
 
-const GATE_VERDICT_SET: ReadonlySet<string> = new Set<GateVerdict>([
-  "pass",
-  "fail",
-  "flake",
-  "infra_fail",
-]);
+const GATE_VERDICT_SET: ReadonlySet<string> = new Set<GateVerdict>(["pass", "fail", "flake", "infra_fail"]);
 
 interface GateQuarantineEntry {
   flakeCount: number;
@@ -658,9 +607,7 @@ function requireGateKey(value: string | undefined): string {
 
 function readQuarantineState(): GateQuarantineState {
   const raw = getSetting<unknown>(GATE_QUARANTINE_SETTING_KEY, {});
-  return raw && typeof raw === "object" && !Array.isArray(raw)
-    ? (raw as GateQuarantineState)
-    : {};
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as GateQuarantineState) : {};
 }
 
 /** Не истёкший ли карантин (ISO-строка или null). */
@@ -679,10 +626,7 @@ function activeQuarantine(entry: GateQuarantineEntry | undefined, nowMs: number)
  * `flake` (прошёл со 2-й попытки) и `infra_fail` в неё не попадают: шум и
  * инфраструктура не должны портить статистику исполнителя.
  */
-export function recordGateVerdict(
-  record: GateVerdictRecord,
-  now: Date = new Date(),
-): GateVerdictResult {
+export function recordGateVerdict(record: GateVerdictRecord, now: Date = new Date()): GateVerdictResult {
   if (record === null || typeof record !== "object") {
     throw new Error("ARCH-3: нужен объект вердикта гейта.");
   }
@@ -738,14 +682,11 @@ export function recordGateVerdict(
     }
 
     const state = readQuarantineState();
-    const previous: GateQuarantineEntry =
-      state[gateKey] ?? { flakeCount: 0, quarantinedUntil: null };
+    const previous: GateQuarantineEntry = state[gateKey] ?? { flakeCount: 0, quarantinedUntil: null };
     // Истёкший карантин сбрасываем: он не блокирует гейт навсегда. Счётчик
     // флаков при этом сохраняется, если карантина ещё не было вовсе.
     const expired = Boolean(previous.quarantinedUntil) && !activeQuarantine(previous, nowMs);
-    const base: GateQuarantineEntry = expired
-      ? { flakeCount: 0, quarantinedUntil: null }
-      : { ...previous };
+    const base: GateQuarantineEntry = expired ? { flakeCount: 0, quarantinedUntil: null } : { ...previous };
     let entry: GateQuarantineEntry = { ...base };
     let quarantined = false;
     let quarantineUntilIso: string | null = base.quarantinedUntil;
@@ -799,16 +740,11 @@ export function isGateQuarantined(gateKey: string, now: Date = new Date()): bool
 }
 
 /** Текст предупреждения для пользователя/отчёта, если гейт в карантине. */
-export function getGateQuarantineWarning(
-  gateKey: string,
-  now: Date = new Date(),
-): string | null {
+export function getGateQuarantineWarning(gateKey: string, now: Date = new Date()): string | null {
   const key = requireGateKey(gateKey);
   const entry = readQuarantineState()[key];
   const until = activeQuarantine(entry, now.getTime());
-  return until
-    ? `Гейт «${key}» в карантине до ${until}: результаты нестабильны, повторите позже.`
-    : null;
+  return until ? `Гейт «${key}» в карантине до ${until}: результаты нестабильны, повторите позже.` : null;
 }
 
 /** Снимок карантинов для отчёта (с пометкой истёкших). */
@@ -841,16 +777,12 @@ export type ExploreBudgetState = Record<string, ExploreUsage>;
 
 function readExploreBudgetState(): ExploreBudgetState {
   const raw = getSetting<unknown>(EXPLORE_BUDGET_SETTING_KEY, {});
-  return raw && typeof raw === "object" && !Array.isArray(raw)
-    ? (raw as ExploreBudgetState)
-    : {};
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as ExploreBudgetState) : {};
 }
 
 /** Окно бюджета — UTC-сутки; расход прошлого окна не переносится. */
 function exploreWindowStart(now: Date): string {
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  ).toISOString();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
 }
 
 /** Текущий расход по типу задачи (новое окно — обнуление). */
@@ -869,11 +801,7 @@ export function getExploreUsage(taskType: string, now: Date = new Date()): Explo
  * EV-2.3: списывает один explore-запуск и оценённые токены ДО старта
  * исполнителя. Состояние живёт в settings и не требует миграции схемы.
  */
-export function consumeExploreUsage(
-  taskType: string,
-  tokens = 0,
-  now: Date = new Date(),
-): ExploreUsage {
+export function consumeExploreUsage(taskType: string, tokens = 0, now: Date = new Date()): ExploreUsage {
   const key = requireTaskType(taskType);
   if (!Number.isFinite(tokens) || tokens < 0) {
     throw new Error(`EV-2.3: tokens должен быть неотрицательным числом, получено ${tokens}.`);

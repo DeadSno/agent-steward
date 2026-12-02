@@ -1,15 +1,8 @@
 import path from "node:path";
 import { PLUGIN_DIR } from "./types.js";
-import {
-  getHistory,
-  insertHistory,
-  recordRun,
-} from "./db/history-repo.js";
+import { getHistory, insertHistory, recordRun } from "./db/history-repo.js";
 import { getTotals, incrementGlobalMetrics } from "./db/metrics-repo.js";
-import {
-  readDelegationFailure,
-  type DelegationFailure,
-} from "./delegation-contract.js";
+import { readDelegationFailure, type DelegationFailure } from "./delegation-contract.js";
 
 /**
  * Публичный фасад истории/метрик (Спринт 12).
@@ -24,13 +17,7 @@ export const HISTORY_FILE = path.join(PLUGIN_DIR, "history.json");
 /** @deprecated Оставлено для обратной совместимости импортов. */
 export const METRICS_FILE = path.join(PLUGIN_DIR, "metrics.json");
 
-export type TaskStatus =
-  | "success"
-  | "error"
-  | "timeout"
-  | "partial"
-  | "skipped"
-  | "needs-resolution";
+export type TaskStatus = "success" | "error" | "timeout" | "partial" | "skipped" | "needs-resolution";
 
 export interface HistoryRecord {
   taskName: string;
@@ -87,9 +74,7 @@ export interface Metrics {
  * Оставляет по одной самой свежей записи на задачу.
  * `records` должны быть отсортированы от новых к старым (как loadHistory).
  */
-export function latestHistoryByTask(
-  records: readonly HistoryRecord[],
-): Map<string, HistoryRecord> {
+export function latestHistoryByTask(records: readonly HistoryRecord[]): Map<string, HistoryRecord> {
   const latest = new Map<string, HistoryRecord>();
   for (const record of records) {
     const key = record.taskName.toLowerCase();
@@ -124,19 +109,13 @@ export async function loadHistory(
       durationMs: record.durationMs ?? 0,
       error: record.error ?? null,
       // QA-FULL-06: причина пропуска — то же сообщение, но только для skipped.
-      ...(record.status === "skipped" && record.error
-        ? { skipReason: record.error }
-        : {}),
+      ...(record.status === "skipped" && record.error ? { skipReason: record.error } : {}),
       nextTask: record.nextTask ?? null,
       ...(record.tokens !== undefined ? { tokens: record.tokens } : {}),
       ...(record.costUsd !== undefined ? { costUsd: record.costUsd } : {}),
       ...(record.model !== undefined ? { model: record.model } : {}),
-      ...(record.preFlightStatus !== undefined
-        ? { preFlightStatus: record.preFlightStatus }
-        : {}),
-      ...(record.postFlightStatus !== undefined
-        ? { postFlightStatus: record.postFlightStatus }
-        : {}),
+      ...(record.preFlightStatus !== undefined ? { preFlightStatus: record.preFlightStatus } : {}),
+      ...(record.postFlightStatus !== undefined ? { postFlightStatus: record.postFlightStatus } : {}),
       ...(record.allowedTools ? { allowedTools: record.allowedTools } : {}),
       ...(record.deniedTools ? { deniedTools: record.deniedTools } : {}),
       ...(delegationFailure ? { delegationFailure } : {}),
@@ -168,5 +147,18 @@ export async function recordTaskRun(
 ): Promise<void> {
   const finishedAt = new Date().toISOString();
   const startedAt = new Date(Date.now() - durationMs).toISOString();
-  recordRun(taskName, status, startedAt, durationMs, error, null, undefined, undefined, undefined, undefined, undefined, finishedAt);
+  recordRun(
+    taskName,
+    status,
+    startedAt,
+    durationMs,
+    error,
+    null,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    finishedAt,
+  );
 }

@@ -42,11 +42,19 @@ import {
   sanitizeName,
   validateTaskName,
 } from "./types.js";
-import { parseCron, buildScheduleGate, isValidIanaTimeZone, validateLaunchWindow, nextRun as cronNextRun, normalizeActiveDays, activeWindowState, nextWindowOpenDelayMs, assessCronWindowFeasibility, windowFeasibilityReasonText } from "./core/schedule-v2.js";
 import {
-  buildLaunchdOneShotCleanup,
-  normalizeOneShotRunAt,
-} from "./core/one-shot.js";
+  parseCron,
+  buildScheduleGate,
+  isValidIanaTimeZone,
+  validateLaunchWindow,
+  nextRun as cronNextRun,
+  normalizeActiveDays,
+  activeWindowState,
+  nextWindowOpenDelayMs,
+  assessCronWindowFeasibility,
+  windowFeasibilityReasonText,
+} from "./core/schedule-v2.js";
+import { buildLaunchdOneShotCleanup, normalizeOneShotRunAt } from "./core/one-shot.js";
 import {
   generateSessionId,
   normalizeSessionMode,
@@ -54,7 +62,15 @@ import {
   sessionStatePath,
   writeSessionStateFile,
 } from "./core/session.js";
-import { ensureWrapper, withFileWriteRetry, writePromptFile, writeWrapperCmd, lockFilePath, requestImmediateRun, gateAllowPathsFromScope } from "./core/ps-wrapper.js";
+import {
+  ensureWrapper,
+  withFileWriteRetry,
+  writePromptFile,
+  writeWrapperCmd,
+  lockFilePath,
+  requestImmediateRun,
+  gateAllowPathsFromScope,
+} from "./core/ps-wrapper.js";
 import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
 import { getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
@@ -67,16 +83,8 @@ import {
   preflightScope,
   describeDeferredRun,
 } from "./core/scheduler/run-now.js";
-import {
-  findSanitizedNameConflict,
-  sanitizedConflictMessage,
-  validateModelReference,
-} from "./core/task-name.js";
-import {
-  modelAvailabilityIssue,
-  modelAvailabilityWarning,
-  type ModelAvailabilityIssue,
-} from "./core/opencode-cli.js";
+import { findSanitizedNameConflict, sanitizedConflictMessage, validateModelReference } from "./core/task-name.js";
+import { modelAvailabilityIssue, modelAvailabilityWarning, type ModelAvailabilityIssue } from "./core/opencode-cli.js";
 import {
   eventDeliveryKey,
   isDuplicateEventDelivery,
@@ -90,11 +98,7 @@ import {
 import { listAvailableModels } from "./core/opencode-models.js";
 import { writeBashWrapper } from "./core/wrappers/bash.js";
 import { normalizeTaskGuards, type TaskGuards } from "./core/guard.js";
-import {
-  simulatePipeline,
-  workingDirectoryDriftWarning,
-  type DryRunReport,
-} from "./core/dry-run.js";
+import { simulatePipeline, workingDirectoryDriftWarning, type DryRunReport } from "./core/dry-run.js";
 import {
   aggregateMatrixResults,
   cancelPendingMatrixClones,
@@ -109,44 +113,19 @@ import {
   syncMatrixFamily,
 } from "./core/matrix.js";
 import { normalizeWatchPath, validateWatchGlobs } from "./core/watch-paths.js";
-import {
-  createShutdownGate,
-  SHUTDOWN_STALE_GATE_MS,
-  type ShutdownGateState,
-} from "./core/shutdown.js";
+import { createShutdownGate, SHUTDOWN_STALE_GATE_MS, type ShutdownGateState } from "./core/shutdown.js";
 import { CHILD_RUN_ENV, isChildRunMode } from "./core/run-mode.js";
 import { SchedulerRpc } from "./rpc.js";
-import {
-  loadPipelineFile,
-  parsePipelineYaml,
-  type PipelineParseResult,
-} from "./core/pipeline-io.js";
+import { loadPipelineFile, parsePipelineYaml, type PipelineParseResult } from "./core/pipeline-io.js";
 import { planPipelineApply } from "./core/pipeline-apply.js";
-import {
-  pipelineExportLookupError,
-  tasksToPipelineSpec,
-} from "./core/pipeline-map.js";
+import { pipelineExportLookupError, tasksToPipelineSpec } from "./core/pipeline-map.js";
 import { stringify as yamlStringify } from "yaml";
-import {
-  latestHistoryByTask,
-  loadHistory,
-  loadMetrics,
-  type HistoryRecord,
-} from "./history.js";
+import { latestHistoryByTask, loadHistory, loadMetrics, type HistoryRecord } from "./history.js";
 import { countRunsFromHistory } from "./shared/jobs-view.js";
-import {
-  resolveDeleteNames,
-  summarizeBatchDelete,
-  type DeleteOutcome,
-} from "./shared/batch-delete.js";
+import { resolveDeleteNames, summarizeBatchDelete, type DeleteOutcome } from "./shared/batch-delete.js";
 import { buildAuditFilename, formatAuditCsv } from "./shared/audit-csv.js";
 import { selectImportTasks } from "./shared/task-import-select.js";
-import {
-  defaultNotifications,
-  loadSettings,
-  saveSettings,
-  type FeedbackSettings,
-} from "./settings.js";
+import { defaultNotifications, loadSettings, saveSettings, type FeedbackSettings } from "./settings.js";
 import { resolveLocale, setLocale, t, type Locale, type LocaleMode } from "./i18n.js";
 import type {
   AuditSettings,
@@ -157,17 +136,9 @@ import type {
   TriageSettings,
 } from "./settings.js";
 import { formatLogRunMarker, runMission, type MissionSpec } from "./core/mission.js";
-import {
-  DEFAULT_PERMISSION_POLICY,
-  buildOpencodeConfig,
-  resolvePermissions,
-} from "./core/permissions.js";
+import { DEFAULT_PERMISSION_POLICY, buildOpencodeConfig, resolvePermissions } from "./core/permissions.js";
 import { runHistoryRetention } from "./core/retention.js";
-import {
-  buildAnalytics,
-  buildDailyBuckets,
-  type AnalyticsRecord,
-} from "./core/analytics.js";
+import { buildAnalytics, buildDailyBuckets, type AnalyticsRecord } from "./core/analytics.js";
 import {
   buildBudgetReport,
   evaluateRunBudgetGate,
@@ -178,11 +149,7 @@ import {
   type BudgetSettings,
   type RunBudgetGateDecision,
 } from "./core/budget.js";
-import {
-  buildAcceptanceDataset,
-  computeAcceptanceMetrics,
-  generateSelfAnalysisReport,
-} from "./core/self-analysis.js";
+import { buildAcceptanceDataset, computeAcceptanceMetrics, generateSelfAnalysisReport } from "./core/self-analysis.js";
 import { listAllGateOutcomes } from "./db/runs-repo.js";
 import type { VerificationCheck } from "./core/savings.js";
 import {
@@ -196,18 +163,10 @@ import {
   type StoredHistoryRecord,
 } from "./db/history-repo.js";
 import { appendStructuredLog } from "./core/structured-log.js";
-import {
-  planDelegationFallback,
-  readDelegationFailure,
-  type DelegationFailure,
-} from "./delegation-contract.js";
+import { planDelegationFallback, readDelegationFailure, type DelegationFailure } from "./delegation-contract.js";
 import { getAllMetrics, getDailyMetrics } from "./db/metrics-repo.js";
 import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
-import {
-  listRunPanel,
-  pauseRunPanel,
-  resumeDurableRunExecution,
-} from "./core/run-panel-api.js";
+import { listRunPanel, pauseRunPanel, resumeDurableRunExecution } from "./core/run-panel-api.js";
 import { decideApprovalPanel, listApprovalPanel } from "./core/approval-api.js";
 import {
   findStuckMatrixClones,
@@ -218,22 +177,10 @@ import {
   sendDigestNow,
   sendTestNotification,
 } from "./notifications.js";
-import {
-  FEEDBACK_LIMITS,
-  redactText,
-  reportFeedback,
-} from "./core/feedback.js";
-import {
-  shadowReport,
-  resetShadowDecisions,
-} from "./core/triage-shadow.js";
+import { FEEDBACK_LIMITS, redactText, reportFeedback } from "./core/feedback.js";
+import { shadowReport, resetShadowDecisions } from "./core/triage-shadow.js";
 import { compareTriage } from "./core/triage-compare.js";
-import {
-  applyLocalAiPatch,
-  localAgentFallback,
-  summarizeLocalAi,
-  type LocalAiPatch,
-} from "./core/local-ai.js";
+import { applyLocalAiPatch, localAgentFallback, summarizeLocalAi, type LocalAiPatch } from "./core/local-ai.js";
 import { classifyNotification, type TriageInput } from "./core/triage.js";
 import {
   loadTaskDefinitions,
@@ -245,12 +192,7 @@ import {
 } from "./task-transfer.js";
 import type { FileWatchManager } from "./core/file-watcher.js";
 import type { GitTriggerManager } from "./core/git-trigger.js";
-import type {
-  McpEventTrigger,
-  MatrixConfig,
-  MatrixWorkspaceOverride,
-  TaskDefinition,
-} from "./task-transfer.js";
+import type { McpEventTrigger, MatrixConfig, MatrixWorkspaceOverride, TaskDefinition } from "./task-transfer.js";
 import { loadTemplates, saveTemplate, deleteTemplate } from "./templates.js";
 import type { TaskTemplate } from "./templates.js";
 import {
@@ -286,14 +228,7 @@ import {
   writeWorkspaceEnvFile,
   maskEnvForLog,
 } from "./workspaces.js";
-import {
-  deleteSecret,
-  collectSecretNames,
-  getSecret,
-  hasSecret,
-  listSecrets,
-  setSecret,
-} from "./core/secrets.js";
+import { deleteSecret, collectSecretNames, getSecret, hasSecret, listSecrets, setSecret } from "./core/secrets.js";
 import {
   CROSS_RUN_MEMORY_FORMAT,
   compileMemoryContext,
@@ -312,12 +247,7 @@ import {
 import type { AuditEntryInput } from "./core/audit.js";
 // P-1.1: ядро запуска и построитель спецификаций вынесены в модули без @opencode/*.
 // Entrypoint остаётся единственным адаптером платформы (V1/V2).
-import {
-  createRuntimeCore,
-  type RuntimeDeps,
-  type RuntimeContextLike,
-  type SchedulerRuntime,
-} from "./runtime.js";
+import { createRuntimeCore, type RuntimeDeps, type RuntimeContextLike, type SchedulerRuntime } from "./runtime.js";
 import { buildToolSpecs, type ToolSpec as ToolSpecLike } from "./tool-specs.js";
 export type { RuntimeContextLike, SchedulerRuntime } from "./runtime.js";
 export type { ToolSpec, ToolSpecExecute, ToolSpecAudit, ToolResultLike } from "./tool-specs.js";
@@ -338,9 +268,7 @@ const SHUTDOWN_WAIT_MS = 15_000;
  */
 const recorderPath = (() => {
   if (!resolvedRecorder.endsWith(".ts")) return resolvedRecorder;
-  const distPath = resolvedRecorder
-    .replace(/([\\/])src([\\/])/, "$1dist$2")
-    .replace(/\.ts$/, ".js");
+  const distPath = resolvedRecorder.replace(/([\\/])src([\\/])/, "$1dist$2").replace(/\.ts$/, ".js");
   if (existsSync(distPath)) return distPath;
   console.warn(
     "[agent-steward] Не найден собранный record-history.js: " +
@@ -356,9 +284,7 @@ const recorderPath = (() => {
 const gatePath = (() => {
   const resolved = require.resolve("./core/schedule-gate.js");
   if (!resolved.endsWith(".ts")) return resolved;
-  const distPath = resolved
-    .replace(/([\\/])src([\\/])/, "$1dist$2")
-    .replace(/\.ts$/, ".js");
+  const distPath = resolved.replace(/([\\/])src([\\/])/, "$1dist$2").replace(/\.ts$/, ".js");
   if (existsSync(distPath)) return distPath;
   console.warn(
     "[agent-steward] Не найден собранный schedule-gate.js: " +
@@ -374,9 +300,7 @@ const gatePath = (() => {
 const worktreeHelperPath = (() => {
   const resolved = require.resolve("./core/worktree-run.js");
   if (!resolved.endsWith(".ts")) return resolved;
-  const distPath = resolved
-    .replace(/([\\/])src([\\/])/, "$1dist$2")
-    .replace(/\.ts$/, ".js");
+  const distPath = resolved.replace(/([\\/])src([\\/])/, "$1dist$2").replace(/\.ts$/, ".js");
   if (existsSync(distPath)) return distPath;
   console.warn(
     "[agent-steward] Не найден собранный worktree-run.js: " +
@@ -391,9 +315,7 @@ const worktreeHelperPath = (() => {
 const guardHelperPath = (() => {
   const resolved = require.resolve("./core/guard-run.js");
   if (!resolved.endsWith(".ts")) return resolved;
-  const distPath = resolved
-    .replace(/([\\/])src([\\/])/, "$1dist$2")
-    .replace(/\.ts$/, ".js");
+  const distPath = resolved.replace(/([\\/])src([\\/])/, "$1dist$2").replace(/\.ts$/, ".js");
   if (existsSync(distPath)) return distPath;
   console.warn(
     "[agent-steward] Не найден собранный guard-run.js: " +
@@ -416,9 +338,7 @@ export const matrixOverrideSchema = z.object({
 
 /** Matrix (fan-out) configuration. */
 export const matrixSchema = z.object({
-  workspaceIds: z
-    .array(z.string())
-    .describe("Workspace ids to fan out to. Cannot be combined with workspaceId."),
+  workspaceIds: z.array(z.string()).describe("Workspace ids to fan out to. Cannot be combined with workspaceId."),
   strategy: z
     .enum(["parallel", "sequential"])
     .optional()
@@ -428,21 +348,15 @@ export const matrixSchema = z.object({
   failureMode: z
     .enum(["continue", "stop"])
     .optional()
-    .describe(
-      "continue (default) keeps running the remaining clones after a failure; stop aborts the rest.",
-    ),
+    .describe("continue (default) keeps running the remaining clones after a failure; stop aborts the rest."),
   aggregation: z
     .enum(["summary", "per-task"])
     .optional()
-    .describe(
-      "summary (default) writes one aggregate record for the parent; per-task keeps per-clone records.",
-    ),
+    .describe("summary (default) writes one aggregate record for the parent; per-task keeps per-clone records."),
   createAggregator: z
     .boolean()
     .optional()
-    .describe(
-      "Also create the <parent>-matrix-complete task depending on every clone.",
-    ),
+    .describe("Also create the <parent>-matrix-complete task depending on every clone."),
   concurrency: z
     .number()
     .optional()
@@ -452,52 +366,51 @@ export const matrixSchema = z.object({
   overrides: z
     .record(z.string(), matrixOverrideSchema)
     .optional()
-    .describe(
-      "Per-workspace overrides keyed by workspace id. Keys must be present in workspaceIds.",
-    ),
+    .describe("Per-workspace overrides keyed by workspace id. Keys must be present in workspaceIds."),
 });
 
 /** W-3: guard-условия задачи. */
-export const guardsSchema = z.object({
-  command: z
-    .string()
-    .max(4000)
-    .optional()
-    .describe("Shell command evaluated before the run. Exit 0 runs the task; any other code skips it."),
-  timeoutSeconds: z
-    .number()
-    .int()
-    .min(1)
-    .max(3600)
-    .optional()
-    .describe("Shell guard timeout in seconds (default 60)."),
-  semantic: z
-    .object({
-      filesExist: z.array(z.string()).max(200).optional().describe("Paths that must exist."),
-      filesMissing: z.array(z.string()).max(200).optional().describe("Paths that must not exist."),
-      branch: z.string().max(200).optional().describe("Glob for the current git branch, e.g. feature/*."),
-      changedPaths: z
-        .array(z.string())
-        .max(200)
-        .optional()
-        .describe("Globs of changed paths; at least one must match."),
-      changedSince: z
-        .string()
-        .max(100)
-        .optional()
-        .describe("Git ref to diff against (default HEAD~1)."),
-    })
-    .optional()
-    .describe("Semantic pre-run checks inside the working directory."),
-}).describe("W-3: guard conditions. If a check fails, the run is skipped before opencode starts.");
+export const guardsSchema = z
+  .object({
+    command: z
+      .string()
+      .max(4000)
+      .optional()
+      .describe("Shell command evaluated before the run. Exit 0 runs the task; any other code skips it."),
+    timeoutSeconds: z
+      .number()
+      .int()
+      .min(1)
+      .max(3600)
+      .optional()
+      .describe("Shell guard timeout in seconds (default 60)."),
+    semantic: z
+      .object({
+        filesExist: z.array(z.string()).max(200).optional().describe("Paths that must exist."),
+        filesMissing: z.array(z.string()).max(200).optional().describe("Paths that must not exist."),
+        branch: z.string().max(200).optional().describe("Glob for the current git branch, e.g. feature/*."),
+        changedPaths: z
+          .array(z.string())
+          .max(200)
+          .optional()
+          .describe("Globs of changed paths; at least one must match."),
+        changedSince: z.string().max(100).optional().describe("Git ref to diff against (default HEAD~1)."),
+      })
+      .optional()
+      .describe("Semantic pre-run checks inside the working directory."),
+  })
+  .describe("W-3: guard conditions. If a check fails, the run is skipped before opencode starts.");
 
 /**
  * QA-P2.1: маска glob не может быть пустой или содержать пробелы.
  * Пробел в `** /*.md` молча сужает совпадение до файлов с пробелом в имени.
  */
-const globMaskSchema = z.string().min(1).refine((mask) => !/\s/.test(mask), {
-  message: "Glob mask must be non-empty and contain no whitespace.",
-});
+const globMaskSchema = z
+  .string()
+  .min(1)
+  .refine((mask) => !/\s/.test(mask), {
+    message: "Glob mask must be non-empty and contain no whitespace.",
+  });
 
 /**
  * QA-P2.1: единая проверка диапазонов для MCP и RPC.
@@ -522,10 +435,7 @@ export function validateTaskInputRanges(input: {
   if (input.prompt !== undefined && !input.prompt.trim()) {
     return "prompt must be a non-empty string.";
   }
-  if (
-    input.timeoutSeconds !== undefined &&
-    (!Number.isInteger(input.timeoutSeconds) || input.timeoutSeconds <= 0)
-  ) {
+  if (input.timeoutSeconds !== undefined && (!Number.isInteger(input.timeoutSeconds) || input.timeoutSeconds <= 0)) {
     return "timeoutSeconds must be a positive integer.";
   }
   if (
@@ -534,16 +444,10 @@ export function validateTaskInputRanges(input: {
   ) {
     return "priority must be an integer between 0 and 10.";
   }
-  if (
-    input.retryCount !== undefined &&
-    (!Number.isInteger(input.retryCount) || input.retryCount < 0)
-  ) {
+  if (input.retryCount !== undefined && (!Number.isInteger(input.retryCount) || input.retryCount < 0)) {
     return "retryCount must be a non-negative integer.";
   }
-  if (
-    input.retryDelay !== undefined &&
-    (!Number.isInteger(input.retryDelay) || input.retryDelay < 0)
-  ) {
+  if (input.retryDelay !== undefined && (!Number.isInteger(input.retryDelay) || input.retryDelay < 0)) {
     return "retryDelay must be a non-negative integer.";
   }
   const globFields: [string, string[] | undefined][] = [
@@ -560,11 +464,7 @@ export function validateTaskInputRanges(input: {
       }
     }
   }
-  if (
-    input.triggerType === "file" &&
-    input.watchPath !== undefined &&
-    !input.watchPath.trim()
-  ) {
+  if (input.triggerType === "file" && input.watchPath !== undefined && !input.watchPath.trim()) {
     return "watchPath must be a non-empty path when triggerType is file.";
   }
   return null;
@@ -584,352 +484,315 @@ export const runnerTaskSchema = z.object({
 });
 
 /** Zod-схема аргументов schedule_task */
-export const scheduleTaskSchema = z.object({
-  name: z
-    .string()
-    .describe(
-      "Unique task name (the plugin prefix is applied automatically). Allowed: letters (including Cyrillic), digits, space, dot, underscore and ASCII hyphen '-'. Do NOT use the em dash '—' or round brackets '()': validation rejects them and the original title will be lost. Use ASCII '-' and plain words instead, e.g. 'QA-A2 - Full plugin typing epic'.",
-    ),
-  schedule: z
-    .string()
-    .optional()
-    .describe(
-      "Cron expression (5 fields: minute hour day-of-month month day-of-week). Required for triggerType=cron; ignored for file/mcp-event. Supports ranges, lists, */N steps, month/weekday names, @every 15m|2h|1d, L (last day of month) and FRI#3 (third Friday). Expressions schtasks cannot express are checked every minute inside the wrapper.",
-    ),
-  runAt: z
-    .string()
-    .optional()
-    .describe(
-      "Absolute one-shot start time in ISO-8601 (e.g. 2026-12-01T09:00:00Z). Requires triggerType=once; mutually exclusive with delaySeconds (runAt wins).",
-    ),
-  delaySeconds: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe(
-      "One-shot delay in seconds from now. Requires triggerType=once. Convenient alternative to runAt.",
-    ),
-  session: z
-    .enum(["new", "reuse", "last"])
-    .optional()
-    .describe(
-      "OpenCode session mode for the task: new (default, fresh session per run), reuse (keep a persistent session stored on the task — sessionId is auto-generated), last (continue the latest session via --continue).",
-    ),
-  sessionMaxRuns: z
-    .number()
-    .int()
-    .min(0)
-    .max(10000)
-    .optional()
-    .describe(
-      "Only for session=reuse: how many runs the reused session survives before it is deleted and a fresh one is created. Unset/0 — no limit.",
-    ),
-  timezone: z
-    .string()
-    .optional()
-    .describe(
-      "IANA timezone of the schedule, e.g. Europe/Moscow. Defaults to the system timezone. A zone different from the system one is evaluated by the wrapper (poll mode).",
-    ),
-  notBefore: z
-    .string()
-    .optional()
-    .describe(
-      "Launch window start in HH:MM (24h). Together with notAfter: a run outside the window is postponed to the next window opening, not skipped.",
-    ),
-  notAfter: z
-    .string()
-    .optional()
-    .describe("Launch window end in HH:MM (24h). May be earlier than notBefore (window crosses midnight)."),
-  prompt: z
-    .string()
-    .min(1, "prompt must be a non-empty string.")
-    .refine((value) => value.trim().length > 0, "prompt must be a non-empty string.")
-    .describe("Prompt passed to the agent on every run."),
-  /**
-   * PL-119: файлы, которые задача создаст при выполнении (например,
-   * `src/core/environment.ts`, `locales/tr.json`). Их SCOPE-пути освобождаются
-   * от pre-flight проверки существования. Без параметра поведение прежнее.
-   */
-  filesCreate: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "Files the task will create during the run (e.g. src/core/environment.ts, locales/tr.json). These SCOPE paths skip the pre-flight existence check; omit to require all SCOPE paths to exist.",
-    ),
-  timeoutSeconds: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe("Run timeout in seconds (default 3600)."),
-  model: z
-    .string()
-    .optional()
-    .refine((value) => validateModelReference(value) === null, {
-      message:
-        'Модель должна быть в формате "provider/model" (например, opencode/hy4-flash-free, anthropic/claude-3-5-sonnet, openai/gpt-4o). Модель без префикса провайдера отклоняется; доступные модели: `opencode models`.',
-    })
-    .describe(
-      "LLM model in OpenCode format provider/model, e.g. opencode/hy4-flash-free or anthropic/claude-3-5-sonnet. A model without a provider/ prefix is rejected. Empty value uses the OpenCode default model.",
-    ),
-  autoSelectModel: z
-    .boolean()
-    .optional()
-    .describe(
-      "B-2.1: when true and no explicit model is set, automatically pick the recommended model (free for routine tasks, paid for complex ones). An explicitly provided model is never overridden.",
-    ),
-  priority: z
-    .number()
-    .int()
-    .min(0)
-    .max(10)
-    .optional()
-    .describe("Task priority 0..10 (10 is the highest). Default 5 (normal)."),
-  beforeScript: z
-    .string()
-    .optional()
-    .describe(
-      "Pre-flight shell command executed before the run (e.g. git pull). A non-zero exit code cancels the run.",
-    ),
-  afterScript: z
-    .string()
-    .optional()
-    .describe(
-      "Post-flight shell command executed after the run (e.g. git push). Runs even when the task fails.",
-    ),
-  qualityGate: z
-    .string()
-    .optional()
-    .describe(
-      "Shell command executed after a successful AI response (e.g. npm test). A non-zero exit code marks the run as a Quality Gate failure.",
-    ),
-  answerExpect: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "ST-63.6: substrings that MUST appear in the agent's answer. If any is missing, the run is recorded as 'partial' even when the qualityGate passed. Prevents meta-answers from being reported as success.",
-    ),
-  dependsOn: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "DAG dependencies: tasks that must finish successfully before this task starts.",
-    ),
-  retryCount: z
-    .number()
-    .int()
-    .nonnegative()
-    .optional()
-    .describe("How many times to retry a failed run (default 0)."),
-  retryDelay: z
-    .number()
-    .int()
-    .nonnegative()
-    .optional()
-    .describe("Delay between retries in seconds (default 60)."),
-  nextTaskOnSuccess: z
-    .string()
-    .optional()
-    .describe("Task started after a successful run."),
-  nextTaskOnError: z
-    .string()
-    .optional()
-    .describe("Compensation/rollback task started after a failed run."),
-  triggerType: z
-    .enum(["cron", "file", "git", "mcp-event", "once"])
-    .optional()
-    .describe(
-      "Trigger type: cron (default), file, git (new commits in the task working directory), mcp-event or once (single run at runAt/delaySeconds).",
-    ),
-  mcpEvent: z
-    .object({
-      server: z.string().optional().default(""),
-      event: z
-        .string()
-        .optional()
-        .describe(
-          "event or eventName (alias); eventName is accepted for emit_event compatibility",
-        ),
-      eventName: z
-        .string()
-        .optional()
-        .describe(
-          "event or eventName (alias); eventName is accepted for emit_event compatibility",
-        ),
-      filter: z.string().optional(),
-    })
-    .optional()
-    .describe(
-      "MCP event trigger: optional server (empty means any source), event (or its alias eventName) and an optional filter (key=value or regex). At least one of event/eventName is required for triggerType=mcp-event.",
-    ),
-  watchPath: z
-    .string()
-    .optional()
-    .describe(
-      "File or directory to watch when triggerType is \"file\". Can be set here or later via update_task.",
-    ),
-  watchGlobs: z
-    .array(globMaskSchema)
-    .optional()
-    .describe(
-      "Glob masks that limit a file trigger, e.g. [\"**/*.md\", \"src/**\"]. Empty means any change under watchPath.",
-    ),
-  watchIgnore: z
-    .array(globMaskSchema)
-    .optional()
-    .describe(
-      "Glob masks excluded from a file trigger, e.g. [\"node_modules/**\", \"*.log\"]. Supports leading ! to re-include.",
-    ),
-  gitBranch: z
-    .string()
-    .optional()
-    .describe(
-      "Only for triggerType=git: branch name or glob (main, release/*, comma-separated). Empty means any branch.",
-    ),
-  gitPaths: z
-    .array(globMaskSchema)
-    .optional()
-    .describe(
-      "Only for triggerType=git: glob masks of changed files that must match to start the task (git diff --name-only).",
-    ),
-  gitIgnore: z
-    .array(globMaskSchema)
-    .optional()
-    .describe("Only for triggerType=git: glob masks of changed files to ignore."),
-  gitPollSeconds: z
-    .number()
-    .int()
-    .min(5)
-    .optional()
-    .describe("Only for triggerType=git: polling interval in seconds (default 60, minimum 5)."),
-  activeDays: z
-    .array(z.number().int().min(0).max(6))
-    .optional()
-    .describe(
-      "Allowed weekdays 0=Sunday..6=Saturday for cron and event triggers. Empty or all seven means every day.",
-    ),
-  windowPolicy: z
-    .enum(["skip", "postpone", "run"])
-    .optional()
-    .describe(
-      "Behaviour outside the launch window / active days: postpone (default, wait for the next opening), skip or run anyway.",
-    ),
-  workingDirectory: z
-    .string()
-    .optional()
-    .describe(
-      "Working directory of the task. Defaults to the current project folder so opencode run picks up the project's opencode.json with MCP servers.",
-    ),
-  workspaceId: z
-    .string()
-    .optional()
-    .describe(
-      "Multi-repo workspace binding. When set, cwd = workspace path and workingDirectory is ignored.",
-    ),
-  allowedTools: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "Role-scoped tool allow-list, enforced through OPENCODE_CONFIG_CONTENT. A non-empty list also allows actions that the default policy denies (for example shell). An empty array is rejected.",
-    ),
-  deniedTools: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "Role-scoped tool deny-list (takes precedence over allowedTools and over the default policy). Enforced through OPENCODE_CONFIG_CONTENT.",
-    ),
-  legacyShell: z
-    .boolean()
-    .optional()
-    .describe(
-      "Transitional flag (release 1.6): under the hybrid policy, re-enable shell for this task. Prefer listing shell in allowedTools. Ignored by secure/legacy policy.",
-    ),
-  runWhenLoggedOff: z
-    .boolean()
-    .optional()
-    .describe(
-      "Windows only: run the task even when no user is logged on (/ru SYSTEM). The task runs in session 0 without the user's profile, mapped drives or saved credentials, so tasks that need the user's environment may fail. Creating such a task usually requires an elevated shell. Default false: interactive only — the task runs only while the user is logged on.",
-    ),
-  worktree: z
-    .boolean()
-    .optional()
-    .describe(
-      "W-1: run each tick in a one-off git worktree created from HEAD of workingDirectory. Keeps fan-out runs isolated from each other and from the main checkout. Requires a git repository; creation failure fails the run closed. Default false.",
-    ),
-  guards: guardsSchema
-    .optional()
-    .describe(
-      "W-3: pre-run guard conditions. If a semantic check or shell command fails, the run is skipped (no opencode, no side effects). Combined with worktree: checks run inside the fresh worktree.",
-    ),
-  tokenBudget: z
-    .number()
-    .int()
-    .min(0)
-    .max(10_000_000)
-    .optional()
-    .describe(
-      "Economics v2 (E-2): per-run token budget. 0 or omitted = no task limit (fail-open). Exceeded runs are flagged in analytics; stopping is E-2.2.",
-    ),
-  matrix: matrixSchema
-    .optional()
-    .describe(
-      "Matrix fan-out: the task becomes a template that is expanded into clones, one per workspace. The parent never runs itself. Cannot be combined with workspaceId.",
-    ),
-  harness: z
-    .enum(HARNESS_VALUES)
-    .optional()
-    .describe(
-      "P-3.4: agent invoker for the task. Defaults to opencode CLI; unknown values are not accepted by the schema (import degrades to opencode for compatibility).",
-    ),
-  runner: runnerTaskSchema
-    .optional()
-    .describe(
-      "EX-1.1: execution transport local|docker|ssh. Omitted or incomplete config falls back to local (fail-open).",
-    ),
-}).superRefine((value, ctx) => {
-  const trigger = value.triggerType ?? "cron";
-  if (trigger === "cron" && !value.schedule?.trim()) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["schedule"],
-      message: t("tool.error.cronSchedule"),
-    });
-  }
-  if (
-    trigger === "once" &&
-    !value.runAt &&
-    value.delaySeconds === undefined
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["runAt"],
-      message: t("tool.error.onceSchedule"),
-    });
-  }
-  if (trigger === "once" && value.matrix) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["matrix"],
-      message: t("tool.error.onceMatrixSchema"),
-    });
-  }
-  if (trigger !== "once" && (value.runAt || value.delaySeconds !== undefined)) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["runAt"],
-      message: t("tool.error.onceFields"),
-    });
-  }
-  // QA-P2.1: явная пустая строка watchPath при file-триггере бессмысленна.
-  if (trigger === "file" && value.watchPath !== undefined && !value.watchPath.trim()) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["watchPath"],
-      message: "watchPath must be a non-empty path when triggerType is file.",
-    });
-  }
-});
+export const scheduleTaskSchema = z
+  .object({
+    name: z
+      .string()
+      .describe(
+        "Unique task name (the plugin prefix is applied automatically). Allowed: letters (including Cyrillic), digits, space, dot, underscore and ASCII hyphen '-'. Do NOT use the em dash '—' or round brackets '()': validation rejects them and the original title will be lost. Use ASCII '-' and plain words instead, e.g. 'QA-A2 - Full plugin typing epic'.",
+      ),
+    schedule: z
+      .string()
+      .optional()
+      .describe(
+        "Cron expression (5 fields: minute hour day-of-month month day-of-week). Required for triggerType=cron; ignored for file/mcp-event. Supports ranges, lists, */N steps, month/weekday names, @every 15m|2h|1d, L (last day of month) and FRI#3 (third Friday). Expressions schtasks cannot express are checked every minute inside the wrapper.",
+      ),
+    runAt: z
+      .string()
+      .optional()
+      .describe(
+        "Absolute one-shot start time in ISO-8601 (e.g. 2026-12-01T09:00:00Z). Requires triggerType=once; mutually exclusive with delaySeconds (runAt wins).",
+      ),
+    delaySeconds: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("One-shot delay in seconds from now. Requires triggerType=once. Convenient alternative to runAt."),
+    session: z
+      .enum(["new", "reuse", "last"])
+      .optional()
+      .describe(
+        "OpenCode session mode for the task: new (default, fresh session per run), reuse (keep a persistent session stored on the task — sessionId is auto-generated), last (continue the latest session via --continue).",
+      ),
+    sessionMaxRuns: z
+      .number()
+      .int()
+      .min(0)
+      .max(10000)
+      .optional()
+      .describe(
+        "Only for session=reuse: how many runs the reused session survives before it is deleted and a fresh one is created. Unset/0 — no limit.",
+      ),
+    timezone: z
+      .string()
+      .optional()
+      .describe(
+        "IANA timezone of the schedule, e.g. Europe/Moscow. Defaults to the system timezone. A zone different from the system one is evaluated by the wrapper (poll mode).",
+      ),
+    notBefore: z
+      .string()
+      .optional()
+      .describe(
+        "Launch window start in HH:MM (24h). Together with notAfter: a run outside the window is postponed to the next window opening, not skipped.",
+      ),
+    notAfter: z
+      .string()
+      .optional()
+      .describe("Launch window end in HH:MM (24h). May be earlier than notBefore (window crosses midnight)."),
+    prompt: z
+      .string()
+      .min(1, "prompt must be a non-empty string.")
+      .refine((value) => value.trim().length > 0, "prompt must be a non-empty string.")
+      .describe("Prompt passed to the agent on every run."),
+    /**
+     * PL-119: файлы, которые задача создаст при выполнении (например,
+     * `src/core/environment.ts`, `locales/tr.json`). Их SCOPE-пути освобождаются
+     * от pre-flight проверки существования. Без параметра поведение прежнее.
+     */
+    filesCreate: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Files the task will create during the run (e.g. src/core/environment.ts, locales/tr.json). These SCOPE paths skip the pre-flight existence check; omit to require all SCOPE paths to exist.",
+      ),
+    timeoutSeconds: z.number().int().positive().optional().describe("Run timeout in seconds (default 3600)."),
+    model: z
+      .string()
+      .optional()
+      .refine((value) => validateModelReference(value) === null, {
+        message:
+          'Модель должна быть в формате "provider/model" (например, opencode/hy4-flash-free, anthropic/claude-3-5-sonnet, openai/gpt-4o). Модель без префикса провайдера отклоняется; доступные модели: `opencode models`.',
+      })
+      .describe(
+        "LLM model in OpenCode format provider/model, e.g. opencode/hy4-flash-free or anthropic/claude-3-5-sonnet. A model without a provider/ prefix is rejected. Empty value uses the OpenCode default model.",
+      ),
+    autoSelectModel: z
+      .boolean()
+      .optional()
+      .describe(
+        "B-2.1: when true and no explicit model is set, automatically pick the recommended model (free for routine tasks, paid for complex ones). An explicitly provided model is never overridden.",
+      ),
+    priority: z
+      .number()
+      .int()
+      .min(0)
+      .max(10)
+      .optional()
+      .describe("Task priority 0..10 (10 is the highest). Default 5 (normal)."),
+    beforeScript: z
+      .string()
+      .optional()
+      .describe(
+        "Pre-flight shell command executed before the run (e.g. git pull). A non-zero exit code cancels the run.",
+      ),
+    afterScript: z
+      .string()
+      .optional()
+      .describe("Post-flight shell command executed after the run (e.g. git push). Runs even when the task fails."),
+    qualityGate: z
+      .string()
+      .optional()
+      .describe(
+        "Shell command executed after a successful AI response (e.g. npm test). A non-zero exit code marks the run as a Quality Gate failure.",
+      ),
+    answerExpect: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "ST-63.6: substrings that MUST appear in the agent's answer. If any is missing, the run is recorded as 'partial' even when the qualityGate passed. Prevents meta-answers from being reported as success.",
+      ),
+    dependsOn: z
+      .array(z.string())
+      .optional()
+      .describe("DAG dependencies: tasks that must finish successfully before this task starts."),
+    retryCount: z.number().int().nonnegative().optional().describe("How many times to retry a failed run (default 0)."),
+    retryDelay: z.number().int().nonnegative().optional().describe("Delay between retries in seconds (default 60)."),
+    nextTaskOnSuccess: z.string().optional().describe("Task started after a successful run."),
+    nextTaskOnError: z.string().optional().describe("Compensation/rollback task started after a failed run."),
+    triggerType: z
+      .enum(["cron", "file", "git", "mcp-event", "once"])
+      .optional()
+      .describe(
+        "Trigger type: cron (default), file, git (new commits in the task working directory), mcp-event or once (single run at runAt/delaySeconds).",
+      ),
+    mcpEvent: z
+      .object({
+        server: z.string().optional().default(""),
+        event: z
+          .string()
+          .optional()
+          .describe("event or eventName (alias); eventName is accepted for emit_event compatibility"),
+        eventName: z
+          .string()
+          .optional()
+          .describe("event or eventName (alias); eventName is accepted for emit_event compatibility"),
+        filter: z.string().optional(),
+      })
+      .optional()
+      .describe(
+        "MCP event trigger: optional server (empty means any source), event (or its alias eventName) and an optional filter (key=value or regex). At least one of event/eventName is required for triggerType=mcp-event.",
+      ),
+    watchPath: z
+      .string()
+      .optional()
+      .describe('File or directory to watch when triggerType is "file". Can be set here or later via update_task.'),
+    watchGlobs: z
+      .array(globMaskSchema)
+      .optional()
+      .describe(
+        'Glob masks that limit a file trigger, e.g. ["**/*.md", "src/**"]. Empty means any change under watchPath.',
+      ),
+    watchIgnore: z
+      .array(globMaskSchema)
+      .optional()
+      .describe(
+        'Glob masks excluded from a file trigger, e.g. ["node_modules/**", "*.log"]. Supports leading ! to re-include.',
+      ),
+    gitBranch: z
+      .string()
+      .optional()
+      .describe(
+        "Only for triggerType=git: branch name or glob (main, release/*, comma-separated). Empty means any branch.",
+      ),
+    gitPaths: z
+      .array(globMaskSchema)
+      .optional()
+      .describe(
+        "Only for triggerType=git: glob masks of changed files that must match to start the task (git diff --name-only).",
+      ),
+    gitIgnore: z
+      .array(globMaskSchema)
+      .optional()
+      .describe("Only for triggerType=git: glob masks of changed files to ignore."),
+    gitPollSeconds: z
+      .number()
+      .int()
+      .min(5)
+      .optional()
+      .describe("Only for triggerType=git: polling interval in seconds (default 60, minimum 5)."),
+    activeDays: z
+      .array(z.number().int().min(0).max(6))
+      .optional()
+      .describe(
+        "Allowed weekdays 0=Sunday..6=Saturday for cron and event triggers. Empty or all seven means every day.",
+      ),
+    windowPolicy: z
+      .enum(["skip", "postpone", "run"])
+      .optional()
+      .describe(
+        "Behaviour outside the launch window / active days: postpone (default, wait for the next opening), skip or run anyway.",
+      ),
+    workingDirectory: z
+      .string()
+      .optional()
+      .describe(
+        "Working directory of the task. Defaults to the current project folder so opencode run picks up the project's opencode.json with MCP servers.",
+      ),
+    workspaceId: z
+      .string()
+      .optional()
+      .describe("Multi-repo workspace binding. When set, cwd = workspace path and workingDirectory is ignored."),
+    allowedTools: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Role-scoped tool allow-list, enforced through OPENCODE_CONFIG_CONTENT. A non-empty list also allows actions that the default policy denies (for example shell). An empty array is rejected.",
+      ),
+    deniedTools: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Role-scoped tool deny-list (takes precedence over allowedTools and over the default policy). Enforced through OPENCODE_CONFIG_CONTENT.",
+      ),
+    legacyShell: z
+      .boolean()
+      .optional()
+      .describe(
+        "Transitional flag (release 1.6): under the hybrid policy, re-enable shell for this task. Prefer listing shell in allowedTools. Ignored by secure/legacy policy.",
+      ),
+    runWhenLoggedOff: z
+      .boolean()
+      .optional()
+      .describe(
+        "Windows only: run the task even when no user is logged on (/ru SYSTEM). The task runs in session 0 without the user's profile, mapped drives or saved credentials, so tasks that need the user's environment may fail. Creating such a task usually requires an elevated shell. Default false: interactive only — the task runs only while the user is logged on.",
+      ),
+    worktree: z
+      .boolean()
+      .optional()
+      .describe(
+        "W-1: run each tick in a one-off git worktree created from HEAD of workingDirectory. Keeps fan-out runs isolated from each other and from the main checkout. Requires a git repository; creation failure fails the run closed. Default false.",
+      ),
+    guards: guardsSchema
+      .optional()
+      .describe(
+        "W-3: pre-run guard conditions. If a semantic check or shell command fails, the run is skipped (no opencode, no side effects). Combined with worktree: checks run inside the fresh worktree.",
+      ),
+    tokenBudget: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000_000)
+      .optional()
+      .describe(
+        "Economics v2 (E-2): per-run token budget. 0 or omitted = no task limit (fail-open). Exceeded runs are flagged in analytics; stopping is E-2.2.",
+      ),
+    matrix: matrixSchema
+      .optional()
+      .describe(
+        "Matrix fan-out: the task becomes a template that is expanded into clones, one per workspace. The parent never runs itself. Cannot be combined with workspaceId.",
+      ),
+    harness: z
+      .enum(HARNESS_VALUES)
+      .optional()
+      .describe(
+        "P-3.4: agent invoker for the task. Defaults to opencode CLI; unknown values are not accepted by the schema (import degrades to opencode for compatibility).",
+      ),
+    runner: runnerTaskSchema
+      .optional()
+      .describe(
+        "EX-1.1: execution transport local|docker|ssh. Omitted or incomplete config falls back to local (fail-open).",
+      ),
+  })
+  .superRefine((value, ctx) => {
+    const trigger = value.triggerType ?? "cron";
+    if (trigger === "cron" && !value.schedule?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["schedule"],
+        message: t("tool.error.cronSchedule"),
+      });
+    }
+    if (trigger === "once" && !value.runAt && value.delaySeconds === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["runAt"],
+        message: t("tool.error.onceSchedule"),
+      });
+    }
+    if (trigger === "once" && value.matrix) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["matrix"],
+        message: t("tool.error.onceMatrixSchema"),
+      });
+    }
+    if (trigger !== "once" && (value.runAt || value.delaySeconds !== undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["runAt"],
+        message: t("tool.error.onceFields"),
+      });
+    }
+    // QA-P2.1: явная пустая строка watchPath при file-триггере бессмысленна.
+    if (trigger === "file" && value.watchPath !== undefined && !value.watchPath.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["watchPath"],
+        message: "watchPath must be a non-empty path when triggerType is file.",
+      });
+    }
+  });
 
 const listTasksSchema = z.object({});
 
@@ -973,16 +836,15 @@ export const scheduleTaskOutputSchema = z
   })
   .passthrough();
 
-export const deleteTaskSchema = z.object({
-  // D02 (IM-2): одно имя или пакет имён. Пакет удаляется с частичным успехом.
-  name: z.string().optional().describe("Task name to delete (single form)."),
-  names: z
-    .array(z.string())
-    .optional()
-    .describe("Batch of task names to delete (D02). Results are aggregated."),
-}).refine((args) => Boolean(args.name || (args.names && args.names.length > 0)), {
-  message: "Pass name or names.",
-});
+export const deleteTaskSchema = z
+  .object({
+    // D02 (IM-2): одно имя или пакет имён. Пакет удаляется с частичным успехом.
+    name: z.string().optional().describe("Task name to delete (single form)."),
+    names: z.array(z.string()).optional().describe("Batch of task names to delete (D02). Results are aggregated."),
+  })
+  .refine((args) => Boolean(args.name || (args.names && args.names.length > 0)), {
+    message: "Pass name or names.",
+  });
 
 const runTaskNowSchema = z.object({
   name: z
@@ -992,276 +854,187 @@ const runTaskNowSchema = z.object({
     ),
 });
 
-export const updateTaskSchema = z.object({
-  name: z.string().describe("Name of the task to update."),
-  schedule: z
-    .string()
-    .optional()
-    .describe("New cron expression. Keeps the current value when omitted."),
-  runAt: z
-    .string()
-    .optional()
-    .describe(
-      "New one-shot time in ISO-8601. Requires triggerType=once. Empty string clears it.",
-    ),
-  delaySeconds: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe(
-      "New one-shot delay in seconds from now. Requires triggerType=once.",
-    ),
-  session: z
-    .enum(["new", "reuse", "last"])
-    .optional()
-    .describe(
-      "OpenCode session mode for the task: new (fresh session per run), reuse (keep a persistent session stored on the task — sessionId is auto-generated), last (continue the latest session via --continue).",
-    ),
-  sessionMaxRuns: z
-    .number()
-    .int()
-    .min(0)
-    .max(10000)
-    .optional()
-    .describe(
-      "Only for session=reuse: how many runs the reused session survives before it is deleted and a fresh one is created. Unset/0 — no limit.",
-    ),
-  timezone: z
-    .string()
-    .optional()
-    .describe("New IANA timezone. Empty string clears it (system timezone)."),
-  notBefore: z
-    .string()
-    .optional()
-    .describe("New launch window start HH:MM. Empty string clears the window."),
-  notAfter: z
-    .string()
-    .optional()
-    .describe("New launch window end HH:MM. Empty string clears the window."),
-  activeDays: z
-    .array(z.number().int().min(0).max(6))
-    .optional()
-    .describe(
-      "New allowed weekdays 0=Sunday..6=Saturday. Empty array clears the restriction.",
-    ),
-  windowPolicy: z
-    .enum(["skip", "postpone", "run"])
-    .optional()
-    .describe("New behaviour outside the window: postpone (default), skip or run."),
-  runWhenLoggedOff: z
-    .boolean()
-    .optional()
-    .describe(
-      "Windows only: true runs the task without a logged-on user (/ru SYSTEM, session 0 without the user profile, mapped drives or saved credentials; usually requires an elevated shell). false/omitted keeps the task interactive-only.",
-    ),
-  watchGlobs: z
-    .array(globMaskSchema)
-    .optional()
-    .describe("New glob masks for a file trigger. Empty array clears them."),
-  watchIgnore: z
-    .array(globMaskSchema)
-    .optional()
-    .describe("New ignore masks for a file trigger. Empty array clears them."),
-  gitBranch: z
-    .string()
-    .optional()
-    .describe("New git branch filter (glob, comma-separated). Empty string clears it."),
-  gitPaths: z
-    .array(globMaskSchema)
-    .optional()
-    .describe("New changed-file masks for a git trigger. Empty array clears them."),
-  gitIgnore: z
-    .array(globMaskSchema)
-    .optional()
-    .describe("New ignored changed-file masks for a git trigger. Empty array clears them."),
-  gitPollSeconds: z
-    .number()
-    .int()
-    .min(5)
-    .optional()
-    .describe("New git polling interval in seconds."),
-  prompt: z
-    .string()
-    .refine((value) => value.trim().length > 0, "prompt must be a non-empty string.")
-    .optional()
-    .describe("New prompt. Keeps the current value when omitted."),
-  timeoutSeconds: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe("New run timeout in seconds."),
-  model: z
-    .string()
-    .optional()
-    .refine((value) => validateModelReference(value) === null, {
-      message:
-        'Модель должна быть в формате "provider/model" (например, opencode/hy4-flash-free, anthropic/claude-3-5-sonnet, openai/gpt-4o). Модель без префикса провайдера отклоняется; доступные модели: `opencode models`.',
-    })
-    .describe(
-      "New model in OpenCode format provider/model (e.g. opencode/hy4-flash-free). Empty string clears it (default model).",
-    ),
-  autoSelectModel: z
-    .boolean()
-    .optional()
-    .describe(
-      "B-2.1: enable or disable automatic model selection when no explicit model is set. false disables, true re-picks the model for the new prompt. An explicitly provided model always wins.",
-    ),
-  priority: z
-    .number()
-    .int()
-    .min(0)
-    .max(10)
-    .optional()
-    .describe("New priority 0..10."),
-  beforeScript: z
-    .string()
-    .optional()
-    .describe("New pre-flight command. Empty string clears it."),
-  afterScript: z
-    .string()
-    .optional()
-    .describe("New post-flight command. Empty string clears it."),
-  qualityGate: z
-    .string()
-    .optional()
-    .describe("New Quality Gate command. Empty string clears it."),
-  answerExpect: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "ST-63.6: new expected answer substrings. Empty array clears the content gate.",
-    ),
-  dependsOn: z
-    .array(z.string())
-    .optional()
-    .describe("New DAG dependencies. Empty array clears them."),
-  retryCount: z.number().int().nonnegative().optional().describe("New retry count."),
-  retryDelay: z.number().int().nonnegative().optional().describe("New retry delay in seconds."),
-  nextTaskOnSuccess: z
-    .string()
-    .optional()
-    .describe("New success-chain task. Empty string clears it."),
-  nextTaskOnError: z
-    .string()
-    .optional()
-    .describe("New error-chain task. Empty string clears it."),
-  triggerType: z
-    .enum(["cron", "file", "git", "mcp-event", "once"])
-    .optional()
-    .describe("New trigger type."),
-  mcpEvent: z
-    .object({
-      server: z.string().optional().default(""),
-      event: z
-        .string()
-        .optional()
-        .describe(
-          "event or eventName (alias); eventName is accepted for emit_event compatibility",
-        ),
-      eventName: z
-        .string()
-        .optional()
-        .describe(
-          "event or eventName (alias); eventName is accepted for emit_event compatibility",
-        ),
-      filter: z.string().optional(),
-    })
-    .optional()
-    .describe(
-      "New MCP event trigger: optional server (empty means any source) and event (or its alias eventName); at least one of them is required for triggerType=mcp-event.",
-    ),
-  watchPath: z
-    .string()
-    .optional()
-    .describe("New file-trigger path. Empty string clears it."),
-  workingDirectory: z
-    .string()
-    .optional()
-    .describe("New working directory. Empty string clears it."),
-  workspaceId: z
-    .string()
-    .optional()
-    .describe("New workspace binding. Empty string clears it."),
-  allowedTools: z
-    .array(z.string())
-    .optional()
-    .describe("New tool allow-list. Empty array clears it."),
-  deniedTools: z
-    .array(z.string())
-    .optional()
-    .describe("New tool deny-list. Empty array clears it."),
-  legacyShell: z
-    .boolean()
-    .optional()
-    .describe(
-      "Transitional flag (release 1.6): re-enable shell under the hybrid policy for this task.",
-    ),
-  worktree: z
-    .boolean()
-    .optional()
-    .describe(
-      "W-1: run each tick in a one-off git worktree created from HEAD of workingDirectory. Default false.",
-    ),
-  guards: guardsSchema
-    .optional()
-    .describe("W-3: pre-run guard conditions; a failed check skips the run."),
-  tokenBudget: z
-    .number()
-    .int()
-    .min(0)
-    .max(10_000_000)
-    .optional()
-    .describe(
-      "Economics v2 (E-2): per-run token budget. 0 or omitted = no task limit (fail-open). Pass 0 to clear a previous limit.",
-    ),
-  matrix: matrixSchema
-    .nullable()
-    .optional()
-    .describe(
-      "New matrix configuration. Pass null to turn the matrix off (clones and aggregator are removed).",
-    ),
-  harness: z
-    .enum(HARNESS_VALUES)
-    .optional()
-    .describe("P-3.4: agent invoker for the task; omitted keeps the current harness."),
-  runner: runnerTaskSchema
-    .nullable()
-    .optional()
-    .describe("EX-1.1: new runner config; null clears it and returns to local."),
-}).superRefine((value, ctx) => {
-  if (
-    value.triggerType !== undefined &&
-    value.triggerType !== "once" &&
-    (value.runAt || value.delaySeconds !== undefined)
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["runAt"],
-      message: t("tool.error.onceFields"),
-    });
-  }
-  if (value.triggerType === "once" && value.matrix) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["matrix"],
-      message: t("tool.error.onceMatrixUpdate"),
-    });
-  }
-  // QA-P2.1: пустой watchPath допустим только для очистки не-file триггера.
-  if (
-    value.triggerType === "file" &&
-    value.watchPath !== undefined &&
-    !value.watchPath.trim()
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["watchPath"],
-      message: "watchPath must be a non-empty path when triggerType is file.",
-    });
-  }
-});
+export const updateTaskSchema = z
+  .object({
+    name: z.string().describe("Name of the task to update."),
+    schedule: z.string().optional().describe("New cron expression. Keeps the current value when omitted."),
+    runAt: z
+      .string()
+      .optional()
+      .describe("New one-shot time in ISO-8601. Requires triggerType=once. Empty string clears it."),
+    delaySeconds: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("New one-shot delay in seconds from now. Requires triggerType=once."),
+    session: z
+      .enum(["new", "reuse", "last"])
+      .optional()
+      .describe(
+        "OpenCode session mode for the task: new (fresh session per run), reuse (keep a persistent session stored on the task — sessionId is auto-generated), last (continue the latest session via --continue).",
+      ),
+    sessionMaxRuns: z
+      .number()
+      .int()
+      .min(0)
+      .max(10000)
+      .optional()
+      .describe(
+        "Only for session=reuse: how many runs the reused session survives before it is deleted and a fresh one is created. Unset/0 — no limit.",
+      ),
+    timezone: z.string().optional().describe("New IANA timezone. Empty string clears it (system timezone)."),
+    notBefore: z.string().optional().describe("New launch window start HH:MM. Empty string clears the window."),
+    notAfter: z.string().optional().describe("New launch window end HH:MM. Empty string clears the window."),
+    activeDays: z
+      .array(z.number().int().min(0).max(6))
+      .optional()
+      .describe("New allowed weekdays 0=Sunday..6=Saturday. Empty array clears the restriction."),
+    windowPolicy: z
+      .enum(["skip", "postpone", "run"])
+      .optional()
+      .describe("New behaviour outside the window: postpone (default), skip or run."),
+    runWhenLoggedOff: z
+      .boolean()
+      .optional()
+      .describe(
+        "Windows only: true runs the task without a logged-on user (/ru SYSTEM, session 0 without the user profile, mapped drives or saved credentials; usually requires an elevated shell). false/omitted keeps the task interactive-only.",
+      ),
+    watchGlobs: z
+      .array(globMaskSchema)
+      .optional()
+      .describe("New glob masks for a file trigger. Empty array clears them."),
+    watchIgnore: z
+      .array(globMaskSchema)
+      .optional()
+      .describe("New ignore masks for a file trigger. Empty array clears them."),
+    gitBranch: z.string().optional().describe("New git branch filter (glob, comma-separated). Empty string clears it."),
+    gitPaths: z
+      .array(globMaskSchema)
+      .optional()
+      .describe("New changed-file masks for a git trigger. Empty array clears them."),
+    gitIgnore: z
+      .array(globMaskSchema)
+      .optional()
+      .describe("New ignored changed-file masks for a git trigger. Empty array clears them."),
+    gitPollSeconds: z.number().int().min(5).optional().describe("New git polling interval in seconds."),
+    prompt: z
+      .string()
+      .refine((value) => value.trim().length > 0, "prompt must be a non-empty string.")
+      .optional()
+      .describe("New prompt. Keeps the current value when omitted."),
+    timeoutSeconds: z.number().int().positive().optional().describe("New run timeout in seconds."),
+    model: z
+      .string()
+      .optional()
+      .refine((value) => validateModelReference(value) === null, {
+        message:
+          'Модель должна быть в формате "provider/model" (например, opencode/hy4-flash-free, anthropic/claude-3-5-sonnet, openai/gpt-4o). Модель без префикса провайдера отклоняется; доступные модели: `opencode models`.',
+      })
+      .describe(
+        "New model in OpenCode format provider/model (e.g. opencode/hy4-flash-free). Empty string clears it (default model).",
+      ),
+    autoSelectModel: z
+      .boolean()
+      .optional()
+      .describe(
+        "B-2.1: enable or disable automatic model selection when no explicit model is set. false disables, true re-picks the model for the new prompt. An explicitly provided model always wins.",
+      ),
+    priority: z.number().int().min(0).max(10).optional().describe("New priority 0..10."),
+    beforeScript: z.string().optional().describe("New pre-flight command. Empty string clears it."),
+    afterScript: z.string().optional().describe("New post-flight command. Empty string clears it."),
+    qualityGate: z.string().optional().describe("New Quality Gate command. Empty string clears it."),
+    answerExpect: z
+      .array(z.string())
+      .optional()
+      .describe("ST-63.6: new expected answer substrings. Empty array clears the content gate."),
+    dependsOn: z.array(z.string()).optional().describe("New DAG dependencies. Empty array clears them."),
+    retryCount: z.number().int().nonnegative().optional().describe("New retry count."),
+    retryDelay: z.number().int().nonnegative().optional().describe("New retry delay in seconds."),
+    nextTaskOnSuccess: z.string().optional().describe("New success-chain task. Empty string clears it."),
+    nextTaskOnError: z.string().optional().describe("New error-chain task. Empty string clears it."),
+    triggerType: z.enum(["cron", "file", "git", "mcp-event", "once"]).optional().describe("New trigger type."),
+    mcpEvent: z
+      .object({
+        server: z.string().optional().default(""),
+        event: z
+          .string()
+          .optional()
+          .describe("event or eventName (alias); eventName is accepted for emit_event compatibility"),
+        eventName: z
+          .string()
+          .optional()
+          .describe("event or eventName (alias); eventName is accepted for emit_event compatibility"),
+        filter: z.string().optional(),
+      })
+      .optional()
+      .describe(
+        "New MCP event trigger: optional server (empty means any source) and event (or its alias eventName); at least one of them is required for triggerType=mcp-event.",
+      ),
+    watchPath: z.string().optional().describe("New file-trigger path. Empty string clears it."),
+    workingDirectory: z.string().optional().describe("New working directory. Empty string clears it."),
+    workspaceId: z.string().optional().describe("New workspace binding. Empty string clears it."),
+    allowedTools: z.array(z.string()).optional().describe("New tool allow-list. Empty array clears it."),
+    deniedTools: z.array(z.string()).optional().describe("New tool deny-list. Empty array clears it."),
+    legacyShell: z
+      .boolean()
+      .optional()
+      .describe("Transitional flag (release 1.6): re-enable shell under the hybrid policy for this task."),
+    worktree: z
+      .boolean()
+      .optional()
+      .describe("W-1: run each tick in a one-off git worktree created from HEAD of workingDirectory. Default false."),
+    guards: guardsSchema.optional().describe("W-3: pre-run guard conditions; a failed check skips the run."),
+    tokenBudget: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000_000)
+      .optional()
+      .describe(
+        "Economics v2 (E-2): per-run token budget. 0 or omitted = no task limit (fail-open). Pass 0 to clear a previous limit.",
+      ),
+    matrix: matrixSchema
+      .nullable()
+      .optional()
+      .describe("New matrix configuration. Pass null to turn the matrix off (clones and aggregator are removed)."),
+    harness: z
+      .enum(HARNESS_VALUES)
+      .optional()
+      .describe("P-3.4: agent invoker for the task; omitted keeps the current harness."),
+    runner: runnerTaskSchema
+      .nullable()
+      .optional()
+      .describe("EX-1.1: new runner config; null clears it and returns to local."),
+  })
+  .superRefine((value, ctx) => {
+    if (
+      value.triggerType !== undefined &&
+      value.triggerType !== "once" &&
+      (value.runAt || value.delaySeconds !== undefined)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["runAt"],
+        message: t("tool.error.onceFields"),
+      });
+    }
+    if (value.triggerType === "once" && value.matrix) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["matrix"],
+        message: t("tool.error.onceMatrixUpdate"),
+      });
+    }
+    // QA-P2.1: пустой watchPath допустим только для очистки не-file триггера.
+    if (value.triggerType === "file" && value.watchPath !== undefined && !value.watchPath.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["watchPath"],
+        message: "watchPath must be a non-empty path when triggerType is file.",
+      });
+    }
+  });
 
 /**
  * T-2: «толстые» поля живут в full-схемах `schedule_advanced`/`update_advanced`.
@@ -1364,14 +1137,8 @@ const getHistorySchema = z
   .object({
     // QA-PORT-11: псевдоним name каноничен для get_task_logs — принимаем и здесь,
     // чтобы get_history({name}) фильтровал, а не молча возвращал всю историю.
-    name: z
-      .string()
-      .optional()
-      .describe("Alias for taskName (case-insensitive)."),
-    taskName: z
-      .string()
-      .optional()
-      .describe("Only return runs of this task (case-insensitive)."),
+    name: z.string().optional().describe("Alias for taskName (case-insensitive)."),
+    taskName: z.string().optional().describe("Only return runs of this task (case-insensitive)."),
     status: z
       .enum(["running", "success", "error", "timeout", "partial", "needs-resolution"])
       .optional()
@@ -1381,10 +1148,7 @@ const getHistorySchema = z
       .string()
       .optional()
       .describe("Only return skipped runs whose reason contains this text (e.g. PL-121)."),
-    limit: z
-      .number()
-      .optional()
-      .describe("Maximum number of records to return (default 20, max 200)."),
+    limit: z.number().optional().describe("Maximum number of records to return (default 20, max 200)."),
     offset: z
       .number()
       .int()
@@ -1404,18 +1168,12 @@ const getHistorySchema = z
 export const getTaskLogsSchema = z.object({
   name: z.string().optional().describe("Task name to read logs for (alias: taskName)."),
   taskName: z.string().optional().describe("Alias for name; both spellings are accepted."),
-  lines: z
-    .number()
-    .optional()
-    .describe("Return only the last N log lines (default 200)."),
+  lines: z.number().optional().describe("Return only the last N log lines (default 200)."),
 });
 
 /** BN-7: полный онлайн-бэкап БД планировщика. */
 export const backupDbSchema = z.object({
-  file: z
-    .string()
-    .optional()
-    .describe("Destination .db backup file (default: <scheduler db>.backup)."),
+  file: z.string().optional().describe("Destination .db backup file (default: <scheduler db>.backup)."),
 });
 
 /** BN-7: восстановление БД из файла с проверкой SHA-256. */
@@ -1428,10 +1186,7 @@ export const restoreDbSchema = z.object({
 });
 
 const dryRunSchema = z.object({
-  name: z
-    .string()
-    .optional()
-    .describe("Task name to simulate (pipeline dry run, nothing is executed)."),
+  name: z.string().optional().describe("Task name to simulate (pipeline dry run, nothing is executed)."),
   all: z
     .boolean()
     .optional()
@@ -1496,9 +1251,7 @@ export const pipelineExportSchema = z
   });
 
 const manageWorkspacesSchema = z.object({
-  action: z
-    .enum(["list", "add", "update", "delete"])
-    .describe("Workspace operation to perform."),
+  action: z.enum(["list", "add", "update", "delete"]).describe("Workspace operation to perform."),
   id: z.string().optional().describe("Workspace id (update/delete)."),
   name: z.string().optional().describe("Workspace display name (add/update)."),
   path: z.string().optional().describe("Absolute workspace path (add/update)."),
@@ -1510,11 +1263,7 @@ const manageWorkspacesSchema = z.object({
     .describe(
       "Workspace environment variables (key → value). Override envFile values; secrets are masked in logs (add/update).",
     ),
-  envFile: z
-    .string()
-    .nullable()
-    .optional()
-    .describe("Path to the workspace .env file (add/update, null clears it)."),
+  envFile: z.string().nullable().optional().describe("Path to the workspace .env file (add/update, null clears it)."),
 });
 
 export const matrixControlSchema = z.object({
@@ -1531,18 +1280,9 @@ export const matrixControlSchema = z.object({
     .array(z.string())
     .optional()
     .describe("Preview only: workspace ids to fan out to (omit for every workspace)."),
-  strategy: z
-    .enum(["parallel", "sequential"])
-    .optional()
-    .describe("Preview only: clone execution strategy."),
-  failureMode: z
-    .enum(["continue", "stop"])
-    .optional()
-    .describe("Preview only: what to do when one clone fails."),
-  aggregation: z
-    .enum(["summary", "per-task"])
-    .optional()
-    .describe("Preview only: how clone results are aggregated."),
+  strategy: z.enum(["parallel", "sequential"]).optional().describe("Preview only: clone execution strategy."),
+  failureMode: z.enum(["continue", "stop"]).optional().describe("Preview only: what to do when one clone fails."),
+  aggregation: z.enum(["summary", "per-task"]).optional().describe("Preview only: how clone results are aggregated."),
 });
 
 /** get_metrics — общая статистика запусков. */
@@ -1550,57 +1290,26 @@ export const getMetricsSchema = z.object({});
 
 /** get_analytics — аналитика за период. */
 export const getAnalyticsSchema = z.object({
-  days: z
-    .number()
-    .int()
-    .min(1)
-    .max(365)
-    .optional()
-    .describe("Analysis window in days (default 14)."),
-  topLimit: z
-    .number()
-    .int()
-    .min(1)
-    .max(50)
-    .optional()
-    .describe("How many top tasks to include (default 10)."),
+  days: z.number().int().min(1).max(365).optional().describe("Analysis window in days (default 14)."),
+  topLimit: z.number().int().min(1).max(50).optional().describe("How many top tasks to include (default 10)."),
 });
 
 /** self_analysis — система самоанализа: здоровье, аномалии, тренды, рекомендации. */
 export const selfAnalysisSchema = z.object({
-  days: z
-    .number()
-    .int()
-    .min(1)
-    .max(365)
-    .optional()
-    .describe("Analysis window in days (default 14)."),
-  topLimit: z
-    .number()
-    .int()
-    .min(1)
-    .max(50)
-    .optional()
-    .describe("How many top tasks to include (default 10)."),
-  includeAnomalies: z
-    .boolean()
-    .optional()
-    .describe("Include anomaly detection (default true)."),
-  includeTrends: z
-    .boolean()
-    .optional()
-    .describe("Include trend analysis (default true)."),
-  includeRecommendations: z
-    .boolean()
-    .optional()
-    .describe("Include recommendations (default true)."),
+  days: z.number().int().min(1).max(365).optional().describe("Analysis window in days (default 14)."),
+  topLimit: z.number().int().min(1).max(50).optional().describe("How many top tasks to include (default 10)."),
+  includeAnomalies: z.boolean().optional().describe("Include anomaly detection (default true)."),
+  includeTrends: z.boolean().optional().describe("Include trend analysis (default true)."),
+  includeRecommendations: z.boolean().optional().describe("Include recommendations (default true)."),
 });
 
 /** manage_settings — глобальные настройки планировщика. */
 export const manageSettingsSchema = z.object({
   action: z
     .enum(["get", "list", "update"])
-    .describe("get - current settings; list - same as get (agent-friendly alias); update - merge the provided fields and save."),
+    .describe(
+      "get - current settings; list - same as get (agent-friendly alias); update - merge the provided fields and save.",
+    ),
   maxConcurrent: z
     .number()
     .int()
@@ -1611,17 +1320,14 @@ export const manageSettingsSchema = z.object({
   locale: z
     .enum(["auto", "ru", "en", "zh"])
     .optional()
-    .describe(
-      "Interface language: auto (default, follows OpenCode), ru, en or zh. Applies without restart.",
-    ),
-  winterMode: z
-    .boolean()
-    .optional()
-    .describe("Winter mode: gentler scheduling of deferred runs."),
+    .describe("Interface language: auto (default, follows OpenCode), ru, en or zh. Applies without restart."),
+  winterMode: z.boolean().optional().describe("Winter mode: gentler scheduling of deferred runs."),
   notifications: z
     .any()
     .optional()
-    .describe("Notification settings patch (enabled, onlyOnError, webhook, telegram, native, quietHours, templates, filters, matrix, digest, dedup)."),
+    .describe(
+      "Notification settings patch (enabled, onlyOnError, webhook, telegram, native, quietHours, templates, filters, matrix, digest, dedup).",
+    ),
   history: z
     .object({
       retentionDays: z.number().int().min(1).max(3650).optional(),
@@ -1635,10 +1341,7 @@ export const manageSettingsSchema = z.object({
     .describe(
       "Integration settings patch (hooks: enabled, token, secret, requireSignature, maxBodyBytes, timestampToleranceSeconds).",
     ),
-  audit: z
-    .any()
-    .optional()
-    .describe("Audit log settings patch (enabled, retentionDays, maxRecords)."),
+  audit: z.any().optional().describe("Audit log settings patch (enabled, retentionDays, maxRecords)."),
   permissions: z
     .object({
       defaultPolicy: z.enum(["hybrid", "secure", "legacy"]).optional(),
@@ -1654,9 +1357,7 @@ export const manageSettingsSchema = z.object({
       weeklyUsd: z.number().min(0).max(1_000_000).optional(),
     })
     .optional()
-    .describe(
-      "Daily/weekly USD budgets (0 = no limit). Accounting is exposed by get_analytics as report.budgets.",
-    ),
+    .describe("Daily/weekly USD budgets (0 = no limit). Accounting is exposed by get_analytics as report.budgets."),
   feedback: z
     .object({
       enabled: z.boolean().optional(),
@@ -1681,9 +1382,7 @@ export const manageLocalAiSchema = z.object({
   mode: z
     .enum(["off", "rules", "llm", "auto"])
     .optional()
-    .describe(
-      "off — no triage; rules — built-in rules only; llm — model only; auto — model, then rules (default).",
-    ),
+    .describe("off — no triage; rules — built-in rules only; llm — model only; auto — model, then rules (default)."),
   baseUrl: z
     .string()
     .max(500)
@@ -1691,11 +1390,7 @@ export const manageLocalAiSchema = z.object({
     .describe(
       "Ollama or OpenAI-compatible base URL, for example http://127.0.0.1:11434. A URL ending with /v1 switches to the OpenAI protocol.",
     ),
-  model: z
-    .string()
-    .max(200)
-    .optional()
-    .describe("Model id, for example qwen3:4b."),
+  model: z.string().max(200).optional().describe("Model id, for example qwen3:4b."),
   timeoutMs: z
     .number()
     .int()
@@ -1756,15 +1451,11 @@ export const manageTemplatesSchema = z.object({
       event: z
         .string()
         .optional()
-        .describe(
-          "event or eventName (alias); eventName is accepted for emit_event compatibility",
-        ),
+        .describe("event or eventName (alias); eventName is accepted for emit_event compatibility"),
       eventName: z
         .string()
         .optional()
-        .describe(
-          "event or eventName (alias); eventName is accepted for emit_event compatibility",
-        ),
+        .describe("event or eventName (alias); eventName is accepted for emit_event compatibility"),
       filter: z.string().optional(),
     })
     .optional()
@@ -1781,7 +1472,9 @@ export const manageTemplatesSchema = z.object({
 export const manageProfilesSchema = z.object({
   action: z
     .enum(["list", "create", "switch", "delete"])
-    .describe("list — profiles; create — new profile; switch — make active (restart required); delete — remove profile data."),
+    .describe(
+      "list — profiles; create — new profile; switch — make active (restart required); delete — remove profile data.",
+    ),
   name: z.string().optional().describe("Profile name (required for create/switch/delete)."),
   port: z.number().int().min(1).max(65535).optional().describe("Dashboard port for a new profile."),
 });
@@ -1811,8 +1504,16 @@ export const sendNotificationSchema = z.object({
 
 /** report_bug — отчёт о баге; по умолчанию уходит автору через приёмник F-2 (Деталь 3.8). */
 export const reportBugSchema = z.object({
-  description: z.string().min(1).max(FEEDBACK_LIMITS.description).describe("Описание бага от пользователя (обязательно)."),
-  taskName: z.string().max(FEEDBACK_LIMITS.taskName).optional().describe("Имя задачи, к которой относится баг (для прикрепления логов)."),
+  description: z
+    .string()
+    .min(1)
+    .max(FEEDBACK_LIMITS.description)
+    .describe("Описание бага от пользователя (обязательно)."),
+  taskName: z
+    .string()
+    .max(FEEDBACK_LIMITS.taskName)
+    .optional()
+    .describe("Имя задачи, к которой относится баг (для прикрепления логов)."),
   /** Приватность: по умолчанию логи НЕ прикладываются (F-1.3). */
   includeLogs: z.boolean().optional().default(false).describe("Включить логи задачи (по умолчанию false)."),
   includeAnalytics: z.boolean().optional().default(true).describe("Включить метрики и аналитику за последние 7 дней."),
@@ -1839,17 +1540,15 @@ export const emitEventSchema = z.object({
   // ST-63.12: `event` — алиас `eventName`, как в mcpEvent у schedule_task.
   // Оба поля необязательны на уровне схемы: пустое имя разбирается в
   // emitEventCore и даёт внятный no_subscribers вместо ошибки валидатора.
-  eventName: z
-    .string()
-    .min(1)
-    .optional()
-    .describe("Event name, for example 'deploy.finished'. Alias: event."),
+  eventName: z.string().min(1).optional().describe("Event name, for example 'deploy.finished'. Alias: event."),
   event: z.string().min(1).optional().describe("Alias for eventName (like mcpEvent.event)."),
   payload: z.any().optional().describe("Event payload passed to trigger filters."),
   server: z
     .string()
     .optional()
-    .describe("Optional MCP source/server name (e.g. 'github'). When set, only tasks with the same mcpEvent.server are triggered."),
+    .describe(
+      "Optional MCP source/server name (e.g. 'github'). When set, only tasks with the same mcpEvent.server are triggered.",
+    ),
   // ST-45.3: идентификатор доставки для идемпотентности при повторной доставке.
   eventId: z
     .string()
@@ -1863,10 +1562,7 @@ export const manageSecretsSchema = z.object({
   action: z
     .enum(["list", "set", "delete"])
     .describe("list — secret names and previews; set — create or replace; delete — remove by name."),
-  name: z
-    .string()
-    .optional()
-    .describe("Secret name ([A-Za-z0-9_.-], max 64 chars). Required for set/delete."),
+  name: z.string().optional().describe("Secret name ([A-Za-z0-9_.-], max 64 chars). Required for set/delete."),
   value: z.string().optional().describe("Secret value (required for set). Never returned by list."),
 });
 
@@ -1874,10 +1570,7 @@ export const manageSecretsSchema = z.object({
 export const getAuditLogSchema = z.object({
   action: z.string().optional().describe("Filter by action, for example task.create."),
   target: z.string().optional().describe("Filter by target name or id."),
-  actor: z
-    .string()
-    .optional()
-    .describe("Filter by actor: mcp (agent), gui (dashboard), http (webhook/API)."),
+  actor: z.string().optional().describe("Filter by actor: mcp (agent), gui (dashboard), http (webhook/API)."),
   since: z.string().optional().describe("ISO timestamp lower bound."),
   until: z.string().optional().describe("ISO timestamp upper bound."),
   limit: z.number().int().min(1).max(5000).optional().describe("Max records (default 200)."),
@@ -1948,11 +1641,11 @@ function wrapExecute<Args>(
       const shutdown =
         err instanceof PluginShutdownError
           ? {
-            code: err.code,
-            hint: err.hint,
-            retryable: err.retryable,
-            shutdownState: err.state,
-          }
+              code: err.code,
+              hint: err.hint,
+              retryable: err.retryable,
+              shutdownState: err.state,
+            }
           : {};
       // PL-43: тот же payload отдаём и структурированным output, и строкой
       // content — V1-адаптер по-прежнему читает content.
@@ -2018,10 +1711,7 @@ function computeTaskNextRun(
   if (!schedule) return null;
 
   const timeZone = def.timezone?.trim() || undefined;
-  const policy =
-    def.windowPolicy === "skip" || def.windowPolicy === "run"
-      ? def.windowPolicy
-      : "postpone";
+  const policy = def.windowPolicy === "skip" || def.windowPolicy === "run" ? def.windowPolicy : "postpone";
   const windowOptions = {
     notBefore: def.notBefore,
     notAfter: def.notAfter,
@@ -2128,11 +1818,8 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   // создание задачи, но предупреждение попадает в ответ до старта исполнения.
   // Явный workingDirectory важнее всего; без него берём чек-аут загруженного
   // плагина, а не домашний каталог харнесса.
-  const diagnosticWorkspace =
-    workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
-  const installationWarning = buildInstallationWarning(
-    getPluginDiagnostics(diagnosticWorkspace),
-  );
+  const diagnosticWorkspace = workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
+  const installationWarning = buildInstallationWarning(getPluginDiagnostics(diagnosticWorkspace));
 
   // B-2: модель рекомендуется на write-пути, но явная модель всегда побеждает.
   // ST-53.5: один раз получаем доступные модели и используем их и для
@@ -2144,7 +1831,11 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     autoSelectModel === true,
     availableModels,
     modelChoiceContextFromHistory(name, {
-      prompt, answerExpect, qualityGate, allowedTools, deniedTools,
+      prompt,
+      answerExpect,
+      qualityGate,
+      allowedTools,
+      deniedTools,
     }),
   );
   const effectiveModel = modelChoice.model ?? undefined;
@@ -2152,9 +1843,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   // ST-65.25: локальный провайдер, отсутствующий в `opencode models`, гарантирует
   // «Model unavailable» при запуске. Такую задачу не создаём — возвращаем
   // структурированную ошибку с запасной моделью и списком доступных.
-  const modelIssue = effectiveModel
-    ? modelAvailabilityIssue(effectiveModel, availableModels, qualityGate)
-    : null;
+  const modelIssue = effectiveModel ? modelAvailabilityIssue(effectiveModel, availableModels, qualityGate) : null;
   if (modelIssue?.code === "MODEL_PROVIDER_UNAVAILABLE") {
     return {
       content: JSON.stringify({
@@ -2174,10 +1863,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
 
   // ST-82.2: явный не-ОС runner без модели зависает с `default` до PL-138.
   // Проверяем effectiveModel (autoSelectModel уже мог подобрать модель).
-  const runnerIssue = runnerModelRequirementIssue(
-    normalizeRunnerConfig(runner),
-    effectiveModel,
-  );
+  const runnerIssue = runnerModelRequirementIssue(normalizeRunnerConfig(runner), effectiveModel);
   if (runnerIssue) {
     return {
       content: JSON.stringify({
@@ -2203,10 +1889,8 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
 
   // Спринт 24: режим сессии. По умолчанию "new" (старое поведение).
   // sessionId пользователя никогда не принимаем — он создаётся автоматически.
-  const effectiveSession: "new" | "reuse" | "last" =
-    normalizeSessionMode(session) ?? "new";
-  const effectiveSessionId =
-    effectiveSession === "reuse" ? generateSessionId() : undefined;
+  const effectiveSession: "new" | "reuse" | "last" = normalizeSessionMode(session) ?? "new";
+  const effectiveSessionId = effectiveSession === "reuse" ? generateSessionId() : undefined;
 
   try {
     await schedulerCreateTask(
@@ -2364,10 +2048,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
  * output») уже после создания задачи. Дублируем JSON-ответ в `output`,
  * сохраняя `content` для V1-адаптера без изменений.
  */
-const scheduleTaskExecute = async (
-  args: ScheduleArgs,
-  ctx: ToolExecuteContext,
-): Promise<Tool.Result> => {
+const scheduleTaskExecute = async (args: ScheduleArgs, ctx: ToolExecuteContext): Promise<Tool.Result> => {
   const result = await scheduleTaskExecuteWrapped(args, ctx);
   if (result.output !== undefined || typeof result.content !== "string") return result;
   try {
@@ -2388,9 +2069,7 @@ const listTasksExecute = wrapExecute<ListArgs>(async () => {
   if (tasks.length === 0) {
     const output = {
       success: true,
-      message: osAvailable
-        ? t("tool.task.listEmpty")
-        : t("tool.task.listOsUnavailable"),
+      message: osAvailable ? t("tool.task.listEmpty") : t("tool.task.listOsUnavailable"),
       tasks: [],
       osAvailable,
       ...(osError ? { osError } : {}),
@@ -2419,9 +2098,7 @@ const listTasksExecute = wrapExecute<ListArgs>(async () => {
 async function cancelMatrixRun(
   name: string,
 ): Promise<{ cancelled: string[]; running: string[]; message: string; warnings: string[] }> {
-  const definition = (await loadTaskDefinitions()).find(
-    (def) => def.name.toLowerCase() === name.trim().toLowerCase(),
-  );
+  const definition = (await loadTaskDefinitions()).find((def) => def.name.toLowerCase() === name.trim().toLowerCase());
   if (!definition?.matrix) {
     throw new Error(t("tool.error.matrixNotMatrix", { name }));
   }
@@ -2430,9 +2107,7 @@ async function cancelMatrixRun(
   const warnings: string[] = [];
 
   for (const cloneName of result.running) {
-    const clone = (await loadTaskDefinitions()).find(
-      (def) => def.name.toLowerCase() === cloneName.toLowerCase(),
-    );
+    const clone = (await loadTaskDefinitions()).find((def) => def.name.toLowerCase() === cloneName.toLowerCase());
     if (!clone) continue;
 
     // Удаление запущенной задачи планировщика останавливает её процесс.
@@ -2553,9 +2228,7 @@ async function cleanupOrphanedMatrixTasks(): Promise<string[]> {
   }
 
   if (removed.length > 0) {
-    console.log(
-      `[matrix] Очищены осиротевшие задачи матриц: ${removed.join(", ")}`,
-    );
+    console.log(`[matrix] Очищены осиротевшие задачи матриц: ${removed.join(", ")}`);
   }
   return removed;
 }
@@ -2660,9 +2333,7 @@ async function resolveTaskDefinition(
 
   try {
     const target = name.trim().toLowerCase();
-    const osTask = (await scheduler.listTasks()).find(
-      (task) => (task.taskName || "").trim().toLowerCase() === target,
-    );
+    const osTask = (await scheduler.listTasks()).find((task) => (task.taskName || "").trim().toLowerCase() === target);
     if (!osTask) return undefined;
     return {
       definition: {
@@ -2680,9 +2351,7 @@ async function resolveTaskDefinition(
   }
 }
 
-async function deleteTaskWithFamily(
-  name: string,
-): Promise<{ removed: string[]; existed: boolean }> {
+async function deleteTaskWithFamily(name: string): Promise<{ removed: string[]; existed: boolean }> {
   const trimmed = name.trim();
   const guard = getMatrixDeletionGuard(trimmed);
   if (guard) throw new Error(guard);
@@ -2696,9 +2365,7 @@ async function deleteTaskWithFamily(
   if (!existed) {
     try {
       const osTasks = await scheduler.listTasks();
-      existed = osTasks.some(
-        (task) => task.taskName.toLowerCase() === trimmed.toLowerCase(),
-      );
+      existed = osTasks.some((task) => task.taskName.toLowerCase() === trimmed.toLowerCase());
     } catch {
       // ОС-планировщик недоступен — довольствуемся данными БД.
     }
@@ -2801,9 +2468,7 @@ const deleteTaskExecute = wrapExecute<DeleteArgs>(async (args) => {
     if (summary.deleted.length > 0) parts.push(`deleted: ${summary.deleted.join(", ")}`);
     if (summary.missing.length > 0) parts.push(`already absent: ${summary.missing.join(", ")}`);
     if (summary.failed.length > 0)
-      parts.push(
-        `failed: ${summary.failed.map((f) => `${f.name} (${f.error})`).join(", ")}`,
-      );
+      parts.push(`failed: ${summary.failed.map((f) => `${f.name} (${f.error})`).join(", ")}`);
     return {
       content: JSON.stringify({
         ...summary,
@@ -2830,11 +2495,8 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   // DEEP-3.3 + PL-146 + ST-65.11: preflight до runTaskEntry — предупреждение не
   // задерживает запуск, но присутствует в ответе даже при skipped/ошибке.
   // ST-65.11: без workingDirectory задачи используем чек-аут плагина, а не cwd.
-  const diagnosticWorkspace =
-    definition?.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
-  const installationWarning = buildInstallationWarning(
-    getPluginDiagnostics(diagnosticWorkspace),
-  );
+  const diagnosticWorkspace = definition?.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
+  const installationWarning = buildInstallationWarning(getPluginDiagnostics(diagnosticWorkspace));
   const warning =
     definition?.workingDirectory && definition.createdAt
       ? workingDirectoryDriftWarning(definition, definition.workingDirectory)
@@ -2894,9 +2556,7 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     ...(installationWarning ? { installationWarning } : {}),
   };
   const baseMessage =
-    (alreadyRunning
-      ? t("tool.task.alreadyRunning", { name })
-      : t("tool.task.started", { name })) +
+    (alreadyRunning ? t("tool.task.alreadyRunning", { name }) : t("tool.task.started", { name })) +
     // ST-63.9: успешный запуск после потери ОС-записи честно сообщает о
     // восстановлении — это не «уже сработавшая» once-задача.
     (recreatedOsTask ? " Задание планировщика ОС пересоздано." : "");
@@ -2914,9 +2574,9 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
         // ST-101.2: отказ делегирования и план fallback видны прямо в результате.
         ...(runInfo.delegationFailure
           ? {
-            delegationFailure: runInfo.delegationFailure,
-            delegationFallback: planDelegationFallback(runInfo.delegationFailure),
-          }
+              delegationFailure: runInfo.delegationFailure,
+              delegationFallback: planDelegationFallback(runInfo.delegationFailure),
+            }
           : {}),
         ...tail,
       }),
@@ -2948,19 +2608,13 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
  * Хелперы частичного обновления задачи: undefined — «не трогать»,
  * пустая строка/массив — «очистить».
  */
-function clearableString(
-  next: string | undefined,
-  current: string | undefined,
-): string | undefined {
+function clearableString(next: string | undefined, current: string | undefined): string | undefined {
   if (next === undefined) return current;
   const trimmed = next.trim();
   return trimmed ? trimmed : undefined;
 }
 
-function clearableList(
-  next: string[] | undefined,
-  current: string[] | undefined,
-): string[] | undefined {
+function clearableList(next: string[] | undefined, current: string[] | undefined): string[] | undefined {
   if (next === undefined) return current;
   const cleaned = next.map((value) => value.trim()).filter(Boolean);
   return cleaned.length > 0 ? cleaned : undefined;
@@ -2989,9 +2643,7 @@ async function removeMatrixChildrenFromScheduler(name: string): Promise<string[]
  * Обновляет задачу, сохраняя все поля, которые не были переданы.
  * Используется инструментом update_task и RPC-методом update_task.
  */
-async function updateTaskFromInput(
-  input: UpdateArgs & { newSchedule?: string; newPrompt?: string },
-): Promise<{
+async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; newPrompt?: string }): Promise<{
   success: boolean;
   message: string;
   /** Спринт 27.5.2: состояние и ближайший запуск после обновления. */
@@ -3066,11 +2718,7 @@ async function updateTaskFromInput(
   let runAt: string | undefined;
   if (triggerType === "once") {
     const candidateRunAt =
-      input.runAt !== undefined
-        ? input.runAt
-        : input.delaySeconds !== undefined
-          ? undefined
-          : previous.runAt;
+      input.runAt !== undefined ? input.runAt : input.delaySeconds !== undefined ? undefined : previous.runAt;
     const normalized = normalizeOneShotRunAt({
       runAt: candidateRunAt,
       delaySeconds: input.delaySeconds,
@@ -3099,12 +2747,8 @@ async function updateTaskFromInput(
   } else if (previous.session) {
     session = previous.session;
   }
-  const sessionMaxRuns =
-    input.sessionMaxRuns !== undefined ? input.sessionMaxRuns : previous.sessionMaxRuns;
-  if (
-    sessionMaxRuns !== undefined &&
-    (!Number.isInteger(sessionMaxRuns) || sessionMaxRuns < 0)
-  ) {
+  const sessionMaxRuns = input.sessionMaxRuns !== undefined ? input.sessionMaxRuns : previous.sessionMaxRuns;
+  if (sessionMaxRuns !== undefined && (!Number.isInteger(sessionMaxRuns) || sessionMaxRuns < 0)) {
     return {
       success: false,
       message: t("tool.error.sessionMaxRuns", { name }),
@@ -3119,8 +2763,7 @@ async function updateTaskFromInput(
   }
 
   const matrixWas = previous.matrix;
-  const matrixNext =
-    input.matrix === undefined ? matrixWas : input.matrix ?? undefined;
+  const matrixNext = input.matrix === undefined ? matrixWas : (input.matrix ?? undefined);
   if (triggerType === "once" && matrixNext) {
     return {
       success: false,
@@ -3129,10 +2772,7 @@ async function updateTaskFromInput(
   }
 
   // Спринт 27: параметры триггеров сохраняются, если поле не передано.
-  const mergeStringList = (
-    next: string[] | undefined,
-    prev: string[] | undefined,
-  ): string[] | undefined => {
+  const mergeStringList = (next: string[] | undefined, prev: string[] | undefined): string[] | undefined => {
     if (next === undefined) return prev;
     const cleaned = next
       .filter((item): item is string => typeof item === "string")
@@ -3142,11 +2782,7 @@ async function updateTaskFromInput(
   };
   const triggerExtras: TriggerExtras = {
     activeDays:
-      input.activeDays === undefined
-        ? previous.activeDays
-        : input.activeDays.length > 0
-          ? input.activeDays
-          : undefined,
+      input.activeDays === undefined ? previous.activeDays : input.activeDays.length > 0 ? input.activeDays : undefined,
     windowPolicy: input.windowPolicy ?? previous.windowPolicy,
     watchGlobs: mergeStringList(input.watchGlobs, previous.watchGlobs),
     watchIgnore: mergeStringList(input.watchIgnore, previous.watchIgnore),
@@ -3159,20 +2795,15 @@ async function updateTaskFromInput(
   // Спринт 27.5.8: update = пересоздание задачи, поэтому паузу нужно вернуть
   // после create — иначе задача молча начинает выполняться по расписанию.
   const wasPaused = Boolean(
-    previous.paused === true ||
-      (previous.pausedUntil && Date.parse(previous.pausedUntil) > Date.now()),
+    previous.paused === true || (previous.pausedUntil && Date.parse(previous.pausedUntil) > Date.now()),
   );
 
   // B-2: флаг наследуется от задачи, если явно не передан в обновлении.
-  const autoSelectModel = input.autoSelectModel ?? (previous.autoSelectModel === true);
+  const autoSelectModel = input.autoSelectModel ?? previous.autoSelectModel === true;
   let nextModel = clearableString(input.model, previous.model);
   // Ранее автоподобранную модель пересчитываем под новый промпт, но только
   // если пользователь не задал model явно в этом обновлении (B-2.2).
-  if (
-    autoSelectModel === true &&
-    input.model === undefined &&
-    previous.autoSelectedModel === true
-  ) {
+  if (autoSelectModel === true && input.model === undefined && previous.autoSelectedModel === true) {
     nextModel = undefined;
   }
   // ST-53.5: список доступных моделей общий для рекомендации и проверки провайдера.
@@ -3206,11 +2837,7 @@ async function updateTaskFromInput(
   // ST-65.25: та же проверка провайдера, что и при создании. Отсутствующий
   // локальный провайдер блокирует обновление, удалённый — только предупреждает.
   const modelIssue = effectiveModel
-    ? modelAvailabilityIssue(
-      effectiveModel,
-      availableModels,
-      clearableString(input.qualityGate, previous.qualityGate),
-    )
+    ? modelAvailabilityIssue(effectiveModel, availableModels, clearableString(input.qualityGate, previous.qualityGate))
     : null;
   if (modelIssue?.code === "MODEL_PROVIDER_UNAVAILABLE") {
     return {
@@ -3227,8 +2854,7 @@ async function updateTaskFromInput(
   }
 
   // ST-82.2: не даём обновить задачу до явного runner без модели.
-  const nextRunner =
-    input.runner === null ? undefined : (input.runner ?? previous.runner);
+  const nextRunner = input.runner === null ? undefined : (input.runner ?? previous.runner);
   const runnerIssue = runnerModelRequirementIssue(nextRunner, effectiveModel);
   if (runnerIssue) {
     return {
@@ -3328,12 +2954,8 @@ async function updateTaskFromInput(
           return value;
         };
         const dependsOn = task.dependsOn?.map(renameRef);
-        const nextTaskOnSuccess = task.nextTaskOnSuccess
-          ? renameRef(task.nextTaskOnSuccess)
-          : task.nextTaskOnSuccess;
-        const nextTaskOnError = task.nextTaskOnError
-          ? renameRef(task.nextTaskOnError)
-          : task.nextTaskOnError;
+        const nextTaskOnSuccess = task.nextTaskOnSuccess ? renameRef(task.nextTaskOnSuccess) : task.nextTaskOnSuccess;
+        const nextTaskOnError = task.nextTaskOnError ? renameRef(task.nextTaskOnError) : task.nextTaskOnError;
         if (!changed) continue;
         saveTask({
           ...task,
@@ -3397,8 +3019,7 @@ async function updateTaskFromInput(
         message: t("tool.task.rollbackRestored", { cause }),
       };
     } catch (restoreErr) {
-      const restoreMessage =
-        restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
+      const restoreMessage = restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
       return {
         success: false,
         restored: false,
@@ -3482,9 +3103,7 @@ async function pauseOrResumeTask(
     pausedUntil = new Date(parsed).toISOString();
   }
 
-  const targets = definition.matrix
-    ? listMatrixClones(trimmed).map((clone) => clone.name)
-    : [trimmed];
+  const targets = definition.matrix ? listMatrixClones(trimmed).map((clone) => clone.name) : [trimmed];
   if (targets.length === 0 && definition.matrix) {
     return {
       success: false,
@@ -3508,9 +3127,7 @@ async function pauseOrResumeTask(
       }
       affected.push(target);
     } catch (err) {
-      warnings.push(
-        `${target}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      warnings.push(`${target}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -3535,35 +3152,25 @@ async function pauseOrResumeTask(
     }
   }
 
-  const untilText = pausedUntil
-    ? t("tool.task.until", { date: new Date(pausedUntil).toLocaleString() })
-    : "";
+  const untilText = pausedUntil ? t("tool.task.until", { date: new Date(pausedUntil).toLocaleString() }) : "";
   const verb = paused ? t("tool.task.paused") : t("tool.task.resumed");
   const message = definition.matrix
     ? t("tool.task.matrixPaused", {
-      name: trimmed,
-      verb,
-      until: untilText,
-      affected: affected.length,
-      total: targets.length,
-    }) +
-      (warnings.length > 0
-        ? t("tool.task.matrixPauseErrors", { warnings: warnings.join("; ") })
-        : "")
+        name: trimmed,
+        verb,
+        until: untilText,
+        affected: affected.length,
+        total: targets.length,
+      }) + (warnings.length > 0 ? t("tool.task.matrixPauseErrors", { warnings: warnings.join("; ") }) : "")
     : t("tool.task.pausedText", {
-      name: trimmed,
-      verb,
-      until: untilText,
-    }) +
-      (warnings.length > 0
-        ? t("tool.task.pauseError", { warnings: warnings.join("; ") })
-        : "");
+        name: trimmed,
+        verb,
+        until: untilText,
+      }) + (warnings.length > 0 ? t("tool.task.pauseError", { warnings: warnings.join("; ") }) : "");
 
   // Спринт 27.5.2: состояние и ближайший запуск считаем из определения —
   // schtasks после /change (особенно /enable) отдаёт nextRunTime с задержкой.
-  const effectivePausedUntil = paused
-    ? pausedUntil ?? definition.pausedUntil ?? null
-    : null;
+  const effectivePausedUntil = paused ? (pausedUntil ?? definition.pausedUntil ?? null) : null;
   const after = definitionUpdates
     ? { ...definition, ...definitionUpdates }
     : { ...definition, paused: false, pausedUntil: undefined };
@@ -3618,9 +3225,7 @@ async function resumeExpiredPauses(): Promise<void> {
         pausedUntil: undefined,
         paused: false,
       });
-      console.log(
-        `[agent-steward] Автопродолжение: задача "${definition.name}" включена (пауза истекла).`,
-      );
+      console.log(`[agent-steward] Автопродолжение: задача "${definition.name}" включена (пауза истекла).`);
     } catch (err) {
       console.error(
         `[agent-steward] Не удалось автопродолжить задачу "${definition.name}": ${
@@ -3680,10 +3285,7 @@ async function checkStuckMatrices(): Promise<void> {
  * доступны без флага `compact` и через `get_task_logs`. Ничего не удаляется
  * из БД — только представление в ответе инструмента.
  */
-export function compactHistoryRecords<T extends { error?: unknown }>(
-  records: readonly T[],
-  maxErrorChars = 300,
-): T[] {
+export function compactHistoryRecords<T extends { error?: unknown }>(records: readonly T[], maxErrorChars = 300): T[] {
   return records.map((record) => {
     const error = record?.error;
     if (typeof error !== "string" || error.length <= maxErrorChars) return record;
@@ -3695,9 +3297,7 @@ const getHistoryExecute = wrapExecute<HistoryArgs>(async (args) => {
   // QA-PORT-11: адаптеры не всегда прогоняют input через Zod (MCP передаёт
   // голый shape, RPC — plain object), поэтому проверяем keys и здесь. Иначе
   // опечатка в аргументе молча игнорируется и возвращается вся история.
-  const allowedHistoryKeys = new Set([
-    "name", "taskName", "status", "skipReason", "limit", "offset", "compact",
-  ]);
+  const allowedHistoryKeys = new Set(["name", "taskName", "status", "skipReason", "limit", "offset", "compact"]);
   const unknownKeys = Object.keys(args ?? {}).filter((key) => !allowedHistoryKeys.has(key));
   if (unknownKeys.length > 0) {
     throw new Error(
@@ -3785,7 +3385,9 @@ async function availableModelsForValidation(): Promise<string[]> {
   }
 }
 
-async function availableModelsForDryRun(definitions: Awaited<ReturnType<typeof loadTaskDefinitions>>): Promise<string[]> {
+async function availableModelsForDryRun(
+  definitions: Awaited<ReturnType<typeof loadTaskDefinitions>>,
+): Promise<string[]> {
   if (!definitions.some((definition) => definition.model?.trim())) return [];
   return availableModelsForValidation();
 }
@@ -3796,9 +3398,7 @@ function annotateDryRunModelWarnings(
   definitions: Awaited<ReturnType<typeof loadTaskDefinitions>>,
   available: readonly string[],
 ): void {
-  const byName = new Map(
-    definitions.map((definition) => [definition.name.toLowerCase(), definition]),
-  );
+  const byName = new Map(definitions.map((definition) => [definition.name.toLowerCase(), definition]));
   for (const item of report.tasks) {
     const definition = byName.get(item.name.toLowerCase());
     const model = definition?.model?.trim();
@@ -3842,8 +3442,7 @@ const dryRunExecute = wrapExecute<DryRunArgs>(async (args) => {
     // дополнительный источник и не требует записи в SQLite.
     const resolved = await resolveTaskDefinition(name);
     const extraDefinitions =
-      resolved?.fromOs &&
-      !definitions.some((def) => def.name.toLowerCase() === name.toLowerCase())
+      resolved?.fromOs && !definitions.some((def) => def.name.toLowerCase() === name.toLowerCase())
         ? [resolved.definition]
         : [];
     try {
@@ -4186,9 +3785,7 @@ async function refreshWorkspaceEnvFiles(workspaceId: string): Promise<number> {
     } catch (err) {
       // P2-21: не разрешаем задаче работать с литералом ${secret:...}.
       console.error(
-        `[workspace] Задача "${task.name}": env-файл не обновлён — ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[workspace] Задача "${task.name}": env-файл не обновлён — ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -4292,9 +3889,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
         return {
           content: JSON.stringify({
             success: deleted,
-            message: deleted
-              ? t("tool.workspace.deleted")
-              : t("tool.workspace.notFound"),
+            message: deleted ? t("tool.workspace.deleted") : t("tool.workspace.notFound"),
           }),
         };
       }
@@ -4329,7 +3924,7 @@ const matrixControlExecute = wrapExecute<MatrixControlArgs>(async (args) => {
         clones: clones.map((clone) => ({
           name: clone.name,
           workspaceId: clone.workspaceId ?? "",
-          workspaceName: clone.workspaceId ? getWorkspace(clone.workspaceId)?.name ?? null : null,
+          workspaceName: clone.workspaceId ? (getWorkspace(clone.workspaceId)?.name ?? null) : null,
         })),
       }),
     };
@@ -4409,7 +4004,9 @@ const matrixControlExecute = wrapExecute<MatrixControlArgs>(async (args) => {
  * Считаем по тому же 14-дневному окну, что и tool.blocked; fail-open:
  * пустая история даёт нули и score=0, без NaN/Infinity.
  */
-function withTokenEfficiency<T extends Record<string, unknown>>(metrics: T): T & {
+function withTokenEfficiency<T extends Record<string, unknown>>(
+  metrics: T,
+): T & {
   tokenEfficiency: ReturnType<typeof tokenEfficiencyScore>;
 } {
   const efficiency = tokenEfficiencyScore(getHistoryForAnalytics(14));
@@ -4439,11 +4036,7 @@ const getMetricsExecute = wrapExecute<MetricsArgs>(async () => {
  * инструментов. Ошибка чтения ledger НЕ ломает основной отчёт — вместо метрик
  * возвращается объект с `error` и причиной.
  */
-function buildAcceptanceSnapshot(
-  records: readonly AnalyticsRecord[],
-  windowDays: number,
-  topLimit: number,
-) {
+function buildAcceptanceSnapshot(records: readonly AnalyticsRecord[], windowDays: number, topLimit: number) {
   try {
     const from = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
     const rows = listAllGateOutcomes().filter((row) => row.createdAt >= from);
@@ -4519,11 +4112,13 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
   const report = buildAnalytics(records, {
     days: windowDays,
     topLimit: Math.max(1, Math.floor(Number(args.topLimit) || 10)),
-    tasks: definitions.filter((d) => !d.name.startsWith("__")).map((definition) => ({
-      name: definition.name,
-      matrixParentId: definition.matrixParentId,
-      tokenBudget: definition.tokenBudget,
-    })),
+    tasks: definitions
+      .filter((d) => !d.name.startsWith("__"))
+      .map((definition) => ({
+        name: definition.name,
+        matrixParentId: definition.matrixParentId,
+        tokenBudget: definition.tokenBudget,
+      })),
     verificationChecks,
     escalatedRunIds,
   });
@@ -4542,11 +4137,7 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
         ...report,
         budgets,
         toolBlocked,
-        acceptance: buildAcceptanceSnapshot(
-          records,
-          windowDays,
-          Math.max(1, Math.floor(Number(args.topLimit) || 10)),
-        ),
+        acceptance: buildAcceptanceSnapshot(records, windowDays, Math.max(1, Math.floor(Number(args.topLimit) || 10))),
       },
     }),
   };
@@ -4557,17 +4148,19 @@ const selfAnalysisExecute = wrapExecute<SelfAnalysisArgs>(async (args) => {
   const windowDays = Math.min(365, Math.max(1, Math.floor(Number(args.days) || 14)));
   const records = getHistoryForAnalytics(windowDays);
   const definitions = await loadTaskDefinitions();
-  
+
   const report = generateSelfAnalysisReport(records, {
     days: windowDays,
     topLimit: Math.max(1, Math.floor(Number(args.topLimit) || 10)),
     // DEEP-3.1: рассинхрон установки виден в self_analysis до запуска задач.
     installationWarning: buildInstallationWarning(getPluginDiagnostics()),
-    tasks: definitions.filter((d) => !d.name.startsWith("__")).map((definition) => ({
-      name: definition.name,
-      matrixParentId: definition.matrixParentId,
-      tokenBudget: definition.tokenBudget,
-    })),
+    tasks: definitions
+      .filter((d) => !d.name.startsWith("__"))
+      .map((definition) => ({
+        name: definition.name,
+        matrixParentId: definition.matrixParentId,
+        tokenBudget: definition.tokenBudget,
+      })),
   });
 
   // Фильтруем секции если нужно
@@ -4582,11 +4175,7 @@ const selfAnalysisExecute = wrapExecute<SelfAnalysisArgs>(async (args) => {
     // PL-98: свежая проверка цепочки — отчёт всегда показывает текущее состояние.
     gateLedger: verifyGateLedgerIntegrity("self-analysis:tool"),
     // EV-1.2: семь критериев §11 и фикс-набор из ledger.
-    acceptance: buildAcceptanceSnapshot(
-      records,
-      windowDays,
-      Math.max(1, Math.floor(Number(args.topLimit) || 10)),
-    ),
+    acceptance: buildAcceptanceSnapshot(records, windowDays, Math.max(1, Math.floor(Number(args.topLimit) || 10))),
   };
 
   if (args.includeAnomalies !== false) {
@@ -4743,9 +4332,7 @@ const manageLocalAiExecute = wrapExecute<LocalAiArgs>(async (args) => {
       success: true,
       changed,
       message:
-        changed.length > 0
-          ? t("tool.localAi.updated", { fields: changed.join(", ") })
-          : t("tool.localAi.unchanged"),
+        changed.length > 0 ? t("tool.localAi.updated", { fields: changed.join(", ") }) : t("tool.localAi.unchanged"),
       localAi,
     }),
   };
@@ -4770,9 +4357,7 @@ const manageTemplatesExecute = wrapExecute<TemplatesArgs>(async (args) => {
     return {
       content: JSON.stringify({
         success: existed,
-        message: existed
-          ? t("tool.template.deleted", { id })
-          : t("tool.template.notFound", { id }),
+        message: existed ? t("tool.template.deleted", { id }) : t("tool.template.notFound", { id }),
       }),
     };
   }
@@ -4852,9 +4437,7 @@ const manageProfilesExecute = wrapExecute<ProfilesArgs>(async (args) => {
   return {
     content: JSON.stringify({
       success: removed,
-      message: removed
-        ? t("tool.profile.deleted", { name: sanitizeProfileName(name) })
-        : t("tool.profile.notFound"),
+      message: removed ? t("tool.profile.deleted", { name: sanitizeProfileName(name) }) : t("tool.profile.notFound"),
     }),
   };
 });
@@ -4863,9 +4446,7 @@ const manageProfilesExecute = wrapExecute<ProfilesArgs>(async (args) => {
 const transferTasksExecute = wrapExecute<TransferArgs>(async (args) => {
   if (args.action === "export") {
     const tasks = await scheduler.listTasks();
-    const { data, count } = await buildExportJson(
-      tasks.map((task) => ({ ...task, name: task.taskName || "" })),
-    );
+    const { data, count } = await buildExportJson(tasks.map((task) => ({ ...task, name: task.taskName || "" })));
     return { content: JSON.stringify({ success: true, data, count }) };
   }
 
@@ -5033,11 +4614,13 @@ async function buildBugReportText(input: {
       const report = buildAnalytics(records, {
         days: 7,
         topLimit: 10,
-        tasks: definitions.filter((d) => !d.name.startsWith("__")).map((definition) => ({
-          name: definition.name,
-          matrixParentId: definition.matrixParentId,
-          tokenBudget: definition.tokenBudget,
-        })),
+        tasks: definitions
+          .filter((d) => !d.name.startsWith("__"))
+          .map((definition) => ({
+            name: definition.name,
+            matrixParentId: definition.matrixParentId,
+            tokenBudget: definition.tokenBudget,
+          })),
       });
       lines.push("\n--- Аналитика (7 дней) ---");
       lines.push(`Всего запусков: ${report.totals.total}`);
@@ -5046,9 +4629,7 @@ async function buildBugReportText(input: {
       if (report.totals.partial) lines.push(`Частично: ${report.totals.partial}`);
       const errorTasks = report.tasks.filter((task) => task.error > 0).slice(0, 5);
       if (errorTasks.length > 0) {
-        lines.push(
-          `Задачи с ошибками: ${errorTasks.map((task) => `${task.taskName} (${task.error})`).join(", ")}`,
-        );
+        lines.push(`Задачи с ошибками: ${errorTasks.map((task) => `${task.taskName} (${task.error})`).join(", ")}`);
       }
     } catch (err) {
       lines.push(`\n--- Аналитика: ошибка чтения: ${err instanceof Error ? err.message : String(err)} ---`);
@@ -5156,11 +4737,11 @@ const cleanupHistoryExecute = wrapExecute<CleanupHistoryArgs>(async (args) => {
       message: report.skipped
         ? report.skipped
         : t("tool.history.cleaned", {
-          deleted: report.deleted,
-          byAge: report.deletedByAge,
-          byCount: report.deletedByCount,
-          kept: report.kept,
-        }),
+            deleted: report.deleted,
+            byAge: report.deletedByAge,
+            byCount: report.deletedByCount,
+            kept: report.kept,
+          }),
       report,
     }),
   };
@@ -5222,8 +4803,7 @@ export function skippedRunSince(
   if (after?.status !== "skipped") return null;
   if (
     before &&
-    (before.startedAt === after.startedAt ||
-      historyRecordFingerprint(before) === historyRecordFingerprint(after))
+    (before.startedAt === after.startedAt || historyRecordFingerprint(before) === historyRecordFingerprint(after))
   ) {
     return null;
   }
@@ -5292,9 +4872,7 @@ export function findNewRunSince(
   /** ST-101.2: код отказа делегирования, если запуск его содержит. */
   delegationFailure?: DelegationFailure;
 } | null {
-  const seen = new Set(
-    before.map((record) => record.id).filter((id): id is number => id !== undefined),
-  );
+  const seen = new Set(before.map((record) => record.id).filter((id): id is number => id !== undefined));
   for (const record of after) {
     if (record.id === undefined || record.taskName !== taskName || seen.has(record.id)) continue;
     // ST-101.2: код разбирается на границе результата запуска — из явной записи
@@ -5330,9 +4908,7 @@ function historyRunSnapshot(taskName: string): StoredHistoryRecord[] {
  * пояснения это выглядит как рассинхрон планировщика — раскрываем заглушку
  * в ответе schedule_task аддитивным полем `osStub`.
  */
-export function describeOsStub(
-  triggerType: string | undefined,
-): { active: boolean; note: string } | null {
+export function describeOsStub(triggerType: string | undefined): { active: boolean; note: string } | null {
   const type = triggerType ?? "cron";
   if (type === "cron" || type === "once") return null;
   return {
@@ -5373,10 +4949,7 @@ export function matchesMcpEventSubscription(
   const subscription = normalizeMcpEventTrigger(def.mcpEvent);
   if (subscription?.event.toLowerCase() !== event.toLowerCase()) return false;
   const expectedServer = server?.trim();
-  if (
-    expectedServer &&
-    subscription.server.toLowerCase() !== expectedServer.toLowerCase()
-  ) {
+  if (expectedServer && subscription.server.toLowerCase() !== expectedServer.toLowerCase()) {
     return false;
   }
   return matchesEventFilter(subscription.filter, payload);
@@ -5386,10 +4959,7 @@ export function matchesMcpEventSubscription(
  * ST-63.12: единая нормализация имени события для MCP-инструмента, RPC и
  * аудита. `eventName` — каноническое поле, `event` — алиас из mcpEvent.
  */
-export function resolveEventName(input: {
-  eventName?: string | null;
-  event?: string | null;
-}): string | undefined {
+export function resolveEventName(input: { eventName?: string | null; event?: string | null }): string | undefined {
   return input.eventName?.trim() || input.event?.trim() || undefined;
 }
 
@@ -5417,10 +4987,7 @@ export interface EmitEventDeferredRun {
 /** Ожидаемое время освобождения чек-аута для отложенного события. */
 export const EVENT_DEFERRED_RETRY_MS = 30_000;
 
-export function eventDeferredRun(
-  name: string,
-  reason: string,
-): EmitEventDeferredRun {
+export function eventDeferredRun(name: string, reason: string): EmitEventDeferredRun {
   return { name, reason, retryAfterMs: EVENT_DEFERRED_RETRY_MS };
 }
 
@@ -5430,11 +4997,7 @@ export function isCheckoutBusyError(error: string): boolean {
 }
 
 /** ST-65.38: смешанный исход — часть совпавших подписчиков не стартовала. */
-export function emitEventPartial(
-  matchedCount: number,
-  triggeredCount: number,
-  notStartedCount: number,
-): boolean {
+export function emitEventPartial(matchedCount: number, triggeredCount: number, notStartedCount: number): boolean {
   return matchedCount > 0 && triggeredCount > 0 && notStartedCount > 0;
 }
 
@@ -5515,8 +5078,7 @@ export async function emitEventCore(
     // PL-147: checkout-lock детектируется синхронно, до старта wrapper —
     // история о пропуске пишется позже и не годится как единственный
     // источник правдивого ответа emit_event.
-    const checkoutRoot =
-      def.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
+    const checkoutRoot = def.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
     const activeLock = await activeCheckoutLock(checkoutRoot).catch(() => null);
     if (activeLock) {
       // ST-96.3: повтор события с тем же eventId, уже отложенного из-за
@@ -5538,8 +5100,7 @@ export async function emitEventCore(
       const run = await runTaskEntry(def.name);
       // PL-147: run_task_now уже сообщает skipped/reason на уровне Node —
       // полагаться на историю с её сортировкой по startedAt больше нельзя.
-      const directSkip =
-        run.skipped === true ? { reason: run.reason?.trim() || "Запуск пропущен." } : null;
+      const directSkip = run.skipped === true ? { reason: run.reason?.trim() || "Запуск пропущен." } : null;
       let skippedRun = directSkip;
       // ST-65.1: wrapper может ещё не успеть записать запуск — ищем новую
       // запись с id в том же коротком окне, что и skipped-запись.
@@ -5564,11 +5125,7 @@ export async function emitEventCore(
       // позже, чем `schtasks /run` возвращается (~1 с > 750 мс). Продолжаем
       // ждать уже только record с числовым id — клиенту не нужно читать логи,
       // чтобы связать `triggered` с конкретным запуском.
-      for (
-        let attempt = 0;
-        attempt < EVENT_RUN_POLL_ATTEMPTS && !runInfo && !skippedRun;
-        attempt++
-      ) {
+      for (let attempt = 0; attempt < EVENT_RUN_POLL_ATTEMPTS && !runInfo && !skippedRun; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, EVENT_RUN_POLL_INTERVAL_MS));
         const after = await loadHistory(def.name, EVENT_HISTORY_SNAPSHOT_LIMIT).catch(() => []);
         skippedRun = findNewSkipSince(before, after);
@@ -5587,9 +5144,7 @@ export async function emitEventCore(
         skipped.push({ name: def.name, reason: skippedRun.reason });
         // ST-65.43: PL-121 из истории тоже означает отложенную доставку.
         deferredRuns.push(eventDeferredRun(def.name, skippedRun.reason));
-        console.warn(
-          `[agent-steward] emit_event: запуск ${def.name} отложен: ${skippedRun.reason}`,
-        );
+        console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${skippedRun.reason}`);
       } else {
         triggered.push(def.name);
         // ST-45.3: фиксируем доставку, чтобы повторная доставка с тем же
@@ -5638,11 +5193,8 @@ export async function emitEventCore(
     triggered.length,
     failed.length + skipped.length + deduplicated.length,
   );
-  const partialNote = partial
-    ? ` ST-65.38: частично — запущено ${triggered.length} из ${matched.length}.`
-    : "";
-  const skipNote =
-    skipped.length > 0 ? " " + t("tool.event.skipped", { count: skipped.length }) : "";
+  const partialNote = partial ? ` ST-65.38: частично — запущено ${triggered.length} из ${matched.length}.` : "";
+  const skipNote = skipped.length > 0 ? " " + t("tool.event.skipped", { count: skipped.length }) : "";
   // ST-96.3: при повторе отложенного события skipped пуст — без явной
   // приписки ответ «пропущено 0» выглядит как отсутствие результата.
   const dedupNote = deduplicated.length
@@ -5666,18 +5218,26 @@ export async function emitEventCore(
   const shutdown = failed.find((entry) => entry.shutdown)?.shutdown;
   const shutdownNote = shutdown
     ? ` ST-65.26: ${shutdown.code}: ${shutdown.hint}` +
-      (shutdown.retryAfterMs !== null
-        ? ` Повтор возможен через ~${Math.ceil(shutdown.retryAfterMs / 1000)} с.`
-        : "")
+      (shutdown.retryAfterMs !== null ? ` Повтор возможен через ~${Math.ceil(shutdown.retryAfterMs / 1000)} с.` : "")
     : "";
   const message =
     code === "no_subscribers"
       ? t("tool.event.none", { event })
       : code === "start_failed"
-        ? t("tool.event.startFailed", { count: failed.length }) + skipNote + shutdownNote + partialNote + deferredRunNote + dedupNote
+        ? t("tool.event.startFailed", { count: failed.length }) +
+          skipNote +
+          shutdownNote +
+          partialNote +
+          deferredRunNote +
+          dedupNote
         : code === "skipped"
           ? t("tool.event.skipped", { count: skipped.length }) + deferredRunNote + dedupNote
-          : t("tool.event.triggered", { count: triggered.length }) + skipNote + deferredNote + partialNote + deferredRunNote + dedupNote;
+          : t("tool.event.triggered", { count: triggered.length }) +
+            skipNote +
+            deferredNote +
+            partialNote +
+            deferredRunNote +
+            dedupNote;
   return {
     success,
     code,
@@ -5727,9 +5287,7 @@ const manageSecretsExecute = wrapExecute<SecretsArgs>(async (args) => {
     return {
       content: JSON.stringify({
         success: existed,
-        message: existed
-          ? t("tool.secret.deleted", { name })
-          : t("tool.secret.notFound", { name }),
+        message: existed ? t("tool.secret.deleted", { name }) : t("tool.secret.notFound", { name }),
       }),
     };
   }
@@ -5794,12 +5352,7 @@ function withAudit<A>(
       const content = result.content;
       const raw = typeof content === "string" ? content : "";
       const parsed: unknown = raw ? JSON.parse(raw) : null;
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        "success" in parsed &&
-        parsed.success === false
-      ) {
+      if (typeof parsed === "object" && parsed !== null && "success" in parsed && parsed.success === false) {
         return result;
       }
       const entry = describe(args);
@@ -5936,11 +5489,7 @@ function withRpcAudit<T extends Record<string, RpcHandler>>(handlers: T): T {
       const input = (args[0] ?? {}) as RpcAuditInput;
       const result = await handler(...args);
       try {
-        const failed =
-          typeof result === "object" &&
-          result !== null &&
-          "success" in result &&
-          result.success === false;
+        const failed = typeof result === "object" && result !== null && "success" in result && result.success === false;
         if (!failed) {
           recordAudit({
             action: rule.action,
@@ -5983,9 +5532,7 @@ async function refreshTriggers(): Promise<void> {
       await fileWatcherManager.refresh();
     } catch (err) {
       console.error(
-        `[agent-steward] Не удалось обновить файловые триггеры: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[agent-steward] Не удалось обновить файловые триггеры: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -5994,9 +5541,7 @@ async function refreshTriggers(): Promise<void> {
       await gitTriggerManager.refresh();
     } catch (err) {
       console.error(
-        `[agent-steward] Не удалось обновить git-триггеры: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[agent-steward] Не удалось обновить git-триггеры: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -6046,17 +5591,13 @@ async function scheduleEventRun(taskName: string, reason: string): Promise<void>
       });
       throw err;
     }
-    console.log(
-      `[agent-steward] Запуск задачи "${taskName}" (${reason}).`,
-    );
+    console.log(`[agent-steward] Запуск задачи "${taskName}" (${reason}).`);
     return;
   }
 
   if (policy === "skip") {
     console.log(
-      `[agent-steward] Задача "${taskName}" не запущена (${reason}): ${
-        state.reason ?? "вне окна"
-      } — политика skip.`,
+      `[agent-steward] Задача "${taskName}" не запущена (${reason}): ${state.reason ?? "вне окна"} — политика skip.`,
     );
     return;
   }
@@ -6282,8 +5823,7 @@ export const MANAGE_CONTRACT_HINT =
  * регистрирует больше. Пометка в описаниях убирает расхождение со справкой.
  */
 export const PLUGIN_HELP_VISIBLE_TOOL_LIMIT = 12;
-export const PLUGIN_HELP_NOTE =
-  ` OpenCode /help displays at most ${PLUGIN_HELP_VISIBLE_TOOL_LIMIT} tool entries; this plugin registers more tools than that — every registered tool stays callable by name.`;
+export const PLUGIN_HELP_NOTE = ` OpenCode /help displays at most ${PLUGIN_HELP_VISIBLE_TOOL_LIMIT} tool entries; this plugin registers more tools than that — every registered tool stays callable by name.`;
 
 /**
  * QA-D316-19: каталог Code Mode раннера открывает лишь подмножество
@@ -6302,10 +5842,7 @@ export const CODE_MODE_BRIDGE_NOTE =
  * одинаковые имена, схемы, описания и обработчики. Аудит навешивается здесь
  * один раз, чтобы обе линии вели журнал одинаково.
  */
-export function createToolSpecs(
-  runtime: SchedulerRuntime,
-  env: NodeJS.ProcessEnv = process.env,
-): ToolSpec[] {
+export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEnv = process.env): ToolSpec[] {
   // Объявления инструментов остаются в адаптере: это публичный контракт
   // surfaces для V1/V2 и контрактных тестов. Общие правила (QV-8, профили)
   // применяет buildToolSpecs из src/tool-specs.ts.
@@ -6393,8 +5930,7 @@ export function createToolSpecs(
     {
       name: "resume_task",
       input: resumeTaskSchema,
-      description:
-        "Resumes a previously paused task. For a matrix parent every clone is resumed.",
+      description: "Resumes a previously paused task. For a matrix parent every clone is resumed.",
       audit: (args: ResumeArgs) => ({ action: "task.resume", targetType: "task", target: args.name }),
       execute: handlers.resume_task,
     },
@@ -6409,8 +5945,7 @@ export function createToolSpecs(
     {
       name: "get_task_logs",
       input: getTaskLogsSchema,
-      description:
-        "Returns the tail of a task's log file written by the run wrapper. Use it to diagnose failed runs.",
+      description: "Returns the tail of a task's log file written by the run wrapper. Use it to diagnose failed runs.",
       execute: handlers.get_task_logs,
     },
     {
@@ -6447,10 +5982,10 @@ export function createToolSpecs(
         args.action === "list"
           ? null
           : {
-            action: `workspace.${args.action}`,
-            targetType: "workspace",
-            target: args.id || args.name || "",
-          },
+              action: `workspace.${args.action}`,
+              targetType: "workspace",
+              target: args.id || args.name || "",
+            },
       execute: handlers.manage_workspaces,
     },
     {
@@ -6461,18 +5996,17 @@ export function createToolSpecs(
       audit: (args: MatrixControlArgs) =>
         args.action === "cancel" || args.action === "cleanup"
           ? {
-            action: `matrix.${args.action}`,
-            targetType: "matrix",
-            target: args.name || "",
-          }
+              action: `matrix.${args.action}`,
+              targetType: "matrix",
+              target: args.name || "",
+            }
           : null,
       execute: handlers.matrix_control,
     },
     {
       name: "get_metrics",
       input: getMetricsSchema,
-      description:
-        "Returns aggregate run metrics: total runs, successes and failures across all tasks.",
+      description: "Returns aggregate run metrics: total runs, successes and failures across all tasks.",
       execute: handlers.get_metrics,
     },
     {
@@ -6500,9 +6034,7 @@ export function createToolSpecs(
         "Fields: maxConcurrent, winterMode, notifications, history retention; updates merge into current settings." +
         MANAGE_CONTRACT_HINT,
       audit: (args: SettingsArgs) =>
-        args.action === "update"
-          ? { action: "settings.update", targetType: "settings", target: "global" }
-          : null,
+        args.action === "update" ? { action: "settings.update", targetType: "settings", target: "global" } : null,
       execute: handlers.manage_settings,
     },
     {
@@ -6514,9 +6046,7 @@ export function createToolSpecs(
         "test sends a synthetic notification (latency/verdict, nothing saved); without a model the scheduler still triages by rules." +
         MANAGE_CONTRACT_HINT,
       audit: (args: LocalAiArgs) =>
-        args.action === "update"
-          ? { action: "localAi.update", targetType: "settings", target: "triage" }
-          : null,
+        args.action === "update" ? { action: "localAi.update", targetType: "settings", target: "triage" } : null,
       execute: handlers.manage_local_ai,
     },
     {
@@ -6530,10 +6060,10 @@ export function createToolSpecs(
         args.action === "list"
           ? null
           : {
-            action: `template.${args.action}`,
-            targetType: "template",
-            target: args.id || args.name || "",
-          },
+              action: `template.${args.action}`,
+              targetType: "template",
+              target: args.id || args.name || "",
+            },
       execute: handlers.manage_templates,
     },
     {
@@ -6547,10 +6077,10 @@ export function createToolSpecs(
         args.action === "list"
           ? null
           : {
-            action: `profile.${args.action}`,
-            targetType: "profile",
-            target: args.name || "",
-          },
+              action: `profile.${args.action}`,
+              targetType: "profile",
+              target: args.name || "",
+            },
       execute: handlers.manage_profiles,
     },
     {
@@ -6559,16 +6089,13 @@ export function createToolSpecs(
       description:
         "Exports all tasks as a portable JSON snapshot or imports tasks from such a snapshot, recreating them in the OS scheduler.",
       audit: (args: TransferArgs) =>
-        args.action === "import"
-          ? { action: "tasks.import", targetType: "tasks", target: "snapshot" }
-          : null,
+        args.action === "import" ? { action: "tasks.import", targetType: "tasks", target: "snapshot" } : null,
       execute: handlers.transfer_tasks,
     },
     {
       name: "send_notification",
       input: sendNotificationSchema,
-      description:
-        "Sends a test notification through the configured channel or sends the digest immediately.",
+      description: "Sends a test notification through the configured channel or sends the digest immediately.",
       execute: handlers.send_notification,
     },
     {
@@ -6582,8 +6109,7 @@ export function createToolSpecs(
       name: "get_dashboard_info",
       input: getDashboardInfoSchema,
       description:
-        "Returns dashboard port and URL, OS platform, scheduler title and the active profile." +
-        PLUGIN_HELP_NOTE,
+        "Returns dashboard port and URL, OS platform, scheduler title and the active profile." + PLUGIN_HELP_NOTE,
       execute: handlers.get_dashboard_info,
     },
     {
@@ -6606,10 +6132,10 @@ export function createToolSpecs(
         args.action === "list"
           ? null
           : {
-            action: `secret.${args.action}`,
-            targetType: "secret",
-            target: (args.name ?? "").trim(),
-          },
+              action: `secret.${args.action}`,
+              targetType: "secret",
+              target: (args.name ?? "").trim(),
+            },
       execute: handlers.manage_secrets,
     },
     {
@@ -6677,9 +6203,7 @@ async function startSchedulerDashboard(): Promise<void> {
     cleanupMatrixOrphans: () => cleanupOrphanedMatrixTasks(),
   });
   if (dashboard) {
-    console.log(
-      `[agent-steward] Открыть дашборд в браузере: http://localhost:${dashboard.port}`,
-    );
+    console.log(`[agent-steward] Открыть дашборд в браузере: http://localhost:${dashboard.port}`);
   }
 }
 
@@ -6712,9 +6236,7 @@ const v2Plugin = Plugin.define({
       // через "experimental": { "schedules": false } в opencode.jsonc.
       for (const spec of createToolSpecs(runtime)) {
         // Аудит навешивается здесь, чтобы V1 и V2 писали журнал одинаково.
-        const execute = spec.audit
-          ? withAudit(spec.name, spec.audit, spec.execute)
-          : spec.execute;
+        const execute = spec.audit ? withAudit(spec.name, spec.audit, spec.execute) : spec.execute;
         editor.add({
           name: spec.name,
           input: spec.input,
@@ -6772,19 +6294,21 @@ const v2Plugin = Plugin.define({
         // QW-14.2: раньше здесь логировался весь input с промптом — убираем,
         // чтобы секреты и содержимое задач не попадали в stdout.
         // QA-P2.1: RPC обходит MCP/Zod — проверяем диапазоны явно.
-        const rangeError = validateTaskInputRanges(input as {
-          prompt?: string;
-          timeoutSeconds?: number;
-          priority?: number;
-          retryCount?: number;
-          retryDelay?: number;
-          watchPath?: string;
-          triggerType?: string;
-          watchGlobs?: string[];
-          watchIgnore?: string[];
-          gitPaths?: string[];
-          gitIgnore?: string[];
-        });
+        const rangeError = validateTaskInputRanges(
+          input as {
+            prompt?: string;
+            timeoutSeconds?: number;
+            priority?: number;
+            retryCount?: number;
+            retryDelay?: number;
+            watchPath?: string;
+            triggerType?: string;
+            watchGlobs?: string[];
+            watchIgnore?: string[];
+            gitPaths?: string[];
+            gitIgnore?: string[];
+          },
+        );
         if (rangeError) {
           return { success: false, message: rangeError };
         }
@@ -6875,14 +6399,10 @@ const v2Plugin = Plugin.define({
           }
           effectiveSession = normalizedSession;
         }
-        if (
-          sessionMaxRuns !== undefined &&
-          (!Number.isInteger(sessionMaxRuns) || sessionMaxRuns < 0)
-        ) {
+        if (sessionMaxRuns !== undefined && (!Number.isInteger(sessionMaxRuns) || sessionMaxRuns < 0)) {
           return { success: false, message: t("tool.error.sessionMaxRuns", { name }) };
         }
-        const effectiveSessionId =
-          effectiveSession === "reuse" ? generateSessionId() : undefined;
+        const effectiveSessionId = effectiveSession === "reuse" ? generateSessionId() : undefined;
         try {
           await schedulerCreateTask(
             name,
@@ -6962,9 +6482,9 @@ const v2Plugin = Plugin.define({
             message:
               removed.length > 0
                 ? t("tool.task.matrixDeletedCount", {
-                  name,
-                  count: removed.length,
-                })
+                    name,
+                    count: removed.length,
+                  })
                 : t("tool.task.deleted", { name }),
           };
         } catch (err) {
@@ -7034,13 +6554,13 @@ const v2Plugin = Plugin.define({
               }) +
               (matrixResult.skipped.length
                 ? t("tool.matrix.startedSkipped", {
-                  count: matrixResult.skipped.length,
-                })
+                    count: matrixResult.skipped.length,
+                  })
                 : "") +
               (matrixResult.errors.length
                 ? t("tool.matrix.startedErrors", {
-                  errors: matrixResult.errors.join("; "),
-                })
+                    errors: matrixResult.errors.join("; "),
+                  })
                 : ".");
             return { success: matrixResult.success, message };
           }
@@ -7049,14 +6569,11 @@ const v2Plugin = Plugin.define({
           const settings = await loadSettings();
           if (settings.maxConcurrent > 0) {
             const allTasks = await scheduler.listTasks();
-            const runningCount = allTasks.filter((t) =>
-              /running|выполняется/i.test(t.status ?? ""),
-            ).length;
+            const runningCount = allTasks.filter((t) => /running|выполняется/i.test(t.status ?? "")).length;
             if (runningCount >= settings.maxConcurrent) {
               return {
                 success: false,
-                message:
-                  t("tool.matrix.limit"),
+                message: t("tool.matrix.limit"),
               };
             }
           }
@@ -7198,11 +6715,11 @@ const v2Plugin = Plugin.define({
           const message = report.skipped
             ? report.skipped
             : t("tool.history.cleaned", {
-              deleted: report.deleted,
-              byAge: report.deletedByAge,
-              byCount: report.deletedByCount,
-              kept: report.kept,
-            });
+                deleted: report.deleted,
+                byAge: report.deletedByAge,
+                byCount: report.deletedByCount,
+                kept: report.kept,
+              });
           return {
             success: true,
             message,
@@ -7233,10 +6750,7 @@ const v2Plugin = Plugin.define({
       get_analytics: async (input: unknown) => {
         const { days, topLimit } = input as { days?: number; topLimit?: number };
         try {
-          const windowDays = Math.min(
-            365,
-            Math.max(1, Math.floor(Number(days) || 14)),
-          );
+          const windowDays = Math.min(365, Math.max(1, Math.floor(Number(days) || 14)));
           const records = getHistoryForAnalytics(windowDays);
           const definitions = await loadTaskDefinitions();
           // SC-1.1: RPC отдаёт ту же честную экономию, что и агент-инструмент.
@@ -7244,11 +6758,13 @@ const v2Plugin = Plugin.define({
           const report = buildAnalytics(records, {
             days: windowDays,
             topLimit: Math.max(1, Math.floor(Number(topLimit) || 10)),
-            tasks: definitions.filter((d) => !d.name.startsWith("__")).map((definition) => ({
-              name: definition.name,
-              matrixParentId: definition.matrixParentId,
-              tokenBudget: definition.tokenBudget,
-            })),
+            tasks: definitions
+              .filter((d) => !d.name.startsWith("__"))
+              .map((definition) => ({
+                name: definition.name,
+                matrixParentId: definition.matrixParentId,
+                tokenBudget: definition.tokenBudget,
+              })),
             verificationChecks,
           });
           // Экономика v2 (E-1.1): тот же учёт, что и в агент-инструменте.
@@ -7263,11 +6779,7 @@ const v2Plugin = Plugin.define({
               ...report,
               budgets,
               toolBlocked,
-              acceptance: buildAcceptanceSnapshot(
-                records,
-                windowDays,
-                Math.max(1, Math.floor(Number(topLimit) || 10)),
-              ),
+              acceptance: buildAcceptanceSnapshot(records, windowDays, Math.max(1, Math.floor(Number(topLimit) || 10))),
             },
           };
         } catch (err) {
@@ -7287,20 +6799,19 @@ const v2Plugin = Plugin.define({
           includeRecommendations?: boolean;
         };
         try {
-          const windowDays = Math.min(
-            365,
-            Math.max(1, Math.floor(Number(days) || 14)),
-          );
+          const windowDays = Math.min(365, Math.max(1, Math.floor(Number(days) || 14)));
           const records = getHistoryForAnalytics(windowDays);
           const definitions = await loadTaskDefinitions();
           const report = generateSelfAnalysisReport(records, {
             days: windowDays,
             topLimit: Math.max(1, Math.floor(Number(topLimit) || 10)),
-            tasks: definitions.filter((d) => !d.name.startsWith("__")).map((definition) => ({
-              name: definition.name,
-              matrixParentId: definition.matrixParentId,
-              tokenBudget: definition.tokenBudget,
-            })),
+            tasks: definitions
+              .filter((d) => !d.name.startsWith("__"))
+              .map((definition) => ({
+                name: definition.name,
+                matrixParentId: definition.matrixParentId,
+                tokenBudget: definition.tokenBudget,
+              })),
           });
 
           // Фильтруем секции если нужно
@@ -7313,11 +6824,7 @@ const v2Plugin = Plugin.define({
             // PL-98: свежая проверка цепочки по RPC-пути самоанализа.
             gateLedger: verifyGateLedgerIntegrity("self-analysis:rpc"),
             // EV-1.2: тот же срез метрик, что и в MCP-инструменте.
-            acceptance: buildAcceptanceSnapshot(
-              records,
-              windowDays,
-              Math.max(1, Math.floor(Number(topLimit) || 10)),
-            ),
+            acceptance: buildAcceptanceSnapshot(records, windowDays, Math.max(1, Math.floor(Number(topLimit) || 10))),
           };
 
           if (includeAnomalies !== false) {
@@ -7340,25 +6847,17 @@ const v2Plugin = Plugin.define({
         }
       },
       report_bug: async (input: unknown) => {
-        const {
-          description,
-          taskName,
-          includeLogs,
-          includeAnalytics,
-          channel,
-          destination,
-          contactEmail,
-          dryRun,
-        } = input as {
-          description?: string;
-          taskName?: string;
-          includeLogs?: boolean;
-          includeAnalytics?: boolean;
-          channel?: "all" | "webhook" | "telegram" | "native";
-          destination?: "author" | "local" | "both";
-          contactEmail?: string;
-          dryRun?: boolean;
-        };
+        const { description, taskName, includeLogs, includeAnalytics, channel, destination, contactEmail, dryRun } =
+          input as {
+            description?: string;
+            taskName?: string;
+            includeLogs?: boolean;
+            includeAnalytics?: boolean;
+            channel?: "all" | "webhook" | "telegram" | "native";
+            destination?: "author" | "local" | "both";
+            contactEmail?: string;
+            dryRun?: boolean;
+          };
         try {
           if (!description?.trim()) {
             return { success: false, error: "description is required" };
@@ -7478,10 +6977,7 @@ const v2Plugin = Plugin.define({
       },
       pipeline_export: async (input: unknown) => {
         const { pipeline, pipelineName } = input as { pipeline?: string; pipelineName?: string };
-        const result = await pipelineExportExecute(
-          { pipeline: pipeline ?? pipelineName },
-          {},
-        );
+        const result = await pipelineExportExecute({ pipeline: pipeline ?? pipelineName }, {});
         const parsed: unknown = JSON.parse(result.content as string);
         return parsed;
       },
@@ -7526,9 +7022,7 @@ const v2Plugin = Plugin.define({
             clones: clones.map((clone) => ({
               name: clone.name,
               workspaceId: clone.workspaceId ?? "",
-              workspaceName: clone.workspaceId
-                ? getWorkspace(clone.workspaceId)?.name ?? null
-                : null,
+              workspaceName: clone.workspaceId ? (getWorkspace(clone.workspaceId)?.name ?? null) : null,
             })),
           };
         } catch (err) {
@@ -7550,7 +7044,13 @@ const v2Plugin = Plugin.define({
       },
       add_workspace: async (input: unknown) => {
         try {
-          const { name, path: workspacePath, color, env, envFile } = input as {
+          const {
+            name,
+            path: workspacePath,
+            color,
+            env,
+            envFile,
+          } = input as {
             name?: string;
             path: string;
             color?: string;
@@ -7572,7 +7072,14 @@ const v2Plugin = Plugin.define({
       },
       update_workspace: async (input: unknown) => {
         try {
-          const { id, name, path: workspacePath, color, env, envFile } = input as {
+          const {
+            id,
+            name,
+            path: workspacePath,
+            color,
+            env,
+            envFile,
+          } = input as {
             id: string;
             name?: string;
             path?: string;
@@ -7604,9 +7111,7 @@ const v2Plugin = Plugin.define({
           const deleted = deleteWorkspace(id);
           return {
             success: deleted,
-            message: deleted
-              ? t("tool.workspace.deleted")
-              : t("tool.workspace.notFound"),
+            message: deleted ? t("tool.workspace.deleted") : t("tool.workspace.notFound"),
           };
         } catch (err) {
           return { success: false, message: err instanceof Error ? err.message : String(err) };
@@ -7682,7 +7187,19 @@ const v2Plugin = Plugin.define({
         return await loadSettings();
       },
       save_settings: async (input: unknown) => {
-        const { maxConcurrent, locale, uiLocale, winterMode, notifications, history, integrations, audit, permissions, budgets, feedback } = input as {
+        const {
+          maxConcurrent,
+          locale,
+          uiLocale,
+          winterMode,
+          notifications,
+          history,
+          integrations,
+          audit,
+          permissions,
+          budgets,
+          feedback,
+        } = input as {
           maxConcurrent?: number;
           locale?: LocaleMode;
           uiLocale?: Locale;
@@ -7862,9 +7379,7 @@ const v2Plugin = Plugin.define({
           deleteSecret(name);
           return {
             success: existed,
-            message: existed
-              ? t("tool.secret.deleted", { name })
-              : t("tool.secret.notFound", { name }),
+            message: existed ? t("tool.secret.deleted", { name }) : t("tool.secret.notFound", { name }),
           };
         } catch (err) {
           return {
@@ -7935,9 +7450,7 @@ const v2Plugin = Plugin.define({
           until?: string;
           limit?: number;
         };
-        const dateError =
-          auditDateFilterError(source.since, "since") ??
-          auditDateFilterError(source.until, "until");
+        const dateError = auditDateFilterError(source.since, "since") ?? auditDateFilterError(source.until, "until");
         if (dateError) return { success: false, message: dateError };
         const result = readAuditLog({
           action: source.action,
@@ -8170,18 +7683,13 @@ const v2Plugin = Plugin.define({
       },
     };
 
-    const rpcRegistration = await ctx.rpc.register(
-      SchedulerRpc,
-      withRpcAudit(rpcHandlers),
-    );
+    const rpcRegistration = await ctx.rpc.register(SchedulerRpc, withRpcAudit(rpcHandlers));
 
     // Lifecycle матриц (Спринт 16): при старте вычищаем клоны/агрегаторы,
     // чьи родители были удалены в прошлых сессиях.
     void cleanupOrphanedMatrixTasks().catch((err) => {
       console.log(
-        `[matrix] Не удалось очистить осиротевшие задачи: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[matrix] Не удалось очистить осиротевшие задачи: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
 
@@ -8219,7 +7727,10 @@ export function toV1ToolResult(result: Tool.Result | string): V1ToolResult {
   const metadata = result.metadata;
   const content = result.content;
   if (Array.isArray(content)) {
-    const text = content.filter(isTextContent).map((part) => part.text).join("\n");
+    const text = content
+      .filter(isTextContent)
+      .map((part) => part.text)
+      .join("\n");
     return { output: text, metadata };
   }
   if (typeof content === "string") {
@@ -8238,9 +7749,7 @@ export function toV1ToolResult(result: Tool.Result | string): V1ToolResult {
 export function toV1ToolArgs(spec: ToolSpec): z.ZodRawShape {
   const shape = (spec.input as { shape?: unknown } | undefined)?.shape;
   if (!shape || typeof shape !== "object") {
-    throw new Error(
-      `V1-адаптер: схема инструмента "${spec.name}" должна быть z.object(...)`,
-    );
+    throw new Error(`V1-адаптер: схема инструмента "${spec.name}" должна быть z.object(...)`);
   }
   return shape as z.ZodRawShape;
 }
@@ -8265,9 +7774,7 @@ type V1ToolRegistry = Record<string, V1ToolDefinition>;
 export function createV1Tools(runtime: SchedulerRuntime): V1ToolRegistry {
   const tools: V1ToolRegistry = {};
   for (const spec of createToolSpecs(runtime)) {
-    const execute = spec.audit
-      ? withAudit(spec.name, spec.audit, spec.execute)
-      : spec.execute;
+    const execute = spec.audit ? withAudit(spec.name, spec.audit, spec.execute) : spec.execute;
     tools[spec.name] = v1Tool({
       description: spec.description,
       args: toV1ToolArgs(spec),
@@ -8339,14 +7846,8 @@ function resolveMatrixExtraConfig(
   } = {};
 
   if (matrix.concurrency !== undefined && matrix.concurrency !== null) {
-    if (
-      typeof matrix.concurrency !== "number" ||
-      !Number.isFinite(matrix.concurrency) ||
-      matrix.concurrency < 1
-    ) {
-      throw new Error(
-        t("tool.error.matrixConcurrency", { task: name }),
-      );
+    if (typeof matrix.concurrency !== "number" || !Number.isFinite(matrix.concurrency) || matrix.concurrency < 1) {
+      throw new Error(t("tool.error.matrixConcurrency", { task: name }));
     }
     extra.concurrency = Math.floor(matrix.concurrency);
   }
@@ -8366,13 +7867,7 @@ function resolveMatrixExtraConfig(
       }
       if (!value || typeof value !== "object") continue;
       const override: MatrixWorkspaceOverride = {};
-      for (const field of [
-        "prompt",
-        "model",
-        "qualityGate",
-        "beforeScript",
-        "afterScript",
-      ] as const) {
+      for (const field of ["prompt", "model", "qualityGate", "beforeScript", "afterScript"] as const) {
         const raw = (value as Record<string, unknown>)[field];
         if (typeof raw === "string" && raw.trim()) {
           const trimmed = raw.trim();
@@ -8436,9 +7931,7 @@ interface McpEventInput {
  * `event` имеет приоритет: если заданы оба поля и они различаются, alias
  * `eventName` игнорируется — так поведение старых задач не меняется.
  */
-export function normalizeMcpEventTrigger(
-  mcpEvent?: McpEventInput,
-): McpEventTrigger | undefined {
+export function normalizeMcpEventTrigger(mcpEvent?: McpEventInput): McpEventTrigger | undefined {
   const rawEvent = mcpEvent?.event?.trim() || mcpEvent?.eventName?.trim();
   if (!rawEvent) return undefined;
   return {
@@ -8568,8 +8061,7 @@ export async function schedulerCreateTask(
   if (!definitionExisted) {
     try {
       definitionExisted = (await scheduler.listTasks()).some(
-        (task) =>
-          (task.taskName || "").trim().toLowerCase() === normalizedName.toLowerCase(),
+        (task) => (task.taskName || "").trim().toLowerCase() === normalizedName.toLowerCase(),
       );
     } catch {
       // ОС-планировщик недоступен — сохраняем прежнюю проверку артефактов.
@@ -8592,9 +8084,7 @@ export async function schedulerCreateTask(
   if (normalizedModel) {
     const modelError = validateModelReference(normalizedModel);
     if (modelError) {
-      throw new Error(
-        t("tool.error.modelInvalid", { model: normalizedModel, error: modelError }),
-      );
+      throw new Error(t("tool.error.modelInvalid", { model: normalizedModel, error: modelError }));
     }
   }
   const normalizedPriority = normalizePriority(priority);
@@ -8604,10 +8094,10 @@ export async function schedulerCreateTask(
   // список не раздул .cmd-файл обёртки.
   const normalizedAnswerExpect = Array.isArray(answerExpect)
     ? answerExpect
-      .map((item) => String(item).trim())
-      .filter(Boolean)
-      .slice(0, 20)
-      .map((item) => item.slice(0, 200))
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+        .slice(0, 20)
+        .map((item) => item.slice(0, 200))
     : [];
   const normalizedTz = timezone?.trim() || undefined;
   const normalizedNotBefore = notBefore?.trim() || undefined;
@@ -8642,9 +8132,7 @@ export async function schedulerCreateTask(
   const normalizedGuards = guardsResult.guards;
   // Economics v2 (E-2): нормализация бюджета токенов. 0/отрицание/NaN = без лимита.
   const normalizedTokenBudget =
-    Number.isFinite(tokenBudget) && (tokenBudget ?? 0) > 0
-      ? Math.floor(tokenBudget!)
-      : undefined;
+    Number.isFinite(tokenBudget) && (tokenBudget ?? 0) > 0 ? Math.floor(tokenBudget!) : undefined;
   // Спринт 27: дни недели, политика окна и glob/git-фильтры.
   const normalizeGlobList = (raw?: string[]): string[] | undefined => {
     if (!Array.isArray(raw)) return undefined;
@@ -8724,24 +8212,18 @@ export async function schedulerCreateTask(
     return cleaned.length > 0 ? cleaned : undefined;
   };
   if (Array.isArray(allowedTools) && allowedTools.filter((t) => typeof t === "string" && t.trim()).length === 0) {
-    throw new Error(
-      t("tool.error.allowedToolsEmpty", { task: name }),
-    );
+    throw new Error(t("tool.error.allowedToolsEmpty", { task: name }));
   }
   const normalizedAllowedTools = normalizeToolList(allowedTools);
   const normalizedDeniedTools = normalizeToolList(deniedTools);
   // Спринт 32 / релиз 1.6: единая политика прав. Вычисляем здесь, чтобы
   // PowerShell- и bash-обёртки получили одинаковый OPENCODE_CONFIG_CONTENT.
-  const globalPolicy =
-    (await loadSettings()).permissions?.defaultPolicy ?? DEFAULT_PERMISSION_POLICY;
+  const globalPolicy = (await loadSettings()).permissions?.defaultPolicy ?? DEFAULT_PERMISSION_POLICY;
   // SC-1.2: write-scope по умолчанию — рабочая директория задачи/worktree.
   // Guard живёт в execute-пути (как egress): в OPENCODE_CONFIG_CONTENT попадают
   // только поля схемы OpenCode, поэтому сюда передаём его отдельно.
-  const taskBaseDir =
-    workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
-  const taskWriteScope = workingDirectory?.trim()
-    ? { allowedRoot: workingDirectory.trim() }
-    : undefined;
+  const taskBaseDir = workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
+  const taskWriteScope = workingDirectory?.trim() ? { allowedRoot: workingDirectory.trim() } : undefined;
   const permissionInput = {
     policy: globalPolicy,
     legacyShell: legacyShell === true,
@@ -8763,9 +8245,7 @@ export async function schedulerCreateTask(
   let normalizedMatrix: MatrixConfig | undefined;
   if (matrix) {
     if (workspaceId?.trim()) {
-      throw new Error(
-        t("tool.error.workspaceIdConflict", { task: name }),
-      );
+      throw new Error(t("tool.error.workspaceIdConflict", { task: name }));
     }
     const ids = Array.from(
       new Set(
@@ -8776,16 +8256,12 @@ export async function schedulerCreateTask(
       ),
     );
     if (ids.length === 0) {
-      throw new Error(
-        t("tool.error.workspaceIdsEmpty", { task: name }),
-      );
+      throw new Error(t("tool.error.workspaceIdsEmpty", { task: name }));
     }
     for (const id of ids) {
       const ws = getWorkspace(id);
       if (!ws) {
-        throw new Error(
-          t("tool.error.workspaceMissing", { task: name, id }),
-        );
+        throw new Error(t("tool.error.workspaceMissing", { task: name, id }));
       }
       try {
         validateWorkspacePath(ws.path);
@@ -8825,14 +8301,10 @@ export async function schedulerCreateTask(
       ? getWorkspace(workspaceId.trim())?.path
       : workingDirectory?.trim() || projectDirectory || process.cwd();
     if (!gitCwd) {
-      throw new Error(
-        t("tool.error.gitCwdRequired", { task: name }),
-      );
+      throw new Error(t("tool.error.gitCwdRequired", { task: name }));
     }
     if (!readGitBranch(gitCwd)) {
-      throw new Error(
-        t("tool.error.gitNoRepo", { task: name, path: gitCwd }),
-      );
+      throw new Error(t("tool.error.gitNoRepo", { task: name, path: gitCwd }));
     }
   }
   // Валидируем cron-выражение до создания файлов. Для file/mcp-event
@@ -8853,10 +8325,7 @@ export async function schedulerCreateTask(
         }),
       );
     }
-    const windowError = validateLaunchWindow(
-      normalizedNotBefore,
-      normalizedNotAfter,
-    );
+    const windowError = validateLaunchWindow(normalizedNotBefore, normalizedNotAfter);
     if (windowError) {
       throw new Error(t("tool.error.window", { task: name, error: windowError }));
     }
@@ -8901,24 +8370,24 @@ export async function schedulerCreateTask(
   const gate =
     effectiveTriggerType === "cron"
       ? buildScheduleGate(
-        schedule,
-        normalizedTz,
-        normalizedNotBefore,
-        normalizedNotAfter,
-        normalizedActiveDays,
-        normalizedWindowPolicy,
-        process.platform,
-      )
+          schedule,
+          normalizedTz,
+          normalizedNotBefore,
+          normalizedNotAfter,
+          normalizedActiveDays,
+          normalizedWindowPolicy,
+          process.platform,
+        )
       : undefined;
   const wrapperGate = gate
     ? {
-      ...gate,
-      gateFile: gatePath,
-      deferFile: `${lockFile}.defer`,
-      forceFile: `${lockFile}.force`,
-      // BN-1: догон cron-тиков, пропущенных между минутными опросами ОС.
-      catchupFile: `${lockFile}.catchup`,
-    }
+        ...gate,
+        gateFile: gatePath,
+        deferFile: `${lockFile}.defer`,
+        forceFile: `${lockFile}.force`,
+        // BN-1: догон cron-тиков, пропущенных между минутными опросами ОС.
+        catchupFile: `${lockFile}.catchup`,
+      }
     : undefined;
   // Workspace имеет приоритет над workingDirectory: одна задача = один repo
   // = один cwd. Мы не угадываем, куда мержить, и не смешиваем контексты.
@@ -8952,9 +8421,7 @@ export async function schedulerCreateTask(
   // ST-65.11: без явного workingDirectory и projectDirectory харнесс может
   // подставить домашний каталог; используем чек-аут загруженного плагина.
   const effectiveWorkingDirectory =
-    workspace?.path ||
-    workingDirectory?.trim() ||
-    resolveTaskDefaultDirectory(projectDirectory);
+    workspace?.path || workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
 
   // PL-79 / PL-82 / PL-119: pre-flight проверяем ВЕСЬ список SCOPE-путей до записи
   // обёртки и регистрации в ОС. Иначе post-flight `git add` падает уже после
@@ -8984,34 +8451,20 @@ export async function schedulerCreateTask(
     try {
       effectiveWatchPath = normalizeWatchPath(effectiveWatchPath, effectiveWorkingDirectory);
     } catch (err) {
-      throw new Error(
-        t("tool.error.taskReason", { name, error: err instanceof Error ? err.message : String(err) }),
-      );
+      throw new Error(t("tool.error.taskReason", { name, error: err instanceof Error ? err.message : String(err) }));
     }
   }
   try {
     validateWatchGlobs(normalizedWatchGlobs);
     validateWatchGlobs(normalizedWatchIgnore);
   } catch (err) {
-    throw new Error(
-      t("tool.error.taskReason", { name, error: err instanceof Error ? err.message : String(err) }),
-    );
+    throw new Error(t("tool.error.taskReason", { name, error: err instanceof Error ? err.message : String(err) }));
   }
 
   // Спринт 21: env-переменные workspace → отдельный файл, который читает обёртка.
   // Спринт 29.3: инжектит в env только реально используемые секреты (scoped-инъекция).
-  const usedSecretNames = collectSecretNames(
-    prompt,
-    beforeScript,
-    afterScript,
-    qualityGate,
-  );
-  const taskEnvFile = writeWorkspaceEnvFile(
-    workspace,
-    PLUGIN_DIR,
-    sanitized,
-    usedSecretNames,
-  );
+  const usedSecretNames = collectSecretNames(prompt, beforeScript, afterScript, qualityGate);
+  const taskEnvFile = writeWorkspaceEnvFile(workspace, PLUGIN_DIR, sanitized, usedSecretNames);
   if (taskEnvFile) {
     console.log(`[workspace] Задача "${name}": env-переменные workspace подключены.`);
   }
@@ -9025,9 +8478,7 @@ export async function schedulerCreateTask(
     // прогон выглядел бы как «лог пуст». Дописываем маркер ПОДГОТОВКИ —
     // задача создана, но ещё не запускалась (не путать с реальным Run started,
     // который пишется обёрткой только при фактическом запуске; QA #8).
-    await withFileWriteRetry(() =>
-      fs.appendFile(logFile, formatLogRunMarker("prepare", name), "utf8"),
-    );
+    await withFileWriteRetry(() => fs.appendFile(logFile, formatLogRunMarker("prepare", name), "utf8"));
   } catch (err) {
     throw new Error(
       t("tool.error.prepareFiles", {
@@ -9041,8 +8492,7 @@ export async function schedulerCreateTask(
   //  - Linux/macOS: .sh с тем же набором гарантий.
   // Спринт 24: id сессии читается обёрткой из sidecar-файла в рантайме,
   // поэтому ротация подхватывается без пересоздания задачи.
-  const sessionFile =
-    effectiveSession === "reuse" ? sessionStatePath(name) : undefined;
+  const sessionFile = effectiveSession === "reuse" ? sessionStatePath(name) : undefined;
   // P-3.2: запекаем в обёртку только префикс команды харнесса.
   // EX-1.1: при выбранном runner вместо префикса запекается один base64-токен —
   // `runner-run` разворачивает его и исполняет финальную команду через
@@ -9185,9 +8635,7 @@ export async function schedulerCreateTask(
   // Проверяем фактическое наличие задачи в планировщике: до 3 попыток с паузой
   // 200 мс. Это ловит случай, когда ОС/обёртка вернула код 0, но задачи нет.
   const isListed = (tasks: Awaited<ReturnType<typeof scheduler.listTasks>>): boolean =>
-    tasks.some(
-      (task) => (task.taskName || "").trim().toLowerCase() === name.toLowerCase(),
-    );
+    tasks.some((task) => (task.taskName || "").trim().toLowerCase() === name.toLowerCase());
   let listedTasks: Awaited<ReturnType<typeof scheduler.listTasks>> | undefined;
   let verifyQueryError: unknown;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -9209,9 +8657,7 @@ export async function schedulerCreateTask(
         scheduler: scheduler.title,
       }) +
         " " +
-        (definitionExisted
-          ? t("tool.error.schedulerKeptFiles")
-          : t("tool.error.schedulerRemovedFiles")),
+        (definitionExisted ? t("tool.error.schedulerKeptFiles") : t("tool.error.schedulerRemovedFiles")),
     );
   }
   if (!listedTasks && verifyQueryError) {
@@ -9227,8 +8673,7 @@ export async function schedulerCreateTask(
   // Сохраняем определение задачи для последующего экспорта/импорта.
   // Определение до перезаписи: нужно и для очереди матрицы, и для счётчика сессии.
   const previousDefinition = getTask(name);
-  const existingQueue =
-    matrixMode === "sync" ? previousDefinition?.matrixQueue : undefined;
+  const existingQueue = matrixMode === "sync" ? previousDefinition?.matrixQueue : undefined;
   const taskDefinition: TaskDefinition = {
     name,
     schedule,
@@ -9246,9 +8691,7 @@ export async function schedulerCreateTask(
     retryCount,
     retryDelay,
     qualityGate,
-    ...(normalizedAnswerExpect.length > 0
-      ? { answerExpect: normalizedAnswerExpect }
-      : {}),
+    ...(normalizedAnswerExpect.length > 0 ? { answerExpect: normalizedAnswerExpect } : {}),
     nextTaskOnSuccess,
     nextTaskOnError,
     triggerType: effectiveTriggerType,
@@ -9260,11 +8703,7 @@ export async function schedulerCreateTask(
     // Раньше редактирование всегда сбрасывало счётчик в 0, из-за чего лимит
     // sessionMaxRuns обходился правкой любого поля задачи. Сохраняем счётчик,
     // только если сессия и её id не изменились.
-    sessionRunCount: preservedSessionRunCount(
-      previousDefinition,
-      effectiveSession,
-      effectiveSessionId,
-    ),
+    sessionRunCount: preservedSessionRunCount(previousDefinition, effectiveSession, effectiveSessionId),
     watchPath: normalizedMatrix ? undefined : effectiveWatchPath,
     timezone: normalizedTz,
     notBefore: normalizedNotBefore,
@@ -9297,19 +8736,17 @@ export async function schedulerCreateTask(
     isMatrixParent: normalizedMatrix ? true : undefined,
     matrixParentId,
     // Очередь concurrency-лимита переживает обновление определения.
-    ...(existingQueue && existingQueue.length > 0
-      ? { matrixQueue: existingQueue }
-      : {}),
+    ...(existingQueue && existingQueue.length > 0 ? { matrixQueue: existingQueue } : {}),
     dependsOn:
       Array.isArray(dependsOn) && dependsOn.length > 0
         ? Array.from(
-          new Set(
-            dependsOn
-              .filter((dep): dep is string => typeof dep === "string")
-              .map((dep) => dep.trim())
-              .filter(Boolean),
-          ),
-        )
+            new Set(
+              dependsOn
+                .filter((dep): dep is string => typeof dep === "string")
+                .map((dep) => dep.trim())
+                .filter(Boolean),
+            ),
+          )
         : undefined,
   };
   try {
@@ -9445,11 +8882,7 @@ export async function schedulerCreateTask(
       if (syncResult.warnings.length > 0) {
         console.log(`[matrix] ${name}: ${syncResult.warnings.join(" ")}`);
       }
-      if (
-        syncResult.created.length > 0 ||
-        syncResult.updated.length > 0 ||
-        syncResult.removed.length > 0
-      ) {
+      if (syncResult.created.length > 0 || syncResult.updated.length > 0 || syncResult.removed.length > 0) {
         console.log(
           `[matrix] ${name}: синхронизация — создано ${syncResult.created.length}, ` +
             `обновлено ${syncResult.updated.length}, удалено ${syncResult.removed.length}, ` +
@@ -9473,7 +8906,7 @@ export async function schedulerCreateTask(
             createdInRun.push(clone.name);
           } catch (err) {
             const workspaceLabel = clone.workspaceId
-              ? getWorkspace(clone.workspaceId)?.name ?? clone.workspaceId
+              ? (getWorkspace(clone.workspaceId)?.name ?? clone.workspaceId)
               : "без workspace";
             throw new Error(
               t("tool.error.matrixCloneFailed", {
@@ -9521,9 +8954,7 @@ export async function schedulerCreateTask(
   // Спринт 27.5.8: пересозданная задача должна остаться на паузе. У матрицы
   // пауза применяется к клонам — родитель сам никогда не выполняется.
   if (normalizedPaused) {
-    const pauseTargets = normalizedMatrix
-      ? listMatrixClones(name).map((clone) => clone.name)
-      : [name];
+    const pauseTargets = normalizedMatrix ? listMatrixClones(name).map((clone) => clone.name) : [name];
     for (const target of pauseTargets) {
       try {
         await scheduler.pauseTask(target);
@@ -9549,8 +8980,7 @@ export async function schedulerCreateTask(
  */
 async function recreateTaskFromDefinition(definition: TaskDefinition): Promise<void> {
   const paused = Boolean(
-    definition.paused === true ||
-      (definition.pausedUntil && Date.parse(definition.pausedUntil) > Date.now()),
+    definition.paused === true || (definition.pausedUntil && Date.parse(definition.pausedUntil) > Date.now()),
   );
   await schedulerCreateTask(
     definition.name,
@@ -9633,21 +9063,11 @@ async function checkRunBudgetGate(
   // Неделя — widest период бюджетов. Выбираем записи по моменту завершения
   // (см. getHistoryForBudget), чтобы не зависеть от окна в 20000 запусков.
   const records = getHistoryForBudget(startOfUtcWeek(now).toISOString());
-  const decision = evaluateRunBudgetGate(
-    records,
-    settings.budgets,
-    taskName,
-    tokenBudget,
-    now,
-  );
+  const decision = evaluateRunBudgetGate(records, settings.budgets, taskName, tokenBudget, now);
   if (!decision.allowed) {
     // E-1.3: алерт не должен задерживать или ломать запуск.
     void notifyBudgetExceeded(decision.global).catch((err: unknown) => {
-      console.error(
-        `[agent-steward] Ошибка бюджетного алерта: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.error(`[agent-steward] Ошибка бюджетного алерта: ${err instanceof Error ? err.message : String(err)}`);
     });
   }
   return decision;
@@ -9685,15 +9105,10 @@ export class PluginShutdownError extends Error {
  * `PluginShutdownError` в строку, и клиент видел только общий текст
  * «Плагин выгружается» без кода, состояния ворот и подсказки о повторе.
  */
-export function describeEventShutdownFailure(
-  err: unknown,
-  nowMs: number = Date.now(),
-): EmitEventShutdown | null {
+export function describeEventShutdownFailure(err: unknown, nowMs: number = Date.now()): EmitEventShutdown | null {
   if (!(err instanceof PluginShutdownError)) return null;
   const started = err.state.startedAt ? Date.parse(err.state.startedAt) : NaN;
-  const retryAfterMs = Number.isFinite(started)
-    ? Math.max(0, started + SHUTDOWN_STALE_GATE_MS - nowMs)
-    : null;
+  const retryAfterMs = Number.isFinite(started) ? Math.max(0, started + SHUTDOWN_STALE_GATE_MS - nowMs) : null;
   return {
     code: err.code,
     hint: err.hint,
@@ -9757,18 +9172,13 @@ export function shouldReapStaleRun(input: {
   const now = input.nowMs ?? Date.now();
   const started = Date.parse(input.startedAt);
   if (!Number.isFinite(started) || !Number.isFinite(input.logMtimeMs)) return false;
-  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0
-    ? input.staleSeconds!
-    : 180;
-  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0
-    ? input.timeoutSeconds!
-    : stale;
+  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0 ? input.staleSeconds! : 180;
+  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : stale;
   const limitMs = Math.min(stale, timeout) * 1000;
   // Основа — время последнего обновления лога: живой агент обновляет его и не
   // должен сниматься по возрасту запуска. startedAt — запасной вариант, если
   // лог недоступен (в вызывающем коде такой записи нет).
-  const reference =
-    Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
+  const reference = Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
   return now - reference >= limitMs;
 }
 
@@ -9778,11 +9188,7 @@ export function shouldReapStaleRun(input: {
  * в лог и висел >90 с, поэтому `shouldReapStaleRun` (ориентир на mtime лога)
  * его не снимал. Возвращает true, когда лимит истёк независимо от свежести лога.
  */
-export function shouldReapTimedOutRun(input: {
-  startedAt: string;
-  nowMs?: number;
-  timeoutSeconds?: number;
-}): boolean {
+export function shouldReapTimedOutRun(input: { startedAt: string; nowMs?: number; timeoutSeconds?: number }): boolean {
   const now = input.nowMs ?? Date.now();
   const started = Date.parse(input.startedAt);
   if (!Number.isFinite(started)) return false;
@@ -9808,26 +9214,20 @@ export function describeReapedRunIdle(input: {
   const now = input.nowMs ?? Date.now();
   const started = Date.parse(input.startedAt);
   if (!Number.isFinite(started)) return "время старта неизвестно";
-  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0
-    ? input.staleSeconds!
-    : 180;
-  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0
-    ? input.timeoutSeconds!
-    : stale;
+  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0 ? input.staleSeconds! : 180;
+  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : stale;
   if (shouldReapTimedOutRun({ startedAt: input.startedAt, nowMs: now, timeoutSeconds: input.timeoutSeconds })) {
     const elapsed = Math.max(0, Math.floor((now - started) / 1000));
     return `прошло ${elapsed} с при timeoutSeconds=${timeout} с`;
   }
-  const reference =
-    Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
+  const reference = Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
   const idle = Math.max(0, Math.floor((now - reference) / 1000));
   return `лог не обновлялся ${idle} с при лимите ${Math.min(stale, timeout)} с`;
 }
 
 async function reapStaleRuns(): Promise<number> {
   const configuredSec = Number(process.env.AGENT_STEWARD_STALE_RUN_LOG_SEC);
-  const staleSec =
-    Number.isFinite(configuredSec) && configuredSec > 0 ? configuredSec : 180;
+  const staleSec = Number.isFinite(configuredSec) && configuredSec > 0 ? configuredSec : 180;
   const hostname = os.hostname();
   let reaped = 0;
   const definitions = await loadTaskDefinitions();
@@ -9842,9 +9242,7 @@ async function reapStaleRuns(): Promise<number> {
       // Нет лога или путь недоступен — не считаем запуск осиротевшим.
       continue;
     }
-    const staleDefinition = definitions.find(
-      (def) => def.name.toLowerCase() === rec.taskName.toLowerCase(),
-    );
+    const staleDefinition = definitions.find((def) => def.name.toLowerCase() === rec.taskName.toLowerCase());
     // ST-65.23: два независимых основания — тишина лога PL-138 и жёсткий
     // timeoutSeconds от старта. Второе нужно, когда агент продолжает писать
     // лог, но превысил лимит задачи (живой зонд timeoutSeconds:90 висел >90 с).
@@ -9910,9 +9308,7 @@ async function reapStaleRuns(): Promise<number> {
     const durationMs = nowMs - Date.parse(rec.startedAt);
     if (finishRun(rec.id, "error", durationMs, reason, null, 0, 0, undefined, "skipped", "skipped")) {
       console.error(`[agent-steward] ${reason} Задача: ${rec.taskName}, run #${rec.id}.`);
-      releaseNonIsolatedRun(
-        staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition),
-      );
+      releaseNonIsolatedRun(staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition));
       reaped += 1;
     }
   }
@@ -9923,25 +9319,26 @@ async function reapStaleRuns(): Promise<number> {
 export const STALE_RUN_SWEEP_INTERVAL_MS = 30_000;
 
 /** ST-65.7: фоновый дозор, который снимает зависшее дерево процесса сразу после таймаута. */
-export function startStaleRunReaper(
-  intervalMs: number = STALE_RUN_SWEEP_INTERVAL_MS,
-): { dispose: () => void } {
+export function startStaleRunReaper(intervalMs: number = STALE_RUN_SWEEP_INTERVAL_MS): { dispose: () => void } {
   let sweeping = false;
-  const timer = setInterval(() => {
-    if (sweeping) return;
-    sweeping = true;
-    void reapStaleRuns()
-      .catch((err) => {
-        console.warn(
-          `[agent-steward] ST-65.7: ошибка фоновой уборки запусков — ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        );
-      })
-      .finally(() => {
-        sweeping = false;
-      });
-  }, Math.max(1000, Math.floor(intervalMs)));
+  const timer = setInterval(
+    () => {
+      if (sweeping) return;
+      sweeping = true;
+      void reapStaleRuns()
+        .catch((err) => {
+          console.warn(
+            `[agent-steward] ST-65.7: ошибка фоновой уборки запусков — ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        })
+        .finally(() => {
+          sweeping = false;
+        });
+    },
+    Math.max(1000, Math.floor(intervalMs)),
+  );
   timer.unref?.();
   return { dispose: () => clearInterval(timer) };
 }
@@ -9952,14 +9349,8 @@ export function startStaleRunReaper(
  * `schtasks /run` падает, хотя definition и обёртка на месте. Такие триггеры
  * разрешено запускать напрямую из Node, минуя ОС-планировщик.
  */
-export function shouldDirectStartForTrigger(
-  triggerType: TaskDefinition["triggerType"],
-): boolean {
-  return (
-    triggerType === "mcp-event" ||
-    triggerType === "file" ||
-    triggerType === "git"
-  );
+export function shouldDirectStartForTrigger(triggerType: TaskDefinition["triggerType"]): boolean {
+  return triggerType === "mcp-event" || triggerType === "file" || triggerType === "git";
 }
 
 /** ST-65.9: ошибка `schtasks /run` означает «задания нет», а не отказ запуска. */
@@ -9982,18 +9373,15 @@ function isTaskNotFoundSchtasksError(err: unknown): boolean {
 
 /** ST-65.9: прямой старт обёртки без ОС-планировчика (detached, как /run). */
 async function startWrapperDirectly(name: string): Promise<boolean> {
-  const command = path.join(
-    WRAPPER_DIR,
-    `run-${sanitizeName(name)}.${process.platform === "win32" ? "cmd" : "sh"}`,
-  );
+  const command = path.join(WRAPPER_DIR, `run-${sanitizeName(name)}.${process.platform === "win32" ? "cmd" : "sh"}`);
   if (!existsSync(command)) return false;
   try {
     if (process.platform === "win32") {
-      const child = spawn(
-        process.env.ComSpec ?? "cmd.exe",
-        ["/d", "/s", "/c", `"${command}"`],
-        { detached: true, stdio: "ignore", windowsHide: true },
-      );
+      const child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${command}"`], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
       child.unref?.();
     } else {
       const child = spawn(command, [], {
@@ -10008,9 +9396,7 @@ async function startWrapperDirectly(name: string): Promise<boolean> {
   }
 }
 
-async function runTaskEntry(
-  name: string,
-): Promise<{
+async function runTaskEntry(name: string): Promise<{
   alreadyRunning: boolean;
   skipped?: boolean;
   reason?: string;
@@ -10031,9 +9417,7 @@ async function runTaskEntry(
   const trimmed = name.trim();
   // ST-63.9: сообщаем вызывающему, что ОС-запись once пришлось восстановить.
   let recreatedOsTask = false;
-  const definition = (await loadTaskDefinitions()).find(
-    (def) => def.name.toLowerCase() === trimmed.toLowerCase(),
-  );
+  const definition = (await loadTaskDefinitions()).find((def) => def.name.toLowerCase() === trimmed.toLowerCase());
 
   // B-1.1/PL-125: тот же общий гейт, что и у ОС-планировщика: глобальный
   // бюджет + персональный tokenBudget задачи. Fail-open сохраняется.
@@ -10046,10 +9430,7 @@ async function runTaskEntry(
   // `default` до PL-138. Отказываем сразу с actionable-причиной, чтобы
   // run_task_now/триггеры не ждали две минуты.
   if (definition) {
-    const runnerIssue = runnerModelRequirementIssue(
-      definition.runner,
-      definition.model,
-    );
+    const runnerIssue = runnerModelRequirementIssue(definition.runner, definition.model);
     if (runnerIssue) {
       return {
         alreadyRunning: false,
@@ -10079,10 +9460,7 @@ async function runTaskEntry(
       throw new Error(isolation.reason ?? "PL-106: параллельный запуск без worktree запрещён.");
     }
     if (!isolation.isolated) {
-      activeNonIsolatedByCheckout.set(
-        checkoutKey,
-        (activeNonIsolatedByCheckout.get(checkoutKey) ?? 0) + 1,
-      );
+      activeNonIsolatedByCheckout.set(checkoutKey, (activeNonIsolatedByCheckout.get(checkoutKey) ?? 0) + 1);
     }
 
     // QA-D316-20: счётчик снимается на ЛЮБОМ исходе, включая early-return
@@ -10095,15 +9473,11 @@ async function runTaskEntry(
       // Legacy-задачи, живущие только в ОС (без definition), остаются запускаемыми.
       if (!definition) {
         const osTasks = await scheduler.listTasks().catch(() => []);
-        const osExists = osTasks.some(
-          (task) => (task.taskName ?? "").toLowerCase() === trimmed.toLowerCase(),
-        );
+        const osExists = osTasks.some((task) => (task.taskName ?? "").toLowerCase() === trimmed.toLowerCase());
         if (!osExists) {
           // ST-63.9: явно различаем «нет definition в БД» и «нет записи в ОС».
           // Здесь отсутствуют оба источника — перезапуск невозможен.
-          throw new Error(
-            t("tool.error.taskNotFound", { name: trimmed }) + " (нет в БД и в планировщике ОС)",
-          );
+          throw new Error(t("tool.error.taskNotFound", { name: trimmed }) + " (нет в БД и в планировщике ОС)");
         }
       } else if (definition.triggerType === "once") {
         // QA-D316-7 / ST-63.9: после срабатывания once обёртка удаляет задание
@@ -10113,9 +9487,7 @@ async function runTaskEntry(
         // восстанавливаем ОС-запись из того же определения и запускаем обёртку.
         const osState = await readOsTasksWithRetry(true);
         if (osState.osAvailable) {
-          const osExists = osState.tasks.some(
-            (task) => (task.taskName ?? "").toLowerCase() === trimmed.toLowerCase(),
-          );
+          const osExists = osState.tasks.some((task) => (task.taskName ?? "").toLowerCase() === trimmed.toLowerCase());
           if (!osExists) {
             try {
               await recreateTaskFromDefinition(definition);
@@ -10231,9 +9603,7 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
   const lastByTask = latestHistoryByTask(history);
   // QA-STATUS-SYNC: реально активные прогоны — только те, у кого есть запись
   // в истории; сам по себе статус ОС "running" может быть stale.
-  const runningTaskNames = new Set(
-    listRunningRecords().map((record) => record.taskName.toLowerCase()),
-  );
+  const runningTaskNames = new Set(listRunningRecords().map((record) => record.taskName.toLowerCase()));
 
   // Определения задач читаются один раз заранее (см. выше) — расписание,
   // повторы, цепочки, директория.
@@ -10243,9 +9613,7 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
   // Счётчики запусков по задачам. Основной источник — таблица metrics
   // (накопительные итоги, не зависят от retention истории). Для задач, у
   // которых метрик ещё нет, считаем по загруженной истории.
-  const metricsByName = new Map(
-    getAllMetrics(true).map((row) => [row.taskName.toLowerCase(), row]),
-  );
+  const metricsByName = new Map(getAllMetrics(true).map((row) => [row.taskName.toLowerCase(), row]));
   // ST-100.2: тот же helper, что и в server.ts (PL-61). Незавершённая запись
   // `running` учитывается отдельно и не попадает в total/error, поэтому
   // свежая задача во время прогона не выглядит упавшей.
@@ -10256,9 +9624,7 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
   // Показываем и их, помечая orphaned: раньше такие задачи были невидимы
   // для list_tasks, хотя dry_run/история их видели.
   const osNames = new Set(tasks.map((t) => (t.taskName || "").toLowerCase()));
-  const orphanNames = defs
-    .filter((def) => !osNames.has(def.name.toLowerCase()))
-    .map((def) => def.name);
+  const orphanNames = defs.filter((def) => !osNames.has(def.name.toLowerCase())).map((def) => def.name);
   const sources: {
     task: (typeof tasks)[number];
     orphaned: boolean;
@@ -10331,9 +9697,7 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
     // nextRunTime с задержкой, из-за чего API показывал null после resume.
     const pausedUntil = def?.pausedUntil ?? null;
     const paused =
-      Boolean(t.paused) ||
-      def?.paused === true ||
-      Boolean(pausedUntil && Date.parse(pausedUntil) > Date.now());
+      Boolean(t.paused) || def?.paused === true || Boolean(pausedUntil && Date.parse(pausedUntil) > Date.now());
 
     return {
       name,
@@ -10356,10 +9720,7 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       runsPartial: counts.partial,
       /** ST-100.2: незавершённые запуски отдельно от завершённых (PL-61). */
       runsRunning: running,
-      nextRun: paused
-        ? null
-        : computeTaskNextRun(def) ??
-          (t.nextRunTime ? String(t.nextRunTime) : null),
+      nextRun: paused ? null : (computeTaskNextRun(def) ?? (t.nextRunTime ? String(t.nextRunTime) : null)),
       runAt: def?.runAt ?? null,
       session: def?.session ?? "new",
       sessionId: def?.sessionId ?? null,
@@ -10401,13 +9762,13 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       isMatrixParent: Boolean(def?.matrix),
       matrixSummary: matrixAggregate
         ? {
-          totalCount: matrixAggregate.totalCount,
-          successCount: matrixAggregate.successCount,
-          errorCount: matrixAggregate.errorCount,
-          pendingCount: matrixAggregate.pendingCount,
-          status: matrixAggregate.status,
-          message: matrixAggregate.message,
-        }
+            totalCount: matrixAggregate.totalCount,
+            successCount: matrixAggregate.successCount,
+            errorCount: matrixAggregate.errorCount,
+            pendingCount: matrixAggregate.pendingCount,
+            status: matrixAggregate.status,
+            message: matrixAggregate.message,
+          }
         : null,
       prompt: def?.prompt ?? "",
     };

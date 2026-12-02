@@ -50,9 +50,8 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
       (async (args: unknown) => {
         try {
           const result = await (spec.execute as (a: unknown) => unknown)(args);
-          const text = typeof result === "string"
-            ? result
-            : JSON.stringify(result ?? null, null, 2) ?? String(result);
+          const text =
+            typeof result === "string" ? result : (JSON.stringify(result ?? null, null, 2) ?? String(result));
           return { content: [{ type: "text" as const, text }] };
         } catch (err) {
           return {
@@ -84,7 +83,7 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
           .max(BATCH_CALL_LIMIT) as never,
       },
     },
-    (async (args: unknown) => {
+    async (args: unknown) => {
       const calls = (args as { calls?: { name: string; args?: Record<string, unknown> }[] })?.calls ?? [];
       const results = await executeBatchCalls(
         specs,
@@ -93,20 +92,30 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
       return {
         content: [{ type: "text" as const, text: JSON.stringify({ results }, null, 2) }],
       };
-    }),
+    },
   );
 
   // P-2.2: SKILL.md как ресурс + как промпт.
   server.registerResource(
     "agent-steward-skill",
     MCP_SKILL_URI,
-    { title: "scheduled-job-best-practices", description: "Rules for scheduling agent jobs", mimeType: "text/markdown" },
-    async () => ({ contents: [{ uri: MCP_SKILL_URI, mimeType: "text/markdown", text: await readFile(skillPath(), "utf8") }] }),
+    {
+      title: "scheduled-job-best-practices",
+      description: "Rules for scheduling agent jobs",
+      mimeType: "text/markdown",
+    },
+    async () => ({
+      contents: [{ uri: MCP_SKILL_URI, mimeType: "text/markdown", text: await readFile(skillPath(), "utf8") }],
+    }),
   );
   server.registerPrompt(
     "agent-steward-skill",
     { title: "Agent Steward skill", description: "Load scheduling best practices" },
-    async () => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text: await readFile(skillPath(), "utf8") } }] }),
+    async () => ({
+      messages: [
+        { role: "user" as const, content: { type: "text" as const, text: await readFile(skillPath(), "utf8") } },
+      ],
+    }),
   );
 
   return server;

@@ -5,11 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { loadHistory, loadMetrics } from "./history.js";
 import { countRunsFromHistory } from "./shared/jobs-view.js";
-import {
-  getHistory,
-  getHistoryForAnalytics,
-  countRunningRecords,
-} from "./db/history-repo.js";
+import { getHistory, getHistoryForAnalytics, countRunningRecords } from "./db/history-repo.js";
 import { buildAnalytics, historyToCsv } from "./core/analytics.js";
 import { decideWorktreeSnapshot } from "./core/execution.js";
 import { getSchedulerTitle } from "./core/scheduler/index.js";
@@ -28,12 +24,7 @@ import {
   selectWhatIfModels,
 } from "./core/opencode-models.js";
 import type { WhatIfSelection } from "./core/opencode-models.js";
-import {
-  authenticateHookRequest,
-  extractHookSignature,
-  extractHookToken,
-  readRequestBody,
-} from "./integrations.js";
+import { authenticateHookRequest, extractHookSignature, extractHookToken, readRequestBody } from "./integrations.js";
 import { appendStructuredLog, readStructuredLogs } from "./core/structured-log.js";
 import { PROMETHEUS_CONTENT_TYPE, renderPrometheusMetrics } from "./core/prometheus.js";
 import { buildOtlpExport } from "./core/otel.js";
@@ -80,9 +71,7 @@ function normalizeProcessName(name: string): string {
  * Сужает `unknown` из catch до безопасного чтения поля без `as any`.
  */
 function hasErrorCode(err: unknown): err is { code?: unknown } {
-  return err !== null &&
-    (typeof err === "object" || typeof err === "function") &&
-    "code" in err;
+  return err !== null && (typeof err === "object" || typeof err === "function") && "code" in err;
 }
 
 /** Маркер-заголовок: по нему узнаём «свой» дашборд, уже слушающий порт. */
@@ -204,18 +193,13 @@ function envJson<T>(name: string, fallback: T): T {
   try {
     return JSON.parse(raw) as T;
   } catch {
-    console.warn(
-      `[scheduler] Неверный JSON в переменной ${name}, используются значения по умолчанию.`,
-    );
+    console.warn(`[scheduler] Неверный JSON в переменной ${name}, используются значения по умолчанию.`);
     return fallback;
   }
 }
 
 /** Ручное переопределение цен: OPENCODE_SCHEDULER_MODEL_PRICES (JSON). */
-const envModelPrices = envJson<Record<string, number>>(
-  "OPENCODE_SCHEDULER_MODEL_PRICES",
-  {},
-);
+const envModelPrices = envJson<Record<string, number>>("OPENCODE_SCHEDULER_MODEL_PRICES", {});
 
 /**
  * Цена модели за 1M токенов.
@@ -255,10 +239,7 @@ export function aggregateModels(
   /** Готовая What-If выборка. Без неё CLI не вызывается: только история и встроенный список. */
   whatIfSelection?: WhatIfSelection,
 ) {
-  const map = new Map<
-    string,
-    { runs: number; success: number; tokens: number; cost: number; duration: number }
-  >();
+  const map = new Map<string, { runs: number; success: number; tokens: number; cost: number; duration: number }>();
 
   let totalTokens = 0;
   let totalCost = 0;
@@ -300,13 +281,8 @@ export function aggregateModels(
   // What-If: сначала модели, которые реально запускались, затем по одной
   // модели на каждую цену из доступных в OpenCode. Явный список из
   // окружения главнее.
-  const usedModels = models
-    .map((item) => item.model)
-    .filter((model) => model !== "по умолчанию");
-  const envWhatIfModels = envJson<string[] | null>(
-    "OPENCODE_SCHEDULER_WHAT_IF_MODELS",
-    null,
-  );
+  const usedModels = models.map((item) => item.model).filter((model) => model !== "по умолчанию");
+  const envWhatIfModels = envJson<string[] | null>("OPENCODE_SCHEDULER_WHAT_IF_MODELS", null);
   const selection =
     Array.isArray(envWhatIfModels) && envWhatIfModels.length > 0
       ? { models: envWhatIfModels, source: "env" as const }
@@ -469,10 +445,7 @@ export function isDashboardRequestTrusted(req: http.IncomingMessage): boolean {
     const originPort = parseOriginPort(origin);
     if (originPort === null) return false;
     const livePort = getDashboardPort();
-    const allowed =
-      livePort !== null
-        ? originPort === livePort
-        : dashboardPortCandidates().includes(originPort);
+    const allowed = livePort !== null ? originPort === livePort : dashboardPortCandidates().includes(originPort);
     if (!allowed) return false;
     return true;
   }
@@ -544,9 +517,7 @@ export async function startDashboardServer(
           // QA-P3.5: чужой дашборд не даёт нам http.Server, но его порт должен
           // быть виден через getDashboardPort()/get_dashboard_info.
           rememberDashboardPort(port);
-          console.log(
-            `[agent-steward] Дашборд уже запущен на http://localhost:${port} — переиспользуем его.`,
-          );
+          console.log(`[agent-steward] Дашборд уже запущен на http://localhost:${port} — переиспользуем его.`);
           return { port };
         }
         if (probe?.dashboard && probe.profile !== getProfileName()) {
@@ -576,9 +547,7 @@ export async function startDashboardServer(
         // Чужой сервис — пробуем запасной порт.
       }
     }
-    console.error(
-      "[agent-steward] Не удалось подобрать свободный порт — веб-дашборд не запущен.",
-    );
+    console.error("[agent-steward] Не удалось подобрать свободный порт — веб-дашборд не запущен.");
     return null;
   })();
 
@@ -623,9 +592,7 @@ async function tryFreeZombiePort(port: number): Promise<boolean> {
       cmd.includes("dist/server") ||
       cmd.includes("dist\\server");
     if (!looksLikeOurs) {
-      console.warn(
-        `[agent-steward] Порт ${port} занят node/bun (PID ${pid}), но это не процесс плагина — не трогаем.`,
-      );
+      console.warn(`[agent-steward] Порт ${port} занят node/bun (PID ${pid}), но это не процесс плагина — не трогаем.`);
       continue;
     }
 
@@ -635,15 +602,11 @@ async function tryFreeZombiePort(port: number): Promise<boolean> {
       } else {
         process.kill(pid, "SIGKILL");
       }
-      console.log(
-        `[agent-steward] Снят зомби-процесс ${info.name} (PID ${pid}), державший порт ${port}.`,
-      );
+      console.log(`[agent-steward] Снят зомби-процесс ${info.name} (PID ${pid}), державший порт ${port}.`);
       killed = true;
     } catch (err: unknown) {
       console.warn(
-        `[agent-steward] Не удалось снять процесс PID ${pid}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[agent-steward] Не удалось снять процесс PID ${pid}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -697,11 +660,9 @@ async function findListeningPidsWindows(port: number): Promise<number[]> {
  */
 async function findListeningPidsPosix(port: number): Promise<number[]> {
   try {
-    const { stdout } = await execFileAsync(
-      "lsof",
-      ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"],
-      { windowsHide: true },
-    );
+    const { stdout } = await execFileAsync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], {
+      windowsHide: true,
+    });
     const pids = stdout
       .split(/\s+/)
       .map(Number)
@@ -737,19 +698,13 @@ async function getProcessInfo(pid: number): Promise<{ name: string; commandLine:
 }
 
 /** Имя процесса и командная строка через CIM (Windows PowerShell). */
-async function getProcessInfoWindows(
-  pid: number,
-): Promise<{ name: string; commandLine: string } | null> {
+async function getProcessInfoWindows(pid: number): Promise<{ name: string; commandLine: string } | null> {
   try {
     const script =
-      '$p = Get-CimInstance Win32_Process -Filter "ProcessId=' +
-      pid +
-      '"; if ($p) { $p.Name + "|" + $p.CommandLine }';
-    const { stdout } = await execFileAsync(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-Command", script],
-      { windowsHide: true },
-    );
+      '$p = Get-CimInstance Win32_Process -Filter "ProcessId=' + pid + '"; if ($p) { $p.Name + "|" + $p.CommandLine }';
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      windowsHide: true,
+    });
     const line = stdout.trim();
     if (!line) return null;
     const idx = line.indexOf("|");
@@ -761,9 +716,7 @@ async function getProcessInfoWindows(
 }
 
 /** Имя процесса и командная строка через ps (macOS/Linux). */
-async function getProcessInfoPosix(
-  pid: number,
-): Promise<{ name: string; commandLine: string } | null> {
+async function getProcessInfoPosix(pid: number): Promise<{ name: string; commandLine: string } | null> {
   try {
     // NOTE: на Linux у Node главный поток помечен как "MainThread", поэтому
     // имя берём из argv[0] командной строки (это полный путь к бинарнику),
@@ -858,11 +811,7 @@ function listenOn(port: number, deps: DashboardDeps): Promise<http.Server> {
 }
 
 /** Обработчик входящего HTTP-запроса: маршрутизация и JSON/HTML-ответы. */
-async function handleRequest(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  deps: DashboardDeps,
-): Promise<void> {
+async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse, deps: DashboardDeps): Promise<void> {
   try {
     let url: URL;
     try {
@@ -901,9 +850,7 @@ async function handleRequest(
       sendJson(res, 405, { error: t("server.methodNotAllowed") });
       return;
     }
-    const knownPost =
-      /^\/api\/(run|delete|hooks|cancel-matrix)\//.test(pathname) ||
-      pathname === "/api/matrix-cleanup";
+    const knownPost = /^\/api\/(run|delete|hooks|cancel-matrix)\//.test(pathname) || pathname === "/api/matrix-cleanup";
     if (knownPost && req.method !== "POST") {
       sendJson(res, 405, { error: t("server.methodNotAllowed") });
       return;
@@ -979,20 +926,12 @@ async function handleRequest(
         sendJson(res, 400, { error: "Некорректный параметр until: ожидается ISO-дата." });
         return;
       }
-      const limit = Number.isFinite(limitRaw)
-        ? Math.max(1, Math.min(5000, Math.floor(limitRaw)))
-        : 200;
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(5000, Math.floor(limitRaw))) : 200;
       const result = readStructuredLogs({ task, status, event, runId: runIdRaw, since, until, limit });
       if ((url.searchParams.get("format") || "").toLowerCase() === "jsonl") {
         const body = result.records.map((record) => JSON.stringify(record)).join("\n");
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-        sendAttachment(
-          res,
-          200,
-          "application/x-ndjson; charset=utf-8",
-          body ? `${body}\n` : "",
-          `logs-${stamp}.jsonl`,
-        );
+        sendAttachment(res, 200, "application/x-ndjson; charset=utf-8", body ? `${body}\n` : "", `logs-${stamp}.jsonl`);
         return;
       }
       sendJson(res, 200, {
@@ -1000,7 +939,14 @@ async function handleRequest(
         total: result.total,
         malformed: result.malformed,
         limit,
-        filters: { task: task ?? null, status: status ?? null, event: event ?? null, runId: runIdRaw ?? null, since: since ?? null, until: until ?? null },
+        filters: {
+          task: task ?? null,
+          status: status ?? null,
+          event: event ?? null,
+          runId: runIdRaw ?? null,
+          since: since ?? null,
+          until: until ?? null,
+        },
       });
       return;
     }
@@ -1090,33 +1036,26 @@ async function handleRequest(
 
     if (req.method === "GET" && pathname === "/api/history") {
       // Фильтры как у RPC get_history: имя задачи и статус. limit — необязательный.
-      const taskFilter = (url.searchParams.get("taskName") ?? url.searchParams.get("task") ?? "")
-        .trim()
-        .toLowerCase();
+      const taskFilter = (url.searchParams.get("taskName") ?? url.searchParams.get("task") ?? "").trim().toLowerCase();
       const statusFilter = (url.searchParams.get("status") ?? "").trim().toLowerCase();
       // QA-FULL-06: причина пропуска (PL-121) доступна в истории для дашборда.
       const skipReasonFilter = (url.searchParams.get("skipReason") ?? "").trim().toLowerCase();
       const limitRaw = Number(url.searchParams.get("limit") ?? 200);
-      const limit = Number.isFinite(limitRaw)
-        ? Math.max(1, Math.min(10000, Math.floor(limitRaw)))
-        : 200;
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(10000, Math.floor(limitRaw))) : 200;
       // PL-59: к записям истории прикрепляем причину пропуска снимка дерева,
       // чтобы `skipped` больше не был безмолвным.
-      let records = annotateHistoryWithSnapshotPolicy(
-        await loadHistory(),
-        await deps.getTasks(),
-      );
+      let records = annotateHistoryWithSnapshotPolicy(await loadHistory(), await deps.getTasks());
       if (taskFilter) {
         records = records.filter((record) => record.taskName.toLowerCase() === taskFilter);
       }
       if (statusFilter) {
-        records = records.filter(
-          (record) => String(record.status).toLowerCase() === statusFilter,
-        );
+        records = records.filter((record) => String(record.status).toLowerCase() === statusFilter);
       }
       if (skipReasonFilter) {
         records = records.filter((record) =>
-          String(record.skipReason ?? "").toLowerCase().includes(skipReasonFilter),
+          String(record.skipReason ?? "")
+            .toLowerCase()
+            .includes(skipReasonFilter),
         );
       }
       const total = records.length;
@@ -1138,14 +1077,8 @@ async function handleRequest(
 
     // Аналитика за период (Спринт 18): итоги, дневные бакеты, топ по стоимости.
     if (req.method === "GET" && pathname === "/api/analytics") {
-      const days = Math.min(
-        365,
-        Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 14)),
-      );
-      const topLimit = Math.max(
-        1,
-        Math.floor(Number(url.searchParams.get("top")) || 10),
-      );
+      const days = Math.min(365, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 14)));
+      const topLimit = Math.max(1, Math.floor(Number(url.searchParams.get("top")) || 10));
       const records = getHistoryForAnalytics(days);
       const tasks = await deps.getTasks();
       const report = buildAnalytics(records, {
@@ -1189,13 +1122,7 @@ async function handleRequest(
           `history-${stamp}.json`,
         );
       } else {
-        sendAttachment(
-          res,
-          200,
-          "text/csv; charset=utf-8",
-          historyToCsv(records),
-          `history-${stamp}.csv`,
-        );
+        sendAttachment(res, 200, "text/csv; charset=utf-8", historyToCsv(records), `history-${stamp}.csv`);
       }
       return;
     }
@@ -1208,8 +1135,7 @@ async function handleRequest(
       let tokens = 0;
       let costUsd = 0;
       for (const record of history) {
-        const recordTokens =
-          typeof record.tokens === "number" && record.tokens > 0 ? record.tokens : 0;
+        const recordTokens = typeof record.tokens === "number" && record.tokens > 0 ? record.tokens : 0;
         tokens += recordTokens;
         if (typeof record.costUsd === "number" && record.costUsd > 0) {
           costUsd += record.costUsd;
@@ -1229,13 +1155,7 @@ async function handleRequest(
         const file = getDbFile();
         const data = await fs.readFile(file);
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-        sendBuffer(
-          res,
-          200,
-          "application/octet-stream",
-          data,
-          `scheduler-${stamp}.db`,
-        );
+        sendBuffer(res, 200, "application/octet-stream", data, `scheduler-${stamp}.db`);
       } catch (err: unknown) {
         sendJson(res, 500, {
           error: `Не удалось экспортировать БД: ${sanitizeError(err)}`,
@@ -1249,9 +1169,7 @@ async function handleRequest(
       try {
         const sinceRaw = url.searchParams.get("since") ?? undefined;
         const untilRaw = url.searchParams.get("until") ?? undefined;
-        const dateError =
-          auditDateFilterError(sinceRaw, "since") ??
-          auditDateFilterError(untilRaw, "until");
+        const dateError = auditDateFilterError(sinceRaw, "since") ?? auditDateFilterError(untilRaw, "until");
         if (dateError) {
           sendJson(res, 400, { error: dateError });
           return;
@@ -1275,15 +1193,13 @@ async function handleRequest(
     }
 
     // Входящий webhook-триггер (Спринт 22): POST /api/hooks/:task?token=…
-    const hookMatch = req.method === "POST" && (/^\/api\/hooks\/(.+)$/.exec(pathname));
+    const hookMatch = req.method === "POST" && /^\/api\/hooks\/(.+)$/.exec(pathname);
     if (hookMatch) {
       const taskName = hookMatch[1].replace(/\/+$/, "").trim();
       const remote = req.socket.remoteAddress ?? null;
       const declaredBytes = Number(req.headers["content-length"]) || 0;
       const timestampHeader = req.headers["x-scheduler-timestamp"];
-      const timestamp = Array.isArray(timestampHeader)
-        ? timestampHeader[0] ?? null
-        : timestampHeader ?? null;
+      const timestamp = Array.isArray(timestampHeader) ? (timestampHeader[0] ?? null) : (timestampHeader ?? null);
       const logHook = (
         httpStatus: number,
         status: "accepted" | "rejected",
@@ -1388,7 +1304,7 @@ async function handleRequest(
     }
 
     // Запуск задачи: POST /api/run/:name (имя URL-кодируется на клиенте).
-    const runMatch = req.method === "POST" && (/^\/api\/run\/(.+)$/.exec(pathname));
+    const runMatch = req.method === "POST" && /^\/api\/run\/(.+)$/.exec(pathname);
     if (runMatch) {
       const name = runMatch[1].replace(/\/+$/, "");
       if (!name) {
@@ -1408,9 +1324,7 @@ async function handleRequest(
         });
         sendJson(res, 200, {
           success: true,
-          message: result?.alreadyRunning
-            ? `Задача "${name}" уже выполняется.`
-            : `Задача "${name}" запущена.`,
+          message: result?.alreadyRunning ? `Задача "${name}" уже выполняется.` : `Задача "${name}" запущена.`,
         });
       } catch (err: unknown) {
         sendJson(res, 500, {
@@ -1422,8 +1336,7 @@ async function handleRequest(
     }
 
     // Lifecycle матриц (Спринт 16): отмена выполняющейся матрицы.
-    const cancelMatrixMatch =
-      req.method === "POST" && (/^\/api\/cancel-matrix\/(.+)$/.exec(pathname));
+    const cancelMatrixMatch = req.method === "POST" && /^\/api\/cancel-matrix\/(.+)$/.exec(pathname);
     if (cancelMatrixMatch) {
       const name = decodeURIComponent(cancelMatrixMatch[1]).replace(/\/+$/, "");
       if (!name) {
@@ -1480,9 +1393,7 @@ async function handleRequest(
           success: true,
           removed,
           message:
-            removed.length > 0
-              ? `Удалено осиротевших задач: ${removed.length}.`
-              : "Осиротевших задач не найдено.",
+            removed.length > 0 ? `Удалено осиротевших задач: ${removed.length}.` : "Осиротевших задач не найдено.",
         });
       } catch (err: unknown) {
         sendJson(res, 500, {
@@ -1494,7 +1405,7 @@ async function handleRequest(
     }
 
     // Удаление задачи: POST /api/delete/:name (кнопка «Удалить» в таблице).
-    const deleteMatch = req.method === "POST" && (/^\/api\/delete\/(.+)$/.exec(pathname));
+    const deleteMatch = req.method === "POST" && /^\/api\/delete\/(.+)$/.exec(pathname);
     if (deleteMatch) {
       const name = deleteMatch[1].replace(/\/+$/, "");
       if (!name) {
@@ -1556,7 +1467,11 @@ function sanitizeError(err: unknown): string {
   if (err instanceof Error) {
     const msg = err.message;
     // Убираем внутренние пути и стеки
-    return msg.replace(/[A-Z]:\\/g, "").replace(/\\/g, "/").replace(/\s+at\s+/g, " ").slice(0, 300);
+    return msg
+      .replace(/[A-Z]:\\/g, "")
+      .replace(/\\/g, "/")
+      .replace(/\s+at\s+/g, " ")
+      .slice(0, 300);
   }
   return String(err).slice(0, 300);
 }
@@ -1694,8 +1609,7 @@ export function annotateHistoryWithSnapshotPolicy<
         if (decision.skipReason) {
           preFlightReason = decision.skipReason;
         } else if (decision.required && decision.taken) {
-          preFlightReason =
-            "preFlight пропущен (нет BeforeScript); worktree-snapshot снят — qualityGate проверен";
+          preFlightReason = "preFlight пропущен (нет BeforeScript); worktree-snapshot снят — qualityGate проверен";
         } else {
           preFlightReason = "preFlight пропущен (нет BeforeScript) — причина пропуска снимка неизвестна";
         }

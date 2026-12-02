@@ -12,12 +12,7 @@ import {
   type SchedulerMode,
 } from "../native-scheduler.js";
 
-export type {
-  SchedulerBackend,
-  CreateTaskOptions,
-  RunTaskResult,
-  TriggerType,
-} from "./types.js";
+export type { SchedulerBackend, CreateTaskOptions, RunTaskResult, TriggerType } from "./types.js";
 export { WindowsScheduler, SchtasksError, WINDOWS_TASK_PREFIX } from "./windows.js";
 export { LinuxScheduler } from "./linux.js";
 export { MacScheduler } from "./mac.js";
@@ -123,9 +118,7 @@ export function configureSchedulerMode(
  * Регистрирует фабрику нативного бэкенда. Рантайм передаёт сюда реестр и
  * колбэк запуска, ведущий в существующий execution loop.
  */
-export function registerNativeSchedulerFactory(
-  factory: (host: NativeSchedulerHostInfo) => SchedulerBackend,
-): void {
+export function registerNativeSchedulerFactory(factory: (host: NativeSchedulerHostInfo) => SchedulerBackend): void {
   nativeFactory = factory;
   cached = null;
 }

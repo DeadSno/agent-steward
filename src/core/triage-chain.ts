@@ -32,11 +32,7 @@ export interface TriageDecision {
 
 const NOTIFY: TriageAction = "notify";
 
-function ruleDecision(
-  input: TriageInput,
-  settings: TriageSettings,
-  source: TriageSource,
-): TriageDecision {
+function ruleDecision(input: TriageInput, settings: TriageSettings, source: TriageSource): TriageDecision {
   const result = evaluateTriageRules(input, settings.rules);
   return {
     action: result.action,
@@ -87,9 +83,7 @@ export async function decideTriage(
     };
   }
 
-  const failure: TriageFailure | "low-confidence" = llm.ok
-    ? "low-confidence"
-    : llm.failure ?? "invalid-response";
+  const failure: TriageFailure | "low-confidence" = llm.ok ? "low-confidence" : (llm.failure ?? "invalid-response");
 
   if (settings.fallback === "notify" || settings.fallback === "skip") {
     return {

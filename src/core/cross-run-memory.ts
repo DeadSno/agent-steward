@@ -39,15 +39,7 @@ export const MAX_MEMORY_VALUE_CHARS = 120;
 export const MAX_MEMORY_RUN_ID_CHARS = 64;
 
 /** Только структурированные типы значения — произвольный текст не допускается. */
-export const MEMORY_KINDS = [
-  "fact",
-  "preference",
-  "constraint",
-  "gate",
-  "metric",
-  "tool",
-  "path",
-] as const;
+export const MEMORY_KINDS = ["fact", "preference", "constraint", "gate", "metric", "tool", "path"] as const;
 
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
 
@@ -155,8 +147,7 @@ const RUN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$/;
 const SAFE_VALUE_RE = /^[\p{L}\p{N} _.,:/\\+=@#-]{1,120}$/u;
 const CONTROL_RE = /[\u0000-\u001F\u007F]/u;
 const SECRET_REF_RE = /\$\{\s*secret\s*:/i;
-const SECRET_ASSIGN_RE =
-  /\b(?:token|secret|password|passwd|api[_-]?key|credential|auth)\b\s*[=:]\s*\S+/i;
+const SECRET_ASSIGN_RE = /\b(?:token|secret|password|passwd|api[_-]?key|credential|auth)\b\s*[=:]\s*\S+/i;
 const SECRET_LITERAL_RE = /\b(?:sk-|ghp_|gho_|github_pat_|AKIA|ASIA)[A-Za-z0-9_-]{8,}/;
 const LONG_TOKEN_RE = /\b[A-Za-z0-9+/]{40,}={0,2}\b/;
 // Маркеры инструкций и подсказок на двух языках — память должна быть данными.
@@ -278,16 +269,12 @@ export function serializeMemoryEntry(entry: CrossRunMemoryEntry): string {
 
 function validOptions(options: MemoryOptions) {
   const ttlMs = clampInt(options.ttlMs, DEFAULT_MEMORY_TTL_MS, 1_000, MAX_MEMORY_TTL_MS);
-  const halfLifeMs = clampInt(
-    options.halfLifeMs,
-    DEFAULT_MEMORY_HALF_LIFE_MS,
-    1_000,
-    MAX_MEMORY_TTL_MS,
-  );
+  const halfLifeMs = clampInt(options.halfLifeMs, DEFAULT_MEMORY_HALF_LIFE_MS, 1_000, MAX_MEMORY_TTL_MS);
   const maxEntries = clampInt(options.maxEntries, DEFAULT_MAX_MEMORY_ENTRIES, 1, 10_000);
-  const floorRaw = typeof options.weightFloor === "number" && Number.isFinite(options.weightFloor)
-    ? options.weightFloor
-    : DEFAULT_MEMORY_WEIGHT_FLOOR;
+  const floorRaw =
+    typeof options.weightFloor === "number" && Number.isFinite(options.weightFloor)
+      ? options.weightFloor
+      : DEFAULT_MEMORY_WEIGHT_FLOOR;
   const weightFloor = Math.max(0, Math.min(1, floorRaw));
   const nowMs = options.now ? Date.parse(options.now) : 0;
   return {
@@ -319,10 +306,7 @@ export function isMemoryExpired(
 /** Вес до применения нижней границы — используется для отчёта о затухании. */
 function rawMemoryWeight(entry: CrossRunMemoryEntry, now: string, options: MemoryOptions): number {
   const { halfLifeMs } = validOptions(options);
-  const confidence =
-    0.5 +
-    0.25 * (Math.min(Math.max(entry.hits, 1), 4) / 4) +
-    (entry.gatePassed ? 0.25 : 0);
+  const confidence = 0.5 + 0.25 * (Math.min(Math.max(entry.hits, 1), 4) / 4) + (entry.gatePassed ? 0.25 : 0);
   const raw = Math.pow(0.5, memoryAgeMs(entry, now) / halfLifeMs) * confidence;
   return Math.round(Math.min(1, Math.max(0, raw)) * 10_000) / 10_000;
 }
@@ -331,11 +315,7 @@ function rawMemoryWeight(entry: CrossRunMemoryEntry, now: string, options: Memor
  * Вес записи: экспоненциальное затухание по времени × уверенность.
  * Подтверждения и объективный гейт повышают уверенность, но никогда не выше 1.
  */
-export function memoryWeight(
-  entry: CrossRunMemoryEntry,
-  now: string,
-  options: MemoryOptions = {},
-): number {
+export function memoryWeight(entry: CrossRunMemoryEntry, now: string, options: MemoryOptions = {}): number {
   const { weightFloor } = validOptions(options);
   return Math.max(weightFloor, rawMemoryWeight(entry, now, options));
 }
@@ -385,8 +365,8 @@ export function applyMemoryDecay(
   const weights: MemoryWeightRow[] = [];
   const expiredKeys: string[] = [];
   const lowWeightKeys: string[] = [];
-  for (const entry of [...unique.values()].sort((a, b) =>
-    a.scope.localeCompare(b.scope) || a.key.localeCompare(b.key),
+  for (const entry of [...unique.values()].sort(
+    (a, b) => a.scope.localeCompare(b.scope) || a.key.localeCompare(b.key),
   )) {
     const expired = isMemoryExpired(entry, now, ttlMs);
     const raw = rawMemoryWeight(entry, now, options);
@@ -443,9 +423,7 @@ export function pruneMemory(
       byId.set(id, entry);
     }
   }
-  return [...byId.values()].sort(
-    (a, b) => a.scope.localeCompare(b.scope) || a.key.localeCompare(b.key),
-  );
+  return [...byId.values()].sort((a, b) => a.scope.localeCompare(b.scope) || a.key.localeCompare(b.key));
 }
 
 /**
@@ -514,9 +492,7 @@ export function compileMemoryContext(
  * Проверка ST-46.3: данные памяти не должны нести инструкции, секреты или
  * произвольный текст. Проверяется каждое значение и скомпилированный блок.
  */
-export function verifyMemoryInjectionSafety(
-  entries: readonly CrossRunMemoryEntry[],
-): MemorySafetyReport {
+export function verifyMemoryInjectionSafety(entries: readonly CrossRunMemoryEntry[]): MemorySafetyReport {
   const rejected: MemorySafetyReport["rejected"] = [];
   for (const entry of entries) {
     const reason = unsafeMemoryValueReason(entry.value);

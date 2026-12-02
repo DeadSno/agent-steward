@@ -4,12 +4,7 @@
  * Чистые функции без БД и HTTP: дашборд и RPC отдают JSON, экспорт — CSV.
  * Так агрегаты легко тестировать без запуска сервера.
  */
-import {
-  computeSavings,
-  type SavingsRecord,
-  type SavingsReport,
-  type VerificationCheck,
-} from "./savings.js";
+import { computeSavings, type SavingsRecord, type SavingsReport, type VerificationCheck } from "./savings.js";
 import { safeStringify } from "../text.js";
 
 /** Оценка стоимости, если запись истории не содержит costUsd. */
@@ -76,11 +71,7 @@ export interface DailyAggregateInput {
  * Дни без запусков получают нули — как и в `buildAnalytics()`. Чистая функция:
  * не обращается к БД, поэтому тестируется на синтетических строках.
  */
-export function buildDailyBuckets(
-  rows: readonly DailyAggregateInput[],
-  days = 14,
-  now = new Date(),
-): DailyBucket[] {
+export function buildDailyBuckets(rows: readonly DailyAggregateInput[], days = 14, now = new Date()): DailyBucket[] {
   const windowDays = Math.min(366, Math.max(1, Math.floor(Number(days) || 14)));
   const byDate = new Map<string, DailyAggregateInput>();
   for (const row of rows) {
@@ -88,9 +79,7 @@ export function buildDailyBuckets(
   }
   const buckets: DailyBucket[] = [];
   for (let offset = windowDays - 1; offset >= 0; offset -= 1) {
-    const day = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - offset),
-    )
+    const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - offset))
       .toISOString()
       .slice(0, 10);
     const row = byDate.get(day);
@@ -245,9 +234,7 @@ function isInterruptedStatus(status: string, error: unknown): boolean {
     (status !== "success" &&
       status !== "partial" &&
       status !== "skipped" &&
-      /прервано/i.test(
-        typeof error === "string" ? error : error instanceof Error ? error.message : "",
-      ))
+      /прервано/i.test(typeof error === "string" ? error : error instanceof Error ? error.message : ""))
   );
 }
 
@@ -255,10 +242,7 @@ function isInterruptedStatus(status: string, error: unknown): boolean {
  * Строит отчёт по истории: итоги, дневные бакеты, разбивка по задачам,
  * матрицам и моделям.
  */
-export function buildAnalytics(
-  records: AnalyticsRecord[],
-  options: BuildAnalyticsOptions = {},
-): AnalyticsReport {
+export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyticsOptions = {}): AnalyticsReport {
   const windowDays = Math.max(1, Math.floor(options.days ?? 14));
   const topLimit = Math.max(1, Math.floor(options.topLimit ?? 10));
   const now = options.now ?? new Date();
@@ -334,8 +318,7 @@ export function buildAnalytics(
     else if (isInterruptedStatus(status, record.error)) bucket.interrupted += 1;
     else bucket.error += 1;
     if (duration > 0) {
-      bucket.avgDurationMs =
-        (bucket.avgDurationMs * (bucket.total - 1) + duration) / bucket.total;
+      bucket.avgDurationMs = (bucket.avgDurationMs * (bucket.total - 1) + duration) / bucket.total;
     }
 
     totalsTotal += 1;
@@ -374,8 +357,7 @@ export function buildAnalytics(
     existing.tokens += tokens;
     existing.costUsd += cost;
     if (duration > 0) {
-      existing.avgDurationMs =
-        (existing.avgDurationMs * (existing.total - 1) + duration) / existing.total;
+      existing.avgDurationMs = (existing.avgDurationMs * (existing.total - 1) + duration) / existing.total;
     }
     byTask.set(taskKey, existing);
 
@@ -391,20 +373,14 @@ export function buildAnalytics(
       // QA-P1.5: легаси-записи успешных запусков содержат "-" вместо текста
       // ошибки. Такой маркер не является сообщением и не должен попадать в топ.
       const rawError = typeof record.error === "string" ? record.error.trim() : "";
-      const message =
-        rawError && rawError !== "-"
-          ? rawError.slice(0, 160)
-          : "(без текста)";
+      const message = rawError && rawError !== "-" ? rawError.slice(0, 160) : "(без текста)";
       const errorRow = byError.get(message) ?? {
         message,
         count: 0,
         lastAt: record.startedAt,
       };
       errorRow.count += 1;
-      if (
-        new Date(record.startedAt).getTime() >
-        new Date(errorRow.lastAt).getTime()
-      ) {
+      if (new Date(record.startedAt).getTime() > new Date(errorRow.lastAt).getTime()) {
         errorRow.lastAt = record.startedAt;
       }
       byError.set(message, errorRow);
@@ -419,9 +395,7 @@ export function buildAnalytics(
       costUsd: Math.round(row.costUsd * 1e6) / 1e6,
       // E-2: бюджет задаётся на один запуск, поэтому флаг выставляем по
       // максимальному расходу токенов за запуск, а не по сумме за период.
-      tokenBudgetExceeded: row.tokenBudget
-        ? maxRunTokens > row.tokenBudget
-        : false,
+      tokenBudgetExceeded: row.tokenBudget ? maxRunTokens > row.tokenBudget : false,
     }))
     .sort((a, b) => b.total - a.total || a.taskName.localeCompare(b.taskName));
 
@@ -603,14 +577,10 @@ export interface GrafanaDashboard {
  * `targets[].expr` (см. `GRAFANA_METRIC_NAMES`); порядок панелей и refId
  * фиксированы. Никаких внешних зависимостей и обращений к часам/сети.
  */
-export function buildGrafanaDashboard(
-  output: GrafanaDashboardInput = {},
-): GrafanaDashboard {
+export function buildGrafanaDashboard(output: GrafanaDashboardInput = {}): GrafanaDashboard {
   const source = output ?? {};
   const title =
-    typeof source.title === "string" && source.title.trim()
-      ? source.title.trim()
-      : "Agent-steward — Экономика v2";
+    typeof source.title === "string" && source.title.trim() ? source.title.trim() : "Agent-steward — Экономика v2";
   const windowDays = Math.max(1, Math.floor(Number(source.windowDays) || 14));
 
   const panels: GrafanaPanel[] = [
@@ -704,13 +674,7 @@ function readExecutionPlace(record: AnalyticsRecord): string {
     target?: unknown;
     runner?: unknown;
   };
-  for (const value of [
-    source.executionPlace,
-    source.place,
-    source.executor,
-    source.target,
-    source.runner,
-  ]) {
+  for (const value of [source.executionPlace, source.place, source.executor, source.target, source.runner]) {
     if (typeof value === "string" && value.trim()) return value.trim().toLowerCase();
   }
   return "";
@@ -719,12 +683,12 @@ function readExecutionPlace(record: AnalyticsRecord): string {
 function classifyExecutionPlace(record: AnalyticsRecord): "local" | "cloud" {
   const explicit = readExecutionPlace(record);
   if (explicit) {
-    if (/\b(local|ollama|on[-_ ]?prem|self[-_ ]?hosted|lmstudio)\b/.test(explicit))
-      return "local";
-    if (/\b(cloud|remote|hosted|openai|anthropic|google|azure|bedrock)\b/.test(explicit))
-      return "cloud";
+    if (/\b(local|ollama|on[-_ ]?prem|self[-_ ]?hosted|lmstudio)\b/.test(explicit)) return "local";
+    if (/\b(cloud|remote|hosted|openai|anthropic|google|azure|bedrock)\b/.test(explicit)) return "cloud";
   }
-  const model = String(record.model ?? "").trim().toLowerCase();
+  const model = String(record.model ?? "")
+    .trim()
+    .toLowerCase();
   if (!model) return "cloud";
   if (CLOUD_MODEL_RE.test(model)) return "cloud";
   if (LOCAL_MODEL_RE.test(model)) return "local";

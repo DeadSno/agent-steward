@@ -713,14 +713,7 @@ const NotificationSettingsSchema = {
           required: ["enabled", "days", "startedAt"],
         },
       },
-      required: [
-        "mode",
-        "baseUrl",
-        "model",
-        "timeoutMs",
-        "fallback",
-        "confidenceThreshold",
-      ],
+      required: ["mode", "baseUrl", "model", "timeoutMs", "fallback", "confidenceThreshold"],
     },
   },
   required: ["enabled", "onlyOnError"],
@@ -1258,16 +1251,7 @@ const RunPanelInjectionSchema = {
     consumedAt: { type: ["string", "null"] },
     consumedByStep: { type: ["string", "null"] },
   },
-  required: [
-    "id",
-    "kind",
-    "content",
-    "contentLength",
-    "author",
-    "createdAt",
-    "consumedAt",
-    "consumedByStep",
-  ],
+  required: ["id", "kind", "content", "contentLength", "author", "createdAt", "consumedAt", "consumedByStep"],
 } as const;
 
 /** Durable-запуск в панели паузы/resume. */

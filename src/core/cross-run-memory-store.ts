@@ -208,14 +208,10 @@ export function observeMemory(
 ): { entry: CrossRunMemoryEntry; entries: CrossRunMemoryEntry[] } {
   return withMemoryLock(() => {
     const incoming = buildMemoryEntry(input);
-    const existing = readMemoryEntries().find(
-      (row) => row.scope === incoming.scope && row.key === incoming.key,
-    );
+    const existing = readMemoryEntries().find((row) => row.scope === incoming.scope && row.key === incoming.key);
     const now = options.now ?? new Date().toISOString();
     const merged = mergeMemoryObservation(existing, incoming, now);
-    const entries = readMemoryEntries().filter(
-      (row) => row.scope !== incoming.scope || row.key !== incoming.key,
-    );
+    const entries = readMemoryEntries().filter((row) => row.scope !== incoming.scope || row.key !== incoming.key);
     const kept = pruneMemory([...entries, merged], { ...options, now });
     writeMemoryFile(kept);
     return { entry: merged, entries: kept };

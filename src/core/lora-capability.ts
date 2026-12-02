@@ -9,12 +9,7 @@
  * Все функции чистые: SQLite-запись адаптера живёт в capability-repo, а
  * решение о маршруте можно проверить без БД и без вызова модели.
  */
-import type {
-  LoraAdapterEval,
-  LoraEvalMetrics,
-  LoraRollout,
-  LoraShadowComparison,
-} from "./self-analysis.js";
+import type { LoraAdapterEval, LoraEvalMetrics, LoraRollout, LoraShadowComparison } from "./self-analysis.js";
 import {
   LORA_CANARY_TRAFFIC_SHARE,
   LORA_SHADOW_TRAFFIC_SHARE,
@@ -135,10 +130,8 @@ export function computeLoraEvalLift(evalResult: LoraAdapterEval): LoraEvalLift {
   const successRateDelta = roundMetric(current.successRate - baseline.successRate);
   const firstPassRateDelta = roundMetric(current.firstPassRate - baseline.firstPassRate);
   const netEconomyDeltaUsd = roundMetric(current.netEconomyUsd - baseline.netEconomyUsd);
-  const nonNegative =
-    successRateDelta >= 0 && firstPassRateDelta >= 0 && netEconomyDeltaUsd >= 0;
-  const improved =
-    successRateDelta > 0 || firstPassRateDelta > 0 || netEconomyDeltaUsd > 0;
+  const nonNegative = successRateDelta >= 0 && firstPassRateDelta >= 0 && netEconomyDeltaUsd >= 0;
+  const improved = successRateDelta > 0 || firstPassRateDelta > 0 || netEconomyDeltaUsd > 0;
   return {
     successRate: current.successRate,
     firstPassRate: current.firstPassRate,
@@ -152,12 +145,7 @@ export function computeLoraEvalLift(evalResult: LoraAdapterEval): LoraEvalLift {
 }
 
 export type LoraShadowRouteReason =
-  | "no-adapter"
-  | "eval-missing"
-  | "eval-failed"
-  | "adapter-mismatch"
-  | "no-lift"
-  | "shadow-only";
+  "no-adapter" | "eval-missing" | "eval-failed" | "adapter-mismatch" | "no-lift" | "shadow-only";
 
 /** Вход решения роутера: базовая цель и запись адаптера из capability map. */
 export interface LoraShadowRouteInput {
@@ -270,11 +258,7 @@ export function gateLoraCanary(
     `mode=${rollout.mode}, trafficShare=${rollout.trafficShare}, canaryShare=${rollout.canaryShare}`,
   );
   add("decision_ok", rollout.decisionOk, `decisionOk=${rollout.decisionOk}`);
-  add(
-    "comparison_ok",
-    comparison.ok && comparison.next === "canary",
-    `ok=${comparison.ok}, next=${comparison.next}`,
-  );
+  add("comparison_ok", comparison.ok && comparison.next === "canary", `ok=${comparison.ok}, next=${comparison.next}`);
   add(
     "comparison_canary_share",
     comparison.canaryShare === LORA_CANARY_TRAFFIC_SHARE,
@@ -284,9 +268,7 @@ export function gateLoraCanary(
     "adapter_shadow_route",
     route === undefined || route === null
       ? true
-      : route.shadow &&
-          route.adapterId === rollout.adapterId &&
-          route.trafficShare === LORA_SHADOW_TRAFFIC_SHARE,
+      : route.shadow && route.adapterId === rollout.adapterId && route.trafficShare === LORA_SHADOW_TRAFFIC_SHARE,
     route ? `adapter=${route.adapterId}, shadow=${route.shadow}` : "route не передан",
   );
   add(

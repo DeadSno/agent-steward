@@ -15,12 +15,7 @@
  */
 
 export type DelegationFailureReason =
-  | "empty-completed"
-  | "token-truncation"
-  | "off-topic"
-  | "stall"
-  | "artifact-missing"
-  | "transport";
+  "empty-completed" | "token-truncation" | "off-topic" | "stall" | "artifact-missing" | "transport";
 
 export const DELEGATION_FAILURE_REASONS: readonly DelegationFailureReason[] = [
   "empty-completed",
@@ -102,10 +97,7 @@ function splitReadPaths(raw: string): string[] {
  * не зависит от файловой системы: проверка существования `READ:`-путей — забота
  * вызывающего агента.
  */
-export function parseDelegationReport(
-  text: string,
-  options: VerifyDelegationReportOptions = {},
-): DelegationReport {
+export function parseDelegationReport(text: string, options: VerifyDelegationReportOptions = {}): DelegationReport {
   const plain = stripAnsi(text);
   const lines = plain.split(/\r?\n/);
   const findings: string[] = [];
@@ -135,9 +127,7 @@ export function parseDelegationReport(
     }
   }
 
-  const requiredKeys = (options.requiredKeys ?? []).map((key) =>
-    key.replace(/:$/, "").toUpperCase(),
-  );
+  const requiredKeys = (options.requiredKeys ?? []).map((key) => key.replace(/:$/, "").toUpperCase());
   const missingKeys = requiredKeys.filter((key) => !presentKeys.includes(key));
 
   const trimmed = plain.trim();
@@ -178,10 +168,7 @@ export function parseDelegationReport(
 }
 
 /** Удобный алиас: проверить отчёт и получить разбор. */
-export function verifyDelegationReport(
-  text: string,
-  options: VerifyDelegationReportOptions = {},
-): DelegationReport {
+export function verifyDelegationReport(text: string, options: VerifyDelegationReportOptions = {}): DelegationReport {
   return parseDelegationReport(text, options);
 }
 
@@ -222,10 +209,20 @@ export function classifyDelegationFailure(
   if (!plain) return null;
 
   if (/\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b/i.test(plain)) {
-    return failure("transport", plain, context, firstMatch(plain, /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b/i));
+    return failure(
+      "transport",
+      plain,
+      context,
+      firstMatch(plain, /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b/i),
+    );
   }
   if (/Insufficient Balance|Free usage limit reached|quota is the root cause|PL-114/i.test(plain)) {
-    return failure("transport", plain, context, firstMatch(plain, /Insufficient Balance|Free usage limit reached|quota is the root cause|PL-114/i));
+    return failure(
+      "transport",
+      plain,
+      context,
+      firstMatch(plain, /Insufficient Balance|Free usage limit reached|quota is the root cause|PL-114/i),
+    );
   }
   if (/ST-65\.32|ожидаемые файлы не найдены|artifact(?:s)? (?:is|are|was|were)? ?missing/i.test(plain)) {
     return failure("artifact-missing", plain, context, firstMatch(plain, /ST-65\.32[^\r\n]*/i));
@@ -234,18 +231,13 @@ export function classifyDelegationFailure(
     return failure("token-truncation", plain, context, firstMatch(plain, TRUNCATION_RE));
   }
   if (
-    /ST40-PLUGIN-1|сторожем прогресса|stall(?:ed)?\b|PL-134|PL-160|PL-138|осиротевш|превышен лимит времени/i.test(
-      plain,
-    )
+    /ST40-PLUGIN-1|сторожем прогресса|stall(?:ed)?\b|PL-134|PL-160|PL-138|осиротевш|превышен лимит времени/i.test(plain)
   ) {
     return failure(
       "stall",
       plain,
       context,
-      firstMatch(
-        plain,
-        /ST40-PLUGIN-1[^\r\n]*|PL-134[^\r\n]*|PL-160[^\r\n]*|PL-138[^\r\n]*|Таймаут:[^\r\n]*/i,
-      ),
+      firstMatch(plain, /ST40-PLUGIN-1[^\r\n]*|PL-134[^\r\n]*|PL-160[^\r\n]*|PL-138[^\r\n]*|Таймаут:[^\r\n]*/i),
     );
   }
   if (
@@ -253,13 +245,14 @@ export function classifyDelegationFailure(
       plain,
     )
   ) {
-    return failure("empty-completed", plain, context, firstMatch(plain, /completed without a text response|empty agent answer[^\r\n]*/i));
-  }
-  if (
-    /ST-63\.6|ST-65\.41|не подтверждён content gate|off-topic|не содержит результата|content gate/i.test(
+    return failure(
+      "empty-completed",
       plain,
-    )
-  ) {
+      context,
+      firstMatch(plain, /completed without a text response|empty agent answer[^\r\n]*/i),
+    );
+  }
+  if (/ST-63\.6|ST-65\.41|не подтверждён content gate|off-topic|не содержит результата|content gate/i.test(plain)) {
     return failure("off-topic", plain, context, firstMatch(plain, /ST-63\.6[^\r\n]*|ST-65\.41[^\r\n]*/i));
   }
   return null;
@@ -283,10 +276,7 @@ export function formatDelegationFailure(value: DelegationFailure): string {
 }
 
 function isDelegationFailureReason(value: unknown): value is DelegationFailureReason {
-  return (
-    typeof value === "string" &&
-    (DELEGATION_FAILURE_REASONS as readonly string[]).includes(value)
-  );
+  return typeof value === "string" && (DELEGATION_FAILURE_REASONS as readonly string[]).includes(value);
 }
 
 /**
@@ -309,21 +299,10 @@ export function readDelegationFailure(
           : [];
         return {
           reason: parsed.reason,
-          model:
-            (typeof parsed.model === "string" && parsed.model.trim()) ||
-            (context.model ?? "").trim() ||
-            "unknown",
-          owner:
-            (typeof parsed.owner === "string" && parsed.owner.trim()) ||
-            (context.owner ?? "").trim() ||
-            "unknown",
-          artifactExpected:
-            artifactExpected.length > 0
-              ? artifactExpected
-              : [...(context.artifactExpected ?? [])],
-          ...(typeof parsed.detail === "string" && parsed.detail
-            ? { detail: parsed.detail }
-            : {}),
+          model: (typeof parsed.model === "string" && parsed.model.trim()) || (context.model ?? "").trim() || "unknown",
+          owner: (typeof parsed.owner === "string" && parsed.owner.trim()) || (context.owner ?? "").trim() || "unknown",
+          artifactExpected: artifactExpected.length > 0 ? artifactExpected : [...(context.artifactExpected ?? [])],
+          ...(typeof parsed.detail === "string" && parsed.detail ? { detail: parsed.detail } : {}),
         };
       }
     } catch {
@@ -333,10 +312,7 @@ export function readDelegationFailure(
   return classifyDelegationFailure(plain, context);
 }
 
-export type DelegationFallbackAction =
-  | "redo-in-main"
-  | "retry-transport"
-  | "collect-artifact";
+export type DelegationFallbackAction = "redo-in-main" | "retry-transport" | "collect-artifact";
 
 export interface DelegationFallbackPlan {
   action: DelegationFallbackAction;
@@ -353,9 +329,7 @@ export interface DelegationFallbackPlan {
  * Транспортные ошибки можно повторить, отсутствие артефакта — собрать, всё
  * остальное главный агент переделывает сам.
  */
-export function planDelegationFallback(
-  failure: DelegationFailure | null | undefined,
-): DelegationFallbackPlan | null {
+export function planDelegationFallback(failure: DelegationFailure | null | undefined): DelegationFallbackPlan | null {
   if (!failure) return null;
   if (failure.reason === "transport") {
     return {
@@ -382,8 +356,7 @@ export function planDelegationFallback(
     reason: failure.reason,
     owner: failure.owner,
     artifactExpected: [...failure.artifactExpected],
-    instruction:
-      "Переделать работу в основном агенте по контракту ST-101.1; делегированный результат не принимать.",
+    instruction: "Переделать работу в основном агенте по контракту ST-101.1; делегированный результат не принимать.",
   };
 }
 

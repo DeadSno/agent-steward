@@ -16,8 +16,7 @@ const JSON_FILES = ["tasks.json", "history.json", "metrics.json", "templates.jso
 export function recoverInterruptedRuns(): number {
   // Порог можно переопределить: 0 отключает финализацию живого владельца.
   const configured = Number(process.env.AGENT_STEWARD_STALE_RUN_MS);
-  const staleAfterMs =
-    Number.isFinite(configured) && configured > 0 ? configured : 2 * 60 * 60 * 1000;
+  const staleAfterMs = Number.isFinite(configured) && configured > 0 ? configured : 2 * 60 * 60 * 1000;
   const { recovered, keptAlive } = recoverInterrupted({ staleAfterMs });
   if (recovered > 0) {
     console.log(
@@ -33,21 +32,17 @@ export function recoverInterruptedRuns(): number {
  * подсказываем пользователю, что делать. Возвращает true, если бэкапы найдены.
  */
 export function checkJsonBackups(): boolean {
-  const backups = JSON_FILES.map((name) => path.join(PLUGIN_DIR, `${name}.bak`)).filter(
-    (file) => {
-      try {
-        return fs.existsSync(file);
-      } catch {
-        return false;
-      }
-    },
-  );
+  const backups = JSON_FILES.map((name) => path.join(PLUGIN_DIR, `${name}.bak`)).filter((file) => {
+    try {
+      return fs.existsSync(file);
+    } catch {
+      return false;
+    }
+  });
 
   if (backups.length === 0) return false;
   if (!isDatabaseEmpty()) return false;
 
-  console.warn(
-    "[recovery] Обнаружены бэкапы JSON, БД пуста. Запустите миграцию заново.",
-  );
+  console.warn("[recovery] Обнаружены бэкапы JSON, БД пуста. Запустите миграцию заново.");
   return true;
 }

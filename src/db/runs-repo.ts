@@ -19,11 +19,7 @@ export type RunStatus = "pending" | "running" | "paused" | "passed" | "failed" |
 export type StepStatus = "pending" | "running" | "passed" | "failed" | "skipped";
 
 /** Финальные статусы шага — из них нет переходов, кроме явного retry. */
-const TERMINAL_STEP_STATUSES: ReadonlySet<StepStatus> = new Set([
-  "passed",
-  "failed",
-  "skipped",
-]);
+const TERMINAL_STEP_STATUSES: ReadonlySet<StepStatus> = new Set(["passed", "failed", "skipped"]);
 
 const RUN_TRANSITIONS: Record<RunStatus, readonly RunStatus[]> = {
   // Из pending можно как стартовать, так и сразу поставить на паузу (36.7).
@@ -142,11 +138,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isSqliteRow(value: unknown): value is SqliteRow {
   if (!isRecord(value)) return false;
   return Object.values(value).every(
-    (cell) =>
-      cell === null ||
-      typeof cell === "string" ||
-      typeof cell === "number" ||
-      typeof cell === "bigint",
+    (cell) => cell === null || typeof cell === "string" || typeof cell === "number" || typeof cell === "bigint",
   );
 }
 
@@ -170,13 +162,17 @@ function nullableNumber(cell: SqliteCell): number | null {
 
 /** Одна строка результата или undefined (SELECT ... WHERE id = ?). */
 function queryRow(sql: string, ...params: unknown[]): SqliteRow | undefined {
-  const raw: unknown = getDb().prepare(sql).get(...params);
+  const raw: unknown = getDb()
+    .prepare(sql)
+    .get(...params);
   return isSqliteRow(raw) ? raw : undefined;
 }
 
 /** Все строки результата (SELECT ... с several строками). */
 function queryRows(sql: string, ...params: unknown[]): SqliteRow[] {
-  const raw: unknown = getDb().prepare(sql).all(...params);
+  const raw: unknown = getDb()
+    .prepare(sql)
+    .all(...params);
   return Array.isArray(raw) ? raw.filter(isSqliteRow) : [];
 }
 
@@ -241,12 +237,7 @@ function stepRowToRecord(row: SqliteRow): RunStepRecord {
   };
 }
 
-function assertTransition(
-  entity: "run" | "step",
-  from: string,
-  to: string,
-  allowed: readonly string[],
-): void {
+function assertTransition(entity: "run" | "step", from: string, to: string, allowed: readonly string[]): void {
   if (!allowed.includes(to)) throw new InvalidTransitionError(entity, from, to);
 }
 
@@ -269,12 +260,8 @@ const INSERT_STEP_SQL = `INSERT INTO run_steps (
  */
 function legacyRunsRequireStartedAt(): boolean {
   try {
-    const columns = getDb()
-      .prepare("PRAGMA table_info(runs)")
-      .all() as { name: string; notnull: number }[];
-    return columns.some(
-      (column) => column.name === "started_at" && Number(column.notnull) === 1,
-    );
+    const columns = getDb().prepare("PRAGMA table_info(runs)").all() as { name: string; notnull: number }[];
+    return columns.some((column) => column.name === "started_at" && Number(column.notnull) === 1);
   } catch {
     return false;
   }
@@ -285,9 +272,7 @@ export function createRun(options: CreateRunOptions): RunRecord {
   const id = randomUUID();
   const timestamp = nowIso();
   const status: RunStatus = options.status ?? "pending";
-  const startedAt =
-    options.startedAt ??
-    (status === "running" || legacyRunsRequireStartedAt() ? timestamp : null);
+  const startedAt = options.startedAt ?? (status === "running" || legacyRunsRequireStartedAt() ? timestamp : null);
 
   withTransaction(() => {
     getDb()
@@ -316,12 +301,7 @@ export function createRun(options: CreateRunOptions): RunRecord {
   return created;
 }
 
-function insertStepUnsafe(
-  runId: string,
-  options: CreateStepOptions,
-  timestamp: string,
-  position: number,
-): string {
+function insertStepUnsafe(runId: string, options: CreateStepOptions, timestamp: string, position: number): string {
   const id = randomUUID();
   const status: StepStatus = options.status ?? "pending";
   const startedAt = status === "running" ? timestamp : null;
@@ -345,10 +325,7 @@ function insertStepUnsafe(
 
 /** Следующая позиция шага в цепочке запуска. */
 function nextStepPosition(runId: string): number {
-  const row = queryRow(
-    "SELECT COALESCE(MAX(position), -1) + 1 AS next FROM run_steps WHERE run_id = ?",
-    runId,
-  );
+  const row = queryRow("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM run_steps WHERE run_id = ?", runId);
   return Number(row?.next) || 0;
 }
 
@@ -389,10 +366,7 @@ export function listRuns(taskName?: string | null, limit = 100): RunRecord[] {
       safeLimit,
     ).map(runRowToRecord);
   }
-  return queryRows(
-    "SELECT * FROM runs ORDER BY created_at DESC, id DESC LIMIT ?",
-    safeLimit,
-  ).map(runRowToRecord);
+  return queryRows("SELECT * FROM runs ORDER BY created_at DESC, id DESC LIMIT ?", safeLimit).map(runRowToRecord);
 }
 
 /** pending → running. Возвращает false, если запуск не найден. */
@@ -402,9 +376,7 @@ export function startRun(id: string, startedAt = nowIso()): boolean {
     if (!run) return false;
     assertTransition("run", run.status, "running", RUN_TRANSITIONS[run.status]);
     getDb()
-      .prepare(
-        "UPDATE runs SET status = 'running', started_at = ?, updated_at = ? WHERE id = ?",
-      )
+      .prepare("UPDATE runs SET status = 'running', started_at = ?, updated_at = ? WHERE id = ?")
       .run(startedAt, nowIso(), id);
     return true;
   });
@@ -422,9 +394,7 @@ export function pauseRunRecord(id: string, pausedAt = nowIso()): boolean {
     const run = getRun(id);
     if (!run) return false;
     assertTransition("run", run.status, "paused", RUN_TRANSITIONS[run.status]);
-    getDb()
-      .prepare("UPDATE runs SET status = 'paused', updated_at = ? WHERE id = ?")
-      .run(pausedAt, id);
+    getDb().prepare("UPDATE runs SET status = 'paused', updated_at = ? WHERE id = ?").run(pausedAt, id);
     return true;
   });
 }
@@ -475,27 +445,19 @@ export function getStepById(id: string): RunStepRecord | undefined {
 
 /** Шаг по имени внутри запуска (имя уникально). */
 export function getStep(runId: string, stepName: string): RunStepRecord | undefined {
-  const row = queryRow(
-    "SELECT * FROM run_steps WHERE run_id = ? AND step_name = ?",
-    runId,
-    stepName,
-  );
+  const row = queryRow("SELECT * FROM run_steps WHERE run_id = ? AND step_name = ?", runId, stepName);
   return row ? stepRowToRecord(row) : undefined;
 }
 
 /** Все шаги запуска в порядке создания. */
 export function listRunSteps(runId: string): RunStepRecord[] {
-  return queryRows(
-    "SELECT * FROM run_steps WHERE run_id = ? ORDER BY position ASC, rowid ASC",
-    runId,
-  ).map(stepRowToRecord);
+  return queryRows("SELECT * FROM run_steps WHERE run_id = ? ORDER BY position ASC, rowid ASC", runId).map(
+    stepRowToRecord,
+  );
 }
 
 /** Поиск шага по ключу идемпотентности (36.3) в пределах запуска. */
-export function findStepByIdempotencyKey(
-  runId: string,
-  idempotencyKey: string,
-): RunStepRecord | undefined {
+export function findStepByIdempotencyKey(runId: string, idempotencyKey: string): RunStepRecord | undefined {
   const row = queryRow(
     "SELECT * FROM run_steps WHERE run_id = ? AND idempotency_key = ? LIMIT 1",
     runId,
@@ -602,9 +564,7 @@ export function deleteRun(id: string): boolean {
 
 /** Готова ли схема к работе с durable DAG (runs + run_steps). */
 export function isRunStateReady(): boolean {
-  const rows = queryRows(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('runs', 'run_steps')",
-  );
+  const rows = queryRows("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('runs', 'run_steps')");
   return rows.length === 2;
 }
 
@@ -789,10 +749,7 @@ const INSERT_GATE_OUTCOME_SQL = `INSERT INTO gate_outcomes (
  */
 export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcomeRecord {
   return withTransaction(() => {
-    const existing = queryRow(
-      "SELECT * FROM gate_outcomes WHERE outcome_key = ?",
-      options.outcomeKey,
-    );
+    const existing = queryRow("SELECT * FROM gate_outcomes WHERE outcome_key = ?", options.outcomeKey);
     if (existing) return gateOutcomeRowToRecord(existing);
 
     const last = queryRow("SELECT row_hash FROM gate_outcomes ORDER BY id DESC LIMIT 1");
@@ -826,10 +783,7 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
       typeof options.tokens === "number" && Number.isFinite(options.tokens)
         ? Math.max(0, Math.floor(options.tokens))
         : null;
-    const costUsd =
-      typeof options.costUsd === "number" && Number.isFinite(options.costUsd)
-        ? options.costUsd
-        : null;
+    const costUsd = typeof options.costUsd === "number" && Number.isFinite(options.costUsd) ? options.costUsd : null;
     const result = getDb()
       .prepare(INSERT_GATE_OUTCOME_SQL)
       .run(
@@ -867,10 +821,7 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
 /** Все записи ledger-а в порядке вставки (ASC id) — порядок важен для цепочки. */
 export function listGateOutcomes(limit = 1000): GateOutcomeRecord[] {
   const safeLimit = Math.max(1, Math.min(10000, Math.floor(limit) || 1));
-  return queryRows(
-    "SELECT * FROM gate_outcomes ORDER BY id ASC LIMIT ?",
-    safeLimit,
-  ).map(gateOutcomeRowToRecord);
+  return queryRows("SELECT * FROM gate_outcomes ORDER BY id ASC LIMIT ?", safeLimit).map(gateOutcomeRowToRecord);
 }
 
 /**
@@ -916,16 +867,14 @@ export function verifyGateOutcomeChain(rows?: GateOutcomeRecord[]): GateOutcomeC
  * Read-путь отчёта/датасета: читает ТОЛЬКО ledger gate_outcomes.
  * Никаких запросов к history/capability_map — они агрегаты, а не источник истины.
  */
-export function readGateOutcomeLedger(
-  options: { limit?: number; verify?: boolean } = {},
-): GateOutcomeLedger {
+export function readGateOutcomeLedger(options: { limit?: number; verify?: boolean } = {}): GateOutcomeLedger {
   const rows = listGateOutcomes(options.limit ?? 1000);
   const chain =
     options.verify === false
       ? { ok: true, length: rows.length, brokenAt: null }
       : // PL-96: отчёт ограничен, но цепочка проверяется по ВСЕМ записям —
-    // иначе подмена за пределами `limit` останется незамеченной.
-      verifyGateOutcomeChain();
+        // иначе подмена за пределами `limit` останется незамеченной.
+        verifyGateOutcomeChain();
   return { rows, chain };
 }
 
@@ -935,9 +884,7 @@ export function readGateOutcomeLedger(
  * знает только history id.
  */
 export function findRunByMetadata(key: string, value: unknown): RunRecord | undefined {
-  const rows = queryRows(
-    "SELECT * FROM runs ORDER BY created_at DESC, id DESC LIMIT 1000",
-  );
+  const rows = queryRows("SELECT * FROM runs ORDER BY created_at DESC, id DESC LIMIT 1000");
   for (const row of rows) {
     const metadata = parseJson(nullableText(row.metadata_json));
     if (isRecord(metadata) && Object.is(metadata[key], value)) {

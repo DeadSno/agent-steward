@@ -28,12 +28,7 @@ import {
 import { runStepStatefullyAsync } from "../db/run-journal.js";
 import { verifyExampleReuse } from "../db/run-context.js";
 import type { CompiledContext, CompileContextOptions } from "../db/run-context.js";
-import {
-  consumeExploreUsage,
-  getExploreUsage,
-  isGateQuarantined,
-  recordGateVerdict,
-} from "../db/capability-repo.js";
+import { consumeExploreUsage, getExploreUsage, isGateQuarantined, recordGateVerdict } from "../db/capability-repo.js";
 import {
   MAX_ESCALATION_STEPS,
   escalateAfterGate,
@@ -54,12 +49,7 @@ import {
   type EffectIntent,
   type EffectSagaResult,
 } from "./gate-integrity.js";
-import {
-  planMission,
-  type MissionDecomposer,
-  type MissionStep,
-  type PlanSource,
-} from "./router/planner.js";
+import { planMission, type MissionDecomposer, type MissionStep, type PlanSource } from "./router/planner.js";
 import {
   compileContextForRoute,
   EXECUTOR_MODEL,
@@ -68,10 +58,7 @@ import {
   type StepRoute,
 } from "./router/dispatch.js";
 import type { CapabilityThresholds } from "../db/capability-repo.js";
-import {
-  normalizeExploreBudget,
-  type ExploreBudgetConfig,
-} from "./router/capability-math.js";
+import { normalizeExploreBudget, type ExploreBudgetConfig } from "./router/capability-math.js";
 import {
   classifyRiskClass,
   compilePermissionPolicy,
@@ -106,12 +93,7 @@ import {
   type FormalPostmortem,
   type Postmortem,
 } from "./agents.js";
-import {
-  acceptReviewerHandoff,
-  assertNoRoleOverride,
-  buildWorkerHandoff,
-  type CrewHandoffArtifact,
-} from "./crew.js";
+import { acceptReviewerHandoff, assertNoRoleOverride, buildWorkerHandoff, type CrewHandoffArtifact } from "./crew.js";
 import {
   compileRunArtifactPrompt,
   verifyRunArtifactReuse,
@@ -288,21 +270,14 @@ export function createRegisteredRunContext(
   const taskName = assertNonEmpty(overrides.taskName ?? definition.name, "имя задачи");
   const prompt = assertNonEmpty(definition.prompt, "промпт задачи");
   const cwd =
-    overrides.cwd?.trim() ||
-    definition.workingDirectory?.trim() ||
-    definition.workdir?.trim() ||
-    process.cwd();
+    overrides.cwd?.trim() || definition.workingDirectory?.trim() || definition.workdir?.trim() || process.cwd();
   const safety = {
     policy: normalizePolicy(overrides.safety?.policy ?? overrides.policy),
     allowedTools: normalizeList(overrides.safety?.allowedTools ?? definition.allowedTools),
     deniedTools: normalizeList(overrides.safety?.deniedTools ?? definition.deniedTools),
     egress: overrides.safety?.egress ?? overrides.egress ?? definition.egress,
   };
-  const { riskClass, compiledPolicy } = resolveRiskPolicy(
-    safety,
-    overrides,
-    definition.qualityGate,
-  );
+  const { riskClass, compiledPolicy } = resolveRiskPolicy(safety, overrides, definition.qualityGate);
   // A-2.2: профиль задачи фиксируется её определением; профиль запуска по
   // умолчанию наследует его, а явный overrides.environment может не совпасть —
   // тогда execution loop заблокирует прогон.
@@ -315,9 +290,7 @@ export function createRegisteredRunContext(
     mission: prompt,
     prompt,
     cwd,
-    ...(overrides.taskType ?? definition.taskType
-      ? { taskType: overrides.taskType ?? definition.taskType }
-      : {}),
+    ...((overrides.taskType ?? definition.taskType) ? { taskType: overrides.taskType ?? definition.taskType } : {}),
     profile: {
       model: overrides.profile?.model ?? definition.model ?? null,
       session: overrides.profile?.session ?? definition.session ?? "new",
@@ -341,10 +314,7 @@ export function createRegisteredRunContext(
 }
 
 /** AC-1.1: контекст ad-hoc миссии — без записи в ОС и без task definition. */
-export function createAdHocRunContext(
-  mission: string,
-  overrides: RunContextOverrides = {},
-): RunContext {
+export function createAdHocRunContext(mission: string, overrides: RunContextOverrides = {}): RunContext {
   const text = assertNonEmpty(mission, "миссия");
   const taskName = assertNonEmpty(overrides.taskName ?? "ad-hoc", "имя запуска");
   const cwd = overrides.cwd?.trim() || process.cwd();
@@ -354,11 +324,7 @@ export function createAdHocRunContext(
     deniedTools: normalizeList(overrides.safety?.deniedTools),
     egress: overrides.safety?.egress ?? overrides.egress,
   };
-  const { riskClass, compiledPolicy } = resolveRiskPolicy(
-    safety,
-    overrides,
-    overrides.metadata?.gate,
-  );
+  const { riskClass, compiledPolicy } = resolveRiskPolicy(safety, overrides, overrides.metadata?.gate);
   // A-2.2: у ad-hoc миссии нет отдельного определения задачи, поэтому её
   // профиль задачи совпадает с профилем запуска (по умолчанию — dev).
   const environment = resolveEnvironmentName(overrides.environment);
@@ -444,10 +410,7 @@ export function contextGateHashes(
  * выигрывает; иначе ключ детерминированно выводится из контекста — одинаковая
  * миссия не создаёт дубликатов в очереди.
  */
-export function approvalKeyFor(
-  context: RunContext,
-  options: Pick<ExecutePlanOptions, "approval"> = {},
-): string {
+export function approvalKeyFor(context: RunContext, options: Pick<ExecutePlanOptions, "approval"> = {}): string {
   const explicit = options.approval?.approvalKey ?? context.metadata?.approvalKey;
   if (typeof explicit === "string" && explicit.trim()) return explicit.trim();
   return `approval:${sha256({
@@ -552,10 +515,7 @@ export interface GateOutcomeParity {
  * EV-2.2: сравнивает вердикты по маршруту и содержимому гейта. Идентификаторы
  * запуска и trigger_kind намеренно исключены: origin входов честно различается.
  */
-export function compareGateOutcomeParity(
-  a: GateOutcomeRecord,
-  b: GateOutcomeRecord,
-): GateOutcomeParity {
+export function compareGateOutcomeParity(a: GateOutcomeRecord, b: GateOutcomeRecord): GateOutcomeParity {
   const differences: string[] = [];
   const scalar: [string, unknown, unknown][] = [
     ["verdict", a.verdict, b.verdict],
@@ -655,10 +615,7 @@ function planStepsForContext(
  * AC-1.3: строит план и маршрут каждого шага до первого исполнения.
  * Сам по себе план ничего не запускает — это и есть dry-run.
  */
-export async function buildExecutionPlan(
-  context: RunContext,
-  options: BuildPlanOptions = {},
-): Promise<ExecutionPlan> {
+export async function buildExecutionPlan(context: RunContext, options: BuildPlanOptions = {}): Promise<ExecutionPlan> {
   validateRunContext(context);
   const planned = await planStepsForContext(context, options);
   const warnings: string[] = [];
@@ -676,17 +633,15 @@ export async function buildExecutionPlan(
     });
     const route: StepRoute = quarantined
       ? {
-        ...baseRoute,
-        target: "review",
-        executor: null,
-        transport: null,
-        reason: `gate-quarantined:${qualityGate}`,
-      }
+          ...baseRoute,
+          target: "review",
+          executor: null,
+          transport: null,
+          reason: `gate-quarantined:${qualityGate}`,
+        }
       : baseRoute;
     if (route.target === "review" || route.target === "explore") {
-      warnings.push(
-        `Шаг "${step.stepName}" (${step.taskType}) не исполняется автоматически: ${route.reason}`,
-      );
+      warnings.push(`Шаг "${step.stepName}" (${step.taskType}) не исполняется автоматически: ${route.reason}`);
     }
     const compiledContext = compileContextForRoute(route, {
       rootDir: context.cwd,
@@ -759,16 +714,9 @@ export interface FlywheelContext {
  * самих компиляторов. Никакие данные не объявляются «использованными» здесь —
  * для этого нужен явный `verifyFlywheelReuse` с фактическими runId.
  */
-export function compileFlywheelContext(
-  basePrompt: string,
-  input: FlywheelContextInput = {},
-): FlywheelContext {
-  const memory = input.memory?.length
-    ? compileMemoryContext(input.memory, input.memoryOptions)
-    : undefined;
-  const safety = input.memory?.length
-    ? verifyMemoryInjectionSafety(input.memory)
-    : undefined;
+export function compileFlywheelContext(basePrompt: string, input: FlywheelContextInput = {}): FlywheelContext {
+  const memory = input.memory?.length ? compileMemoryContext(input.memory, input.memoryOptions) : undefined;
+  const safety = input.memory?.length ? verifyMemoryInjectionSafety(input.memory) : undefined;
   // ST-46.3: при найденной инструкции/секрете блок памяти НЕ вставляется.
   const safeMemory = safety?.safe === false ? undefined : memory;
   const blocks: string[] = [];
@@ -776,9 +724,9 @@ export function compileFlywheelContext(
   const baseForArtifacts = blocks.length ? `${basePrompt}\n\n${blocks.join("\n\n")}` : basePrompt;
   const artifact = input.artifacts?.length
     ? compileRunArtifactPrompt(baseForArtifacts, [...input.artifacts], {
-      ...(input.artifactBudget ?? {}),
-      basePromptTokens: Math.ceil((Buffer.byteLength(baseForArtifacts, "utf8")) / 4),
-    })
+        ...(input.artifactBudget ?? {}),
+        basePromptTokens: Math.ceil(Buffer.byteLength(baseForArtifacts, "utf8") / 4),
+      })
     : undefined;
   if (artifact && artifact.prompt !== baseForArtifacts) {
     blocks.push(artifact.prompt.slice(baseForArtifacts.length).replace(/^\n\n/, ""));
@@ -791,8 +739,7 @@ export function compileFlywheelContext(
     ...(artifact ? { artifact } : {}),
     ...(safeMemory ? { memory: safeMemory } : {}),
     ...(safety ? { safety } : {}),
-    estimatedTokens:
-      (safeMemory?.estimatedTokens ?? 0) + (artifact?.estimatedTokens ?? 0),
+    estimatedTokens: (safeMemory?.estimatedTokens ?? 0) + (artifact?.estimatedTokens ?? 0),
   };
 }
 
@@ -807,19 +754,19 @@ export function verifyFlywheelReuse(
   const artifact = flywheel.artifact
     ? verifyRunArtifactReuse(flywheel.artifact, [...usedRunIds])
     : verifyRunArtifactReuse(
-      {
-        kind: "run-artifact-context",
-        version: RUN_ARTIFACT_VERSION,
-        format: RUN_ARTIFACT_CONTEXT_FORMAT,
-        prompt: flywheel.prompt,
-        included: [],
-        skipped: [],
-        estimatedTokens: 0,
-        budgetTokens: 0,
-        truncated: false,
-      },
-      [],
-    );
+        {
+          kind: "run-artifact-context",
+          version: RUN_ARTIFACT_VERSION,
+          format: RUN_ARTIFACT_CONTEXT_FORMAT,
+          prompt: flywheel.prompt,
+          included: [],
+          skipped: [],
+          estimatedTokens: 0,
+          budgetTokens: 0,
+          truncated: false,
+        },
+        [],
+      );
   return { artifact, memorySafe: flywheel.safety?.safe !== false };
 }
 
@@ -898,9 +845,7 @@ export interface DurableExecutionDescriptor {
 }
 
 /** PL-92: выбирает первого исполнителя с сериализуемым дескриптором. */
-export function durableExecutorDescriptor(
-  executors: readonly StepExecutor[],
-): StepExecutorDescriptor | null {
+export function durableExecutorDescriptor(executors: readonly StepExecutor[]): StepExecutorDescriptor | null {
   return executors.find((executor) => executor.descriptor)?.descriptor ?? null;
 }
 
@@ -926,10 +871,7 @@ export interface OpenCodeInvocation {
   flywheel?: FlywheelContext;
 }
 
-export function createOpenCodeExecutor(
-  invoke: (input: OpenCodeInvocation) => unknown,
-  id = "opencode",
-): StepExecutor {
+export function createOpenCodeExecutor(invoke: (input: OpenCodeInvocation) => unknown, id = "opencode"): StepExecutor {
   return {
     id,
     descriptor: { kind: "opencode" },
@@ -974,9 +916,7 @@ export type Gate = (
  * проверяет, что агент вернул результат без ошибки/ненулевого кода, и даёт
  * execution loop вердикт для retry/эскалации и capability map.
  */
-export function agentResultGate({
-  result,
-}: StepExecutionInput & { result: StepExecutionResult }): GateVerdict {
+export function agentResultGate({ result }: StepExecutionInput & { result: StepExecutionResult }): GateVerdict {
   if (typeof result.error === "string" && result.error.trim()) {
     return { ok: false, reason: result.error, verdict: "fail" };
   }
@@ -1030,8 +970,7 @@ export interface AgentExitGateInput {
  */
 export function shouldRunQualityGate(input: AgentExitGateInput): boolean {
   const workCompleted = input.workCompleted ?? true;
-  const run =
-    input.hasQualityGate && (input.agentExitCode === 0 || workCompleted === true);
+  const run = input.hasQualityGate && (input.agentExitCode === 0 || workCompleted === true);
   if (!run && input.hasQualityGate && input.agentExitCode !== 0) {
     (input.log ?? ((line) => console.warn(line)))(
       `[agent-steward] PL-62: qualityGate пропущен: код выхода ${input.agentExitCode} при отсутствии артефактов работы`,
@@ -1125,9 +1064,7 @@ export function resolveAgentExitVerdict(input: AgentExitVerdictInput): AgentExit
         ? "Quality Gate провален (PL-62: расхождение с кодом выхода 0)"
         : `Quality Gate провален (код возврата агента ${code})`;
     if (code === 0) {
-      emit(
-        "[agent-steward] PL-62: расхождение: код выхода 0, qualityGate=fail — статус error по вердикту гейта",
-      );
+      emit("[agent-steward] PL-62: расхождение: код выхода 0, qualityGate=fail — статус error по вердикту гейта");
     }
     return {
       status: "error",
@@ -1151,9 +1088,7 @@ export function resolveAgentExitVerdict(input: AgentExitVerdictInput): AgentExit
     };
   }
   const reason = `Код возврата ${code}`;
-  emit(
-    `[agent-steward] PL-62: qualityGate не задан, код выхода ${code} — статус error, причина зафиксирована`,
-  );
+  emit(`[agent-steward] PL-62: qualityGate не задан, код выхода ${code} — статус error, причина зафиксирована`);
   return {
     status: "error",
     reason,
@@ -1170,11 +1105,7 @@ export function resolveAgentExitVerdict(input: AgentExitVerdictInput): AgentExit
 
 /** Приводит путь из `git diff --name-only` / `-Files` к одному виду. */
 function normalizeCommitPath(value: unknown): string {
-  return (typeof value === "string" ? value : "")
-    .trim()
-    .replace(/^"|"$/g, "")
-    .replace(/\\/g, "/")
-    .replace(/^\.\//, "");
+  return (typeof value === "string" ? value : "").trim().replace(/^"|"$/g, "").replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
 /**
@@ -1206,10 +1137,7 @@ export interface CommitFileAttribution {
  * PL-58: вычисляет список файлов коммита из фактического diff задачи
  * (`git diff --name-only`) и отделяет чужие файлы, которых нет в manifest.
  */
-export function commitFilesForTask(
-  diffOutput: string,
-  manifest: readonly string[],
-): CommitFileAttribution {
+export function commitFilesForTask(diffOutput: string, manifest: readonly string[]): CommitFileAttribution {
   const changed = commitFilesFromDiff(diffOutput);
   const allowed = new Set(manifest.map(normalizeCommitPath).filter(Boolean));
   return {
@@ -1294,9 +1222,7 @@ export function worktreeSnapshotFileFor(taskName: string): string {
  * PL-59: решает, нужен ли снимок дерева, и объясняет каждый пропуск.
  * Никаких процессов не запускается — только проверка путей и логирование.
  */
-export function decideWorktreeSnapshot(
-  options: WorktreeSnapshotDecisionOptions,
-): WorktreeSnapshotDecision {
+export function decideWorktreeSnapshot(options: WorktreeSnapshotDecisionOptions): WorktreeSnapshotDecision {
   const guardedPaths = [...(options.guardedPaths ?? worktreeGuardPaths(options.env))];
   const workdir = options.workdir?.trim() || null;
   const snapshotFile = worktreeSnapshotFileFor(options.taskName);
@@ -1511,9 +1437,7 @@ function routeForTarget(route: StepRoute, target: GateTarget): StepRoute {
 /** Ключ гейта для capability_map: явный qualityGate, иначе имя шага. */
 function gateKeyFor(plan: ExecutionPlan, step: PlannedStep): string {
   const qualityGate = plan.context.metadata?.qualityGate;
-  return typeof qualityGate === "string" && qualityGate.trim()
-    ? qualityGate.trim()
-    : step.stepName;
+  return typeof qualityGate === "string" && qualityGate.trim() ? qualityGate.trim() : step.stepName;
 }
 
 /** PL-93: вердикт гейта обучает capability_map и обновляет карантин. */
@@ -1605,8 +1529,7 @@ async function executeStepWithEscalation(
       ...(flywheel ? { flywheel } : {}),
     });
     assertNoRoleOverride(agentRole ?? "worker", result.output);
-    const agentExitCode =
-      typeof result.exitCode === "number" ? result.exitCode : result.error ? 1 : 0;
+    const agentExitCode = typeof result.exitCode === "number" ? result.exitCode : result.error ? 1 : 0;
     const workCompleted = result.output !== undefined;
     let gateResult: EscalationGateResult;
     let outcome: EscalationOutcome;
@@ -1694,19 +1617,13 @@ async function executeStepWithEscalation(
  * применяет GATE и завершает запуск. Шаги `review`/`explore` пропускаются:
  * их нельзя исполнить автоматически.
  */
-export async function executeExecutionPlan(
-  plan: ExecutionPlan,
-  options: ExecutePlanOptions,
-): Promise<ExecutionResult> {
+export async function executeExecutionPlan(plan: ExecutionPlan, options: ExecutePlanOptions): Promise<ExecutionResult> {
   validateRunContext(plan.context);
 
   // A-2.2: профиль задачи обязан совпадать с профилем запуска. Вердикт с обоими
   // env-профилями пишется в аудит и возвращается вызывающему; запись запуска не
   // создаётся и ни один executor не вызывается.
-  const environmentVerdict = checkEnvironmentCompatibility(
-    plan.context.taskEnvironment,
-    plan.context.environment,
-  );
+  const environmentVerdict = checkEnvironmentCompatibility(plan.context.taskEnvironment, plan.context.environment);
   if (!environmentVerdict.ok) {
     recordAudit({
       action: "execution.environment.mismatch",
@@ -1776,7 +1693,7 @@ export async function executeExecutionPlan(
       if (
         approval.status === "pending" &&
         durableDescriptor &&
-        !(options.effects?.length) &&
+        !options.effects?.length &&
         !(options.effectsByStep && Object.keys(options.effectsByStep).length)
       ) {
         recordApprovalPendingExecution(requestId, {
@@ -1829,15 +1746,12 @@ export async function executeExecutionPlan(
   // имеет приоритет. Без flywheelInput путь остаётся прежним.
   const flywheel = options.flywheelInput
     ? compileFlywheelContext(plan.context.prompt, {
-      ...options.flywheelInput,
-      artifactBudget: {
-        contextWindow: Math.max(
-          1,
-          ...plan.steps.map((step) => step.compiledContext?.contextWindow ?? 0),
-        ),
-        ...(options.flywheelInput.artifactBudget ?? {}),
-      },
-    })
+        ...options.flywheelInput,
+        artifactBudget: {
+          contextWindow: Math.max(1, ...plan.steps.map((step) => step.compiledContext?.contextWindow ?? 0)),
+          ...(options.flywheelInput.artifactBudget ?? {}),
+        },
+      })
     : undefined;
 
   const run = createRun({
@@ -1859,18 +1773,16 @@ export async function executeExecutionPlan(
       ...(plan.context.metadata ?? {}),
       ...(options.metadata ?? {}),
       ...(options.agentPolicies ? { agentPolicies: options.agentPolicies } : {}),
-      ...(approval
-        ? { approvalRequestId: approval.requestId, approvalRunRef: approval.runRef }
-        : {}),
+      ...(approval ? { approvalRequestId: approval.requestId, approvalRunRef: approval.runRef } : {}),
       ...(durableDescriptor
         ? {
-          durableExecution: {
-            schema: 1,
-            plan,
-            executor: durableDescriptor,
-            evidencePath: options.evidencePath ?? null,
-          } satisfies DurableExecutionDescriptor,
-        }
+            durableExecution: {
+              schema: 1,
+              plan,
+              executor: durableDescriptor,
+              evidencePath: options.evidencePath ?? null,
+            } satisfies DurableExecutionDescriptor,
+          }
         : {}),
       // A-2.2/A-3.1: env и детерминированный список артефактов — в записи запуска.
       environment: {
@@ -1881,14 +1793,14 @@ export async function executeExecutionPlan(
       artifacts,
       ...(flywheel
         ? {
-          flywheel: {
-            includedRunIds: flywheel.artifact?.included.map((item) => item.runId) ?? [],
-            skipped: flywheel.artifact?.skipped ?? [],
-            memoryKeys: flywheel.memory?.entries.map((entry) => `${entry.scope}/${entry.key}`) ?? [],
-            memorySafe: flywheel.safety?.safe ?? true,
-            estimatedTokens: flywheel.estimatedTokens,
-          },
-        }
+            flywheel: {
+              includedRunIds: flywheel.artifact?.included.map((item) => item.runId) ?? [],
+              skipped: flywheel.artifact?.skipped ?? [],
+              memoryKeys: flywheel.memory?.entries.map((entry) => `${entry.scope}/${entry.key}`) ?? [],
+              memorySafe: flywheel.safety?.safe ?? true,
+              estimatedTokens: flywheel.estimatedTokens,
+            },
+          }
         : {}),
     },
   });
@@ -1905,8 +1817,7 @@ export async function executeExecutionPlan(
   let workerHandoffExpected: { stepName: string; attempt: number } | null = null;
 
   for (const step of plan.steps) {
-    const executor =
-      step.route.executor === null ? undefined : pickExecutor(step, options.executors);
+    const executor = step.route.executor === null ? undefined : pickExecutor(step, options.executors);
 
     // review/explore, исчерпанный бюджет или нет транспорта — шаг не исполняется.
     const budgetBlockedReason = exploreBudgetBlockReason(step.route);
@@ -1958,9 +1869,7 @@ export async function executeExecutionPlan(
 
     // EX-1.2: роли и post-mortem живут в loop, а не в opt-in реэкспорте.
     const rolesEnabled = options.agentPolicies?.roles !== false;
-    let currentRole: AgentRole | undefined = rolesEnabled
-      ? assignRole(step, previousRole)
-      : undefined;
+    let currentRole: AgentRole | undefined = rolesEnabled ? assignRole(step, previousRole) : undefined;
     if (currentRole) previousRole = currentRole;
     const retryEnabled = options.agentPolicies?.retry?.enabled !== false;
     const attemptsRaw = options.agentPolicies?.retry?.maxAttempts ?? 1;
@@ -1977,10 +1886,10 @@ export async function executeExecutionPlan(
     const handoffForStep =
       currentRole === "reviewer" && workerHandoff && workerHandoffExpected
         ? acceptReviewerHandoff(workerHandoff, {
-          runId: run.id,
-          stepName: workerHandoffExpected.stepName,
-          attempt: workerHandoffExpected.attempt,
-        })
+            runId: run.id,
+            stepName: workerHandoffExpected.stepName,
+            attempt: workerHandoffExpected.attempt,
+          })
         : undefined;
 
     try {
@@ -2010,10 +1919,12 @@ export async function executeExecutionPlan(
         // bandit-прогон с большим скомпилированным контекстом.
         const retryBudgetDecision = (): { allowed: boolean; reason?: string } => {
           const exploreBlock = exploreBudgetBlockReason(step.route);
-          return options.retryBudgetGate?.() ?? {
-            allowed: exploreBlock === null,
-            ...(exploreBlock ? { reason: exploreBlock } : {}),
-          };
+          return (
+            options.retryBudgetGate?.() ?? {
+              allowed: exploreBlock === null,
+              ...(exploreBlock ? { reason: exploreBlock } : {}),
+            }
+          );
         };
         consumeExploreBudgetForStep(step, step.compiledContext);
         let attempt = 1;
@@ -2022,9 +1933,7 @@ export async function executeExecutionPlan(
           if (attempt > 1) {
             const retryBudget = retryBudgetDecision();
             if (!retryBudget.allowed) {
-              throw new Error(
-                `ST-42: бюджетный гейт заблокировал повтор: ${retryBudget.reason ?? "бюджет исчерпан"}`,
-              );
+              throw new Error(`ST-42: бюджетный гейт заблокировал повтор: ${retryBudget.reason ?? "бюджет исчерпан"}`);
             }
             consumeExploreBudgetForStep(step, step.compiledContext);
           }
@@ -2039,8 +1948,7 @@ export async function executeExecutionPlan(
             context: plan.context,
             plan,
             compiledContext: step.compiledContext,
-            reusedExampleKeys:
-              step.compiledContext?.examples.map((example) => example.outcomeKey) ?? [],
+            reusedExampleKeys: step.compiledContext?.examples.map((example) => example.outcomeKey) ?? [],
             ...(currentRole ? { agentRole: currentRole } : {}),
             ...(handoffForStep ? { handoff: handoffForStep } : {}),
             ...(correctionContext ? { correctionContext } : {}),
@@ -2051,8 +1959,7 @@ export async function executeExecutionPlan(
           assertNoRoleOverride(currentRole ?? "worker", result.output);
           // PL-62: код выхода процесса агента — ещё не вердикт. Даже при
           // ненулевом коде запускаем гейт, если агент оставил артефакты/вывод.
-          const agentExitCode =
-            typeof result.exitCode === "number" ? result.exitCode : result.error ? 1 : 0;
+          const agentExitCode = typeof result.exitCode === "number" ? result.exitCode : result.error ? 1 : 0;
           const workCompleted = result.output !== undefined;
           let gatePassed: boolean | null = null;
           let failure: Error | null = null;
@@ -2129,10 +2036,7 @@ export async function executeExecutionPlan(
           const ledger = intentKey ? readEffectIntentLedger(intentKey) : null;
           const irreversibleApplied =
             ledger?.intents
-              .filter(
-                (intent) =>
-                  intent.reversibility === "irreversible" && intent.status === "applied",
-              )
+              .filter((intent) => intent.reversibility === "irreversible" && intent.status === "applied")
               .map((intent) => intent.id) ?? [];
           const retryBudget = retryBudgetDecision();
           const selfCorrecting = planSelfCorrectingRetry(formalPostmortem, {
@@ -2192,10 +2096,7 @@ export async function executeExecutionPlan(
         routeReason: escalationState.target
           ? `${step.route.reason};escalated-to:${escalationState.target}`
           : step.route.reason,
-        gateType:
-          typeof plan.context.metadata?.qualityGate === "string"
-            ? plan.context.metadata.qualityGate
-            : null,
+        gateType: typeof plan.context.metadata?.qualityGate === "string" ? plan.context.metadata.qualityGate : null,
         verdict: escalationState.outcome?.verdict ?? "pass",
         attempt: execution.attempt,
         firstPass: escalationState.outcome?.firstPass ?? execution.attempt === 1,
@@ -2241,10 +2142,7 @@ export async function executeExecutionPlan(
         routeReason: escalationState.target
           ? `${step.route.reason};escalated-to:${escalationState.target}`
           : step.route.reason,
-        gateType:
-          typeof plan.context.metadata?.qualityGate === "string"
-            ? plan.context.metadata.qualityGate
-            : null,
+        gateType: typeof plan.context.metadata?.qualityGate === "string" ? plan.context.metadata.qualityGate : null,
         verdict: escalationState.outcome?.verdict ?? "fail",
         attempt: failedAttempt,
         firstPass: false,
@@ -2260,9 +2158,7 @@ export async function executeExecutionPlan(
         ...(currentRole ? { role: currentRole } : {}),
         agentAttempts: policyState.agentAttempts,
         ...(policyState.postmortem ? { postmortem: policyState.postmortem } : {}),
-        ...(policyState.formalPostmortem
-          ? { postMortemArtifact: policyState.formalPostmortem }
-          : {}),
+        ...(policyState.formalPostmortem ? { postMortemArtifact: policyState.formalPostmortem } : {}),
         ...(handoffForStep ? { handoffKey: handoffForStep.key } : {}),
       });
       if (stopOnError) break;

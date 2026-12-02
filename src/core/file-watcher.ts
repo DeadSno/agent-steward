@@ -59,18 +59,13 @@ export function parseFileSelfWriteSuppressMs(
  * PL-143: читает env и возвращает эффективное окно подавления, предупреждая
  * в консоли о невалидном значении. Вызывается один раз при создании менеджера.
  */
-export function resolveFileSelfWriteSuppressMs(
-  env: NodeJS.ProcessEnv = process.env,
-): number {
+export function resolveFileSelfWriteSuppressMs(env: NodeJS.ProcessEnv = process.env): number {
   const { value, warning } = parseFileSelfWriteSuppressMs(env[FILE_SELF_WRITE_SUPPRESS_ENV]);
   if (warning) console.warn(warning);
   return value;
 }
 
-export type FileTriggerHandler = (
-  taskName: string,
-  changedPath: string
-) => void | Promise<void>;
+export type FileTriggerHandler = (taskName: string, changedPath: string) => void | Promise<void>;
 
 interface WatchedTask {
   /** Имя задачи так, как оно записано в tasks.json. */
@@ -133,12 +128,7 @@ export class FileWatchManager {
 
     const definitions = await loadTaskDefinitions();
     const wanted = definitions
-      .filter(
-        (d) =>
-          d.triggerType === "file" &&
-          typeof d.watchPath === "string" &&
-          d.watchPath.trim().length > 0,
-      )
+      .filter((d) => d.triggerType === "file" && typeof d.watchPath === "string" && d.watchPath.trim().length > 0)
       .map((d) => ({
         name: d.name.trim(),
         path: d.watchPath!.trim(),
@@ -154,9 +144,7 @@ export class FileWatchManager {
         // Защита от legacy-записей и ручного редактирования БД: не запускаем
         // watcher на путях с управляющими символами или выходом через `..`.
         if (hasPathControlChars(d.path)) {
-          console.error(
-            `[agent-steward] Задача "${d.name}": путь наблюдения содержит управляющие символы — пропущен.`,
-          );
+          console.error(`[agent-steward] Задача "${d.name}": путь наблюдения содержит управляющие символы — пропущен.`);
           return false;
         }
         if (!isAbsolute(d.path) && d.path.split(/[\\/]/).includes("..")) {
@@ -201,12 +189,7 @@ export class FileWatchManager {
     }
   }
 
-  private add(
-    name: string,
-    watchPath: string,
-    globs: string[] = [],
-    ignore: string[] = [],
-  ): void {
+  private add(name: string, watchPath: string, globs: string[] = [], ignore: string[] = []): void {
     // Спринт 27: маски с "**" требуют рекурсивного обхода директории.
     const needsRecursive = globs.some((g) => g.includes("**"));
     let watcher: FSWatcher;
@@ -248,9 +231,7 @@ export class FileWatchManager {
       }
       const rel = relativeTo(watchPath, changedPath);
       const candidates = rel ? [rel, changedPath] : [changedPath];
-      return candidates.some(
-        (candidate) => filterPaths([candidate], globs, ignore).length > 0,
-      );
+      return candidates.some((candidate) => filterPaths([candidate], globs, ignore).length > 0);
     };
 
     const onChange = (changedPath: string) => {
@@ -310,9 +291,7 @@ export class FileWatchManager {
     });
 
     this.entries.set(name.toLowerCase(), entry);
-    console.log(
-      `[agent-steward] Слежу за "${watchPath}" — задача "${name}" запускается при изменении файла.`,
-    );
+    console.log(`[agent-steward] Слежу за "${watchPath}" — задача "${name}" запускается при изменении файла.`);
   }
 
   private async remove(key: string): Promise<void> {

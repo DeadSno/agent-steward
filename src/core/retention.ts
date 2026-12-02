@@ -9,18 +9,8 @@
  * Очистка никогда не удаляет незавершённые запуски (`finished_at IS NULL`):
  * их обрабатывает crash recovery.
  */
-import {
-  defaultHistorySettings,
-  loadSettings,
-  saveSettings,
-  type HistorySettings,
-} from "../settings.js";
-import {
-  countHistory,
-  pruneHistory,
-  vacuumHistory,
-  type PruneHistoryResult,
-} from "../db/history-repo.js";
+import { defaultHistorySettings, loadSettings, saveSettings, type HistorySettings } from "../settings.js";
+import { countHistory, pruneHistory, vacuumHistory, type PruneHistoryResult } from "../db/history-repo.js";
 
 /** Период автоочистки: раз в сутки. */
 export const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -55,8 +45,7 @@ function effectiveLimits(
   overrides: RetentionOverrides,
 ): { retentionDays: number; maxRecords: number } {
   return {
-    retentionDays:
-      normalizeOverride(overrides.retentionDays) ?? settings.retentionDays,
+    retentionDays: normalizeOverride(overrides.retentionDays) ?? settings.retentionDays,
     maxRecords: normalizeOverride(overrides.maxRecords) ?? settings.maxRecords,
   };
 }
@@ -66,17 +55,14 @@ function effectiveLimits(
  * Переопределения (если переданы) сохраняются в settings.json — так
  * `cleanup_history` заодно настраивает ретеншн.
  */
-export async function runHistoryRetention(
-  overrides: RetentionOverrides = {},
-): Promise<RetentionReport> {
+export async function runHistoryRetention(overrides: RetentionOverrides = {}): Promise<RetentionReport> {
   const settings = await loadSettings();
   const base = settings.history ?? defaultHistorySettings();
   const limits = effectiveLimits(base, overrides);
   const ranAt = new Date().toISOString();
 
   const shouldPersistLimits =
-    normalizeOverride(overrides.retentionDays) !== undefined ||
-    normalizeOverride(overrides.maxRecords) !== undefined;
+    normalizeOverride(overrides.retentionDays) !== undefined || normalizeOverride(overrides.maxRecords) !== undefined;
 
   if (limits.retentionDays === 0 && limits.maxRecords === 0) {
     const report: RetentionReport = {
@@ -126,9 +112,7 @@ export async function runHistoryRetention(
  * Автоочистка при старте плагина: не чаще одного раза в сутки.
  * `force` игнорирует интервал (используется в тестах).
  */
-export async function maybeRunHistoryRetention(
-  force = false,
-): Promise<RetentionReport | undefined> {
+export async function maybeRunHistoryRetention(force = false): Promise<RetentionReport | undefined> {
   const settings = await loadSettings();
   const history = settings.history ?? defaultHistorySettings();
   if (!force && history.lastCleanupAt) {

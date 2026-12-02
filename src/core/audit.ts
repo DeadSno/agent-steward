@@ -90,11 +90,7 @@ export function redactAuditDetails(value: unknown, depth = 0): unknown {
   }
   const result: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (
-      typeof item === "string" &&
-      SENSITIVE_KEY_RE.test(key) &&
-      !looksLikeSecretRef(item)
-    ) {
+    if (typeof item === "string" && SENSITIVE_KEY_RE.test(key) && !looksLikeSecretRef(item)) {
       result[key] = "***";
     } else {
       result[key] = redactAuditDetails(item, depth + 1);
@@ -141,11 +137,7 @@ export function recordAudit(entry: AuditEntryInput): number | null {
     return Number(result.lastInsertRowid) || null;
   } catch (err) {
     try {
-      console.warn(
-        `[audit] не удалось записать событие: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.warn(`[audit] не удалось записать событие: ${err instanceof Error ? err.message : String(err)}`);
     } catch {
       // console недоступен — молча игнорируем.
     }
@@ -249,19 +241,9 @@ export function recordTaskToolBlocks(
   policy?: PermissionPolicy,
   legacyShell?: boolean,
 ): number {
-  const normalizedDenied = Array.from(
-    new Set(
-      (deniedTools ?? [])
-        .map((tool) => String(tool).trim())
-        .filter(Boolean),
-    ),
-  );
+  const normalizedDenied = Array.from(new Set((deniedTools ?? []).map((tool) => String(tool).trim()).filter(Boolean)));
   const normalizedAllowed = Array.from(
-    new Set(
-      (allowedTools ?? [])
-        .map((tool) => String(tool).trim())
-        .filter(Boolean),
-    ),
+    new Set((allowedTools ?? []).map((tool) => String(tool).trim()).filter(Boolean)),
   );
   const details = {
     reason: "deniedTools",
@@ -427,9 +409,7 @@ export interface EgressRunSummary {
 export function summarizeEgressRun(attempts: readonly EgressAttemptResult[]): EgressRunSummary {
   const blocked = attempts.filter((attempt) => !attempt.allowed);
   const degraded = blocked.length > 0;
-  const reasons = blocked.map(
-    (attempt) => `${attempt.host ?? "?"}: ${attempt.reason} — ${attempt.detail}`,
-  );
+  const reasons = blocked.map((attempt) => `${attempt.host ?? "?"}: ${attempt.reason} — ${attempt.detail}`);
   const report = degraded
     ? `деградация: egress заблокирован (${blocked.length}/${attempts.length}); ${reasons.join("; ")}`
     : `egress-попыток ${attempts.length}, все разрешены`;
@@ -542,10 +522,7 @@ export async function runWriteScopeGuarded<T>(
  * Возвращает текст ошибки или null — чтобы все вызывающие (MCP, RPC, HTTP)
  * отвечали одинаково, а не молча отдавали пустую выборку.
  */
-export function auditDateFilterError(
-  value: string | null | undefined,
-  name: "since" | "until",
-): string | null {
+export function auditDateFilterError(value: string | null | undefined, name: "since" | "until"): string | null {
   if (value === null || value === undefined) return null;
   const trimmed = String(value).trim();
   if (!trimmed) return null;
@@ -590,9 +567,7 @@ export function readAuditLog(filter: ReadAuditFilter = {}): ReadAuditResult {
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
   try {
     const db = getDb();
-    const totalRow: unknown = db
-      .prepare(`SELECT COUNT(*) AS count FROM audit_log ${clause}`)
-      .get(...params);
+    const totalRow: unknown = db.prepare(`SELECT COUNT(*) AS count FROM audit_log ${clause}`).get(...params);
     const rows = db
       .prepare(`SELECT * FROM audit_log ${clause} ORDER BY ts DESC, id DESC LIMIT ?`)
       .all(...params, limit);
@@ -602,11 +577,7 @@ export function readAuditLog(filter: ReadAuditFilter = {}): ReadAuditResult {
     };
   } catch (err) {
     try {
-      console.warn(
-        `[audit] не удалось прочитать журнал: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.warn(`[audit] не удалось прочитать журнал: ${err instanceof Error ? err.message : String(err)}`);
     } catch {
       // ignore
     }
@@ -618,14 +589,13 @@ export function readAuditLog(filter: ReadAuditFilter = {}): ReadAuditResult {
  * Удаляет старые записи и лишние сверх maxRecords.
  * Возвращает количество удалённых строк.
  */
-export function cleanupAuditLog(options: {
-  retentionDays?: number;
-  maxRecords?: number;
-} = {}): number {
-  const retentionDays = Math.max(
-    0,
-    Math.floor(options.retentionDays ?? DEFAULT_AUDIT_RETENTION_DAYS) || 0,
-  );
+export function cleanupAuditLog(
+  options: {
+    retentionDays?: number;
+    maxRecords?: number;
+  } = {},
+): number {
+  const retentionDays = Math.max(0, Math.floor(options.retentionDays ?? DEFAULT_AUDIT_RETENTION_DAYS) || 0);
   const maxRecords = Math.max(
     100,
     Math.floor(options.maxRecords ?? DEFAULT_AUDIT_MAX_RECORDS) || DEFAULT_AUDIT_MAX_RECORDS,
@@ -634,9 +604,7 @@ export function cleanupAuditLog(options: {
   try {
     const db = getDb();
     if (retentionDays > 0) {
-      const cutoff = new Date(
-        Date.now() - retentionDays * 24 * 60 * 60 * 1000,
-      ).toISOString();
+      const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
       const result = db.prepare("DELETE FROM audit_log WHERE ts < ?").run(cutoff);
       deleted += Number(result.changes) || 0;
     }
@@ -655,11 +623,7 @@ export function cleanupAuditLog(options: {
     }
   } catch (err) {
     try {
-      console.warn(
-        `[audit] не удалось очистить журнал: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      console.warn(`[audit] не удалось очистить журнал: ${err instanceof Error ? err.message : String(err)}`);
     } catch {
       // ignore
     }
@@ -767,9 +731,7 @@ export interface ApprovalGateBlockInput {
 }
 
 function asDetails(value: unknown): Record<string, unknown> {
-  return value != null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value != null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function optionalString(value: unknown): string | null {
@@ -780,8 +742,7 @@ function approvalFromEvents(events: readonly AuditRecord[]): ApprovalRecord | nu
   const request = events.find((event) => event.action === APPROVAL_REQUESTED_ACTION);
   if (!request) return null;
   const decision = events.find(
-    (event) =>
-      event.action === APPROVAL_APPROVED_ACTION || event.action === APPROVAL_REJECTED_ACTION,
+    (event) => event.action === APPROVAL_APPROVED_ACTION || event.action === APPROVAL_REJECTED_ACTION,
   );
   const requestDetails = asDetails(request.details);
   const decisionDetails = decision ? asDetails(decision.details) : {};
@@ -809,9 +770,7 @@ function readApprovalEvents(requestId: string): AuditRecord[] {
   if (!requestId.trim()) return [];
   const { records } = readAuditLog({ target: requestId, limit: 5000 });
   return records.filter((record) =>
-    [APPROVAL_REQUESTED_ACTION, APPROVAL_APPROVED_ACTION, APPROVAL_REJECTED_ACTION].includes(
-      record.action,
-    ),
+    [APPROVAL_REQUESTED_ACTION, APPROVAL_APPROVED_ACTION, APPROVAL_REJECTED_ACTION].includes(record.action),
   );
 }
 
@@ -948,10 +907,7 @@ export function recordApprovalGateBlock(input: ApprovalGateBlockInput): number |
  * PL-103: сохраняем план и дескриптор исполнителя до createRun.
  * Функции не сериализуются, поэтому в details попадает только JSON-описание.
  */
-export function recordApprovalPendingExecution(
-  requestId: string,
-  execution: ApprovalPendingExecution,
-): number | null {
+export function recordApprovalPendingExecution(requestId: string, execution: ApprovalPendingExecution): number | null {
   return recordAudit({
     action: APPROVAL_PENDING_EXECUTION_ACTION,
     targetType: "approval",
@@ -1003,11 +959,13 @@ export function markApprovalExecutionStarted(requestId: string, runId: string | 
 
 /** PL-103: был ли уже запущен отложенный план по этому запросу. */
 export function hasApprovalExecutionStarted(requestId: string): boolean {
-  return readAuditLog({
-    action: APPROVAL_EXECUTION_STARTED_ACTION,
-    target: requestId,
-    limit: 1,
-  }).total > 0;
+  return (
+    readAuditLog({
+      action: APPROVAL_EXECUTION_STARTED_ACTION,
+      target: requestId,
+      limit: 1,
+    }).total > 0
+  );
 }
 
 /**
@@ -1063,9 +1021,7 @@ export function verifyGateLedgerIntegrity(source = "startup"): GateLedgerVerific
   if (!result.ok) {
     try {
       console.error(
-        `[gate-ledger] цепочка повреждена (${result.source}): ${
-          result.reason ?? `разрыв в записи ${result.brokenAt}`
-        }`,
+        `[gate-ledger] цепочка повреждена (${result.source}): ${result.reason ?? `разрыв в записи ${result.brokenAt}`}`,
       );
     } catch {
       // console недоступен — результат всё равно записан в аудит и отчёт.

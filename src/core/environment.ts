@@ -102,10 +102,7 @@ export function environmentVariables(name?: unknown): Record<string, string> {
  * Проверка CROSS-ENV: запрещённый ключ или переменная, принадлежащая другой
  * среде, не должна попасть в выбранный профиль. Возвращает причины (пусто — OK).
  */
-export function crossEnvViolations(
-  name: unknown,
-  incoming: Readonly<Record<string, string>>,
-): string[] {
+export function crossEnvViolations(name: unknown, incoming: Readonly<Record<string, string>>): string[] {
   const profile = resolveEnvironment(name);
   const ownKeys = new Set(Object.keys(profile.variables));
   const deny = new Set(profile.deny);
@@ -125,15 +122,10 @@ export function crossEnvViolations(
 }
 
 /** Fail-closed проверка изоляции; бросает понятную причину при нарушении. */
-export function assertEnvironmentIsolation(
-  name: unknown,
-  incoming: Readonly<Record<string, string>>,
-): void {
+export function assertEnvironmentIsolation(name: unknown, incoming: Readonly<Record<string, string>>): void {
   const violations = crossEnvViolations(name, incoming);
   if (violations.length > 0) {
-    throw new Error(
-      `Нарушение изоляции среды "${resolveEnvironmentName(name)}": ${violations.join(", ")}`,
-    );
+    throw new Error(`Нарушение изоляции среды "${resolveEnvironmentName(name)}": ${violations.join(", ")}`);
   }
 }
 
@@ -157,10 +149,7 @@ export interface EnvironmentVerdict {
  * Запуск разрешён только когда профиль задачи совпадает с профилем запуска.
  * Оба входа неявно дефолтят в dev — «без явного выбора используется dev».
  */
-export function checkEnvironmentCompatibility(
-  task: unknown,
-  run: unknown,
-): EnvironmentVerdict {
+export function checkEnvironmentCompatibility(task: unknown, run: unknown): EnvironmentVerdict {
   const taskEnvironment = resolveEnvironmentName(task);
   const runEnvironment = resolveEnvironmentName(run);
   const ok = taskEnvironment === runEnvironment;
@@ -209,9 +198,7 @@ export interface RunArtifactRecord {
   size: number;
 }
 
-export type ArtifactEntries =
-  | Readonly<Record<string, ArtifactContent>>
-  | readonly RunArtifactInput[];
+export type ArtifactEntries = Readonly<Record<string, ArtifactContent>> | readonly RunArtifactInput[];
 
 function isArtifactInputList(entries: ArtifactEntries): entries is readonly RunArtifactInput[] {
   return Array.isArray(entries);
@@ -246,13 +233,13 @@ export function isRunArtifactPath(value: string): boolean {
 export function registerRunArtifacts(entries: ArtifactEntries): RunArtifactRecord[] {
   const normalized: RunArtifactInput[] = isArtifactInputList(entries)
     ? entries.map((entry) => ({
-      path: normalizeArtifactPath(entry.path),
-      content: entry.content,
-    }))
+        path: normalizeArtifactPath(entry.path),
+        content: entry.content,
+      }))
     : Object.entries(entries).map(([entryPath, content]) => ({
-      path: normalizeArtifactPath(entryPath),
-      content,
-    }));
+        path: normalizeArtifactPath(entryPath),
+        content,
+      }));
   const sorted = normalized
     .filter((entry) => entry.path.length > 0 && entry.content !== undefined && entry.content !== null)
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -261,10 +248,7 @@ export function registerRunArtifacts(entries: ArtifactEntries): RunArtifactRecor
   for (const entry of sorted) {
     if (seen.has(entry.path)) continue;
     seen.add(entry.path);
-    const bytes =
-      typeof entry.content === "string"
-        ? Buffer.from(entry.content, "utf8")
-        : Buffer.from(entry.content);
+    const bytes = typeof entry.content === "string" ? Buffer.from(entry.content, "utf8") : Buffer.from(entry.content);
     records.push({
       path: entry.path,
       sha256: createHash("sha256").update(bytes).digest("hex"),

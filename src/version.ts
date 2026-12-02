@@ -28,10 +28,7 @@ function readModuleStamp(file: string): ModuleStamp | null {
 const loadedModuleStamp = readModuleStamp(fileURLToPath(import.meta.url));
 
 /** PL-150: сравнение метки загруженного модуля с файлом на диске. */
-export function isDistStale(
-  loaded: ModuleStamp | null,
-  onDisk: ModuleStamp | null,
-): boolean {
+export function isDistStale(loaded: ModuleStamp | null, onDisk: ModuleStamp | null): boolean {
   if (!loaded || !onDisk) return false;
   return loaded.mtimeMs !== onDisk.mtimeMs || loaded.size !== onDisk.size;
 }
@@ -50,11 +47,7 @@ export interface PackageIdentityRef {
 }
 
 /** ST-65.24: машиночитаемое уточнение причины staleInstallation. */
-export type StaleDetail =
-  | "none"
-  | "version-mismatch"
-  | "name-mismatch"
-  | "outside-workspace-no-manifest";
+export type StaleDetail = "none" | "version-mismatch" | "name-mismatch" | "outside-workspace-no-manifest";
 
 function readPackage(root: string): PackageIdentity | null {
   try {
@@ -83,10 +76,7 @@ export function getPluginVersion(): string {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const raw = fs.readFileSync(path.join(here, "..", "package.json"), "utf8");
     const pkg = JSON.parse(raw) as { version?: unknown };
-    cached =
-      typeof pkg.version === "string" && pkg.version.trim()
-        ? pkg.version.trim()
-        : "unknown";
+    cached = typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "unknown";
   } catch {
     cached = "unknown";
   }
@@ -150,10 +140,7 @@ export interface PluginDiagnostics {
  * PL-150: `modulePathOverride` нужен только тестам, чтобы смоделировать
  * пересобранный dist, не меняя файл загруженного модуля.
  */
-export function getPluginDiagnostics(
-  workspaceDir?: string,
-  modulePathOverride?: string,
-): PluginDiagnostics {
+export function getPluginDiagnostics(workspaceDir?: string, modulePathOverride?: string): PluginDiagnostics {
   const modulePath = path.resolve(modulePathOverride ?? fileURLToPath(import.meta.url));
   const packageRoot = path.dirname(path.dirname(modulePath));
   const workspaceRoot = path.resolve(workspaceDir ?? process.cwd());
@@ -161,8 +148,7 @@ export function getPluginDiagnostics(
   const workspacePkg = readPackage(workspaceRoot);
   const version = getPluginVersion();
 
-  const loadedFromWorkspace =
-    isInside(packageRoot, workspaceRoot) || isInside(workspaceRoot, packageRoot);
+  const loadedFromWorkspace = isInside(packageRoot, workspaceRoot) || isInside(workspaceRoot, packageRoot);
   // PL-150: отдельно от рассинхрона версий отслеживаем пересобранный dist —
   // живой процесс Continue использует код, загруженный до npm run build.
   const distStale = isDistStale(loadedModuleStamp, readModuleStamp(modulePath));
@@ -178,9 +164,7 @@ export function getPluginDiagnostics(
   // версий» ситуацию, когда каталог вообще не является чек-аутом.
   const workspaceIsCheckout =
     workspacePkg !== null &&
-    (workspacePkg.name === undefined ||
-      loadedPkg?.name === undefined ||
-      workspacePkg.name === loadedPkg.name);
+    (workspacePkg.name === undefined || loadedPkg?.name === undefined || workspacePkg.name === loadedPkg.name);
   const sameIdentity = workspaceIsCheckout && workspacePkg?.version === version;
 
   // ST-65.24: фиксируем обе стороны сравнения, чтобы живой зонд отличал

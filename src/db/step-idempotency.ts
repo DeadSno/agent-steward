@@ -1,13 +1,5 @@
-import {
-  createStep,
-  findStepByIdempotencyKey,
-  type RunStepRecord,
-} from "./runs-repo.js";
-import {
-  beginStepAttempt,
-  recordStepFailure,
-  recordStepSuccess,
-} from "./run-journal.js";
+import { createStep, findStepByIdempotencyKey, type RunStepRecord } from "./runs-repo.js";
+import { beginStepAttempt, recordStepFailure, recordStepSuccess } from "./run-journal.js";
 
 /**
  * Идемпотентное выполнение шага (Sprint 36.3).

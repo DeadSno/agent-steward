@@ -39,20 +39,14 @@ export interface PipelineTaskMapping {
  *  - `defaults` наследуются шагом;
  *  - матрица `workspaces` переносится в `matrix.workspaceIds`.
  */
-export function pipelineSpecToTasks(
-  spec: PipelineSpec,
-  options: PipelineMapOptions = {},
-): PipelineTaskMapping {
+export function pipelineSpecToTasks(spec: PipelineSpec, options: PipelineMapOptions = {}): PipelineTaskMapping {
   const defaults = spec.defaults ?? {};
   const warnings: string[] = [];
 
   const nameByStep = new Map<string, string>();
   for (const step of spec.steps) {
     const explicit = step.name?.trim();
-    nameByStep.set(
-      step.id.toLowerCase(),
-      explicit || pipelineStepTaskName(spec.name, step.id),
-    );
+    nameByStep.set(step.id.toLowerCase(), explicit || pipelineStepTaskName(spec.name, step.id));
   }
 
   const tasks = spec.steps.map((step) => {
@@ -60,9 +54,7 @@ export function pipelineSpecToTasks(
     const scheduleValue = step.schedule ?? defaults.schedule ?? "";
     const schedule = trigger === "cron" ? scheduleValue : "";
 
-    const dependsOn = step.needs?.length
-      ? step.needs.map((need) => nameByStep.get(need.toLowerCase())!)
-      : undefined;
+    const dependsOn = step.needs?.length ? step.needs.map((need) => nameByStep.get(need.toLowerCase())!) : undefined;
 
     const task: TaskDefinition = {
       name: nameByStep.get(step.id.toLowerCase())!,
@@ -76,9 +68,7 @@ export function pipelineSpecToTasks(
       ...(step.beforeScript !== undefined ? { beforeScript: step.beforeScript } : {}),
       ...(step.afterScript !== undefined ? { afterScript: step.afterScript } : {}),
       ...(step.guards !== undefined ? { guards: step.guards } : {}),
-      ...(step.model !== undefined || defaults.model !== undefined
-        ? { model: step.model ?? defaults.model }
-        : {}),
+      ...(step.model !== undefined || defaults.model !== undefined ? { model: step.model ?? defaults.model } : {}),
       ...(step.priority !== undefined || defaults.priority !== undefined
         ? { priority: step.priority ?? defaults.priority }
         : {}),
@@ -119,11 +109,7 @@ export function pipelineSpecToTasks(
   return { tasks, warnings };
 }
 
-function mapMatrix(
-  matrix: PipelineMatrix,
-  options: PipelineMapOptions,
-  warnings: string[],
-): MatrixConfig {
+function mapMatrix(matrix: PipelineMatrix, options: PipelineMapOptions, warnings: string[]): MatrixConfig {
   const workspaceIds = matrix.workspaces.map((raw) => {
     const value = raw.trim();
     const resolved = options.resolveWorkspaceId?.(value);
@@ -139,9 +125,7 @@ function mapMatrix(
     ...(matrix.failureMode ? { failureMode: matrix.failureMode } : {}),
     ...(matrix.aggregation ? { aggregation: matrix.aggregation } : {}),
     ...(matrix.concurrency !== undefined ? { concurrency: matrix.concurrency } : {}),
-    ...(matrix.createAggregator !== undefined
-      ? { createAggregator: matrix.createAggregator }
-      : {}),
+    ...(matrix.createAggregator !== undefined ? { createAggregator: matrix.createAggregator } : {}),
   };
 }
 
@@ -155,14 +139,9 @@ export interface PipelineExportResult {
  * `tasksToPipelineSpec` всегда возвращает spec (в т.ч. с нулём шагов), поэтому
  * «не найден» должен определяться здесь, а не по `!result.spec`.
  */
-export function pipelineExportLookupError(
-  tasks: TaskDefinition[],
-  pipelineName: string,
-): string | null {
+export function pipelineExportLookupError(tasks: TaskDefinition[], pipelineName: string): string | null {
   const hasSteps = tasks.some(
-    (task) =>
-      task.pipelineName?.toLowerCase() === pipelineName.toLowerCase() &&
-      Boolean(task.pipelineStepId),
+    (task) => task.pipelineName?.toLowerCase() === pipelineName.toLowerCase() && Boolean(task.pipelineStepId),
   );
   return hasSteps
     ? null
@@ -177,15 +156,10 @@ export function pipelineExportLookupError(
  * ручного `file`-шага с зависимостями, поэтому восстанавливается эвристикой:
  * `file`, без cron и watchPath, но с `dependsOn` → `dag`.
  */
-export function tasksToPipelineSpec(
-  tasks: TaskDefinition[],
-  pipelineName: string,
-): PipelineExportResult {
+export function tasksToPipelineSpec(tasks: TaskDefinition[], pipelineName: string): PipelineExportResult {
   const warnings: string[] = [];
   const own = tasks.filter(
-    (task) =>
-      task.pipelineName?.toLowerCase() === pipelineName.toLowerCase() &&
-      Boolean(task.pipelineStepId),
+    (task) => task.pipelineName?.toLowerCase() === pipelineName.toLowerCase() && Boolean(task.pipelineStepId),
   );
 
   const stepIdByTaskName = new Map<string, string>();
@@ -203,9 +177,7 @@ export function tasksToPipelineSpec(
       ?.map((dep) => {
         const id = stepIdByTaskName.get(dep.trim().toLowerCase());
         if (!id) {
-          warnings.push(
-            `Шаг «${stepId}»: зависимость «${dep}» не входит в pipeline и опущена.`,
-          );
+          warnings.push(`Шаг «${stepId}»: зависимость «${dep}» не входит в pipeline и опущена.`);
         }
         return id;
       })
@@ -223,9 +195,7 @@ export function tasksToPipelineSpec(
       ...(task.model !== undefined ? { model: task.model } : {}),
       ...(task.priority !== undefined ? { priority: task.priority } : {}),
       ...(task.timeoutSeconds !== undefined ? { timeoutSeconds: task.timeoutSeconds } : {}),
-      ...(task.workingDirectory !== undefined
-        ? { workingDirectory: task.workingDirectory }
-        : {}),
+      ...(task.workingDirectory !== undefined ? { workingDirectory: task.workingDirectory } : {}),
       ...(task.workspaceId !== undefined ? { workspaceId: task.workspaceId } : {}),
       ...(task.retryCount !== undefined ? { retryCount: task.retryCount } : {}),
       ...(task.retryDelay !== undefined ? { retryDelay: task.retryDelay } : {}),
@@ -237,27 +207,21 @@ export function tasksToPipelineSpec(
       ...(task.deniedTools !== undefined ? { deniedTools: task.deniedTools } : {}),
       ...(task.matrix
         ? {
-          matrix: {
-            workspaces: task.matrix.workspaceIds,
-            ...(task.matrix.strategy ? { strategy: task.matrix.strategy } : {}),
-            ...(task.matrix.failureMode ? { failureMode: task.matrix.failureMode } : {}),
-            ...(task.matrix.aggregation ? { aggregation: task.matrix.aggregation } : {}),
-            ...(task.matrix.concurrency !== undefined
-              ? { concurrency: task.matrix.concurrency }
-              : {}),
-            ...(task.matrix.createAggregator !== undefined
-              ? { createAggregator: task.matrix.createAggregator }
-              : {}),
-          },
-        }
+            matrix: {
+              workspaces: task.matrix.workspaceIds,
+              ...(task.matrix.strategy ? { strategy: task.matrix.strategy } : {}),
+              ...(task.matrix.failureMode ? { failureMode: task.matrix.failureMode } : {}),
+              ...(task.matrix.aggregation ? { aggregation: task.matrix.aggregation } : {}),
+              ...(task.matrix.concurrency !== undefined ? { concurrency: task.matrix.concurrency } : {}),
+              ...(task.matrix.createAggregator !== undefined ? { createAggregator: task.matrix.createAggregator } : {}),
+            },
+          }
         : {}),
       ...(task.timezone !== undefined ? { timezone: task.timezone } : {}),
       ...(task.notBefore !== undefined ? { notBefore: task.notBefore } : {}),
       ...(task.notAfter !== undefined ? { notAfter: task.notAfter } : {}),
       ...(task.activeDays !== undefined ? { activeDays: task.activeDays } : {}),
-      ...(task.windowPolicy !== undefined
-        ? { windowPolicy: task.windowPolicy }
-        : {}),
+      ...(task.windowPolicy !== undefined ? { windowPolicy: task.windowPolicy } : {}),
     };
     return step;
   });
@@ -270,12 +234,7 @@ export function tasksToPipelineSpec(
 
 function inferTrigger(task: TaskDefinition): PipelineTrigger {
   const trigger = task.triggerType ?? "cron";
-  if (
-    trigger === "file" &&
-    !task.schedule &&
-    !task.watchPath &&
-    Boolean(task.dependsOn?.length)
-  ) {
+  if (trigger === "file" && !task.schedule && !task.watchPath && Boolean(task.dependsOn?.length)) {
     return "dag";
   }
   return trigger;

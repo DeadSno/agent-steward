@@ -2594,11 +2594,7 @@ export async function ensureHiddenLauncher(): Promise<string> {
   const launcherPath = path.join(WRAPPER_DIR, HIDDEN_LAUNCHER_FILENAME);
   await fs.writeFile(launcherPath, HIDDEN_LAUNCHER_SCRIPT, "ascii");
   // ST-65.48: алиас для /tr, когда полный путь не укладывается в 261 символ.
-  await fs.writeFile(
-    path.join(WRAPPER_DIR, SHORT_HIDDEN_LAUNCHER_FILENAME),
-    HIDDEN_LAUNCHER_SCRIPT,
-    "ascii",
-  );
+  await fs.writeFile(path.join(WRAPPER_DIR, SHORT_HIDDEN_LAUNCHER_FILENAME), HIDDEN_LAUNCHER_SCRIPT, "ascii");
   return launcherPath;
 }
 
@@ -2614,16 +2610,12 @@ export async function ensureHiddenLauncher(): Promise<string> {
  * лаунчер сам резолвит каталог через `WScript.ScriptFullName`. Это убирает
  * дублирование длинного WRAPPER_DIR и укладывает `/tr` в лимит 261 символ.
  */
-export function buildWindowsHiddenTaskCommand(
-  command: string,
-  launcherPath: string,
-): string {
+export function buildWindowsHiddenTaskCommand(command: string, launcherPath: string): string {
   // НЕ оборачиваем всю строку в кавычки: schtasks сам разбивает /tr на
   // <Command> (до первого пробела) и <Arguments> и не понимает \" внутри.
   // `wscript.exe` живёт в System32 и не требует кавычек; кавычки нужны только
   // вокруг путей-аргументов, которые могут содержать пробелы.
-  const sameDir =
-    path.dirname(command).toLowerCase() === path.dirname(launcherPath).toLowerCase();
+  const sameDir = path.dirname(command).toLowerCase() === path.dirname(launcherPath).toLowerCase();
   const target = sameDir ? path.basename(command) : command;
   const tr = `wscript.exe //B //Nologo "${launcherPath}" "${target}"`;
   if (tr.length > WINDOWS_SCHTASKS_TR_LIMIT) {
@@ -2631,10 +2623,7 @@ export function buildWindowsHiddenTaskCommand(
     // каталоге. VBS резолвит basename .cmd относительно ScriptFullName, поэтому
     // поведение идентично; старые задачи с полным путём продолжают работать.
     if (path.basename(launcherPath) === HIDDEN_LAUNCHER_FILENAME) {
-      const shortLauncherPath = path.join(
-        path.dirname(launcherPath),
-        SHORT_HIDDEN_LAUNCHER_FILENAME,
-      );
+      const shortLauncherPath = path.join(path.dirname(launcherPath), SHORT_HIDDEN_LAUNCHER_FILENAME);
       const shortTr = `wscript.exe //B //Nologo "${shortLauncherPath}" "${target}"`;
       if (shortTr.length <= WINDOWS_SCHTASKS_TR_LIMIT) return shortTr;
     }
@@ -2668,10 +2657,7 @@ export async function ensureWrapper(): Promise<string> {
  * пока другой процесс (обёртка/логгер) держит его открытым. Раньше update_task
  * падал, удалял задание из ОС и не мог восстановить прежнюю версию.
  */
-export async function withFileWriteRetry<T>(
-  operation: () => Promise<T>,
-  attempts = 4,
-): Promise<T> {
+export async function withFileWriteRetry<T>(operation: () => Promise<T>, attempts = 4): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) {
@@ -2764,9 +2750,7 @@ export function gateAllowPathsFromScope(
       .replace(/\/+$/, "")
       .trim();
 
-  const fromAfterScript = gateAllowPathsFromAfterScript(afterScript)
-    .split("|")
-    .filter(Boolean);
+  const fromAfterScript = gateAllowPathsFromAfterScript(afterScript).split("|").filter(Boolean);
   const unique = new Set<string>();
   for (const item of [...(scopePaths ?? []), ...(filesCreate ?? []), ...fromAfterScript]) {
     const normalized = normalize(item);
@@ -3048,10 +3032,9 @@ export async function writeWrapperCmd(
     if (harnessDefaults.args.length > 0) {
       // ST-63.11: JSON-массив, а не joined-строка — аргументы с пробелами
       // (путь к runner-run.js в каталоге с пробелом) остаются одним argv.
-      const argsB64 = Buffer.from(
-        JSON.stringify(harnessDefaults.args.map((arg) => String(arg))),
-        "utf8",
-      ).toString("base64");
+      const argsB64 = Buffer.from(JSON.stringify(harnessDefaults.args.map((arg) => String(arg))), "utf8").toString(
+        "base64",
+      );
       psArgs.push(`-HarnessArgsB64 "${argsB64}"`);
     }
   }
@@ -3071,8 +3054,7 @@ export async function writeWrapperCmd(
   }
 
   // Спринт 24: режим сессии OpenCode. sessionId передаём только для reuse.
-  const safeSessionMode =
-    sessionMode === "reuse" || sessionMode === "last" ? sessionMode : "new";
+  const safeSessionMode = sessionMode === "reuse" || sessionMode === "last" ? sessionMode : "new";
   if (safeSessionMode !== "new") {
     psArgs.push(`-SessionMode "${safeSessionMode}"`);
     if (safeSessionMode === "reuse") {
@@ -3139,7 +3121,7 @@ export async function writeWrapperCmd(
       gateArgs.push(`>> "${logFile.trim()}" 2>&1`);
     }
     lines.push(gateArgs.join(" "));
-    lines.push("if \"%errorlevel%\"==\"3\" exit /b 0");
+    lines.push('if "%errorlevel%"=="3" exit /b 0');
   }
 
   // PL-125/B-1.1: жёсткий бюджетный гейт ДО старта PowerShell/opencode.
@@ -3154,7 +3136,7 @@ export async function writeWrapperCmd(
       budgetArgs.push(`>> "${logFile.trim()}" 2>&1`);
     }
     lines.push(budgetArgs.join(" "));
-    lines.push("if \"%errorlevel%\"==\"3\" exit /b 0");
+    lines.push('if "%errorlevel%"=="3" exit /b 0');
   }
 
   // W-1 (0.0.6): одноразовый git worktree. Создаётся после гейта расписания,
@@ -3183,29 +3165,21 @@ export async function writeWrapperCmd(
     lines.push(`set "WT_RESULT=${wtResultFile}"`);
     lines.push(`set "WT_ERR=${wtErrorFile}"`);
     // Явная подкоманда create — реальный контракт worktree-run.ts.
-    lines.push(
-      `node "${wtHelper}" create --repo "${wtRepo}" --task "${safeTaskName}" > "%WT_RESULT%" 2> "%WT_ERR%"`,
-    );
+    lines.push(`node "${wtHelper}" create --repo "${wtRepo}" --task "${safeTaskName}" > "%WT_RESULT%" 2> "%WT_ERR%"`);
     lines.push('set "WT_CREATE_CODE=%errorlevel%"');
     // Читаем путь НЕЗАВИСИМО от кода: помощник мог создать worktree, но упасть
     // позже — тогда его надо очистить в ветке ошибки ниже.
     lines.push('if exist "%WT_RESULT%" set /p "AGENT_STEWARD_WORKTREE="< "%WT_RESULT%"');
-    lines.push(
-      'if "%WT_CREATE_CODE%"=="0" if not defined AGENT_STEWARD_WORKTREE set "WT_CREATE_CODE=1"',
-    );
+    lines.push('if "%WT_CREATE_CODE%"=="0" if not defined AGENT_STEWARD_WORKTREE set "WT_CREATE_CODE=1"');
     lines.push('if not "%WT_CREATE_CODE%"=="0" (');
     lines.push(`  echo [agent-steward] ERROR: ${wtReason}, code %WT_CREATE_CODE% ${wtLogRedirect}`);
     lines.push(`  if exist "%WT_ERR%" type "%WT_ERR%" ${wtLogRedirect}`);
     lines.push("  if defined AGENT_STEWARD_WORKTREE (");
     lines.push(`    cd /d "${wtRepo}"`);
-    lines.push(
-      `    node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`,
-    );
+    lines.push(`    node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`);
     lines.push("  )");
     if (wtRecorder) {
-      lines.push(
-        `  node "${wtRecorder}" --skip "${safeTaskName}" "${wtReasonB64}" ${wtLogRedirect}`,
-      );
+      lines.push(`  node "${wtRecorder}" --skip "${safeTaskName}" "${wtReasonB64}" ${wtLogRedirect}`);
     }
     lines.push("  exit /b 1");
     lines.push(")");
@@ -3227,9 +3201,7 @@ export async function writeWrapperCmd(
     const pushWorktreeCleanup = () => {
       if (!worktree) return;
       lines.push(`  cd /d "${wtRepo}"`);
-      lines.push(
-        `  node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`,
-      );
+      lines.push(`  node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`);
     };
     lines.push(`node "${guardHelper}" --cwd "%CD%" --guards-b64 "${guardB64}" ${guardLog}`);
     lines.push('set "AGENT_STEWARD_GUARD_STATUS=%errorlevel%"');
@@ -3238,17 +3210,13 @@ export async function writeWrapperCmd(
     // W-4: пишем skipped в историю/метрики. Причина фиксированная (в базе),
     // подробности guard-проверки остаются в логе задачи.
     if (skipRecorder) {
-      lines.push(
-        `  node "${skipRecorder}" --skip "${skipTaskName}" "${skipReasonB64}" ${guardLogAppend}`,
-      );
+      lines.push(`  node "${skipRecorder}" --skip "${skipTaskName}" "${skipReasonB64}" ${guardLogAppend}`);
     }
     pushWorktreeCleanup();
     lines.push("  exit /b 0");
     lines.push(")");
     lines.push('if not "%AGENT_STEWARD_GUARD_STATUS%"=="0" (');
-    lines.push(
-      `  echo [agent-steward] ERROR: guard failed with code %AGENT_STEWARD_GUARD_STATUS% ${guardLogAppend}`,
-    );
+    lines.push(`  echo [agent-steward] ERROR: guard failed with code %AGENT_STEWARD_GUARD_STATUS% ${guardLogAppend}`);
     pushWorktreeCleanup();
     lines.push("  exit /b 1");
     lines.push(")");
@@ -3262,9 +3230,7 @@ export async function writeWrapperCmd(
   if (worktree) {
     lines.push('set "AGENT_STEWARD_EXIT_CODE=%errorlevel%"');
     lines.push(`cd /d "${wtRepo}"`);
-    lines.push(
-      `node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`,
-    );
+    lines.push(`node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`);
     lines.push("exit /b %AGENT_STEWARD_EXIT_CODE%");
   }
 
@@ -3316,7 +3282,6 @@ export async function requestImmediateRun(taskName: string): Promise<string> {
   return file;
 }
 
-
 /**
  * PL-114: quota errors arrive as long, ANSI-stained, sometimes double-decoded
  * lines. Turn them into one short ASCII/Cyrillic message so the dashboard and
@@ -3331,9 +3296,7 @@ export function normalizeQuotaReason(raw: string): string {
     .trim();
   const short = text.length > 160 ? text.slice(0, 160) + "..." : text;
   if (!short) return "Model quota error (details in task log)";
-  return /free usage limit|insufficient balance/i.test(short)
-    ? "Free quota exhausted: " + short
-    : short;
+  return /free usage limit|insufficient balance/i.test(short) ? "Free quota exhausted: " + short : short;
 }
 
 /**
@@ -3365,10 +3328,7 @@ function isNegatedAnswerOccurrence(text: string, index: number): boolean {
  * подтверждён либо проверка не включена (answerExpect не задан).
  * ANSI-коды вывода opencode не должны мешать точному совпадению.
  */
-export function verifyAnswerContent(
-  logText: string,
-  expected: string[],
-): string[] {
+export function verifyAnswerContent(logText: string, expected: string[]): string[] {
   if (!Array.isArray(expected) || expected.length === 0) return [];
   const plain = String(logText ?? "").replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
   // ST-63.24: JSON tool-call — это не ответ агента. Если токен answerExpect
@@ -3379,10 +3339,7 @@ export function verifyAnswerContent(
   // `name`/`arguments`.
   const answer = plain
     .split(/\r?\n/)
-    .filter(
-      (line) =>
-        !/^\s*\{\s*"name"\s*:/.test(line) && !/"arguments"\s*:/.test(line),
-    )
+    .filter((line) => !/^\s*\{\s*"name"\s*:/.test(line) && !/"arguments"\s*:/.test(line))
     .join("\n");
   return expected.filter((needle) => {
     if (typeof needle !== "string" || needle.length === 0) return false;
@@ -3416,11 +3373,7 @@ export function detectSilentDelegationDrop(logText: string): string | null {
   if (plain.includes("completed without a text response")) {
     return "completed without a text response";
   }
-  if (
-    plain.includes(
-      "Response still truncated after two output token limit continuations",
-    )
-  ) {
+  if (plain.includes("Response still truncated after two output token limit continuations")) {
     return "Response still truncated after two output token limit continuations";
   }
   // ST-65.46: живой general-субагент на qwen3-light вернул `completed` с
@@ -3466,9 +3419,7 @@ export function detectMetaAnswer(logText: string): string | null {
   if (answer.length === 0) return "empty agent answer (no text in run log)";
   // Длинный ответ с случайной фразой «how can I help» — не meta-ответ.
   if (answer.length > 400) return null;
-  const matched = lines.find((line) =>
-    META_ANSWER_PATTERNS.some((pattern) => pattern.test(line)),
-  );
+  const matched = lines.find((line) => META_ANSWER_PATTERNS.some((pattern) => pattern.test(line)));
   return matched ? matched.slice(0, 160) : null;
 }
 
@@ -3521,13 +3472,9 @@ export interface WrapperRecordVerdict {
  * без подтверждения гейта (PL-134) > gate=pass + watchdog (PL-128) >
  * gate=pass (PL-81) > таймаут без гейта > ошибка.
  */
-export function resolveWrapperRecordVerdict(
-  input: WrapperRecordVerdictInput,
-): WrapperRecordVerdict {
+export function resolveWrapperRecordVerdict(input: WrapperRecordVerdictInput): WrapperRecordVerdict {
   const watchdogExitCode = input.watchdogExitCode ?? 124;
-  const killedByWatchdog =
-    input.timedOut ||
-    (Number.isFinite(input.exitCode) && input.exitCode === watchdogExitCode);
+  const killedByWatchdog = input.timedOut || (Number.isFinite(input.exitCode) && input.exitCode === watchdogExitCode);
   if (input.quotaDetected) {
     return {
       status: "error",
@@ -3540,9 +3487,7 @@ export function resolveWrapperRecordVerdict(
   if (input.stallDetected) {
     return {
       status: "partial",
-      reason:
-        (input.stallReason ?? "").trim() ||
-        "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)",
+      reason: (input.stallReason ?? "").trim() || "ST40-PLUGIN-1: агент остановлен сторожем прогресса (лог не менялся)",
       normalizedExitCode: 0,
     };
   }
@@ -3550,27 +3495,18 @@ export function resolveWrapperRecordVerdict(
   // изменения внешнего состояния. Финальный текст агента при этом может
   // отсутствовать или не совпасть с content gate — вердикт опирается на
   // проверенное состояние, а не на последнюю реплику модели.
-  if (
-    input.idleCompleted === true &&
-    input.workCompleted === true &&
-    input.gatePassed === true
-  ) {
+  if (input.idleCompleted === true && input.workCompleted === true && input.gatePassed === true) {
     return {
       status: "success",
       reason:
-        "ST-98.2: quality gate подтвердил изменения внешнего состояния; " +
-        "финализация прервана сторожем простоя",
+        "ST-98.2: quality gate подтвердил изменения внешнего состояния; " + "финализация прервана сторожем простоя",
       normalizedExitCode: 0,
     };
   }
   // P1-C / PL-160: idle без артефактов — error независимо от гейта и кода
   // возврата. PL-124 возвращает 0 после idle, поэтому agentExitCode=0 не должен
   // маскировать прерванный прогон. Watchdog-timeout сохраняет свой вердикт.
-  if (
-    input.idleCompleted === true &&
-    input.workCompleted !== true &&
-    !killedByWatchdog
-  ) {
+  if (input.idleCompleted === true && input.workCompleted !== true && !killedByWatchdog) {
     return {
       status: "error",
       reason: "PL-160: агент завершён сторожем простоя без изменений",
@@ -3705,12 +3641,8 @@ export function resolveCompletionIdleWindow(input: {
   effectiveWindowSec: number;
   idleFrozen: boolean;
 } {
-  const idleSec = Number.isFinite(input.idleSec)
-    ? Math.max(30, Math.floor(input.idleSec))
-    : 60;
-  const graceSec = Number.isFinite(input.graceSec)
-    ? Math.max(0, Math.floor(input.graceSec))
-    : 0;
+  const idleSec = Number.isFinite(input.idleSec) ? Math.max(30, Math.floor(input.idleSec)) : 60;
+  const graceSec = Number.isFinite(input.graceSec) ? Math.max(0, Math.floor(input.graceSec)) : 0;
   const appliedGrace = input.artifactsChangedRecently ? graceSec : 0;
   return {
     idleSec,
@@ -3730,29 +3662,25 @@ export function resolveCompletionIdleWindow(input: {
  * is deterministic and never spawns a real PowerShell.
  */
 export function sanitizeChildStderr(raw: string): string {
-  return String(raw ?? "")
-    .replace(/\r\n?/g, "\n")
-    .replace(/^#< CLIXML\s*/gm, "")
-    // CLIXML escapes control chars as _xHHHH_; decode them before stripping ANSI.
-    .replace(/_x([0-9A-Fa-f]{4})_/g, (_match, hex: string) => {
-      const code = parseInt(hex, 16);
-      return code === 0x0a || code === 0x0d
-        ? "\n"
-        : code < 0x20 || code === 0x7f
-          ? " "
-          : String.fromCharCode(code);
-    })
-    .replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "")
-    .replace(/\u001b/g, "")
-    .replace(/<\/?(?:Objs|Obj|TN|T|MS|I\d+|S|B|DT|Nil)\b[^>]*>/g, "")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        line &&
-        !/Не удалось обработать XML|Failed to process XML|недопустимым знаком|is an invalid character/i.test(
-          line,
-        ),
-    )
-    .join("\n");
+  return (
+    String(raw ?? "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/^#< CLIXML\s*/gm, "")
+      // CLIXML escapes control chars as _xHHHH_; decode them before stripping ANSI.
+      .replace(/_x([0-9A-Fa-f]{4})_/g, (_match, hex: string) => {
+        const code = parseInt(hex, 16);
+        return code === 0x0a || code === 0x0d ? "\n" : code < 0x20 || code === 0x7f ? " " : String.fromCharCode(code);
+      })
+      .replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "")
+      .replace(/\u001b/g, "")
+      .replace(/<\/?(?:Objs|Obj|TN|T|MS|I\d+|S|B|DT|Nil)\b[^>]*>/g, "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(
+        (line) =>
+          line &&
+          !/Не удалось обработать XML|Failed to process XML|недопустимым знаком|is an invalid character/i.test(line),
+      )
+      .join("\n")
+  );
 }

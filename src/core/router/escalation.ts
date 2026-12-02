@@ -27,19 +27,10 @@ export type GateVerdict = "pass" | "fail" | "flake" | "infra_fail";
 /** Сколько попыток гейта допускается на одном артефакте. */
 export const MAX_GATE_ATTEMPTS = 2;
 
-const GATE_VERDICTS: ReadonlySet<string> = new Set<GateVerdict>([
-  "pass",
-  "fail",
-  "flake",
-  "infra_fail",
-]);
+const GATE_VERDICTS: ReadonlySet<string> = new Set<GateVerdict>(["pass", "fail", "flake", "infra_fail"]);
 
 /** Что делать после проверки гейта. */
-export type EscalationAction =
-  | "accept"
-  | "escalate-cloud"
-  | "escalate-review"
-  | "blocked";
+export type EscalationAction = "accept" | "escalate-cloud" | "escalate-review" | "blocked";
 
 /** Результат Quality Gate, который видит роутер. */
 export interface GateResult {
@@ -77,23 +68,15 @@ export interface EscalationDecision {
   next: GateTarget;
   action: EscalationAction;
   /** Почему принято решение: стабильный код, а не текст ошибки. */
-  reason:
-    | "gate-passed"
-    | "local-failed"
-    | "cloud-failed"
-    | "review-failed"
-    | "flake-detected"
-    | "infra-error";
+  reason: "gate-passed" | "local-failed" | "cloud-failed" | "review-failed" | "flake-detected" | "infra-error";
 }
 
 /** Следующий уровень эскалации или `null`, если уровни закончились. */
-const NEXT_TARGET: Readonly<Record<GateTarget, GateTarget | null>> = Object.freeze(
-  {
-    local: "cloud",
-    cloud: "review",
-    review: null,
-  },
-);
+const NEXT_TARGET: Readonly<Record<GateTarget, GateTarget | null>> = Object.freeze({
+  local: "cloud",
+  cloud: "review",
+  review: null,
+});
 
 /** Сколько автоматических эскалаций допускает цепочка local → cloud → review. */
 export const MAX_ESCALATION_STEPS = 2;
@@ -217,10 +200,7 @@ export function isEscalationExhausted(current: GateTarget): boolean {
  * таблица переходов и вердикт. `flake`/`infra_fail` намеренно НЕ эскалируются:
  * смена исполнителя не лечит шум и инфраструктуру (ARCH-3.2).
  */
-export function escalateAfterGate(
-  current: GateTarget,
-  gate: GateResult,
-): EscalationDecision {
+export function escalateAfterGate(current: GateTarget, gate: GateResult): EscalationDecision {
   assertTarget(current);
   assertGate(gate);
   if (gate.passed) {

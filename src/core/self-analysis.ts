@@ -4,11 +4,7 @@
  * Анализирует здоровье системы, выявляет аномалии, тренды и генерирует
  * рекомендации по оптимизации на основе исторических данных.
  */
-import {
-  buildAnalytics,
-  type AnalyticsRecord,
-  type AnalyticsReport,
-} from "./analytics.js";
+import { buildAnalytics, type AnalyticsRecord, type AnalyticsReport } from "./analytics.js";
 import { t } from "../i18n.js";
 import { createHash } from "node:crypto";
 import type { GateLedgerVerification } from "./audit.js";
@@ -71,13 +67,7 @@ export interface HealthScore {
 /** Обнаруженная аномалия. */
 export interface Anomaly {
   /** Тип аномалии. */
-  type:
-    | "error_spike"
-    | "duration_spike"
-    | "timeout_spike"
-    | "cost_spike"
-    | "unusual_pattern"
-    | "stalled_run";
+  type: "error_spike" | "duration_spike" | "timeout_spike" | "cost_spike" | "unusual_pattern" | "stalled_run";
   /** Серьёзность (0-100). */
   severity: number;
   /** Описание аномалии. */
@@ -109,13 +99,7 @@ export interface Recommendation {
   /** Приоритет (1-10, где 10 — критический). */
   priority: number;
   /** Категория рекомендации. */
-  category:
-    | "performance"
-    | "reliability"
-    | "cost"
-    | "scheduling"
-    | "monitoring"
-    | "security";
+  category: "performance" | "reliability" | "cost" | "scheduling" | "monitoring" | "security";
   /** Заголовок рекомендации. */
   title: string;
   /** Описание. */
@@ -348,12 +332,8 @@ export function calculateHealthScore(report: AnalyticsReport): HealthScore {
 
   // Реальные метрики (то, что видит пользователь в self_analysis).
   const realAvgDurationMs = totals.avgDurationMs;
-  const realTimeoutRate =
-    errors.filter((e) => e.message.includes("timeout")).length /
-    Math.max(1, totals.total);
-  const realCrashRecoveryRate =
-    errors.filter((e) => e.message.includes("Прервано")).length /
-    Math.max(1, totals.total);
+  const realTimeoutRate = errors.filter((e) => e.message.includes("timeout")).length / Math.max(1, totals.total);
+  const realCrashRecoveryRate = errors.filter((e) => e.message.includes("Прервано")).length / Math.max(1, totals.total);
 
   // Компоненты здоровья — нормализованные баллы 0..100 (обратная совместимость).
   const successRateScore = totals.successRate;
@@ -365,10 +345,10 @@ export function calculateHealthScore(report: AnalyticsReport): HealthScore {
   // Взвешенная сумма
   const score = Math.round(
     successRateScore * 0.35 +
-    errorRateScore * 0.25 +
-    avgDurationScore * 0.20 +
-    timeoutRateScore * 0.10 +
-    crashRecoveryRateScore * 0.10,
+      errorRateScore * 0.25 +
+      avgDurationScore * 0.2 +
+      timeoutRateScore * 0.1 +
+      crashRecoveryRateScore * 0.1,
   );
 
   // Уровень здоровья
@@ -419,10 +399,7 @@ export function calculateHealthScore(report: AnalyticsReport): HealthScore {
 // ==================== Anomaly Detection ====================
 
 /** Обнаруживает аномалии в данных. */
-export function detectAnomalies(
-  records: AnalyticsRecord[],
-  options: SelfAnalysisOptions = {},
-): Anomaly[] {
+export function detectAnomalies(records: AnalyticsRecord[], options: SelfAnalysisOptions = {}): Anomaly[] {
   const anomalies: Anomaly[] = [];
   const now = options.now ?? new Date();
   const windowDays = options.days ?? 14;
@@ -471,8 +448,8 @@ function detectErrorSpike(records: AnalyticsRecord[], windowDays: number): Anoma
   const older = records.slice(half);
   const recent = records.slice(0, half);
 
-  const recentErrorRate = recent.filter(r => r.status === "error").length / recent.length;
-  const olderErrorRate = older.filter(r => r.status === "error").length / older.length;
+  const recentErrorRate = recent.filter((r) => r.status === "error").length / recent.length;
+  const olderErrorRate = older.filter((r) => r.status === "error").length / older.length;
 
   // Всплеск ошибок: недавний период значительно хуже старого
   if (olderErrorRate < 0.5 && recentErrorRate > olderErrorRate * 2 && recentErrorRate > 0.3) {
@@ -500,8 +477,8 @@ function detectDurationSpike(records: AnalyticsRecord[]): Anomaly | null {
   if (records.length < 5) return null;
 
   const durations = records
-    .map(r => r.durationMs || 0)
-    .filter(d => d > 0)
+    .map((r) => r.durationMs || 0)
+    .filter((d) => d > 0)
     .sort((a, b) => a - b);
 
   if (durations.length < 3) return null;
@@ -533,7 +510,7 @@ function detectDurationSpike(records: AnalyticsRecord[]): Anomaly | null {
 function detectTimeoutSpike(records: AnalyticsRecord[]): Anomaly | null {
   if (records.length < 5) return null;
 
-  const timeoutCount = records.filter(r => r.error?.includes("timeout")).length;
+  const timeoutCount = records.filter((r) => r.error?.includes("timeout")).length;
   const timeoutRate = timeoutCount / records.length;
 
   if (timeoutRate > 0.2) {
@@ -542,11 +519,7 @@ function detectTimeoutSpike(records: AnalyticsRecord[]): Anomaly | null {
       severity: Math.min(100, Math.round(timeoutRate * 200)),
       description: `Высокий процент таймаутов: ${Math.round(timeoutRate * 100)}%`,
       affectedTasks: [records[0].taskName],
-      recommendations: [
-        "Увеличьте timeoutSeconds",
-        "Упростите промпты задачи",
-        "Проверьте производительность модели",
-      ],
+      recommendations: ["Увеличьте timeoutSeconds", "Упростите промпты задачи", "Проверьте производительность модели"],
       metadata: {
         timeoutCount,
         totalRecords: records.length,
@@ -561,8 +534,8 @@ function detectCostSpike(records: AnalyticsRecord[]): Anomaly | null {
   if (records.length < 5) return null;
 
   const costs = records
-    .map(r => r.costUsd || 0)
-    .filter(c => c > 0)
+    .map((r) => r.costUsd || 0)
+    .filter((c) => c > 0)
     .sort((a, b) => a - b);
 
   if (costs.length < 3) return null;
@@ -596,7 +569,7 @@ function detectUnusualPattern(records: AnalyticsRecord[]): Anomaly | null {
 
   // Проверяем паттерн: все подряд ошибки или все подряд успехи
   const recent = records.slice(0, 5);
-  const allErrors = recent.every(r => r.status === "error");
+  const allErrors = recent.every((r) => r.status === "error");
 
   if (allErrors) {
     return {
@@ -620,7 +593,7 @@ function detectUnusualPattern(records: AnalyticsRecord[]): Anomaly | null {
 }
 
 function detectStalledRun(records: AnalyticsRecord[], now: Date): Anomaly | null {
-  const running = records.find(r => r.status === "running");
+  const running = records.find((r) => r.status === "running");
   if (!running) return null;
 
   const startedAt = new Date(running.startedAt);
@@ -651,10 +624,7 @@ function detectStalledRun(records: AnalyticsRecord[], now: Date): Anomaly | null
 // ==================== Trend Analysis ====================
 
 /** Анализирует тренды метрик. */
-export function analyzeTrends(
-  records: AnalyticsRecord[],
-  _options: SelfAnalysisOptions = {},
-): Trend[] {
+export function analyzeTrends(records: AnalyticsRecord[], _options: SelfAnalysisOptions = {}): Trend[] {
   const trends: Trend[] = [];
 
   // Разделяем на периоды
@@ -665,8 +635,8 @@ export function analyzeTrends(
   if (older.length < 3 || recent.length < 3) return trends;
 
   // 1. Тренд успешности
-  const olderSuccessRate = older.filter(r => r.status === "success").length / older.length;
-  const recentSuccessRate = recent.filter(r => r.status === "success").length / recent.length;
+  const olderSuccessRate = older.filter((r) => r.status === "success").length / older.length;
+  const recentSuccessRate = recent.filter((r) => r.status === "success").length / recent.length;
   const successChange = ((recentSuccessRate - olderSuccessRate) / Math.max(olderSuccessRate, 0.01)) * 100;
 
   trends.push({
@@ -674,15 +644,13 @@ export function analyzeTrends(
     direction: successChange > 5 ? "improving" : successChange < -5 ? "degrading" : "stable",
     changePercent: successChange,
     description: `Успешность: ${Math.round(olderSuccessRate * 100)}% → ${Math.round(recentSuccessRate * 100)}%`,
-    recommendations: successChange < -10 ? [
-      "Проверьте, что изменилось в последнее время",
-      "Проверьте логи ошибок",
-    ] : [],
+    recommendations:
+      successChange < -10 ? ["Проверьте, что изменилось в последнее время", "Проверьте логи ошибок"] : [],
   });
 
   // 2. Тренд длительности
-  const olderDurations = older.map(r => r.durationMs || 0).filter(d => d > 0);
-  const recentDurations = recent.map(r => r.durationMs || 0).filter(d => d > 0);
+  const olderDurations = older.map((r) => r.durationMs || 0).filter((d) => d > 0);
+  const recentDurations = recent.map((r) => r.durationMs || 0).filter((d) => d > 0);
 
   if (olderDurations.length > 0 && recentDurations.length > 0) {
     const olderAvgDuration = olderDurations.reduce((a, b) => a + b, 0) / olderDurations.length;
@@ -694,16 +662,13 @@ export function analyzeTrends(
       direction: durationChange < -5 ? "improving" : durationChange > 5 ? "degrading" : "stable",
       changePercent: durationChange,
       description: `Средняя длительность: ${Math.round(olderAvgDuration / 1000)}с → ${Math.round(recentAvgDuration / 1000)}с`,
-      recommendations: durationChange > 20 ? [
-        "Оптимизируйте промпты",
-        "Проверьте, не увеличилась ли нагрузка",
-      ] : [],
+      recommendations: durationChange > 20 ? ["Оптимизируйте промпты", "Проверьте, не увеличилась ли нагрузка"] : [],
     });
   }
 
   // 3. Тренд стоимости
-  const olderCosts = older.map(r => r.costUsd || 0).filter(c => c > 0);
-  const recentCosts = recent.map(r => r.costUsd || 0).filter(c => c > 0);
+  const olderCosts = older.map((r) => r.costUsd || 0).filter((c) => c > 0);
+  const recentCosts = recent.map((r) => r.costUsd || 0).filter((c) => c > 0);
 
   if (olderCosts.length > 0 && recentCosts.length > 0) {
     const olderAvgCost = olderCosts.reduce((a, b) => a + b, 0) / olderCosts.length;
@@ -715,10 +680,10 @@ export function analyzeTrends(
       direction: costChange < -5 ? "improving" : costChange > 5 ? "degrading" : "stable",
       changePercent: costChange,
       description: `Средняя стоимость: $${olderAvgCost.toFixed(4)} → $${recentAvgCost.toFixed(4)}`,
-      recommendations: costChange > 20 ? [
-        "Проверьте, не используется ли более дорогая модель",
-        "Оптимизируйте промпты для снижения токенов",
-      ] : [],
+      recommendations:
+        costChange > 20
+          ? ["Проверьте, не используется ли более дорогая модель", "Оптимизируйте промпты для снижения токенов"]
+          : [],
     });
   }
 
@@ -807,7 +772,8 @@ export function generateRecommendations(
   }
 
   // Рекомендации на основе длительности
-  if (report.totals.avgDurationMs > 300000) { // 5 минут
+  if (report.totals.avgDurationMs > 300000) {
+    // 5 минут
     recommendations.push({
       priority: 5,
       category: "performance",
@@ -825,7 +791,7 @@ export function generateRecommendations(
   }
 
   // Рекомендации на основе таймаутов
-  const timeoutErrors = report.errors.filter(e => e.message.includes("timeout"));
+  const timeoutErrors = report.errors.filter((e) => e.message.includes("timeout"));
   if (timeoutErrors.length > 0) {
     recommendations.push({
       priority: 8,
@@ -844,7 +810,7 @@ export function generateRecommendations(
   }
 
   // Рекомендации на основе крашей
-  const crashErrors = report.errors.filter(e => e.message.includes("Прервано"));
+  const crashErrors = report.errors.filter((e) => e.message.includes("Прервано"));
   if (crashErrors.length > 0) {
     recommendations.push({
       priority: 7,
@@ -960,21 +926,15 @@ export function maskAcceptanceSecrets(value: string | null | undefined): string 
 
 /** Стабильный ключ группировки: только хэши и нейтральные тип/название гейта. */
 export function acceptanceGroupKey(row: AcceptanceGateRow): string {
-  return [
-    row.gateHash ?? "",
-    row.policyHash ?? "",
-    row.promptHash ?? "",
-    row.taskType ?? "",
-    row.gateType ?? "",
-  ].join("|");
+  return [row.gateHash ?? "", row.policyHash ?? "", row.promptHash ?? "", row.taskType ?? "", row.gateType ?? ""].join(
+    "|",
+  );
 }
 
 /** Объективный гейт: кодом посчитанный хэш + финальный вердикт. */
 function isObjectiveGateOutcome(row: AcceptanceGateRow): boolean {
   return (
-    typeof row.gateHash === "string" &&
-    row.gateHash.length > 0 &&
-    (row.verdict === "pass" || row.verdict === "fail")
+    typeof row.gateHash === "string" && row.gateHash.length > 0 && (row.verdict === "pass" || row.verdict === "fail")
   );
 }
 
@@ -1076,10 +1036,7 @@ function acceptanceRate(numerator: number, denominator: number): number {
 }
 
 function isEscalation(row: AcceptanceGateRow): boolean {
-  return (
-    row.executor === "cloud" ||
-    (typeof row.routeReason === "string" && /escalat/i.test(row.routeReason))
-  );
+  return row.executor === "cloud" || (typeof row.routeReason === "string" && /escalat/i.test(row.routeReason));
 }
 
 function isReuse(row: AcceptanceGateRow): boolean {
@@ -1129,10 +1086,7 @@ export function computeAcceptanceMetrics(input: AcceptanceMetricsInput): Accepta
       return Number.isFinite(ts) && ts >= from && ts < to && isObjectiveGateOutcome(row);
     });
     if (subset.length === 0) return null;
-    return acceptanceRate(
-      subset.filter((row) => row.verdict === "pass").length,
-      subset.length,
-    );
+    return acceptanceRate(subset.filter((row) => row.verdict === "pass").length, subset.length);
   };
   const firstHalf = rateForWindow(cutoff, mid);
   const secondHalf = rateForWindow(mid, end + 60_000);
@@ -1154,9 +1108,7 @@ export function computeAcceptanceMetrics(input: AcceptanceMetricsInput): Accepta
     topLimit: 1,
     verificationChecks,
   });
-  const netEconomyUsd = roundAcceptance(
-    savings.savedUsd - savings.totalCostUsd - savings.verificationCostUsd,
-  );
+  const netEconomyUsd = roundAcceptance(savings.savedUsd - savings.totalCostUsd - savings.verificationCostUsd);
 
   // §11.6: одинаковый gate+prompt в ad-hoc и registered должен дать вердикт.
   const parityGroups = new Map<string, { adhoc: string | null; registered: string | null }>();
@@ -1199,9 +1151,7 @@ export function computeAcceptanceMetrics(input: AcceptanceMetricsInput): Accepta
       adhocGateSafety: {
         observed: adhoc.length > 0,
         samples: adhoc.length,
-        objectiveWithEvidence: adhoc.filter(
-          (row) => isObjectiveGateOutcome(row) && !!row.evidencePath,
-        ).length,
+        objectiveWithEvidence: adhoc.filter((row) => isObjectiveGateOutcome(row) && !!row.evidencePath).length,
       },
       localFirstRouting: {
         localShare: acceptanceRate(local, withExecutor.length),
@@ -1261,11 +1211,7 @@ export function evaluateAcceptanceGate(
     current.sampleSize > 0 && fixed.cases > 0,
     `sampleSize=${current.sampleSize}, cases=${fixed.cases}`,
   );
-  add(
-    "dataset_size",
-    fixed.cases >= limits.minDatasetCases,
-    `cases=${fixed.cases}, min=${limits.minDatasetCases}`,
-  );
+  add("dataset_size", fixed.cases >= limits.minDatasetCases, `cases=${fixed.cases}, min=${limits.minDatasetCases}`);
   add(
     "baseline_present",
     baseline !== null && baseline.version === ACCEPTANCE_METRICS_VERSION,
@@ -1320,7 +1266,8 @@ export function evaluateAcceptanceGate(
       netEconomyUsd: economy,
       cases: fixed.cases,
     },
-    rollback: "git checkout HEAD -- reports/acceptance-baseline.json && npm run build && node scripts/acceptance-gate.mjs",
+    rollback:
+      "git checkout HEAD -- reports/acceptance-baseline.json && npm run build && node scripts/acceptance-gate.mjs",
   };
 }
 
@@ -1442,9 +1389,7 @@ export function buildRealEvalCorpus(
     .filter((item) => item.label === "stable_pass" || item.label === "stable_fail")
     .slice(0, maxCases);
   if (cases.length < minCases) {
-    throw new Error(
-      `ST-64.1: реальный корпус содержит ${cases.length} стабильных кейсов, минимум ${minCases}`,
-    );
+    throw new Error(`ST-64.1: реальный корпус содержит ${cases.length} стабильных кейсов, минимум ${minCases}`);
   }
   const horizonDays = Math.min(365, Math.max(1, Math.floor(snapshot.horizonDays ?? ACCEPTANCE_HORIZON_DAYS)));
   const payload = {
@@ -1499,9 +1444,7 @@ export function computeWeeklyEvalMetrics(
     throw new Error("ST-64.1: несовместимый формат реального eval-корпуса");
   }
   const wanted = new Set(corpus.cases.map((item) => item.caseId));
-  const rows = snapshot.rows.filter(
-    (row) => isObjectiveGateOutcome(row) && wanted.has(realEvalCaseId(row)),
-  );
+  const rows = snapshot.rows.filter((row) => isObjectiveGateOutcome(row) && wanted.has(realEvalCaseId(row)));
   const checks: VerificationCheck[] = rows.map((row) => ({
     gate: row.gateHash ?? "",
     prompt: row.promptHash ?? "",
@@ -1536,9 +1479,7 @@ export function computeWeeklyEvalMetrics(
     savedUsd: roundAcceptance(savings.savedUsd),
     paidCostUsd: roundAcceptance(savings.totalCostUsd),
     verificationCostUsd: roundAcceptance(savings.verificationCostUsd),
-    netEconomyUsd: roundAcceptance(
-      savings.savedUsd - savings.totalCostUsd - savings.verificationCostUsd,
-    ),
+    netEconomyUsd: roundAcceptance(savings.savedUsd - savings.totalCostUsd - savings.verificationCostUsd),
     verification: {
       checks: budget.checks,
       unique: budget.unique,
@@ -1592,15 +1533,12 @@ export function evaluateWeeklyEvalGate(
   add(
     "net_economy_positive",
     current.netEconomyUsd > 0 &&
-      roundAcceptance(
-        current.savedUsd - current.paidCostUsd - current.verificationCostUsd,
-      ) === current.netEconomyUsd,
+      roundAcceptance(current.savedUsd - current.paidCostUsd - current.verificationCostUsd) === current.netEconomyUsd,
     `net=${current.netEconomyUsd}, saved=${current.savedUsd}, checks=${current.verificationCostUsd}`,
   );
   add(
     "verification_cost",
-    roundAcceptance(current.verification.unique * VERIFICATION_COST_PER_CHECK_USD) ===
-      current.verificationCostUsd,
+    roundAcceptance(current.verification.unique * VERIFICATION_COST_PER_CHECK_USD) === current.verificationCostUsd,
     `unique=${current.verification.unique}, cost=${current.verificationCostUsd}`,
   );
   if (previous) {
@@ -1697,10 +1635,7 @@ function maskOptionalAcceptanceField(value: string | null | undefined): string |
  * Нестабильные кейсы отбрасываются, дубликаты дедуплицируются по `caseId`,
  * секреты маскируются повторно (даже если пришли из уже обработанного отчёта).
  */
-export function buildLoraDataset(
-  rows: readonly AcceptanceGateRow[],
-  options: LoraDatasetOptions = {},
-): LoraDataset {
+export function buildLoraDataset(rows: readonly AcceptanceGateRow[], options: LoraDatasetOptions = {}): LoraDataset {
   const base = buildAcceptanceDataset(rows, {
     now: options.now,
     minSamples: LORA_CRITERIA.minSamples,
@@ -1874,7 +1809,10 @@ export function buildLoraAdapterCandidate(
 ): LoraAdapterCandidate {
   const validation = validateLoraDataset(dataset);
   if (!validation.ok) {
-    const failed = validation.checks.filter((item) => !item.ok).map((item) => item.id).join(", ");
+    const failed = validation.checks
+      .filter((item) => !item.ok)
+      .map((item) => item.id)
+      .join(", ");
     throw new Error(`LORA_DATASET_INVALID: ${failed}`);
   }
   const datasetHash = loraDatasetHash(dataset);
@@ -1930,11 +1868,7 @@ export function evaluateLoraAdapter(
     candidate.datasetHash === loraDatasetHash(dataset) && candidate.datasetVersion === dataset.version,
     `candidate=${candidate.datasetHash}, dataset=${loraDatasetHash(dataset)}`,
   );
-  add(
-    "offline_only",
-    candidate.trainingMode === LORA_TRAINING_MODE,
-    `trainingMode=${candidate.trainingMode}`,
-  );
+  add("offline_only", candidate.trainingMode === LORA_TRAINING_MODE, `trainingMode=${candidate.trainingMode}`);
   add(
     "cases_match",
     evalMetrics.cases === dataset.cases.length,
@@ -2009,7 +1943,8 @@ export function promoteLoraAdapter(
     ok: checks.every((item) => item.ok),
     checks,
     adapterId: candidate.adapterId,
-    rollback: "git checkout HEAD -- reports/acceptance-baseline.json && npm run build && node scripts/acceptance-gate.mjs",
+    rollback:
+      "git checkout HEAD -- reports/acceptance-baseline.json && npm run build && node scripts/acceptance-gate.mjs",
   };
 }
 
@@ -2067,10 +2002,7 @@ export interface LoraAdapterRollback {
  * Включает адаптер только в теневом режиме: нулевая доля реального трафика.
  * Без положительного решения promoteLoraAdapter включение невозможно.
  */
-export function activateLoraShadow(
-  decision: LoraPromotionDecision,
-  options: { now?: Date } = {},
-): LoraRollout {
+export function activateLoraShadow(decision: LoraPromotionDecision, options: { now?: Date } = {}): LoraRollout {
   if (!decision.ok) {
     throw new Error("LORA_PROMOTION_REQUIRED: включение без пройденного eval запрещено");
   }
@@ -2092,10 +2024,7 @@ export function activateLoraShadow(
  * Сравнивает метрики теневого прогона с эталоном. Переход в canary
  * разрешён только при отсутствии деградации и соблюдении порогов.
  */
-export function compareLoraShadow(
-  rollout: LoraRollout,
-  observation: LoraShadowObservation,
-): LoraShadowComparison {
+export function compareLoraShadow(rollout: LoraRollout, observation: LoraShadowObservation): LoraShadowComparison {
   const checks: LoraShadowComparison["checks"] = [];
   const add = (id: string, ok: boolean, detail: string): void => {
     checks.push({ id, ok, detail });
@@ -2198,7 +2127,7 @@ function generateSummary(
 
   // Аномалии
   if (anomalies.length > 0) {
-    const highSeverity = anomalies.filter(a => a.severity > 70).length;
+    const highSeverity = anomalies.filter((a) => a.severity > 70).length;
     if (highSeverity > 0) {
       parts.push(t("selfAnalysis.anomaliesHigh", { count: highSeverity }));
     } else {
@@ -2209,13 +2138,13 @@ function generateSummary(
   }
 
   // Тренды
-  const degradingTrends = trends.filter(trend => trend.direction === "degrading").length;
+  const degradingTrends = trends.filter((trend) => trend.direction === "degrading").length;
   if (degradingTrends > 0) {
     parts.push(t("selfAnalysis.degrading", { count: degradingTrends }));
   }
 
   // Рекомендации
-  const highPriority = recommendations.filter(r => r.priority >= 7).length;
+  const highPriority = recommendations.filter((r) => r.priority >= 7).length;
   if (highPriority > 0) {
     parts.push(t("selfAnalysis.highPriority", { count: highPriority }));
   }

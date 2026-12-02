@@ -11,11 +11,7 @@
  * перекрывает его только при явном `learnedOverridesStatic: true`.
  */
 
-import {
-  normalizeTaskType,
-  routeStaticStep,
-  type RouterTransport,
-} from "./core/router/rules.js";
+import { normalizeTaskType, routeStaticStep, type RouterTransport } from "./core/router/rules.js";
 import {
   applyLearningOutcome,
   decideCapabilityFallback,

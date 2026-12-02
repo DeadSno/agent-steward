@@ -87,12 +87,42 @@ export const EXTERNAL_CONTRACT_LEDGER_TABLES = [
 
 /** Официальные входы Этапа 3. */
 export const EXTERNAL_CONTRACT_ENTRIES: readonly ExternalContractEntry[] = [
-  { channel: "mcp", name: "run_task_now", trigger: "manual", loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan" },
-  { channel: "mcp", name: "emit_event", trigger: "mcp-event", loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan" },
-  { channel: "mcp", name: "dry_run", trigger: "manual", loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan" },
-  { channel: "api", name: "create_task", trigger: "cron", loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan" },
-  { channel: "api", name: "run_mission", trigger: "manual", loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan" },
-  { channel: "pipeline", name: "pipeline_apply", trigger: "cron", loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan" },
+  {
+    channel: "mcp",
+    name: "run_task_now",
+    trigger: "manual",
+    loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan",
+  },
+  {
+    channel: "mcp",
+    name: "emit_event",
+    trigger: "mcp-event",
+    loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan",
+  },
+  {
+    channel: "mcp",
+    name: "dry_run",
+    trigger: "manual",
+    loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan",
+  },
+  {
+    channel: "api",
+    name: "create_task",
+    trigger: "cron",
+    loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan",
+  },
+  {
+    channel: "api",
+    name: "run_mission",
+    trigger: "manual",
+    loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan",
+  },
+  {
+    channel: "pipeline",
+    name: "pipeline_apply",
+    trigger: "cron",
+    loop: "RunContext -> buildExecutionPlan -> executeExecutionPlan",
+  },
   {
     channel: "scheduler",
     name: "nativeScheduler",
@@ -179,9 +209,7 @@ export function externalContractCanonical(
 }
 
 /** Короткий детерминированный отпечаток контракта (golden-маркер). */
-export function externalContractHash(
-  descriptor: ExternalContractDescriptor = externalContractDescriptor(),
-): string {
+export function externalContractHash(descriptor: ExternalContractDescriptor = externalContractDescriptor()): string {
   return createHash("sha256").update(externalContractCanonical(descriptor)).digest("hex").slice(0, 16);
 }
 
@@ -230,17 +258,10 @@ export interface ExternalContractPlan {
 }
 
 /** Находит официальную точку входа; неизвестные каналы отклоняются. */
-export function resolveExternalEntry(
-  channel: ExternalContractChannel,
-  name: string,
-): ExternalContractEntry {
-  const entry = EXTERNAL_CONTRACT_ENTRIES.find(
-    (candidate) => candidate.channel === channel && candidate.name === name,
-  );
+export function resolveExternalEntry(channel: ExternalContractChannel, name: string): ExternalContractEntry {
+  const entry = EXTERNAL_CONTRACT_ENTRIES.find((candidate) => candidate.channel === channel && candidate.name === name);
   if (!entry) {
-    throw new Error(
-      `Внешний контракт ${externalContractId()}: неизвестный вход ${channel}/${name}`,
-    );
+    throw new Error(`Внешний контракт ${externalContractId()}: неизвестный вход ${channel}/${name}`);
   }
   return entry;
 }

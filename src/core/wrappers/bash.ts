@@ -182,9 +182,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
       prompt,
       gateTimeoutSeconds: safeGateTimeout,
     });
-    gateIntegrity = recorderFile
-      ? path.join(path.dirname(recorderFile), "gate-integrity.js")
-      : "";
+    gateIntegrity = recorderFile ? path.join(path.dirname(recorderFile), "gate-integrity.js") : "";
   }
 
   const effectivePermissions = resolvePermissions({
@@ -282,8 +280,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     'log "[role-scoped] opencode config passed via OPENCODE_CONFIG_CONTENT"',
     `log ${shellQuote(`[policy] ${formatPolicyLog(effectivePermissions)}`)}`,
     ...effectivePermissions.deniedByPolicy.map(
-      (entry) =>
-        `log ${shellQuote(`[policy] deny ${entry.action}: ${entry.hint}`)}`,
+      (entry) => `log ${shellQuote(`[policy] deny ${entry.action}: ${entry.hint}`)}`,
     ),
     "",
     "# Таймаут для gate/хуков: зависший скрипт не должен держать lock до истечения",
@@ -303,7 +300,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "  set +m 2>/dev/null || true",
     "  (",
     "    WD_SLEEP_PID=",
-    "    trap 'if [ -n \"$WD_SLEEP_PID\" ]; then kill \"$WD_SLEEP_PID\" 2>/dev/null || true; fi; exit 0' TERM INT",
+    '    trap \'if [ -n "$WD_SLEEP_PID" ]; then kill "$WD_SLEEP_PID" 2>/dev/null || true; fi; exit 0\' TERM INT',
     '    sleep "$GATE_LIMIT" &',
     "    WD_SLEEP_PID=$!",
     '    wait "$WD_SLEEP_PID" 2>/dev/null || true',
@@ -361,7 +358,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "    exit 0",
     "  fi",
     '  if kill -0 "$LOCK_FILE_PID" 2>/dev/null; then',
-    '    log "[scheduler] Задача \'$TASK_NAME\' уже выполняется (pid $LOCK_FILE_PID) — пропуск запуска."',
+    "    log \"[scheduler] Задача '$TASK_NAME' уже выполняется (pid $LOCK_FILE_PID) — пропуск запуска.\"",
     "    exit 0",
     "  fi",
     "  # Владелец мёртв: атомарно уводим файл, чтобы не удалить lock, который",
@@ -369,7 +366,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     '  STALE_LOCK_FILE="$LOCK_FILE.stale-$$-$(date +%s)"',
     '  if ! mv "$LOCK_FILE" "$STALE_LOCK_FILE" 2>/dev/null; then',
     '    if [ -f "$LOCK_FILE" ]; then',
-    '      log "[scheduler] Не удалось вытеснить осиротевший lock \'$LOCK_FILE\' — пропуск запуска."',
+    "      log \"[scheduler] Не удалось вытеснить осиротевший lock '$LOCK_FILE' — пропуск запуска.\"",
     "      exit 0",
     "    fi",
     "  else",
@@ -381,7 +378,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "# Node и PS общим парсером. После kill -9 lock снимается по мёртвому PID.",
     'if ! mkdir "$LOCK_FILE.d" 2>/dev/null; then',
     '  if [ ! -d "$LOCK_FILE.d" ]; then',
-    '    log "[scheduler] Не удалось создать lock \'$LOCK_FILE.d\' — запуск отменён."',
+    "    log \"[scheduler] Не удалось создать lock '$LOCK_FILE.d' — запуск отменён.\"",
     "    exit 1",
     "  fi",
     '  LOCK_PID=""',
@@ -393,10 +390,10 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     '    if kill -0 "$LOCK_PID" 2>/dev/null; then LOCK_ALIVE=1; else LOCK_ALIVE=0; fi',
     "  fi",
     '  if [ "$LOCK_ALIVE" -eq 1 ]; then',
-    '    log "[scheduler] Задача \'$TASK_NAME\' уже выполняется (pid ${LOCK_PID:-неизвестен}) — пропуск запуска."',
+    "    log \"[scheduler] Задача '$TASK_NAME' уже выполняется (pid ${LOCK_PID:-неизвестен}) — пропуск запуска.\"",
     "    exit 0",
     "  fi",
-    '  log "[scheduler] Вытесняю осиротевший lock \'$LOCK_FILE.d\' (pid ${LOCK_PID:-неизвестен})."',
+    "  log \"[scheduler] Вытесняю осиротевший lock '$LOCK_FILE.d' (pid ${LOCK_PID:-неизвестен}).\"",
     "  # T-03: атомарно уводим каталог в уникальное имя вместо rm -rf, чтобы не",
     "  # удалить свежий lock, созданный другим воркером после нашей проверки.",
     '  STALE_LOCK_DIR="$LOCK_FILE.d.stale-$$"',
@@ -407,15 +404,15 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "    exit 0",
     "  fi",
     '  if ! mkdir "$LOCK_FILE.d" 2>/dev/null; then',
-    '    log "[scheduler] Не удалось взять lock \'$LOCK_FILE.d\' — пропуск запуска."',
+    "    log \"[scheduler] Не удалось взять lock '$LOCK_FILE.d' — пропуск запуска.\"",
     "    exit 0",
     "  fi",
     "fi",
     'printf \'%s\\n\' "$$-$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$LOCK_FILE.d/pid" 2>/dev/null || true',
     "cleanup_worktree() {",
-    "  if [ -n \"${AGENT_STEWARD_WORKTREE:-}\" ] && [ -n \"$WORKTREE_HELPER\" ] && command -v node >/dev/null 2>&1; then",
-    "    cd \"$REPO_DIR\" 2>/dev/null || true",
-    "    node \"$WORKTREE_HELPER\" cleanup --path \"$AGENT_STEWARD_WORKTREE\" --repo \"$REPO_DIR\" >> \"$LOG_FILE\" 2>&1 || true",
+    '  if [ -n "${AGENT_STEWARD_WORKTREE:-}" ] && [ -n "$WORKTREE_HELPER" ] && command -v node >/dev/null 2>&1; then',
+    '    cd "$REPO_DIR" 2>/dev/null || true',
+    '    node "$WORKTREE_HELPER" cleanup --path "$AGENT_STEWARD_WORKTREE" --repo "$REPO_DIR" >> "$LOG_FILE" 2>&1 || true',
     '    AGENT_STEWARD_WORKTREE=""',
     "  fi",
     "}",
@@ -435,7 +432,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "  fi",
     '  AGENT_STEWARD_WORKTREE="$(node "$WORKTREE_HELPER" --repo "$REPO_DIR" --task "$TASK_NAME" 2>> "$LOG_FILE" | tail -n 1)"',
     '  if [ -z "$AGENT_STEWARD_WORKTREE" ]; then',
-    '    log "[scheduler] ОШИБКА: не удалось создать git worktree для \'$TASK_NAME\' — запуск отменён."',
+    "    log \"[scheduler] ОШИБКА: не удалось создать git worktree для '$TASK_NAME' — запуск отменён.\"",
     "    exit 1",
     "  fi",
     "  export AGENT_STEWARD_WORKTREE",
@@ -447,25 +444,25 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "",
     ...(guards
       ? [
-        "# W-3 (0.0.6): guard-условия до запуска opencode. Код 4 — штатный skip,",
-        "# ненулевой код — ошибка проверки. В обоих случаях opencode не запускается,",
-        "# а созданный worktree убирается через trap cleanup.",
-        'if [ -n "$GUARD_HELPER" ] && [ -n "$GUARD_B64" ]; then',
-        '  node "$GUARD_HELPER" --cwd "$PWD" --guards-b64 "$GUARD_B64" >> "$LOG_FILE" 2>&1',
-        "  GUARD_STATUS=$?",
-        '  if [ "$GUARD_STATUS" -eq 4 ]; then',
-        '    log "[scheduler] guard: run skipped (условия не выполнены)"',
-        '    if [ -n "$RECORDER_FILE" ] && command -v node >/dev/null 2>&1; then',
-        '      node "$RECORDER_FILE" --skip "$TASK_NAME" "$GUARD_SKIP_B64" >> "$LOG_FILE" 2>&1 || true',
-        "    fi",
-        "    exit 0",
-        '  elif [ "$GUARD_STATUS" -ne 0 ]; then',
-        '    log "[scheduler] ОШИБКА: guard helper завершился с кодом $GUARD_STATUS — запуск отменён."',
-        "    exit 1",
-        "  fi",
-        "fi",
-        "",
-      ]
+          "# W-3 (0.0.6): guard-условия до запуска opencode. Код 4 — штатный skip,",
+          "# ненулевой код — ошибка проверки. В обоих случаях opencode не запускается,",
+          "# а созданный worktree убирается через trap cleanup.",
+          'if [ -n "$GUARD_HELPER" ] && [ -n "$GUARD_B64" ]; then',
+          '  node "$GUARD_HELPER" --cwd "$PWD" --guards-b64 "$GUARD_B64" >> "$LOG_FILE" 2>&1',
+          "  GUARD_STATUS=$?",
+          '  if [ "$GUARD_STATUS" -eq 4 ]; then',
+          '    log "[scheduler] guard: run skipped (условия не выполнены)"',
+          '    if [ -n "$RECORDER_FILE" ] && command -v node >/dev/null 2>&1; then',
+          '      node "$RECORDER_FILE" --skip "$TASK_NAME" "$GUARD_SKIP_B64" >> "$LOG_FILE" 2>&1 || true',
+          "    fi",
+          "    exit 0",
+          '  elif [ "$GUARD_STATUS" -ne 0 ]; then',
+          '    log "[scheduler] ОШИБКА: guard helper завершился с кодом $GUARD_STATUS — запуск отменён."',
+          "    exit 1",
+          "  fi",
+          "fi",
+          "",
+        ]
       : []),
     "# Спринт 21: env-переменные workspace. Файл пишет плагин, значения не логируются.",
     'if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then',
@@ -524,7 +521,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "  exit 1",
     "fi",
     'START_EPOCH="$(date +%s)"',
-    'STARTED_AT="$(date -u \'+%Y-%m-%dT%H:%M:%SZ\')"',
+    "STARTED_AT=\"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\"",
     // PL-25: снимаем состояние рабочего дерева до запуска ИИ; перед гейтом сверяем.
     'WT_SNAPSHOT=""',
     'if [ -n "$QUALITY_GATE" ] && [ -n "$GATE_SNAPSHOT" ] && [ -n "$GATE_INTEGRITY" ] && [ -n "$WORKDIR" ] && [ -f "$GATE_INTEGRITY" ]; then',
@@ -678,7 +675,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     'if [ "$TIMEOUT_SECONDS" -gt 0 ] 2>/dev/null; then',
     "  (",
     "    WD_SLEEP_PID=",
-    "    trap 'if [ -n \"$WD_SLEEP_PID\" ]; then kill \"$WD_SLEEP_PID\" 2>/dev/null || true; fi; exit 0' TERM INT",
+    '    trap \'if [ -n "$WD_SLEEP_PID" ]; then kill "$WD_SLEEP_PID" 2>/dev/null || true; fi; exit 0\' TERM INT',
     '    sleep "$TIMEOUT_SECONDS" &',
     "    WD_SLEEP_PID=$!",
     '    wait "$WD_SLEEP_PID" 2>/dev/null || true',
@@ -706,7 +703,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     // задачи вечно заставляла любую последующую ошибку выглядеть как квота.
     'QUOTA_SCOPE=""',
     'if [ -f "$LOG_FILE" ]; then',
-    '  QUOTA_MARK=$(grep -n \'=== Run started \' "$LOG_FILE" 2>/dev/null | tail -n 1 | cut -d: -f1)',
+    "  QUOTA_MARK=$(grep -n '=== Run started ' \"$LOG_FILE\" 2>/dev/null | tail -n 1 | cut -d: -f1)",
     '  if [ -n "$QUOTA_MARK" ]; then',
     '    QUOTA_SCOPE=$(tail -n "+$((QUOTA_MARK + 1))" "$LOG_FILE" 2>/dev/null)',
     "  fi",
@@ -717,10 +714,10 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "QUOTA_CHILD=0",
     "QUOTA_FIRST=0",
     'QUOTA_PARTIAL_LINES=""',
-    'if printf \'%s\\n\' "$QUOTA_SCOPE" | grep -qE \'Free usage limit reached|Insufficient Balance|free usage limit\'; then',
-    '  QUOTA_FIRST=$(printf \'%s\\n\' "$QUOTA_SCOPE" | grep -nE \'Free usage limit reached|Insufficient Balance|free usage limit\' | head -n 1 | cut -d: -f1)',
+    "if printf '%s\\n' \"$QUOTA_SCOPE\" | grep -qE 'Free usage limit reached|Insufficient Balance|free usage limit'; then",
+    "  QUOTA_FIRST=$(printf '%s\\n' \"$QUOTA_SCOPE\" | grep -nE 'Free usage limit reached|Insufficient Balance|free usage limit' | head -n 1 | cut -d: -f1)",
     '  QUOTA_CONTEXT=$(printf \'%s\\n\' "$QUOTA_SCOPE" | head -n "$QUOTA_FIRST" | tail -n 4)',
-    '  if printf \'%s\\n\' "$QUOTA_CONTEXT" | grep -qiE \'subagent|sub-agent|explore|агент\'; then QUOTA_CHILD=1; fi',
+    "  if printf '%s\\n' \"$QUOTA_CONTEXT\" | grep -qiE 'subagent|sub-agent|explore|агент'; then QUOTA_CHILD=1; fi",
     '  if [ "$QUOTA_FIRST" -gt 1 ]; then',
     '    QUOTA_PARTIAL_LINES=$(printf \'%s\\n\' "$QUOTA_SCOPE" | head -n "$((QUOTA_FIRST - 1))" | tail -n 40)',
     "  fi",
@@ -731,20 +728,20 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     // 124 — общепринятый код coreutils timeout; маркер нужен, потому что
     // SIGTERM/SIGKILL сами по себе неотличимы от обычного падения.
     '  ERROR_MESSAGE="Таймаут: превышено ${TIMEOUT_SECONDS} с"',
-    '  log "[scheduler] Задача \'$TASK_NAME\' прервана по таймауту (${TIMEOUT_SECONDS} с)."',
+    "  log \"[scheduler] Задача '$TASK_NAME' прервана по таймауту (${TIMEOUT_SECONDS} с).\"",
     // PL-83: квота/баланс модели — отдельный класс ошибки (код 126 + явная
     // подсказка и partial-diff), а не безликий «Код возврата 1».
     'elif [ "$EXIT_CODE" -eq 0 ] && [ "$QUOTA_CHILD" -eq 1 ]; then',
     // QA-PORT-6: не перебиваем успешный статус (основной агент сделал fallback),
     // но оставляем диагностику и частичный вывод дочернего агента.
-    '  SAFE_NAME=$(printf \'%s\' "$TASK_NAME" | tr -c \'[:alnum:]_-\' \'-\')',
+    "  SAFE_NAME=$(printf '%s' \"$TASK_NAME\" | tr -c '[:alnum:]_-' '-')",
     '  QUOTA_PARTIAL="$REPO_DIR/reports/quota-$SAFE_NAME-partial.txt"',
     '  mkdir -p "$REPO_DIR/reports" 2>/dev/null || true',
     '  printf \'%s\\n\' "$QUOTA_PARTIAL_LINES" > "$QUOTA_PARTIAL" 2>/dev/null || true',
     '  log "[scheduler] QA-PORT-6: квота Free у дочернего агента; основной завершился успешно, частичный результат в $QUOTA_PARTIAL (fallback по PL-72)."',
-    'elif [ "$EXIT_CODE" -ne 0 ] && printf \'%s\\n\' "$QUOTA_SCOPE" | grep -qE \'Free usage limit reached|Insufficient Balance|free usage limit\'; then',
-    '  QUOTA_REASON=$(printf \'%s\\n\' "$QUOTA_SCOPE" | grep -E \'Free usage limit reached|Insufficient Balance|free usage limit\' | tail -n 1 | cut -c1-160)',
-    '  SAFE_NAME=$(printf \'%s\' "$TASK_NAME" | tr -c \'[:alnum:]_-\' \'-\')',
+    "elif [ \"$EXIT_CODE\" -ne 0 ] && printf '%s\\n' \"$QUOTA_SCOPE\" | grep -qE 'Free usage limit reached|Insufficient Balance|free usage limit'; then",
+    "  QUOTA_REASON=$(printf '%s\\n' \"$QUOTA_SCOPE\" | grep -E 'Free usage limit reached|Insufficient Balance|free usage limit' | tail -n 1 | cut -c1-160)",
+    "  SAFE_NAME=$(printf '%s' \"$TASK_NAME\" | tr -c '[:alnum:]_-' '-')",
     '  QUOTA_DIFF="$REPO_DIR/reports/quota-$SAFE_NAME.diff"',
     '  mkdir -p "$REPO_DIR/reports" 2>/dev/null || true',
     '  git -C "$WORKDIR" diff > "$QUOTA_DIFF" 2>&1 || true',
@@ -754,10 +751,10 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     '  ERROR_MESSAGE="$QUOTA_LABEL: квота модели исчерпана ($QUOTA_REASON). Частичные правки сохранены в $QUOTA_DIFF. Перезапустите задачу с другой моделью: update_task name=$TASK_NAME model=provider/model"',
     "  EXIT_CODE=126",
     'elif [ "$EXIT_CODE" -ne 0 ]; then',
-    '  log "[scheduler] Задача \'$TASK_NAME\' завершилась с кодом $EXIT_CODE."',
+    "  log \"[scheduler] Задача '$TASK_NAME' завершилась с кодом $EXIT_CODE.\"",
     '  ERROR_MESSAGE="Код возврата $EXIT_CODE"',
     "else",
-    '  log "[scheduler] Задача \'$TASK_NAME\' успешно завершена."',
+    "  log \"[scheduler] Задача '$TASK_NAME' успешно завершена.\"",
     "fi",
     "",
     'if [ -n "$QUALITY_GATE" ] && [ "$EXIT_CODE" -eq 0 ]; then',
@@ -835,12 +832,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "",
     // One-shot: снимаем задание с расписания после единственного запуска.
     // История уже записана, поэтому фоновая очистка не влияет на результат.
-    ...(oneShotCleanupCommand
-      ? [
-        `(sleep 2; ${oneShotCleanupCommand}) >/dev/null 2>&1 &`,
-        "",
-      ]
-      : []),
+    ...(oneShotCleanupCommand ? [`(sleep 2; ${oneShotCleanupCommand}) >/dev/null 2>&1 &`, ""] : []),
     'exit "$EXIT_CODE"',
     "",
   ];
@@ -852,16 +844,11 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
  * Записывает per-task bash-обёртку и делает её исполняемой.
  * Возвращает абсолютный путь к .sh-файлу.
  */
-export async function writeBashWrapper(
-  options: BashWrapperOptions,
-): Promise<string> {
+export async function writeBashWrapper(options: BashWrapperOptions): Promise<string> {
   await fs.mkdir(WRAPPER_DIR, { recursive: true });
   // locks/ нужен до первого запуска: обёртка берёт lock через mkdir.
   await fs.mkdir(path.dirname(options.lockFile), { recursive: true });
-  const scriptPath = path.join(
-    WRAPPER_DIR,
-    `run-${options.sanitizedName}.sh`,
-  );
+  const scriptPath = path.join(WRAPPER_DIR, `run-${options.sanitizedName}.sh`);
   const script = buildBashWrapperScript(options);
   await fs.writeFile(scriptPath, script, "utf8");
   await fs.chmod(scriptPath, 0o755);

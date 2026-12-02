@@ -76,14 +76,7 @@ function pluginConfigRoot(): string {
 const MIGRATION_MARKER = ".migrated-from-windows-scheduler";
 
 /** Расширения текстовых файлов, в которых могут быть абсолютные пути. */
-const PATH_REWRITE_EXTENSIONS = new Set([
-  ".json",
-  ".cmd",
-  ".sh",
-  ".bash",
-  ".ps1",
-  ".txt",
-]);
+const PATH_REWRITE_EXTENSIONS = new Set([".json", ".cmd", ".sh", ".bash", ".ps1", ".txt"]);
 
 /**
  * Копирует legacy-директорию в новую и переписывает в текстовых файлах
@@ -96,11 +89,7 @@ function migrateLegacyBaseDir(legacy: string, target: string): void {
   fs.cpSync(legacy, temp, { recursive: true });
 
   rewriteAbsolutePaths(temp, legacy, target);
-  fs.writeFileSync(
-    path.join(temp, MIGRATION_MARKER),
-    `${new Date().toISOString()}\n`,
-    "utf8",
-  );
+  fs.writeFileSync(path.join(temp, MIGRATION_MARKER), `${new Date().toISOString()}\n`, "utf8");
 
   try {
     fs.renameSync(temp, target);
@@ -113,11 +102,9 @@ function migrateLegacyBaseDir(legacy: string, target: string): void {
 }
 
 function rewriteAbsolutePaths(root: string, from: string, to: string): void {
-  const variants = [
-    from,
-    from.replace(/\\/g, "/"),
-    from.replace(/\\/g, "\\\\"),
-  ].filter((value, index, all) => value && all.indexOf(value) === index);
+  const variants = [from, from.replace(/\\/g, "/"), from.replace(/\\/g, "\\\\")].filter(
+    (value, index, all) => value && all.indexOf(value) === index,
+  );
 
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -132,7 +119,11 @@ function rewriteAbsolutePaths(root: string, from: string, to: string): void {
       const text = fs.readFileSync(full, "utf8");
       let next = text;
       for (const variant of variants) {
-        next = next.split(variant).join(variant.includes("\\\\") ? to.replace(/\\/g, "\\\\") : variant.includes("/") ? to.replace(/\\/g, "/") : to);
+        next = next
+          .split(variant)
+          .join(
+            variant.includes("\\\\") ? to.replace(/\\/g, "\\\\") : variant.includes("/") ? to.replace(/\\/g, "/") : to,
+          );
       }
       if (next !== text) fs.writeFileSync(full, next, "utf8");
     }
@@ -226,10 +217,7 @@ function findFreeProfilePort(): number | null {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     try {
-      const raw = fs.readFileSync(
-        path.join(profilesRoot, entry.name, "profile.json"),
-        "utf8",
-      );
+      const raw = fs.readFileSync(path.join(profilesRoot, entry.name, "profile.json"), "utf8");
       const parsed = JSON.parse(raw) as Partial<ProfileMeta>;
       const port = Number(parsed?.port);
       if (Number.isFinite(port) && port >= 1 && port <= LAST_PORT) {
@@ -262,11 +250,7 @@ export function readProfileMeta(name: string): ProfileMeta | null {
     if (name !== DEFAULT_PROFILE && port > 0 && DEFAULT_PROFILE_PORTS.has(port)) {
       const free = findFreeProfilePort();
       if (free === null) return { name: profileName, port: 0 };
-      fs.writeFileSync(
-        file,
-        JSON.stringify({ ...parsed, name: profileName, port: free }, null, 2),
-        "utf8",
-      );
+      fs.writeFileSync(file, JSON.stringify({ ...parsed, name: profileName, port: free }, null, 2), "utf8");
       port = free;
     }
 

@@ -1,11 +1,4 @@
-import type {
-  CommandInvoke,
-  Runner,
-  RunnerCommand,
-  RunnerDeps,
-  RunnerLaunch,
-  RunnerResult,
-} from "./runner.js";
+import type { CommandInvoke, Runner, RunnerCommand, RunnerDeps, RunnerLaunch, RunnerResult } from "./runner.js";
 import { binaryAvailable, spawnInvoke, validateLaunch } from "./runner.js";
 
 export const DEFAULT_DOCKER_BINARY = "docker";

@@ -2,17 +2,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { PLUGIN_DIR, sanitizeName, TASK_FOLDER_NAME, LEGACY_TASK_FOLDER_NAME } from "./types.js";
 import type { ScheduledTaskInfo } from "./types.js";
-import {
-  listTasks,
-  saveTask,
-  deleteTask,
-} from "./db/tasks-repo.js";
+import { listTasks, saveTask, deleteTask } from "./db/tasks-repo.js";
 import { normalizeOneShotRunAt } from "./core/one-shot.js";
-import {
-  isValidIanaTimeZone,
-  normalizeActiveDays,
-  validateLaunchWindow,
-} from "./core/schedule-v2.js";
+import { isValidIanaTimeZone, normalizeActiveDays, validateLaunchWindow } from "./core/schedule-v2.js";
 import { isValidSessionId } from "./core/session.js";
 import { normalizeTaskGuards, type TaskGuards } from "./core/guard.js";
 import { HARNESS_VALUES, type HarnessName } from "./invokers/agent-invoker.js";
@@ -337,13 +329,9 @@ export function stripTaskPrefix(fullName: string): string {
  * хранилища, промпт подхватывается из файла prompts/<sanitized>.txt.
  * Если расписания нет, оно останется пустым — импорт такую запись пропустит.
  */
-export async function buildExportJson(
-  tasks: ScheduledTaskInfo[],
-): Promise<{ data: string; count: number }> {
+export async function buildExportJson(tasks: ScheduledTaskInfo[]): Promise<{ data: string; count: number }> {
   const definitions = await loadTaskDefinitions();
-  const byName = new Map(
-    definitions.map((item) => [item.name.toLowerCase(), item]),
-  );
+  const byName = new Map(definitions.map((item) => [item.name.toLowerCase(), item]));
 
   const exported: TaskDefinition[] = [];
   for (const task of tasks) {
@@ -355,12 +343,10 @@ export async function buildExportJson(
     let prompt = definition?.prompt ?? "";
     if (!prompt) {
       try {
-        prompt = (
-          await fs.readFile(
-            path.join(PLUGIN_DIR, "prompts", `${sanitizeName(name)}.txt`),
-            "utf8",
-          )
-        ).replace(/^\uFEFF/, "");
+        prompt = (await fs.readFile(path.join(PLUGIN_DIR, "prompts", `${sanitizeName(name)}.txt`), "utf8")).replace(
+          /^\uFEFF/,
+          "",
+        );
       } catch {
         // Промпт не найден — экспортируем пустой, импорт пропустит запись.
       }
@@ -370,56 +356,34 @@ export async function buildExportJson(
       name,
       schedule: definition?.schedule ?? "",
       prompt,
-      ...(definition?.timeoutSeconds !== undefined
-        ? { timeoutSeconds: definition.timeoutSeconds }
-        : {}),
+      ...(definition?.timeoutSeconds !== undefined ? { timeoutSeconds: definition.timeoutSeconds } : {}),
       ...(definition?.model ? { model: definition.model } : {}),
-      ...(definition?.priority !== undefined
-        ? { priority: definition.priority }
-        : {}),
-      ...(definition?.workingDirectory
-        ? { workingDirectory: definition.workingDirectory }
-        : {}),
+      ...(definition?.priority !== undefined ? { priority: definition.priority } : {}),
+      ...(definition?.workingDirectory ? { workingDirectory: definition.workingDirectory } : {}),
       ...(definition?.workspaceId ? { workspaceId: definition.workspaceId } : {}),
-      ...(definition?.retryCount !== undefined
-        ? { retryCount: definition.retryCount }
-        : {}),
-      ...(definition?.retryDelay !== undefined
-        ? { retryDelay: definition.retryDelay }
-        : {}),
+      ...(definition?.retryCount !== undefined ? { retryCount: definition.retryCount } : {}),
+      ...(definition?.retryDelay !== undefined ? { retryDelay: definition.retryDelay } : {}),
       ...(definition?.qualityGate ? { qualityGate: definition.qualityGate } : {}),
       ...(definition?.beforeScript ? { beforeScript: definition.beforeScript } : {}),
       ...(definition?.afterScript ? { afterScript: definition.afterScript } : {}),
-      ...(definition?.nextTaskOnSuccess
-        ? { nextTaskOnSuccess: definition.nextTaskOnSuccess }
-        : {}),
-      ...(definition?.nextTaskOnError
-        ? { nextTaskOnError: definition.nextTaskOnError }
-        : {}),
+      ...(definition?.nextTaskOnSuccess ? { nextTaskOnSuccess: definition.nextTaskOnSuccess } : {}),
+      ...(definition?.nextTaskOnError ? { nextTaskOnError: definition.nextTaskOnError } : {}),
       ...(Array.isArray(definition?.dependsOn) && definition.dependsOn.length > 0
         ? { dependsOn: definition.dependsOn }
         : {}),
       ...(definition?.triggerType === "file" ? { triggerType: "file" as const } : {}),
       ...(definition?.triggerType === "git" ? { triggerType: "git" as const } : {}),
-      ...(definition?.triggerType === "mcp-event"
-        ? { triggerType: "mcp-event" as const }
-        : {}),
+      ...(definition?.triggerType === "mcp-event" ? { triggerType: "mcp-event" as const } : {}),
       ...(definition?.triggerType === "once"
         ? {
-          triggerType: "once" as const,
-          ...(definition.runAt ? { runAt: definition.runAt } : {}),
-        }
+            triggerType: "once" as const,
+            ...(definition.runAt ? { runAt: definition.runAt } : {}),
+          }
         : {}),
       // Спринт 24: сессии. sessionId экспортируется только для reuse; счётчик не экспортируем.
-      ...(definition?.session
-        ? { session: definition.session }
-        : {}),
-      ...(definition?.session === "reuse" && definition.sessionId
-        ? { sessionId: definition.sessionId }
-        : {}),
-      ...(definition?.sessionMaxRuns !== undefined
-        ? { sessionMaxRuns: definition.sessionMaxRuns }
-        : {}),
+      ...(definition?.session ? { session: definition.session } : {}),
+      ...(definition?.session === "reuse" && definition.sessionId ? { sessionId: definition.sessionId } : {}),
+      ...(definition?.sessionMaxRuns !== undefined ? { sessionMaxRuns: definition.sessionMaxRuns } : {}),
       ...(definition?.watchPath ? { watchPath: definition.watchPath } : {}),
       ...(definition?.timezone ? { timezone: definition.timezone } : {}),
       ...(definition?.notBefore ? { notBefore: definition.notBefore } : {}),
@@ -436,9 +400,7 @@ export async function buildExportJson(
       ...(Array.isArray(definition?.gitIgnore) && definition.gitIgnore.length > 0
         ? { gitIgnore: definition.gitIgnore }
         : {}),
-      ...(definition?.gitPollSeconds !== undefined
-        ? { gitPollSeconds: definition.gitPollSeconds }
-        : {}),
+      ...(definition?.gitPollSeconds !== undefined ? { gitPollSeconds: definition.gitPollSeconds } : {}),
       ...(Array.isArray(definition?.watchGlobs) && definition.watchGlobs.length > 0
         ? { watchGlobs: definition.watchGlobs }
         : {}),
@@ -454,9 +416,7 @@ export async function buildExportJson(
       // W-3: guard-условия переживают перенос между профилями.
       ...(definition?.guards ? { guards: definition.guards } : {}),
       // QA-P0.1 (E-2.1): лимит токенов переживает экспорт/импорт.
-      ...(definition?.tokenBudget !== undefined
-        ? { tokenBudget: definition.tokenBudget }
-        : {}),
+      ...(definition?.tokenBudget !== undefined ? { tokenBudget: definition.tokenBudget } : {}),
       // P-3.4: harness переживает экспорт/импорт задачи.
       ...(definition?.harness ? { harness: definition.harness } : {}),
       // EX-1.1: runner переживает экспорт/импорт (fail-open на local).
@@ -472,20 +432,15 @@ export async function buildExportJson(
       definition.matrix.workspaceIds.length > 0
         ? { matrix: definition.matrix }
         : {}),
-      ...(definition?.matrixParentId
-        ? { matrixParentId: definition.matrixParentId }
-        : {}),
-      ...(definition?.mcpEvent?.event &&
-      definition.mcpEvent.server
+      ...(definition?.matrixParentId ? { matrixParentId: definition.matrixParentId } : {}),
+      ...(definition?.mcpEvent?.event && definition.mcpEvent.server
         ? {
-          mcpEvent: {
-            server: definition.mcpEvent.server,
-            event: definition.mcpEvent.event,
-            ...(definition.mcpEvent.filter
-              ? { filter: definition.mcpEvent.filter }
-              : {}),
-          },
-        }
+            mcpEvent: {
+              server: definition.mcpEvent.server,
+              event: definition.mcpEvent.event,
+              ...(definition.mcpEvent.filter ? { filter: definition.mcpEvent.filter } : {}),
+            },
+          }
         : {}),
     });
   }
@@ -545,9 +500,7 @@ export function parseImportJson(raw: string): ParsedImport {
     throw new Error(`Файл не является корректным JSON: ${detail}`);
   }
 
-  const list = Array.isArray(parsed)
-    ? parsed
-    : (parsed as { tasks?: unknown } | null)?.tasks;
+  const list = Array.isArray(parsed) ? parsed : (parsed as { tasks?: unknown } | null)?.tasks;
 
   if (!Array.isArray(list)) {
     throw new Error("В файле нет массива задач (ожидается поле tasks).");
@@ -568,8 +521,7 @@ export function parseImportJson(raw: string): ParsedImport {
 
     const source = item as Record<string, unknown>;
     const name = typeof source.name === "string" ? source.name.trim() : "";
-    const schedule =
-      typeof source.schedule === "string" ? source.schedule.trim() : "";
+    const schedule = typeof source.schedule === "string" ? source.schedule.trim() : "";
     const prompt = typeof source.prompt === "string" ? source.prompt.trim() : "";
     const triggerType: "cron" | "file" | "git" | "mcp-event" | "once" =
       source.triggerType === "file"
@@ -581,44 +533,31 @@ export function parseImportJson(raw: string): ParsedImport {
             : source.triggerType === "once"
               ? "once"
               : "cron";
-    const watchPath =
-      typeof source.watchPath === "string" ? source.watchPath.trim() : "";
-    const rawRunAt =
-      typeof source.runAt === "string" ? source.runAt.trim() : "";
-    const rawDelaySeconds =
-      typeof source.delaySeconds === "number" ? source.delaySeconds : undefined;
+    const watchPath = typeof source.watchPath === "string" ? source.watchPath.trim() : "";
+    const rawRunAt = typeof source.runAt === "string" ? source.runAt.trim() : "";
+    const rawDelaySeconds = typeof source.delaySeconds === "number" ? source.delaySeconds : undefined;
 
     const rawMcpEvent =
-      source.mcpEvent && typeof source.mcpEvent === "object"
-        ? (source.mcpEvent as Record<string, unknown>)
-        : undefined;
+      source.mcpEvent && typeof source.mcpEvent === "object" ? (source.mcpEvent as Record<string, unknown>) : undefined;
     const mcpEvent: McpEventTrigger | undefined =
-      rawMcpEvent &&
-      typeof rawMcpEvent.event === "string" &&
-      rawMcpEvent.event.trim()
+      rawMcpEvent && typeof rawMcpEvent.event === "string" && rawMcpEvent.event.trim()
         ? {
-          server:
-              typeof rawMcpEvent.server === "string"
-                ? rawMcpEvent.server.trim()
-                : "",
-          event: rawMcpEvent.event.trim(),
-          ...(typeof rawMcpEvent.filter === "string" && rawMcpEvent.filter.trim()
-            ? { filter: rawMcpEvent.filter.trim() }
-            : {}),
-        }
+            server: typeof rawMcpEvent.server === "string" ? rawMcpEvent.server.trim() : "",
+            event: rawMcpEvent.event.trim(),
+            ...(typeof rawMcpEvent.filter === "string" && rawMcpEvent.filter.trim()
+              ? { filter: rawMcpEvent.filter.trim() }
+              : {}),
+          }
         : undefined;
 
     // Для файлового/MCP-триггера расписание не нужно.
     // Клоны матрицы (matrixParentId) запускаются только через runMatrix(),
     // поэтому watchPath для файлового триггера им не требуется.
-    const matrixParentHint =
-      typeof source.matrixParentId === "string" ? source.matrixParentId.trim() : "";
+    const matrixParentHint = typeof source.matrixParentId === "string" ? source.matrixParentId.trim() : "";
     const scheduleOk = triggerType === "cron" ? Boolean(schedule) : true;
-    const watchOk =
-      triggerType === "file" ? Boolean(watchPath) || Boolean(matrixParentHint) : true;
+    const watchOk = triggerType === "file" ? Boolean(watchPath) || Boolean(matrixParentHint) : true;
     const eventOk = triggerType === "mcp-event" ? Boolean(mcpEvent?.event) : true;
-    const onceOk =
-      triggerType === "once" ? Boolean(rawRunAt) || rawDelaySeconds !== undefined : true;
+    const onceOk = triggerType === "once" ? Boolean(rawRunAt) || rawDelaySeconds !== undefined : true;
 
     if (!name || !scheduleOk || !watchOk || !eventOk || !onceOk || !prompt) {
       errors.push(
@@ -641,9 +580,7 @@ export function parseImportJson(raw: string): ParsedImport {
         delaySeconds: rawDelaySeconds,
       });
       if (!normalized.ok) {
-        errors.push(
-          `Запись ${position}${name ? ` (${name})` : ""}: ${normalized.error}`,
-        );
+        errors.push(`Запись ${position}${name ? ` (${name})` : ""}: ${normalized.error}`);
         return;
       }
       runAt = normalized.runAt;
@@ -652,11 +589,7 @@ export function parseImportJson(raw: string): ParsedImport {
     // Спринт 24: режим сессии. Отсутствие полей — "new" (совместимость со старыми экспортами).
     let session: "new" | "reuse" | "last" = "new";
     if (source.session !== undefined) {
-      if (
-        source.session === "new" ||
-        source.session === "reuse" ||
-        source.session === "last"
-      ) {
+      if (source.session === "new" || source.session === "reuse" || source.session === "last") {
         session = source.session;
       } else {
         errors.push(
@@ -666,13 +599,9 @@ export function parseImportJson(raw: string): ParsedImport {
       }
     }
     const sessionId =
-      typeof source.sessionId === "string" && source.sessionId.trim()
-        ? source.sessionId.trim()
-        : undefined;
+      typeof source.sessionId === "string" && source.sessionId.trim() ? source.sessionId.trim() : undefined;
     if (sessionId && !isValidSessionId(sessionId)) {
-      errors.push(
-        `Запись ${position}${name ? ` (${name})` : ""}: некорректный sessionId «${String(sessionId)}».`,
-      );
+      errors.push(`Запись ${position}${name ? ` (${name})` : ""}: некорректный sessionId «${String(sessionId)}».`);
       return;
     }
     let sessionMaxRuns: number | undefined;
@@ -689,9 +618,7 @@ export function parseImportJson(raw: string): ParsedImport {
     }
 
     const timeoutSeconds =
-      typeof source.timeoutSeconds === "number" &&
-      Number.isFinite(source.timeoutSeconds) &&
-      source.timeoutSeconds > 0
+      typeof source.timeoutSeconds === "number" && Number.isFinite(source.timeoutSeconds) && source.timeoutSeconds > 0
         ? Math.floor(source.timeoutSeconds)
         : undefined;
 
@@ -699,25 +626,17 @@ export function parseImportJson(raw: string): ParsedImport {
     let tokenBudget: number | undefined;
     if (source.tokenBudget !== undefined) {
       const raw = source.tokenBudget;
-      if (
-        typeof raw === "number" &&
-        Number.isFinite(raw) &&
-        raw >= 0 &&
-        raw <= 10_000_000
-      ) {
+      if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0 && raw <= 10_000_000) {
         tokenBudget = Math.floor(raw);
       } else {
-        errors.push(
-          `Запись ${position}${name ? ` (${name})` : ""}: tokenBudget должен быть целым числом 0..10000000.`,
-        );
+        errors.push(`Запись ${position}${name ? ` (${name})` : ""}: tokenBudget должен быть целым числом 0..10000000.`);
         return;
       }
     }
 
     // P-3.4: harness опционален; неизвестные значения деградируют в opencode.
     const harness =
-      typeof source.harness === "string" &&
-      (HARNESS_VALUES as readonly string[]).includes(source.harness)
+      typeof source.harness === "string" && (HARNESS_VALUES as readonly string[]).includes(source.harness)
         ? (source.harness as HarnessName)
         : undefined;
     // EX-1.1: некорректный runner из выгрузки деградирует в local, а не валит импорт.
@@ -732,16 +651,12 @@ export function parseImportJson(raw: string): ParsedImport {
           : undefined;
 
     const retryCount =
-      typeof source.retryCount === "number" &&
-      Number.isFinite(source.retryCount) &&
-      source.retryCount > 0
+      typeof source.retryCount === "number" && Number.isFinite(source.retryCount) && source.retryCount > 0
         ? Math.floor(source.retryCount)
         : undefined;
 
     const retryDelay =
-      typeof source.retryDelay === "number" &&
-      Number.isFinite(source.retryDelay) &&
-      source.retryDelay > 0
+      typeof source.retryDelay === "number" && Number.isFinite(source.retryDelay) && source.retryDelay > 0
         ? Math.floor(source.retryDelay)
         : undefined;
 
@@ -777,17 +692,14 @@ export function parseImportJson(raw: string): ParsedImport {
     const watchGlobs = readStringList(source.watchGlobs);
     const watchIgnore = readStringList(source.watchIgnore);
     const gitPollSeconds =
-      typeof source.gitPollSeconds === "number" &&
-      Number.isFinite(source.gitPollSeconds) &&
-      source.gitPollSeconds > 0
+      typeof source.gitPollSeconds === "number" && Number.isFinite(source.gitPollSeconds) && source.gitPollSeconds > 0
         ? Math.floor(source.gitPollSeconds)
         : undefined;
     const rawDays = Array.isArray(source.activeDays) ? source.activeDays : undefined;
     let activeDays: number[] | undefined;
     if (rawDays) {
       const days = rawDays.filter(
-        (value): value is number =>
-          typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 6,
+        (value): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 6,
       );
       if (days.length !== rawDays.length) {
         errors.push(
@@ -799,11 +711,7 @@ export function parseImportJson(raw: string): ParsedImport {
     }
     let windowPolicy: "skip" | "postpone" | "run" | undefined;
     if (source.windowPolicy !== undefined) {
-      if (
-        source.windowPolicy === "skip" ||
-        source.windowPolicy === "postpone" ||
-        source.windowPolicy === "run"
-      ) {
+      if (source.windowPolicy === "skip" || source.windowPolicy === "postpone" || source.windowPolicy === "run") {
         windowPolicy = source.windowPolicy;
       } else {
         errors.push(
@@ -899,9 +807,7 @@ export function parseImportJson(raw: string): ParsedImport {
       } else {
         const candidate = rawMatrix as Record<string, unknown>;
         if (workspaceId) {
-          errors.push(
-            `${label}: нельзя одновременно workspaceId и matrix.workspaceIds.`,
-          );
+          errors.push(`${label}: нельзя одновременно workspaceId и matrix.workspaceIds.`);
         } else {
           const idsRaw = candidate.workspaceIds;
           if (!Array.isArray(idsRaw)) {
@@ -919,12 +825,9 @@ export function parseImportJson(raw: string): ParsedImport {
             if (ids.length === 0) {
               errors.push(`${label}: matrix.workspaceIds не может быть пустым.`);
             } else {
-              const strategy =
-                candidate.strategy === "sequential" ? "sequential" : "parallel";
-              const failureMode =
-                candidate.failureMode === "stop" ? "stop" : "continue";
-              const aggregation =
-                candidate.aggregation === "per-task" ? "per-task" : "summary";
+              const strategy = candidate.strategy === "sequential" ? "sequential" : "parallel";
+              const failureMode = candidate.failureMode === "stop" ? "stop" : "continue";
+              const aggregation = candidate.aggregation === "per-task" ? "per-task" : "summary";
 
               // Спринт 17: ограничение параллелизма и per-workspace настройки.
               let concurrency: number | undefined;
@@ -934,9 +837,7 @@ export function parseImportJson(raw: string): ParsedImport {
                   !Number.isFinite(candidate.concurrency) ||
                   candidate.concurrency < 1
                 ) {
-                  errors.push(
-                    `${label}: matrix.concurrency должен быть числом не меньше 1.`,
-                  );
+                  errors.push(`${label}: matrix.concurrency должен быть числом не меньше 1.`);
                 } else {
                   concurrency = Math.floor(candidate.concurrency);
                 }
@@ -950,9 +851,7 @@ export function parseImportJson(raw: string): ParsedImport {
                 } else {
                   const allowed = new Set(ids);
                   const parsedOverrides: Record<string, MatrixWorkspaceOverride> = {};
-                  for (const [key, value] of Object.entries(
-                    rawOverrides as Record<string, unknown>,
-                  )) {
+                  for (const [key, value] of Object.entries(rawOverrides as Record<string, unknown>)) {
                     const workspaceKey = key.trim();
                     if (!workspaceKey || !allowed.has(workspaceKey)) {
                       errors.push(
@@ -962,20 +861,12 @@ export function parseImportJson(raw: string): ParsedImport {
                       continue;
                     }
                     if (typeof value !== "object" || value === null || Array.isArray(value)) {
-                      errors.push(
-                        `${label}: matrix.overrides["${workspaceKey}"] должен быть объектом.`,
-                      );
+                      errors.push(`${label}: matrix.overrides["${workspaceKey}"] должен быть объектом.`);
                       continue;
                     }
                     const raw = value as Record<string, unknown>;
                     const override: MatrixWorkspaceOverride = {};
-                    for (const field of [
-                      "prompt",
-                      "model",
-                      "qualityGate",
-                      "beforeScript",
-                      "afterScript",
-                    ] as const) {
+                    for (const field of ["prompt", "model", "qualityGate", "beforeScript", "afterScript"] as const) {
                       const stringValue = readOptionalString(raw[field]);
                       if (stringValue !== undefined) override[field] = stringValue;
                     }
@@ -994,9 +885,7 @@ export function parseImportJson(raw: string): ParsedImport {
                 strategy,
                 failureMode,
                 aggregation,
-                ...(candidate.createAggregator === true
-                  ? { createAggregator: true }
-                  : {}),
+                ...(candidate.createAggregator === true ? { createAggregator: true } : {}),
                 ...(concurrency !== undefined ? { concurrency } : {}),
                 ...(overrides !== undefined ? { overrides } : {}),
               };
@@ -1005,9 +894,7 @@ export function parseImportJson(raw: string): ParsedImport {
         }
       }
     }
-    const matrixParentId = readOptionalString(
-      (source as { matrixParentId?: unknown }).matrixParentId,
-    );
+    const matrixParentId = readOptionalString((source as { matrixParentId?: unknown }).matrixParentId);
 
     // DAG-зависимости: массив непустых имён без дублей (сравнение без регистра).
     let dependsOn: string[] | undefined;

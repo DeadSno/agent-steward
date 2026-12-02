@@ -25,17 +25,19 @@ import { loadTaskDefinitions } from "../task-transfer.js";
 import { getHistory } from "../db/history-repo.js";
 import { getWorkspace } from "../workspaces.js";
 import { expandMatrixTask } from "./matrix.js";
-import { nextRun, activeWindowState, assessCronWindowFeasibility, needsPollMode, windowFeasibilityReasonText } from "./schedule-v2.js";
+import {
+  nextRun,
+  activeWindowState,
+  assessCronWindowFeasibility,
+  needsPollMode,
+  windowFeasibilityReasonText,
+} from "./schedule-v2.js";
 import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostReason } from "./opencode-models.js";
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
-import {
-  normalizeRunnerConfig,
-  resolveNodeExecutable,
-  RUNNER_BRIDGE_PATH,
-} from "./runner.js";
+import { normalizeRunnerConfig, resolveNodeExecutable, RUNNER_BRIDGE_PATH } from "./runner.js";
 import { t } from "../i18n.js";
 import type { TaskDefinition } from "../task-transfer.js";
 
@@ -214,12 +216,7 @@ export interface ModelChoiceContext {
   globalHistory?: readonly ModelRunSample[] | null;
 }
 
-export type ModelChoiceBasis =
-  | "explicit"
-  | "task-history"
-  | "model-history"
-  | "task-shape"
-  | "prompt-heuristic";
+export type ModelChoiceBasis = "explicit" | "task-history" | "model-history" | "task-shape" | "prompt-heuristic";
 
 /** T-7.2: рекомендация модели — подсказка, а не автоматическая подмена choice пользователя. */
 export interface ModelRecommendation {
@@ -312,24 +309,26 @@ export function zeroCostPhrase(model: string | undefined): string | null {
   }
 }
 
-const READ_ONLY_TOOL_NAMES = new Set([
-  "read", "grep", "glob", "list", "webfetch", "websearch", "view", "search",
-]);
+const READ_ONLY_TOOL_NAMES = new Set(["read", "grep", "glob", "list", "webfetch", "websearch", "view", "search"]);
 const MUTATION_TOOL_NAMES = new Set([
-  "write", "edit", "shell", "bash", "powershell", "patch", "task", "subagent", "apply_patch",
+  "write",
+  "edit",
+  "shell",
+  "bash",
+  "powershell",
+  "patch",
+  "task",
+  "subagent",
+  "apply_patch",
 ]);
 
 /**
  * ST-96.2: форма задачи считается по объёму промпта, Markup-ARG expectation и
  * инструментам — а не только по ключевым словам «сложности».
  */
-export function classifyTaskShape(
-  prompt?: string | null,
-  context?: ModelChoiceContext | null,
-): TaskShape {
+export function classifyTaskShape(prompt?: string | null, context?: ModelChoiceContext | null): TaskShape {
   const text = typeof prompt === "string" ? prompt : typeof context?.prompt === "string" ? context.prompt : "";
-  const taskSize: TaskShape["taskSize"] =
-    text.length > 1200 ? "large" : text.length <= 600 ? "trivial" : "standard";
+  const taskSize: TaskShape["taskSize"] = text.length > 1200 ? "large" : text.length <= 600 ? "trivial" : "standard";
   const tools = (context?.allowedTools ?? [])
     .filter((tool): tool is string => typeof tool === "string")
     .map((tool) => tool.trim().toLowerCase());
@@ -358,9 +357,7 @@ function summarizeModelRuns(
   model?: string | null,
 ): NonNullable<ModelRecommendation["evidence"]> | null {
   const wanted = typeof model === "string" && model.trim() ? model.trim() : null;
-  const relevant = wanted
-    ? runs.filter((run) => typeof run.model === "string" && run.model.trim() === wanted)
-    : runs;
+  const relevant = wanted ? runs.filter((run) => typeof run.model === "string" && run.model.trim() === wanted) : runs;
   const successes = relevant.filter((run) => isSuccessfulRun(run.status));
   const failures = relevant.length - successes.length;
   const avg = (pick: (run: ModelRunSample) => number | null | undefined) => {
@@ -395,8 +392,10 @@ function provenLocalModel(
   }
   const candidates = [...models]
     .map((model) => summarizeModelRuns(history ?? [], model))
-    .filter((item): item is NonNullable<ModelRecommendation["evidence"]> =>
-      item != null && item.successes > 0 && item.failures <= item.successes);
+    .filter(
+      (item): item is NonNullable<ModelRecommendation["evidence"]> =>
+        item != null && item.successes > 0 && item.failures <= item.successes,
+    );
   candidates.sort((a, b) => b.successes - a.successes || a.failures - b.failures);
   return candidates[0] ?? null;
 }
@@ -490,12 +489,18 @@ export function recommendModelForTask(
   if (successfulModel && typeof successfulModel.model === "string") {
     const reuse = successfulModel.model.trim();
     const evidence = summarizeModelRuns(taskHistory, reuse);
-    if (evidence && evidence.successes > 0 && evidence.failures <= evidence.successes &&
-        !(trivialStructured && reuse === RUSSIAN_STRUCTURED_MODEL)) {
+    if (
+      evidence &&
+      evidence.successes > 0 &&
+      evidence.failures <= evidence.successes &&
+      !(trivialStructured && reuse === RUSSIAN_STRUCTURED_MODEL)
+    ) {
       const stats = [
         evidence.avgDurationSec != null ? `среднее ${evidence.avgDurationSec} с` : null,
         evidence.avgTokens != null ? `${evidence.avgTokens} токенов` : null,
-      ].filter(Boolean).join(", ");
+      ]
+        .filter(Boolean)
+        .join(", ");
       return {
         ...shapeFields,
         tier: isZeroCostModel(reuse) ? "routine" : "complex",
@@ -551,7 +556,8 @@ export function recommendModelForTask(
       ...shapeFields,
       tier: "complex",
       model: RUSSIAN_STRUCTURED_MODEL,
-      reason: "ST-65.44: русскоязычный нетривиальный структурированный вывод (FINDING:/VERDICT:) — " +
+      reason:
+        "ST-65.44: русскоязычный нетривиальный структурированный вывод (FINDING:/VERDICT:) — " +
         `${RUSSIAN_STRUCTURED_MODEL}, локальная модель (Q4_K_M) с лучшим следованием инструкциям.`,
       currentModel: null,
       recommended: true,
@@ -625,9 +631,7 @@ export function recommendModelForTaskWithAvailability(
   return {
     ...advice,
     recommended: false,
-    reason:
-      `${advice.reason} ST-53.5: «${advice.model}» не установлена в этой сессии, ` +
-      "запасных моделей нет.",
+    reason: `${advice.reason} ST-53.5: «${advice.model}» не установлена в этой сессии, ` + "запасных моделей нет.",
   };
 }
 
@@ -714,9 +718,7 @@ export function applyModelRecommendation(
   // кандидата с ним и берём реально доступную запасную модель. Пустой список
   // — fail-open: поведение предыдущих версий сохраняется.
   const issue =
-    availableModels && availableModels.length > 0
-      ? modelAvailabilityIssue(advice.model, availableModels)
-      : null;
+    availableModels && availableModels.length > 0 ? modelAvailabilityIssue(advice.model, availableModels) : null;
   let model = advice.model;
   let note = "";
   if (issue?.fallbackModel) {
@@ -732,9 +734,7 @@ export function applyModelRecommendation(
   }
 
   if (autoSelectModel !== true) {
-    const recommendation = model
-      ? `Рекомендация: ${model} (${advice.tier}; ${advice.reason}${note})`
-      : note.trim();
+    const recommendation = model ? `Рекомендация: ${model} (${advice.tier}; ${advice.reason}${note})` : note.trim();
     return {
       model: null,
       autoSelected: false,
@@ -764,7 +764,10 @@ export function preflightSkipRiskWarnings(defs: readonly TaskDefinition[]): stri
   const groups = new Map<string, { names: string[]; schedules: Set<string>; worktrees: number }>();
   for (const def of defs) {
     if (!def || def.worktree === true || (def as { disabled?: boolean }).disabled === true) continue;
-    const cwd = String(def.workingDirectory || def.workdir || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const cwd = String(def.workingDirectory || def.workdir || "")
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "")
+      .toLowerCase();
     if (!cwd) continue; // cwd по умолчанию уже предупреждается отдельно.
     const key = `${def.workspaceId ?? ""}|${cwd}`;
     const group = groups.get(key) ?? { names: [], schedules: new Set<string>(), worktrees: 0 };
@@ -797,11 +800,7 @@ const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{S
 
 /** PL-64: возвращает текст предупреждения или null, если скрипты не смешаны. */
 export function mixedScriptPromptWarning(prompt: string): string | null {
-  if (
-    typeof prompt !== "string" ||
-    !CYRILLIC_SCRIPT_RE.test(prompt) ||
-    !CJK_SCRIPT_RE.test(prompt)
-  ) {
+  if (typeof prompt !== "string" || !CYRILLIC_SCRIPT_RE.test(prompt) || !CJK_SCRIPT_RE.test(prompt)) {
     return null;
   }
   return (
@@ -818,11 +817,7 @@ export function mixedScriptPromptWarning(prompt: string): string | null {
  * незамеченной. Ключ — путь модуля в SCOPE, значение — все затронутые сюиты.
  */
 export const MODULE_REQUIRED_TEST_SUITES: Readonly<Record<string, readonly string[]>> = {
-  "src/core/execution.ts": [
-    "test-mission-run.mjs",
-    "test-execution-pipeline.mjs",
-    "test-execution-hardening.mjs",
-  ],
+  "src/core/execution.ts": ["test-mission-run.mjs", "test-execution-pipeline.mjs", "test-execution-hardening.mjs"],
 };
 
 /** PL-65: пути исходных модулей в SCOPE задачи (промпт/afterScript). */
@@ -865,9 +860,7 @@ export function qualityGateCoverageWarning(
   for (const modulePath of changedModules) {
     const required = MODULE_REQUIRED_TEST_SUITES[modulePath];
     if (!required) continue;
-    const absent = required.filter(
-      (suite) => !suiteAliases(suite).some((alias) => gate.includes(alias)),
-    );
+    const absent = required.filter((suite) => !suiteAliases(suite).some((alias) => gate.includes(alias)));
     if (absent.length > 0) missing.push(`«${modulePath}»: ${absent.join(", ")}`);
   }
   if (missing.length === 0) return null;
@@ -884,10 +877,7 @@ export function qualityGateCoverageWarning(
  * TypeScript-исходники. ARCH-задачи гейтили только сборку/тесты, поэтому
  * error `@typescript-eslint/array-type` доходил до GitHub Actions (run #312).
  */
-export const REQUIRED_LINT_CHECKS: readonly string[] = [
-  "npm run lint",
-  "npm run lint:baseline",
-];
+export const REQUIRED_LINT_CHECKS: readonly string[] = ["npm run lint", "npm run lint:baseline"];
 
 // PL-66: `npm run lint` ищется отдельно от `lint:baseline`, чтобы последний
 // сам по себе не засчитывался как обычный lint (отрицательный lookahead на
@@ -982,9 +972,7 @@ export function qualityGateDocsScopeWarning(
   let missing: string[] = [];
   if (!hasAfterScript || afterScriptWritesDocs(afterScript ?? "")) {
     const scope = typeof scopeText === "string" ? scopeText.toLowerCase() : "";
-    missing = DOCS_SCOPE_FILES.filter(
-      (file) => !scope.includes(file.toLowerCase()),
-    );
+    missing = DOCS_SCOPE_FILES.filter((file) => !scope.includes(file.toLowerCase()));
   }
   if (missing.length === 0 && duplicates.length === 0) return null;
 
@@ -997,8 +985,7 @@ export function qualityGateDocsScopeWarning(
   }
   if (duplicates.length > 0) {
     parts.push(
-      `в ROADMAP.md найдены дубли ID: ${duplicates.join(", ")} — ` +
-        "уберите дубли до запуска дочернего агента",
+      `в ROADMAP.md найдены дубли ID: ${duplicates.join(", ")} — ` + "уберите дубли до запуска дочернего агента",
     );
   }
   return "PL-117: qualityGate вызывает test-docs.mjs, но " + `${parts.join("; ")}.`;
@@ -1054,7 +1041,8 @@ export function isReadOnlyTaskDefinition(def: TaskDefinition): boolean {
   if (allowed.length > 0) return !allowed.some(isWriteTool);
   if (denied.length > 0) {
     return ["write", "edit", "patch", "bash", "shell"].every((tool) =>
-      denied.some((deniedTool) => isWriteTool(deniedTool) && deniedTool.trim().toLowerCase() === tool));
+      denied.some((deniedTool) => isWriteTool(deniedTool) && deniedTool.trim().toLowerCase() === tool),
+    );
   }
   return false;
 }
@@ -1076,31 +1064,19 @@ function shellIsForbidden(def: TaskDefinition): boolean {
  * завершении шага он будет запущен дважды: как chainTarget и как зависимый.
  * Возвращаем имя конфликтующей задачи или null. Fail-open: нет данных — тишина.
  */
-function findChainDagOverlap(
-  def: TaskDefinition,
-  allDefs: TaskDefinition[],
-): string | null {
+function findChainDagOverlap(def: TaskDefinition, allDefs: TaskDefinition[]): string | null {
   const next = (def.nextTaskOnSuccess ?? "").trim();
   if (!next) return null;
   const nextLower = next.toLowerCase();
 
   // Случай 1: преемник прямо перечислен в dependsOn текущей задачи.
-  if (
-    (def.dependsOn ?? []).some(
-      (dep) => (dep ?? "").trim().toLowerCase() === nextLower,
-    )
-  ) {
+  if ((def.dependsOn ?? []).some((dep) => (dep ?? "").trim().toLowerCase() === nextLower)) {
     return next;
   }
 
   // Случай 2 (типичная линейная цепочка): преемник сам зависит от текущей.
   const nextDef = allDefs.find((d) => d.name.toLowerCase() === nextLower);
-  if (
-    nextDef &&
-    (nextDef.dependsOn ?? []).some(
-      (dep) => (dep ?? "").trim().toLowerCase() === def.name.toLowerCase(),
-    )
-  ) {
+  if (nextDef && (nextDef.dependsOn ?? []).some((dep) => (dep ?? "").trim().toLowerCase() === def.name.toLowerCase())) {
     return next;
   }
   return null;
@@ -1193,9 +1169,7 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
         if (result.status === "no-repo") {
           warnings.push(t("dryRun.git.notRepo"));
         } else if (result.status === "branch-mismatch") {
-          warnings.push(
-            t("dryRun.git.branchMismatch", { branch: def.gitBranch ?? "" }),
-          );
+          warnings.push(t("dryRun.git.branchMismatch", { branch: def.gitBranch ?? "" }));
         }
       } catch (err: unknown) {
         base.explanation = t("dryRun.git.checkError", {
@@ -1214,14 +1188,10 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
       };
       const parts: string[] = [];
       if (def.watchPath) parts.push(`«${def.watchPath}»`);
-      if (def.watchGlobs?.length)
-        parts.push(t("dryRun.file.globs", { count: def.watchGlobs.length }));
-      if (def.watchIgnore?.length)
-        parts.push(t("dryRun.file.ignore", { count: def.watchIgnore.length }));
+      if (def.watchGlobs?.length) parts.push(t("dryRun.file.globs", { count: def.watchGlobs.length }));
+      if (def.watchIgnore?.length) parts.push(t("dryRun.file.ignore", { count: def.watchIgnore.length }));
       base.explanation =
-        parts.length > 0
-          ? t("dryRun.file.trigger", { parts: parts.join("; ") })
-          : t("dryRun.file.any");
+        parts.length > 0 ? t("dryRun.file.trigger", { parts: parts.join("; ") }) : t("dryRun.file.any");
       break;
     }
 
@@ -1229,12 +1199,10 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
       const ev = def.mcpEvent;
       base.explanation = ev?.event
         ? t("dryRun.mcp.event", {
-          server: ev.server,
-          event: ev.event,
-          filter: ev.filter
-            ? t("dryRun.mcp.filter", { filter: ev.filter })
-            : "",
-        })
+            server: ev.server,
+            event: ev.event,
+            filter: ev.filter ? t("dryRun.mcp.filter", { filter: ev.filter }) : "",
+          })
         : t("dryRun.mcp.missing");
       break;
     }
@@ -1242,9 +1210,9 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
     case "cron": {
       base.explanation = def.timezone
         ? t("dryRun.cronTimezone", {
-          schedule: def.schedule,
-          timezone: def.timezone,
-        })
+            schedule: def.schedule,
+            timezone: def.timezone,
+          })
         : t("dryRun.cron", { schedule: def.schedule });
       // PL-50: показываем, что расписание не зарегистрировано напрямую
       // в schtasks, а проверяется минутным poll с schedule gate в обёртке.
@@ -1255,9 +1223,7 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
     }
 
     case "once": {
-      base.explanation = def.runAt
-        ? t("dryRun.once.at", { runAt: def.runAt })
-        : t("dryRun.once");
+      base.explanation = def.runAt ? t("dryRun.once.at", { runAt: def.runAt }) : t("dryRun.once");
       break;
     }
 
@@ -1290,9 +1256,7 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
         // postpone — переносим на ближайшее открытие.
         const iso = base.activeWindow.nextOpenAt ?? null;
         warnings.push(
-          iso
-            ? t("dryRun.window.postpone", { reason, nextOpenAt: iso })
-            : t("dryRun.window.noOpening", { reason }),
+          iso ? t("dryRun.window.postpone", { reason, nextOpenAt: iso }) : t("dryRun.window.noOpening", { reason }),
         );
       }
     } else if (!state.active && policy === "run") {
@@ -1425,9 +1389,7 @@ export async function simulatePipeline(
    */
   const estimateFromHistory = (sample: HistoryRecord[]) => {
     const avg = (pick: (r: HistoryRecord) => number | null | undefined) => {
-      const values = sample
-        .map(pick)
-        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      const values = sample.map(pick).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
       return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
     };
     const avgMs = avg((r) => r.durationMs);
@@ -1457,9 +1419,7 @@ export async function simulatePipeline(
     if (def.matrix) {
       try {
         const clones = expandMatrixTask(def);
-        warnings.push(
-          t("dryRun.matrix.parent", { name: def.name, count: clones.length }),
-        );
+        warnings.push(t("dryRun.matrix.parent", { name: def.name, count: clones.length }));
         for (const clone of clones) units.push({ def: clone, matrixParent: def.name });
       } catch (err: unknown) {
         const list = warningsPerTask.get(def.name.toLowerCase()) ?? [];
@@ -1533,9 +1493,7 @@ export async function simulatePipeline(
     const triggerType = def.triggerType ?? "cron";
     const trigger = triggerType as DryRunTaskItem["trigger"];
     const entryMode: DryRunTaskItem["entryMode"] =
-      lower === rootLower || matrixParent?.toLowerCase() === rootLower
-        ? "manual"
-        : "dag";
+      lower === rootLower || matrixParent?.toLowerCase() === rootLower ? "manual" : "dag";
 
     // Детали триггера (Спринт 27): состояние окна/дней недели, git-статус.
     const triggerDetails = await describeTrigger({
@@ -1553,10 +1511,7 @@ export async function simulatePipeline(
     const harnessName = def.harness as Parameters<typeof resolveInvoker>[0] | undefined;
     const built = resolveInvoker(harnessName ?? "opencode").buildCommand({ env: {} });
     const runner = normalizeRunnerConfig(def.runner);
-    const bridge =
-      runner &&
-      (runner.kind === "docker" || runner.kind === "ssh") &&
-      runner.optOut !== true;
+    const bridge = runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true;
     const prefix = bridge
       ? `${resolveNodeExecutable()} "${RUNNER_BRIDGE_PATH}" <runner-token>`
       : [built.commandPath, ...built.args].join(" ");
@@ -1574,9 +1529,7 @@ export async function simulatePipeline(
     // как рабочий прогон с ценой/длительностью.
     const taskSuccesses = (historyByTask.get(lower) ?? []).filter((r) => r.status === "success");
     const currentModel = (def.model ?? "").trim();
-    const modelSuccesses = currentModel
-      ? taskSuccesses.filter((r) => (r.model ?? "").trim() === currentModel)
-      : [];
+    const modelSuccesses = currentModel ? taskSuccesses.filter((r) => (r.model ?? "").trim() === currentModel) : [];
     let estimatedDurationSec: number | null = null;
     let estimatedCostUsd: number | null = null;
     let estimatedTokens: number | null = null;
@@ -1610,9 +1563,7 @@ export async function simulatePipeline(
           estimatedDurationSec = estimate.durationSec;
           estimatedTokens = estimate.tokens;
           estimatedCostUsd = estimate.costUsd;
-          taskWarnings.push(
-            "PL-123: оценки по глобальной истории (у задачи нет успешных запусков)",
-          );
+          taskWarnings.push("PL-123: оценки по глобальной истории (у задачи нет успешных запусков)");
         } else {
           taskWarnings.push(t("dryRun.noHistory"));
         }
@@ -1636,9 +1587,7 @@ export async function simulatePipeline(
     if (weakModelWarning) taskWarnings.push(weakModelWarning);
     // ST-65.41: без гейта слабая локальная модель может вернуть мета-ответ,
     // который будет записан как success — предупреждаем до запуска.
-    const noGateWarning = weakLocalModelMissingGateWarning(
-      def.model, def.answerExpect, def.qualityGate,
-    );
+    const noGateWarning = weakLocalModelMissingGateWarning(def.model, def.answerExpect, def.qualityGate);
     if (noGateWarning) taskWarnings.push(noGateWarning);
     // ST-65.44 + ST-96.2: предупреждение подавляется для тривиальных проверок
     // и когда слабая модель уже успешно проходила content gate.
@@ -1652,9 +1601,7 @@ export async function simulatePipeline(
       .toLowerCase();
     for (const { test, messageKey } of DANGEROUS_PATTERNS) {
       if (test.test(scanned)) {
-        taskWarnings.push(
-          t("dryRun.dangerPattern", { message: t(messageKey) }),
-        );
+        taskWarnings.push(t("dryRun.dangerPattern", { message: t(messageKey) }));
       }
     }
 
@@ -1697,9 +1644,7 @@ export async function simulatePipeline(
 
     // PL-66: правка .ts-модулей без `npm run lint && npm run lint:baseline`
     // в гейте — тот же путь, которым array-type error дошёл до CI run #312.
-    const lintWarning = isReadOnlyTaskDefinition(def)
-      ? null
-      : qualityGateLintWarning(def.qualityGate, changedModules);
+    const lintWarning = isReadOnlyTaskDefinition(def) ? null : qualityGateLintWarning(def.qualityGate, changedModules);
     if (lintWarning) taskWarnings.push(lintWarning);
 
     // PL-117: гейт с test-docs.mjs обязан иметь в SCOPE проверяемые им файлы;
@@ -1723,12 +1668,7 @@ export async function simulatePipeline(
           roadmapText = null;
         }
       }
-      const docsScopeWarning = qualityGateDocsScopeWarning(
-        def.qualityGate,
-        scopeText,
-        roadmapText,
-        def.afterScript,
-      );
+      const docsScopeWarning = qualityGateDocsScopeWarning(def.qualityGate, scopeText, roadmapText, def.afterScript);
       if (docsScopeWarning) taskWarnings.push(docsScopeWarning);
     }
 
@@ -1748,9 +1688,7 @@ export async function simulatePipeline(
 
     // PL-49: таймаут длиннее интервала cron — следующий тик наступит до
     // завершения текущего, и запуск будет пропущен (lock-skip).
-    const intervalMinutes = triggerType === "cron" && def.schedule
-      ? minimumCronIntervalMinutes(def.schedule)
-      : null;
+    const intervalMinutes = triggerType === "cron" && def.schedule ? minimumCronIntervalMinutes(def.schedule) : null;
     if (
       intervalMinutes !== null &&
       typeof def.timeoutSeconds === "number" &&
@@ -1804,9 +1742,7 @@ export async function simulatePipeline(
           cursor = next;
         }
       } catch {
-        taskWarnings.push(
-          t("dryRun.cronParseError", { schedule: def.schedule }),
-        );
+        taskWarnings.push(t("dryRun.cronParseError", { schedule: def.schedule }));
       }
       scheduleDetails = {
         cron: def.schedule,
@@ -1824,7 +1760,7 @@ export async function simulatePipeline(
       trigger,
       entryMode,
       session: def.session ?? "new",
-      sessionId: def.session === "reuse" ? def.sessionId ?? null : null,
+      sessionId: def.session === "reuse" ? (def.sessionId ?? null) : null,
       // Спринт 27.5.4: показываем режим входа до регистрации в ОС.
       runWhenLoggedOff: def.runWhenLoggedOff === true,
       logonMode: def.runWhenLoggedOff === true ? "background" : "interactive",
@@ -1847,9 +1783,7 @@ export async function simulatePipeline(
         availableModels,
         modelContext,
       ),
-      ...(emptyPromptInvalid
-        ? { invalid: true, invalidReason: t("dryRun.emptyPrompt") }
-        : {}),
+      ...(emptyPromptInvalid ? { invalid: true, invalidReason: t("dryRun.emptyPrompt") } : {}),
     });
 
     if (taskWarnings.length > 0) {
@@ -1884,10 +1818,10 @@ export async function simulatePipeline(
   );
   const totals: DryRunTotals = hasAnyEstimate
     ? {
-      estimatedDurationSec: totalDuration != null ? Math.round(totalDuration * 10) / 10 : null,
-      estimatedCostUsd: totalCost != null ? Math.round(totalCost * 10000) / 10000 : null,
-      estimatedTokens: totalTokens != null ? Math.round(totalTokens) : null,
-    }
+        estimatedDurationSec: totalDuration != null ? Math.round(totalDuration * 10) / 10 : null,
+        estimatedCostUsd: totalCost != null ? Math.round(totalCost * 10000) / 10000 : null,
+        estimatedTokens: totalTokens != null ? Math.round(totalTokens) : null,
+      }
     : { estimatedDurationSec: null, estimatedCostUsd: null, estimatedTokens: null };
 
   // ST-99.2: отчёт не считается успешным, если в конвейере есть невалидная

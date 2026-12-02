@@ -29,18 +29,8 @@ import { getTask, listTasks } from "../db/tasks-repo.js";
 import { getWorkspace } from "../workspaces.js";
 import { loadSettings } from "../settings.js";
 import { annotateDelegationFailure } from "../delegation-contract.js";
-import {
-  BUDGET_GATE_SKIP_EXIT_CODE,
-  evaluateRunBudgetGate,
-  startOfUtcWeek,
-} from "./budget.js";
-import {
-  createRun,
-  finishRun as finishDurableRun,
-  finishStep,
-  findRunByMetadata,
-  getStep,
-} from "../db/runs-repo.js";
+import { BUDGET_GATE_SKIP_EXIT_CODE, evaluateRunBudgetGate, startOfUtcWeek } from "./budget.js";
+import { createRun, finishRun as finishDurableRun, finishStep, findRunByMetadata, getStep } from "../db/runs-repo.js";
 import {
   createRegisteredRunContext,
   triggerKindFor,
@@ -52,10 +42,7 @@ import { extractLastRunLog, readTaskLogTailSync } from "./mission.js";
 import { rotateSessionIfNeeded } from "./session.js";
 import type { TaskDefinition } from "../task-transfer.js";
 import type { HistoryRecord } from "../history.js";
-import {
-  advanceMatrixAfterClone,
-  finalizeMatrixIfComplete,
-} from "./matrix.js";
+import { advanceMatrixAfterClone, finalizeMatrixIfComplete } from "./matrix.js";
 import { appendStructuredLog } from "./structured-log.js";
 import { collectOpenCodeUsage } from "./opencode-usage.js";
 import { catalogPricePerMillion } from "./opencode-models.js";
@@ -186,9 +173,7 @@ export function recoverStaleRunningOnRecorderStart(
   const timestamp = now.toISOString();
   const configuredDefault = options.defaultTimeoutSeconds;
   const defaultSeconds =
-    typeof configuredDefault === "number" &&
-    Number.isFinite(configuredDefault) &&
-    configuredDefault > 0
+    typeof configuredDefault === "number" && Number.isFinite(configuredDefault) && configuredDefault > 0
       ? Math.floor(configuredDefault)
       : DEFAULT_RUN_TIMEOUT_SECONDS;
   const definitionOf = options.getDefinition ?? getTask;
@@ -208,9 +193,7 @@ export function recoverStaleRunningOnRecorderStart(
     `UPDATE history SET status = 'interrupted', error = ?, finished_at = ?,
        duration_ms = ? WHERE id = ? AND finished_at IS NULL`,
   );
-  const ownerOf = getDb().prepare(
-    "SELECT owner_pid, owner_host FROM history WHERE id = ?",
-  );
+  const ownerOf = getDb().prepare("SELECT owner_pid, owner_host FROM history WHERE id = ?");
 
   withTransaction(() => {
     for (const record of running) {
@@ -226,15 +209,10 @@ export function recoverStaleRunningOnRecorderStart(
       // age-логике (PL-63), но мёртвый владелец того же хоста закрывается сразу —
       // иначе запись висит running до следующего запуска рекордера/плагина.
       const owner = ownerOf.get(record.id) as
-        | { owner_pid: number | bigint | null; owner_host: string | null }
-        | undefined;
+        { owner_pid: number | bigint | null; owner_host: string | null } | undefined;
       const ownerPid = owner?.owner_pid == null ? null : Number(owner.owner_pid);
       const ownerHost = owner?.owner_host == null ? null : String(owner.owner_host);
-      const verifiableOwner =
-        ownerPid != null &&
-        Number.isFinite(ownerPid) &&
-        ownerPid > 0 &&
-        ownerHost === hostname;
+      const verifiableOwner = ownerPid != null && Number.isFinite(ownerPid) && ownerPid > 0 && ownerHost === hostname;
       if (verifiableOwner && !isAlive(ownerPid)) {
         const error = `PL-124: владелец завершён (pid=${ownerPid}), запуск оставался running; возможны частичные правки в worktree; требуется явный повтор`;
         close.run(error, timestamp, ageMs, record.id);
@@ -397,11 +375,8 @@ export function recordRegisteredRun(
     validateRunContext(context);
     const taskName = context.taskName;
     const existing =
-      options.historyRunId != null
-        ? findRunByMetadata("registeredHistoryId", options.historyRunId)
-        : undefined;
-    const runId =
-      existing?.id ?? beginRegisteredRun(context, options.historyRunId ?? null);
+      options.historyRunId != null ? findRunByMetadata("registeredHistoryId", options.historyRunId) : undefined;
+    const runId = existing?.id ?? beginRegisteredRun(context, options.historyRunId ?? null);
     if (!runId) return null;
 
     const stepName = taskName;
@@ -415,10 +390,7 @@ export function recordRegisteredRun(
       );
       verdict = options.status === "failed" ? "fail" : "pass";
       const gateType =
-        options.gateType ??
-        (typeof context.metadata?.qualityGate === "string"
-          ? context.metadata.qualityGate
-          : null);
+        options.gateType ?? (typeof context.metadata?.qualityGate === "string" ? context.metadata.qualityGate : null);
       const attempt = Math.max(1, Math.floor(step.attempt ?? 1));
       const firstPass = step.attempt === 1 && verdict === "pass";
       writeGateOutcome({
@@ -444,19 +416,14 @@ export function recordRegisteredRun(
       if (verdict === "pass" || verdict === "fail") {
         try {
           const costUsd =
-            typeof options.costUsd === "number" &&
-            Number.isFinite(options.costUsd) &&
-            options.costUsd >= 0
+            typeof options.costUsd === "number" && Number.isFinite(options.costUsd) && options.costUsd >= 0
               ? options.costUsd
               : undefined;
           const timeMs =
-            typeof options.timeMs === "number" &&
-            Number.isFinite(options.timeMs) &&
-            options.timeMs >= 0
+            typeof options.timeMs === "number" && Number.isFinite(options.timeMs) && options.timeMs >= 0
               ? options.timeMs
               : undefined;
-          const taskType =
-            (options.taskType ?? context.taskType ?? "mission").trim() || "mission";
+          const taskType = (options.taskType ?? context.taskType ?? "mission").trim() || "mission";
           const gateKey = gateType?.trim() || stepName;
           recordGateVerdict({
             outcomeKey: `${runId}:${stepName}:${verdict}:${attempt}`,
@@ -485,12 +452,7 @@ export function recordRegisteredRun(
       finishStep(step.id, "skipped", options.error ? { error: options.error } : {});
     }
 
-    const runStatus =
-      options.status === "failed"
-        ? "failed"
-        : options.status === "skipped"
-          ? "cancelled"
-          : "passed";
+    const runStatus = options.status === "failed" ? "failed" : options.status === "skipped" ? "cancelled" : "passed";
     finishDurableRun(runId, runStatus, options.error ? { error: options.error } : {});
     logRecorderEvent("durable.run_finished", taskName, {
       runId: options.historyRunId ?? undefined,
@@ -563,7 +525,10 @@ const COST_PATTERNS: RegExp[] = [
   // старые шаблоны требовали `$` перед числом или `usd` после, поэтому
   // стоимость терялась и в метриках/аналитике оставалась нулевой.
   new RegExp(USAGE_PREFIX + "(?:costUsd|cost_usd|cost(?:\\s*usd)?)\\s*[:=]\\s*\\$?\\s*([0-9]+(?:[.,][0-9]+)?)", "i"),
-  new RegExp(USAGE_PREFIX + "(?:costUsd|cost_usd|cost(?:\\s*usd)?)\\s*[:=]\\s*([0-9]+(?:[.,][0-9]+)?)\\s*(?:usd|\\$)", "i"),
+  new RegExp(
+    USAGE_PREFIX + "(?:costUsd|cost_usd|cost(?:\\s*usd)?)\\s*[:=]\\s*([0-9]+(?:[.,][0-9]+)?)\\s*(?:usd|\\$)",
+    "i",
+  ),
 ];
 
 function parseUsageValue(raw: string, suffix?: string): number | undefined {
@@ -600,7 +565,10 @@ export function parseUsageFromLog(logFile: string): UsageInfo {
         const m = text.match(pattern);
         if (m) {
           const v = parseUsageValue(m[1], m[2]);
-          if (v !== undefined) { result.tokens = v; break; }
+          if (v !== undefined) {
+            result.tokens = v;
+            break;
+          }
         }
       }
     }
@@ -836,10 +804,7 @@ export function selectDependentsToTrigger(
       // когда успешны ВСЕ её клоны (у самого родителя истории нет).
       const depDefinition = defsByKey.get(key(dep));
       const clones = depDefinition?.matrix
-        ? definitions.filter(
-          (item) =>
-            item.matrixParentId && key(item.matrixParentId) === key(dep),
-        )
+        ? definitions.filter((item) => item.matrixParentId && key(item.matrixParentId) === key(dep))
         : [];
       const requiredNames = clones.length > 0 ? clones.map((c) => c.name) : [dep];
 
@@ -876,9 +841,7 @@ export function selectDependentsToTrigger(
   for (const definition of definitions) {
     priorityByTask.set(key(definition.name), Number(definition.priority) || 5);
   }
-  return toTrigger.sort(
-    (a, b) => (priorityByTask.get(key(b)) ?? 5) - (priorityByTask.get(key(a)) ?? 5),
-  );
+  return toTrigger.sort((a, b) => (priorityByTask.get(key(b)) ?? 5) - (priorityByTask.get(key(a)) ?? 5));
 }
 
 /**
@@ -925,11 +888,7 @@ async function recordSkippedRun(
 }
 
 /** Причину пропуска пишем и в лог задачи, и в историю (см. recordSkippedRun). */
-function writeBudgetGateReason(
-  taskName: string,
-  reason: string,
-  logFile?: string,
-): void {
+function writeBudgetGateReason(taskName: string, reason: string, logFile?: string): void {
   const line = `[agent-steward] B-1.1: budget gate skipped '${taskName}': ${reason}`;
   if (logFile?.trim()) {
     try {
@@ -943,22 +902,8 @@ function writeBudgetGateReason(
 }
 
 async function main() {
-  const [
-    ,
-    ,
-    first,
-    second,
-    third,
-    fourth,
-    fifth,
-    sixth,
-    seventh,
-    eighth,
-    ninth,
-    tenth,
-    eleventh,
-    twelfth,
-  ] = process.argv;
+  const [, , first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth] =
+    process.argv;
 
   // Режим повтора: node record-history.js --retry "<task>" <delaySec>
   if (first === "--retry") {
@@ -1006,13 +951,7 @@ async function main() {
       // Неделя — widest период; тот же источник, что и в index.ts.
       const records = getHistoryForBudget(startOfUtcWeek(now).toISOString());
       const definition = getTask(taskName);
-      const decision = evaluateRunBudgetGate(
-        records,
-        settings.budgets,
-        taskName,
-        definition?.tokenBudget,
-        now,
-      );
+      const decision = evaluateRunBudgetGate(records, settings.budgets, taskName, definition?.tokenBudget, now);
       if (decision.allowed) return;
       const reason = decision.message || "budget limit exceeded";
       writeBudgetGateReason(taskName, reason, third);
@@ -1022,9 +961,7 @@ async function main() {
     } catch (err) {
       // Fail-open: сбой чтения настроек/БД не должен блокировать cron-запуск.
       console.error(
-        `[agent-steward] budget gate недоступен, запуск разрешён: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[agent-steward] budget gate недоступен, запуск разрешён: ${err instanceof Error ? err.message : String(err)}`,
       );
       return;
     }
@@ -1035,9 +972,7 @@ async function main() {
     const num = Number(value);
     return Number.isFinite(num) && num > 0 ? num : undefined;
   };
-  const parseHookStatus = (
-    value?: string,
-  ): "success" | "error" | "skipped" | undefined => {
+  const parseHookStatus = (value?: string): "success" | "error" | "skipped" | undefined => {
     if (!value || value === "-") return undefined;
     if (value === "success" || value === "error" || value === "skipped") return value;
     return undefined;
@@ -1136,7 +1071,15 @@ async function main() {
     // передавала partial (PL-134/ST-63.6), а рекордер молча превращал его в
     // error, из-за чего частичный успех выглядел как жёсткая ошибка.
     let st: Status =
-      status === "success" ? "success" : status === "timeout" ? "timeout" : status === "partial" ? "partial" : status === "skipped" ? "skipped" : "error";
+      status === "success"
+        ? "success"
+        : status === "timeout"
+          ? "timeout"
+          : status === "partial"
+            ? "partial"
+            : status === "skipped"
+              ? "skipped"
+              : "error";
 
     const definition = getTask(taskName);
     ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
@@ -1227,10 +1170,17 @@ async function main() {
   // Восьмой аргумент — модель; "-" означает, что модель не задана.
   const model = eighth && eighth !== "-" ? eighth.trim() || undefined : undefined;
   if (tokensResolved === undefined || costResolved === undefined) {
-    const usage = resolveUsageWithOfflineFallback(taskName, startedAt, durationMs, {
-      tokens: tokensResolved,
-      costUsd: costResolved,
-    }, logFile, model);
+    const usage = resolveUsageWithOfflineFallback(
+      taskName,
+      startedAt,
+      durationMs,
+      {
+        tokens: tokensResolved,
+        costUsd: costResolved,
+      },
+      logFile,
+      model,
+    );
     tokensResolved = usage.tokens;
     costResolved = usage.costUsd;
   }
@@ -1239,7 +1189,15 @@ async function main() {
   const postFlightStatus = parseHookStatus(tenth);
 
   let st: Status =
-    status === "success" ? "success" : status === "timeout" ? "timeout" : status === "partial" ? "partial" : status === "skipped" ? "skipped" : "error";
+    status === "success"
+      ? "success"
+      : status === "timeout"
+        ? "timeout"
+        : status === "partial"
+          ? "partial"
+          : status === "skipped"
+            ? "skipped"
+            : "error";
 
   const definition = getTask(taskName);
   ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
@@ -1312,10 +1270,7 @@ export function shouldCleanupOneShotOnCompletion(status: Status): boolean {
   return status !== "skipped";
 }
 
-export async function cleanupWindowsOneShotTask(
-  taskName: string,
-  deps: OneShotCleanupDeps = {},
-): Promise<boolean> {
+export async function cleanupWindowsOneShotTask(taskName: string, deps: OneShotCleanupDeps = {}): Promise<boolean> {
   const platform = deps.platform ?? process.platform;
   if (platform !== "win32") return false;
 
@@ -1323,9 +1278,7 @@ export async function cleanupWindowsOneShotTask(
   const definition = getDefinition(taskName);
   if (definition?.triggerType !== "once") return false;
 
-  const deleteTask =
-    deps.deleteTask ??
-    ((name: string) => createSchedulerBackend().deleteTask(name));
+  const deleteTask = deps.deleteTask ?? ((name: string) => createSchedulerBackend().deleteTask(name));
   try {
     await deleteTask(taskName);
     logRecorderEvent("oneshot.cleaned", taskName);
@@ -1466,9 +1419,7 @@ async function handleCompletion(
     // не трогаются; порог 0 отключает поведение.
     try {
       const configured = Number(process.env.AGENT_STEWARD_ERROR_STREAK_PAUSE);
-      const threshold = Number.isFinite(configured) && configured >= 0
-        ? configured
-        : DEFAULT_ERROR_STREAK_PAUSE;
+      const threshold = Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_ERROR_STREAK_PAUSE;
       const streak = countConsecutiveErrors(taskName);
       if (!retryScheduled && shouldPauseAfterConsecutiveErrors(streak, threshold)) {
         await createSchedulerBackend().pauseTask(taskName);

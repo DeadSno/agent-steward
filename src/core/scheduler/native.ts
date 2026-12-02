@@ -102,8 +102,6 @@ export class NativeSchedulerBackend implements SchedulerBackend {
 }
 
 /** Фабрика бэкенда нативного хоста (для регистрации в планировщике). */
-export function createNativeSchedulerBackend(
-  options: NativeSchedulerBackendOptions,
-): SchedulerBackend {
+export function createNativeSchedulerBackend(options: NativeSchedulerBackendOptions): SchedulerBackend {
   return new NativeSchedulerBackend(options);
 }

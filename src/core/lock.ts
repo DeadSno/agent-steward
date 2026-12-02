@@ -146,15 +146,11 @@ export function ownerPidFromToken(content: string): number | null {
  * дублировалась. Нет pid-файла/не разобрался — возвращаем null,
  * и решение принимает возраст (fallback).
  */
-export async function readLockOwnerPid(
-  lockPath: string,
-  isDir: boolean,
-): Promise<number | null> {
+export async function readLockOwnerPid(lockPath: string, isDir: boolean): Promise<number | null> {
   const tokenPath = isDir ? path.join(lockPath, "pid") : lockPath;
   const content = await fs.readFile(tokenPath, "utf8").catch(() => "");
   return ownerPidFromToken(content);
 }
-
 
 /**
  * Менеджер файловых блокировок для предотвращения наложения запусков одной задачи.
@@ -208,9 +204,9 @@ export class LockManager {
         // Артефакт предыдущего вытеснения валидным lock быть не может,
         // поэтому убираем его независимо от возраста.
         if (isStaleArtifact) {
-          await fs.rm(fullPath, { recursive: true, force: true }).catch((err: unknown) =>
-            warnCleanupFailure(fullPath, err),
-          );
+          await fs
+            .rm(fullPath, { recursive: true, force: true })
+            .catch((err: unknown) => warnCleanupFailure(fullPath, err));
           continue;
         }
         const stat = await fs.stat(fullPath);
@@ -249,15 +245,11 @@ export class LockManager {
           } catch {
             continue;
           }
-          await fs.rm(stalePath, { recursive: true, force: true }).catch((err: unknown) =>
-            warnCleanupFailure(stalePath, err),
-          );
+          await fs
+            .rm(stalePath, { recursive: true, force: true })
+            .catch((err: unknown) => warnCleanupFailure(stalePath, err));
 
-          console.log(
-            `[agent-steward] Вытеснен зависший lock: ${file} (возраст ${Math.round(
-              age / 1000,
-            )} с)`,
-          );
+          console.log(`[agent-steward] Вытеснен зависший lock: ${file} (возраст ${Math.round(age / 1000)} с)`);
         }
       } catch {
         // Игнорируем ошибки чтения отдельных файлов при очистке.
@@ -310,10 +302,7 @@ export class LockManager {
    * параллельные RMW-операции падали флейком в test-registry-resilience.mjs.
    * ENOENT — нормальный исход (lock уже снят), возвращаем null.
    */
-  private async readTokenWithRetry(
-    lockPath: string,
-    attempts = 6,
-  ): Promise<string | null> {
+  private async readTokenWithRetry(lockPath: string, attempts = 6): Promise<string | null> {
     for (let i = 0; i < attempts; i += 1) {
       try {
         return await fs.readFile(lockPath, "utf8");
@@ -337,11 +326,7 @@ export class LockManager {
    * после создания. Несколько коротких повторов решают гонку; ENOENT — уже
    * удалён, это не ошибка.
    */
-  private async unlinkWithRetry(
-    lockPath: string,
-    expectedToken: string,
-    attempts = 6,
-  ): Promise<boolean> {
+  private async unlinkWithRetry(lockPath: string, expectedToken: string, attempts = 6): Promise<boolean> {
     for (let i = 0; i < attempts; i += 1) {
       // QW-15.3: read→unlink не атомарен. Перед КАЖДОЙ попыткой удаления
       // перепроверяем токен: если lock уже перехвачен новым владельцем,
@@ -354,7 +339,9 @@ export class LockManager {
       } catch (err: unknown) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
         const transient =
-          (err as NodeJS.ErrnoException).code === "EPERM" || (err as NodeJS.ErrnoException).code === "EACCES" || (err as NodeJS.ErrnoException).code === "EBUSY";
+          (err as NodeJS.ErrnoException).code === "EPERM" ||
+          (err as NodeJS.ErrnoException).code === "EACCES" ||
+          (err as NodeJS.ErrnoException).code === "EBUSY";
         if (transient && i < attempts - 1) {
           await new Promise((resolve) => setTimeout(resolve, 10 * (i + 1)));
           continue;
@@ -403,17 +390,10 @@ export class LockManager {
  * Если блокировка уже удерживается — пропускает выполнение и возвращает null.
  * Гарантирует освобождение блокировки в finally (включая при ошибках).
  */
-export async function withLock<T>(
-  lockManager: LockManager,
-  taskName: string,
-  fn: () => Promise<T>,
-): Promise<T | null> {
+export async function withLock<T>(lockManager: LockManager, taskName: string, fn: () => Promise<T>): Promise<T | null> {
   const token = await lockManager.acquire(taskName);
   if (!token) {
-
-    console.log(
-      `[agent-steward] Запуск задачи "${taskName}" пропущен: удерживается активная блокировка.`,
-    );
+    console.log(`[agent-steward] Запуск задачи "${taskName}" пропущен: удерживается активная блокировка.`);
     return null;
   }
 
@@ -466,9 +446,7 @@ export async function withLockWait<T>(
             const stalePath = `${lockPath}.stale-${process.pid}-${Date.now()}`;
             try {
               await fs.rename(lockPath, stalePath);
-              await fs.rm(stalePath, { force: true }).catch((err: unknown) =>
-                warnCleanupFailure(stalePath, err),
-              );
+              await fs.rm(stalePath, { force: true }).catch((err: unknown) => warnCleanupFailure(stalePath, err));
             } catch {
               // Кто-то успел раньше — просто повторяем acquire.
             }
@@ -481,9 +459,7 @@ export async function withLockWait<T>(
     }
 
     if (Date.now() >= deadline) {
-      throw new Error(
-        `Не удалось получить блокировку "${taskName}" за ${timeoutMs} мс.`,
-      );
+      throw new Error(`Не удалось получить блокировку "${taskName}" за ${timeoutMs} мс.`);
     }
     await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
   }

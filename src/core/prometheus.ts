@@ -28,18 +28,13 @@ const DURATION_BUCKETS_SECONDS = [1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600];
 
 /** Экранирование значения label по правилам Prometheus. */
 export function escapePrometheusLabel(value: string): string {
-  return String(value)
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"')
-    .replace(/\n/g, "\\n");
+  return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
 }
 
 function labels(pairs: Record<string, string | number>): string {
   const entries = Object.entries(pairs);
   if (entries.length === 0) return "";
-  return `{${entries
-    .map(([key, value]) => `${key}="${escapePrometheusLabel(String(value))}"`)
-    .join(",")}}`;
+  return `{${entries.map(([key, value]) => `${key}="${escapePrometheusLabel(String(value))}"`).join(",")}}`;
 }
 
 function formatNumber(value: number): string {
@@ -107,23 +102,13 @@ export function renderPrometheusMetrics(): string {
       value: 1,
     },
   ]);
-  metric(lines, "opencode_scheduler_up", "gauge", "1 — HTTP-сервер метрик доступен.", [
-    { value: 1 },
+  metric(lines, "opencode_scheduler_up", "gauge", "1 — HTTP-сервер метрик доступен.", [{ value: 1 }]);
+  metric(lines, "opencode_scheduler_queue_depth", "gauge", "Количество незавершённых запусков (глубина очереди).", [
+    { value: queueDepth },
   ]);
-  metric(
-    lines,
-    "opencode_scheduler_queue_depth",
-    "gauge",
-    "Количество незавершённых запусков (глубина очереди).",
-    [{ value: queueDepth }],
-  );
-  metric(
-    lines,
-    "opencode_scheduler_history_records",
-    "gauge",
-    "Количество записей в истории запусков.",
-    [{ value: historyRecords }],
-  );
+  metric(lines, "opencode_scheduler_history_records", "gauge", "Количество записей в истории запусков.", [
+    { value: historyRecords },
+  ]);
 
   const runSamples: { labels: Record<string, string | number>; value: number }[] = [];
   const errorSamples: { labels: Record<string, string | number>; value: number }[] = [];
@@ -160,13 +145,7 @@ export function renderPrometheusMetrics(): string {
     "Количество ошибок и таймаутов по задачам (partial не входит).",
     errorSamples,
   );
-  metric(
-    lines,
-    "opencode_scheduler_tokens_total",
-    "counter",
-    "Суммарное количество токенов по задачам.",
-    tokenSamples,
-  );
+  metric(lines, "opencode_scheduler_tokens_total", "counter", "Суммарное количество токенов по задачам.", tokenSamples);
   metric(
     lines,
     "opencode_scheduler_cost_usd_total",
@@ -175,9 +154,7 @@ export function renderPrometheusMetrics(): string {
     costSamples,
   );
 
-  lines.push(
-    "# HELP opencode_scheduler_run_duration_seconds Длительность запусков в секундах.",
-  );
+  lines.push("# HELP opencode_scheduler_run_duration_seconds Длительность запусков в секундах.");
   lines.push("# TYPE opencode_scheduler_run_duration_seconds histogram");
   const taskNames = Array.from(durations.keys()).sort((a, b) => a.localeCompare(b));
   for (const task of taskNames) {
@@ -192,17 +169,9 @@ export function renderPrometheusMetrics(): string {
         })} ${cumulative}`,
       );
     }
-    lines.push(
-      `opencode_scheduler_run_duration_seconds_bucket${labels({ task, le: "+Inf" })} ${stats.count}`,
-    );
-    lines.push(
-      `opencode_scheduler_run_duration_seconds_sum${labels({ task })} ${formatNumber(
-        stats.sumSeconds,
-      )}`,
-    );
-    lines.push(
-      `opencode_scheduler_run_duration_seconds_count${labels({ task })} ${stats.count}`,
-    );
+    lines.push(`opencode_scheduler_run_duration_seconds_bucket${labels({ task, le: "+Inf" })} ${stats.count}`);
+    lines.push(`opencode_scheduler_run_duration_seconds_sum${labels({ task })} ${formatNumber(stats.sumSeconds)}`);
+    lines.push(`opencode_scheduler_run_duration_seconds_count${labels({ task })} ${stats.count}`);
   }
   if (taskNames.length === 0) {
     // Пустой histogram всё равно должен быть валидным: отдаём +Inf = 0.
