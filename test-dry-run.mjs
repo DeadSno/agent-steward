@@ -735,6 +735,46 @@ try {
   // среднее по всей глобальной истории и не должны видеть наш 26-секундный прогон.
   getDb().exec("DELETE FROM history WHERE task_name = 'ST65-44-RU-STRUCTURED'");
 
+  // ST-96.6: оценка и подсказка модели опираются на успешный прогон конкретной
+  // задачи. Если прогоны были на разных моделях, берём только текущую модель,
+  // иначе локальный 26-секундный прогон размывается облачным и задача снова
+  // выглядит «сложной».
+  const heavyModel = "anthropic/claude-3-5-sonnet";
+  await saveTask({
+    name: "ST96-6-Model", schedule: "0 9 * * *", prompt: ruPrompt,
+    model: lightModel, answerExpect: ["FINDING:", "VERDICT:"],
+  });
+  recordRun("ST96-6-Model", "success", new Date(base).toISOString(), 26000,
+    null, undefined, 164, 0, lightModel);
+  recordRun("ST96-6-Model", "success", new Date(base - 1000).toISOString(), 120000,
+    null, undefined, 900, 0.003, heavyModel);
+  const st966Report = await simulatePipeline("ST96-6-Model");
+  const st966Item = st966Report.tasks.find((task) => task.name === "ST96-6-Model");
+  check("ST-96.6: оценка по успешному прогону задачи на её модели (26 с / 164)",
+    st966Item.estimatedDurationSec === 26 && st966Item.estimatedTokens === 164);
+  check("ST-96.6: смешанные модели не усредняются, источник назван",
+    st966Report.warnings.some((w) =>
+      w.includes("[ST96-6-Model] ST-96.6:") &&
+      w.includes(lightModel) && w.includes("не усредняются")));
+
+  await saveTask({
+    name: "ST96-6-Fallback", schedule: "0 9 * * *", prompt: "x", model: lightModel,
+  });
+  recordRun("ST96-6-Fallback", "success", new Date(base).toISOString(), 120000,
+    null, undefined, 900, 0.003, heavyModel);
+  const st966Fallback = await simulatePipeline("ST96-6-Fallback");
+  const st966FallbackItem = st966Fallback.tasks.find((task) => task.name === "ST96-6-Fallback");
+  check("ST-96.6: без прогонов на текущей модели — история задачи, не глобальная",
+    st966FallbackItem.estimatedDurationSec === 120 &&
+      st966FallbackItem.estimatedTokens === 900);
+  check("ST-96.6: фолбэк на другую модель задачи явно назван",
+    st966Fallback.warnings.some((w) =>
+      w.includes("[ST96-6-Fallback] ST-96.6:") &&
+      w.includes(`нет успешных прогонов на "${lightModel}"`)));
+  getDb().exec(
+    "DELETE FROM history WHERE task_name IN ('ST96-6-Model', 'ST96-6-Fallback')",
+  );
+
   // B-2: actionable model routing — чистая функция применения рекомендации.
   const explicitModel = "opencode/hy4-flash-free";
   check("B-2.2: явная модель не переопределяется и не даёт предупреждение",

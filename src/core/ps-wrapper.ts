@@ -888,11 +888,21 @@ function Get-RecordVerdict {
             NormalizedExitCode = 0
         }
     }
-    # P1-C / PL-160: снятие сторожем простоя — НИКОГДА не success: с артефактами
-    # или без, с гейтом или без. Обёртка возвращает 0 после idle (PL-124), поэтому
-    # AgentExitCode=0 не должен маскировать прерванный прогон, а тривиальный
-    # гейт (echo OK>файл) не подтверждает запуск, остановленный сторожем.
-    # Таймаут по watchdog сохраняет свой вердикт (PL-128/timeout).
+    # ST-98.2: idle-сторож снял агента после мутаций, но qualityGate подтвердил
+    # изменения внешнего состояния. Финальный текст агента может отсутствовать
+    # или не совпасть с content gate — вердикт опирается на проверенное
+    # состояние, а не на последнюю реплику модели.
+    if ($IdleCompleted -and $WorkCompleted -and $GatePassed) {
+        return [pscustomobject]@{
+            Status = "success"
+            Reason = "ST-98.2: quality gate подтвердил изменения внешнего состояния; финализация прервана сторожем простоя"
+            NormalizedExitCode = 0
+        }
+    }
+    # P1-C / PL-160: снятие сторожем простоя — error без артефактов, даже с
+    # гейтом: обёртка возвращает 0 после idle (PL-124), поэтому AgentExitCode=0
+    # не должен маскировать прерванный прогон. Таймаут по watchdog сохраняет
+    # свой вердикт (PL-128/timeout).
     if ($IdleCompleted -and -not $WorkCompleted -and -not $killedByWatchdog) {
         $idleExit = $AgentExitCode
         if ($idleExit -eq 0) { $idleExit = 1 }
@@ -902,15 +912,14 @@ function Get-RecordVerdict {
             NormalizedExitCode = $idleExit
         }
     }
-    # QA-D316-5 / QA-D316-10: агент снят completion/idle-сторожем на
-    # финализации, артефакты уже записаны — это частичный успех независимо
-    # от гейта. PL-134 мог прервать агента ПОСЛЕ пройденного гейта, который
-    # проверял не все ожидаемые правки (например, не удалил строку ROADMAP).
-    # Артефакты остаются на диске, прогон не помечается жёсткой ошибкой.
+    # QA-D316-5: агент снят completion/idle-сторожем на финализации, артефакты
+    # уже записаны, но гейт не подтвердил изменения (не запускался или
+    # провален) — частичный успех. Подтверждённый гейтом idle-прогон
+    # обрабатывается выше как success (ST-98.2).
     if ($IdleCompleted -and $WorkCompleted) {
         return [pscustomobject]@{
             Status = "partial"
-            Reason = "PL-134: артефакты сохранены, финализация прервана сторожем простоя"
+            Reason = "PL-134: артефакты сохранены, финализация прервана сторожем простоя; quality gate не подтвердил изменения внешнего состояния"
             NormalizedExitCode = 0
         }
     }
@@ -2229,8 +2238,12 @@ try {
     # QA-D316-29: прерванный агент (idle/kill) не даёт гейту права
     # коммитить частичные правки — маркер гейта не создаётся, afterScript
     # (pl-commit.ps1) пропускает такой прогон.
+    # ST-98.2: исключение — idle после мутаций. Гейт запускается, чтобы
+    # подтвердить внешнее состояние; именно его результат решает вердикт.
     $agentInterrupted = $script:childIdleCompleted -or $agentExitCode -lt 0 -or $agentExitCode -eq 124
-    $runQualityGate = $QualityGate -and -not $quotaDetected -and -not $agentInterrupted -and
+    $idleWithArtifacts = $script:childIdleCompleted -and $script:agentArtifactPresent
+    $runQualityGate = $QualityGate -and -not $quotaDetected -and
+        (-not $agentInterrupted -or $idleWithArtifacts) -and
         ($script:exitCode -eq 0 -or $agentWorkCompleted)
     if ($runQualityGate) {
         # G-1.2: перед запуском гейта сверяем его входы со snapshot'ом,
@@ -2353,17 +2366,12 @@ try {
         }
     }
 
-    # QA-D316-10: idle-сторож прервал финализацию. Гейт, который успел пройти
-    # до этого, подтверждает только проверенные им файлы (например, CHANGELOG
-    # и маркер), но не полноту правок: строка ROADMAP могла остаться на месте,
-    # а коммит после гейта не состоялся. Такой гейт недоверен — обнуляем его,
-    # чтобы вердикт был partial, а не success.
+    # ST-98.2: idle-сторож прервал финализацию, но гейт успел подтвердить
+    # изменения внешнего состояния. Не обнуляем $gatePassed (прежнее
+    # поведение QA-D316-10): вердикт success выносит Get-RecordVerdict,
+    # partial остаётся только когда гейт не запускался или провален.
     if ($script:childIdleCompleted -and $script:agentArtifactPresent -and $gatePassed -eq $true) {
-        Write-Log "[agent-steward] QA-D316-10: PL-134 прервал финализацию после пройденного гейта — результат partial, полнота правок не подтверждена."
-        $gatePassed = $false
-        if (-not $script:errorMessage) {
-            $script:errorMessage = "PL-134: финализация прервана сторожем простоя"
-        }
+        Write-Log "[agent-steward] ST-98.2: PL-134 прервал финализацию после пройденного гейта — изменения подтверждены внешней проверкой, вердикт success."
     }
 
     # PL-81: разделяем "ошибку агента" и "ошибку верификации". Если гейт прошёл,
@@ -3508,9 +3516,10 @@ export interface WrapperRecordVerdict {
  * использует тот же порядок правил через Get-RecordVerdict; эта чистая функция
  * позволяет тестировать вердикт детерминированно, без запуска powershell.exe.
  *
- * Порядок приоритетов: quota (PL-114) > idle без артефактов (PL-160) >
- * idle с артефактами (QA-D316-10, даже при gate=pass) > gate=pass + watchdog
- * (PL-128) > gate=pass (PL-81) > таймаут без гейта > ошибка.
+ * Порядок приоритетов: quota (PL-114) > stall (ST-82.1) > idle с артефактами
+ * и gate=pass (ST-98.2) > idle без артефактов (PL-160) > idle с артефактами
+ * без подтверждения гейта (PL-134) > gate=pass + watchdog (PL-128) >
+ * gate=pass (PL-81) > таймаут без гейта > ошибка.
  */
 export function resolveWrapperRecordVerdict(
   input: WrapperRecordVerdictInput,
@@ -3537,6 +3546,23 @@ export function resolveWrapperRecordVerdict(
       normalizedExitCode: 0,
     };
   }
+  // ST-98.2: idle-сторож снял агента после мутаций, но qualityGate подтвердил
+  // изменения внешнего состояния. Финальный текст агента при этом может
+  // отсутствовать или не совпасть с content gate — вердикт опирается на
+  // проверенное состояние, а не на последнюю реплику модели.
+  if (
+    input.idleCompleted === true &&
+    input.workCompleted === true &&
+    input.gatePassed === true
+  ) {
+    return {
+      status: "success",
+      reason:
+        "ST-98.2: quality gate подтвердил изменения внешнего состояния; " +
+        "финализация прервана сторожем простоя",
+      normalizedExitCode: 0,
+    };
+  }
   // P1-C / PL-160: idle без артефактов — error независимо от гейта и кода
   // возврата. PL-124 возвращает 0 после idle, поэтому agentExitCode=0 не должен
   // маскировать прерванный прогон. Watchdog-timeout сохраняет свой вердикт.
@@ -3551,15 +3577,16 @@ export function resolveWrapperRecordVerdict(
       normalizedExitCode: (input.agentExitCode ?? input.exitCode) || 1,
     };
   }
-  // QA-D316-5 / QA-D316-10: idle-сторож снял агента на финализации, когда
-  // артефакты уже записаны. Это частичный успех независимо от гейта: PL-134
-  // мог прервать агента ПОСЛЕ того, как гейт прошёл (проверял только CHANGELOG
-  // и маркер), но до удаления строки из ROADMAP. Полностью пустой прогон —
-  // PL-160 выше.
+  // QA-D316-5: idle-сторож снял агента на финализации, когда артефакты уже
+  // записаны, но гейт не подтвердил изменения (не запускался или провален).
+  // Это частичный успех: артефакты остаются, полнота правок не доказана.
+  // Полностью пустой прогон — PL-160 выше, подтверждённый гейтом — ST-98.2.
   if (input.idleCompleted === true && input.workCompleted === true) {
     return {
       status: "partial",
-      reason: "PL-134: артефакты сохранены, финализация прервана сторожем простоя",
+      reason:
+        "PL-134: артефакты сохранены, финализация прервана сторожем простоя; " +
+        "quality gate не подтвердил изменения внешнего состояния",
       normalizedExitCode: 0,
     };
   }

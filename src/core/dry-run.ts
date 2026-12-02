@@ -1564,18 +1564,46 @@ export async function simulatePipeline(
     // и не предлагаем её к запуску — вместо этого пустая команда + флаг invalid.
     const command = emptyPromptInvalid ? "" : `${prefix}${modelArg} "${promptPreview}"`;
 
-    // Оценки: среднее по последним ESTIMATE_SAMPLE записям истории задачи.
-    // PL-123: нет успешных прогонов задачи -> глобальная история с пометкой
-    // источника в предупреждении (plain-text, без новых ключей i18n).
+    // Оценки: среднее по последним ESTIMATE_SAMPLE успешным записям истории.
+    // ST-96.6: если у задачи есть успешные прогоны на её текущей модели,
+    // берём только их — смешивание локальных и облачных прогонов искажает
+    // и длительность, и цену. Без таких прогонов — история задачи целиком,
+    // затем глобальный фолбэк PL-123.
     // ST-99.2: невалидная задача не получает оценок вообще (ни по своей
     // истории, ни из глобального фолбэка) — иначе пустой промпт выглядит
     // как рабочий прогон с ценой/длительностью.
-    const records = (historyByTask.get(lower) ?? []).filter((r) => r.status === "success");
+    const taskSuccesses = (historyByTask.get(lower) ?? []).filter((r) => r.status === "success");
+    const currentModel = (def.model ?? "").trim();
+    const modelSuccesses = currentModel
+      ? taskSuccesses.filter((r) => (r.model ?? "").trim() === currentModel)
+      : [];
     let estimatedDurationSec: number | null = null;
     let estimatedCostUsd: number | null = null;
     let estimatedTokens: number | null = null;
     if (!emptyPromptInvalid) {
-      if (records.length === 0) {
+      if (modelSuccesses.length > 0) {
+        const estimate = estimateFromHistory(modelSuccesses.slice(0, ESTIMATE_SAMPLE));
+        estimatedDurationSec = estimate.durationSec;
+        estimatedTokens = estimate.tokens;
+        estimatedCostUsd = estimate.costUsd;
+        if (modelSuccesses.length < taskSuccesses.length) {
+          taskWarnings.push(
+            `ST-96.6: оценки по успешным прогонам задачи на "${currentModel}" ` +
+              `(${modelSuccesses.length}); прогоны на других моделях не усредняются`,
+          );
+        }
+      } else if (taskSuccesses.length > 0) {
+        const estimate = estimateFromHistory(taskSuccesses.slice(0, ESTIMATE_SAMPLE));
+        estimatedDurationSec = estimate.durationSec;
+        estimatedTokens = estimate.tokens;
+        estimatedCostUsd = estimate.costUsd;
+        if (currentModel) {
+          taskWarnings.push(
+            `ST-96.6: у задачи нет успешных прогонов на "${currentModel}"; ` +
+              "оценки по истории задачи на других моделях",
+          );
+        }
+      } else {
         const globalSuccess = history.filter((r) => r.status === "success");
         if (globalSuccess.length > 0) {
           const estimate = estimateFromHistory(globalSuccess.slice(0, ESTIMATE_SAMPLE));
@@ -1588,11 +1616,6 @@ export async function simulatePipeline(
         } else {
           taskWarnings.push(t("dryRun.noHistory"));
         }
-      } else {
-        const estimate = estimateFromHistory(records.slice(0, ESTIMATE_SAMPLE));
-        estimatedDurationSec = estimate.durationSec;
-        estimatedTokens = estimate.tokens;
-        estimatedCostUsd = estimate.costUsd;
       }
     }
 

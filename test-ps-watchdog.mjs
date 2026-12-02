@@ -313,7 +313,7 @@ const verdictCases = [
       v.normalizedExitCode === 0,
   },
   {
-    name: "idle + артефакты + gate=pass → partial (QA-D316-10)",
+    name: "idle + артефакты + gate=pass → success (ST-98.2)",
     input: {
       timedOut: false,
       exitCode: 0,
@@ -323,8 +323,41 @@ const verdictCases = [
       workCompleted: true,
     },
     expect: (v) =>
+      v.status === "success" &&
+      v.reason.startsWith("ST-98.2:") &&
+      v.normalizedExitCode === 0,
+  },
+  {
+    name: "idle + артефакты + gate=fail → partial (PL-134)",
+    input: {
+      timedOut: false,
+      exitCode: 1,
+      gatePassed: false,
+      gateEvaluated: true,
+      agentExitCode: 1,
+      idleCompleted: true,
+      workCompleted: true,
+    },
+    expect: (v) =>
       v.status === "partial" &&
       v.reason.startsWith("PL-134:") &&
+      v.reason.includes("quality gate не подтвердил") &&
+      v.normalizedExitCode === 0,
+  },
+  {
+    name: "ST-98.2: gate подтвердил состояние, но content gate не совпал → success",
+    input: {
+      timedOut: false,
+      exitCode: 0,
+      gatePassed: true,
+      agentExitCode: 1,
+      idleCompleted: true,
+      workCompleted: true,
+      answerMismatch: "PR1063=UPDATED",
+    },
+    expect: (v) =>
+      v.status === "success" &&
+      v.reason.startsWith("ST-98.2:") &&
       v.normalizedExitCode === 0,
   },
 ];
@@ -414,12 +447,15 @@ check(
     )
 );
 check(
-  "QA-D316-10: пройденный гейт при PL-134 объявляется недоверенным",
+  "ST-98.2: idle с артефактами и пройденным гейтом — success, гейт не обнуляется",
   WRAPPER_SCRIPT.includes(
-    "$script:childIdleCompleted -and $script:agentArtifactPresent -and $gatePassed -eq $true"
+    "$idleWithArtifacts = $script:childIdleCompleted -and $script:agentArtifactPresent"
   ) &&
-    WRAPPER_SCRIPT.includes("$gatePassed = $false") &&
-    WRAPPER_SCRIPT.includes("QA-D316-10: PL-134 прервал финализацию")
+    WRAPPER_SCRIPT.includes("(-not $agentInterrupted -or $idleWithArtifacts)") &&
+    WRAPPER_SCRIPT.includes(
+      "ST-98.2: PL-134 прервал финализацию после пройденного гейта"
+    ) &&
+    !WRAPPER_SCRIPT.includes("QA-D316-10: PL-134 прервал финализацию")
 );
 
 // ST-82.1: stall локальной модели — partial с последним выводом, а не error.
