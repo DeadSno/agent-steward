@@ -95,6 +95,22 @@ process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
 // обязан фиксировать fake-агент явно, а не полагаться на порядок PATH.
 process.env.AGENT_COMMAND_PATH = fakeOpencode;
 
+// ST-107.5: едная передача env через spawnSync на windows-latest не гарантирована:
+// CI run 46852412252 (Node 26) показал 62.8 с / 396 токенов в negative-зонде
+// ST-63.6, то есть wrapper всё равно дёрнул настоящий opencode и quality gate
+// не создал marker. Фиксируем подмену ещё и внутри самого .cmd-обёрта —
+// дочерний powershell наследует env от cmd.exe без relying на-node env.
+function pinFakeAgent(wrapperPath) {
+  const content = fs.readFileSync(wrapperPath, "utf8");
+  if (content.includes("AGENT_COMMAND_PATH=")) return;
+  const pinned = `set "AGENT_COMMAND_PATH=${fakeOpencode}"\r\n`;
+  fs.writeFileSync(
+    wrapperPath,
+    content.replace("@echo off\r\n", `@echo off\r\n${pinned}`),
+    "utf8"
+  );
+}
+
 const results = [];
 const check = (name, ok, extra) => {
   results.push({ name, ok: Boolean(ok) });
@@ -474,6 +490,7 @@ async function prepareTask(spec) {
     undefined,
     spec.answerExpect
   );
+  pinFakeAgent(wrapperPath);
   return { wrapperPath, logFile };
 }
 
