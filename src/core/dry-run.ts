@@ -27,7 +27,7 @@ import { getWorkspace } from "../workspaces.js";
 import { expandMatrixTask } from "./matrix.js";
 import { nextRun, activeWindowState, assessCronWindowFeasibility, needsPollMode, windowFeasibilityReasonText } from "./schedule-v2.js";
 import { checkGitTrigger } from "./git-trigger.js";
-import { catalogPricePerMillion, isZeroCostModel } from "./opencode-models.js";
+import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostReason } from "./opencode-models.js";
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
@@ -293,6 +293,25 @@ export function isRussianStructuredPrompt(prompt: string | null | undefined): bo
   return /[\u0400-\u04FF]/.test(text) && STRUCTURED_OUTPUT_RE.test(text);
 }
 
+/**
+ * ST-98.1: честно называем причину нулевой стоимости. Раньше все три случая
+ * писались как «локальная/бесплатная», из-за чего облачная free-модель
+ * `opencode/hy4-flash-free` выглядела как локальная (Ollama).
+ */
+export function zeroCostPhrase(model: string | undefined): string | null {
+  const reason: ZeroCostReason | null = zeroCostReason(model);
+  switch (reason) {
+    case "local":
+      return "локальная модель (0 USD)";
+    case "free":
+      return "бесплатная модель провайдера (0 USD)";
+    case "catalog":
+      return "модель с нулевой ценой в каталоге (0 USD)";
+    default:
+      return null;
+  }
+}
+
 const READ_ONLY_TOOL_NAMES = new Set([
   "read", "grep", "glob", "list", "webfetch", "websearch", "view", "search",
 ]);
@@ -548,12 +567,13 @@ export function recommendModelForTask(
   // противоречит этому нулю и не является обоснованием. Оставляем бесплатную
   // модель и честно говорим, что платный апгрейд без цены не рекомендуется.
   if (complex && current && isZeroCostModel(current) && price === null) {
+    const phrase = zeroCostPhrase(current) ?? "модель без счёта (0 USD)";
     return {
       ...shapeFields,
       tier: "complex",
       model: current,
       reason:
-        `ST-65.6: текущая модель "${current}" локальная/бесплатная (0 USD); ` +
+        `ST-65.6: текущая модель "${current}" — ${phrase}; ` +
         `цена ${COMPLEX_MODEL} неизвестна, поэтому платный апгрейд не рекомендуется. ` +
         "Если нужно качество, задайте модель явно.",
       currentModel: current,
@@ -1581,8 +1601,9 @@ export async function simulatePipeline(
     // обнуляем только цену, сохраняя длительность, токены и пометку PL-123.
     if (estimatedCostUsd !== null && isZeroCostModel(def.model)) {
       estimatedCostUsd = 0;
+      const phrase = zeroCostPhrase(def.model) ?? "модель без счёта (0 USD)";
       taskWarnings.push(
-        `PL-148: модель "${def.model}" локальная/бесплатная — стоимость прогона 0 USD ` +
+        `PL-148: модель "${def.model}" — ${phrase}; стоимость прогона 0 USD ` +
           "(история платных прогонов к ней неприменима)",
       );
     }

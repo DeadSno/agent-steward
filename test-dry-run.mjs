@@ -24,7 +24,7 @@ const {
   weakLocalModelAnswerWarning, recommendModelForTaskWithAvailability,
   isReadOnlyTaskDefinition, weakLocalModelMissingGateWarning,
   RUSSIAN_STRUCTURED_MODEL, isRussianStructuredPrompt, weakLocalModelRussianWarning,
-  isEmptyPromptInvalid, classifyTaskShape,
+  isEmptyPromptInvalid, classifyTaskShape, zeroCostPhrase,
 } = await import("./dist/core/dry-run.js");
 const {
   modelAvailabilityWarning,
@@ -32,7 +32,7 @@ const {
   normalizeModelKey,
 } = await import("./dist/core/opencode-cli.js");
 const { createToolHandlers } = await import("./dist/index.js");
-const { isZeroCostModel } = await import("./dist/core/opencode-models.js");
+const { isZeroCostModel, zeroCostReason } = await import("./dist/core/opencode-models.js");
 const { t } = await import("./dist/i18n.js");
 
 const results = [];
@@ -587,6 +587,15 @@ try {
         advice.reason.includes("ST-65.6") && advice.reason.includes("0 USD") &&
         !advice.reason.includes("цена неизвестна");
     })());
+  check("ST-98.1 (а): ST-65.6 честно называет облачную free-модель, а не локальную",
+    (() => {
+      const local = recommendModelForTask("Проведи аудит безопасности", "ollama/qwen3-light:latest");
+      const cloud = recommendModelForTask("Проведи аудит безопасности", "opencode/hy4-flash-free");
+      return local.reason.includes("локальная модель (0 USD)") &&
+        cloud.reason.includes("ST-65.6") &&
+        cloud.reason.includes("бесплатная модель провайдера (0 USD)") &&
+        !cloud.reason.includes("локальная");
+    })());
   check("T-7.1: worktree и уникальные cwd не дают ложного предупреждения",
     preflightSkipRiskWarnings([
       { name: "A", worktree: true, workingDirectory: sharedCwd },
@@ -859,6 +868,40 @@ try {
   const localOwn = await simulatePipeline("PL-148-Local");
   check("PL-148 (д): своя история локальной модели тоже даёт 0 USD",
     localOwn.tasks.find((task) => task.name === "PL-148-Local")?.estimatedCostUsd === 0);
+
+  // ST-98.1: три причины нулевой стоимости различаются и в тексте, и в коде.
+  check("ST-98.1 (б): причина local/free/paid различается",
+    zeroCostReason("ollama/qwen3-light:latest") === "local" &&
+      zeroCostReason("opencode/hy4-flash-free") === "free" &&
+      zeroCostReason("anthropic/claude-3-5-sonnet") === null &&
+      zeroCostPhrase("ollama/qwen3-light:latest") === "локальная модель (0 USD)" &&
+      zeroCostPhrase("opencode/hy4-flash-free") === "бесплатная модель провайдера (0 USD)" &&
+      zeroCostPhrase("anthropic/claude-3-5-sonnet") === null);
+  const st98CatalogFile = path.join(tempRoot, "st98-models.json");
+  fs.writeFileSync(st98CatalogFile, JSON.stringify({
+    fixture: { models: { "zero-cost": { cost: { input: 0, output: 0 } } } },
+  }));
+  const st98PreviousCatalog = process.env.OPENCODE_SCHEDULER_MODELS_CACHE;
+  process.env.OPENCODE_SCHEDULER_MODELS_CACHE = st98CatalogFile;
+  try {
+    check("ST-98.1 (в): нулевая цена каталога — отдельная причина и формулировка",
+      zeroCostReason("fixture/zero-cost") === "catalog" &&
+        zeroCostPhrase("fixture/zero-cost") === "модель с нулевой ценой в каталоге (0 USD)");
+  } finally {
+    if (st98PreviousCatalog === undefined) delete process.env.OPENCODE_SCHEDULER_MODELS_CACHE;
+    else process.env.OPENCODE_SCHEDULER_MODELS_CACHE = st98PreviousCatalog;
+  }
+  await saveTask({
+    name: "ST98-Free", schedule: "0 9 * * *", prompt: "x",
+    model: "opencode/hy4-flash-free",
+  });
+  const freeFallback = await simulatePipeline("ST98-Free");
+  check("ST-98.1 (г): PL-148 для облачной free-модели не называет её локальной",
+    freeFallback.tasks.find((task) => task.name === "ST98-Free")?.estimatedCostUsd === 0 &&
+      freeFallback.warnings.some((w) =>
+        w.includes("[ST98-Free] PL-148:") &&
+        w.includes("бесплатная модель провайдера (0 USD)") &&
+        !w.includes("локальная модель")));
 
   // (б) пустая глобальная история -> старое поведение сохранено: null + noHistory.
   //     Чистим историю в конце прогона, чтобы не задеть предыдущие проверки.

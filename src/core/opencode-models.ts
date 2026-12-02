@@ -205,16 +205,28 @@ export function catalogPricePerMillion(model: string | undefined): number | null
   return isLocalProvider(key) || isKnownFreeModel(key) ? 0 : null;
 }
 
+/** ST-98.1: причина нулевой стоимости — она важна для текста предупреждений. */
+export type ZeroCostReason = "local" | "free" | "catalog";
+
 /**
  * PL-148: модель, которая не выставляет счёт (локальный провайдер, free-тариф
  * или нулевая цена в каталоге). Используется, чтобы оценка `dry_run` не
  * наследовала стоимость чужих платных прогонов из глобальной истории.
+ *
+ * ST-98.1: причины различаются — `opencode/hy4-flash-free` — облачная
+ * бесплатная модель, а не локальная; локальными бывают только провайдеры
+ * из `LOCAL_PROVIDERS`. Порядок проверок задаёт приоритет в тексте.
  */
-export function isZeroCostModel(model: string | undefined): boolean {
+export function zeroCostReason(model: string | undefined): ZeroCostReason | null {
   const key = normalizeModelId(model);
-  if (!key) return false;
-  if (isLocalProvider(key) || isKnownFreeModel(key)) return true;
-  return catalogPricePerMillion(key) === 0;
+  if (!key) return null;
+  if (isLocalProvider(key)) return "local";
+  if (isKnownFreeModel(key)) return "free";
+  return catalogPricePerMillion(key) === 0 ? "catalog" : null;
+}
+
+export function isZeroCostModel(model: string | undefined): boolean {
+  return zeroCostReason(model) !== null;
 }
 
 let cliCache: { at: number; models: string[] } | null = null;

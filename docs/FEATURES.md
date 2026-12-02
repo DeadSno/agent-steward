@@ -735,9 +735,11 @@ sub-agent that returned no textual report did not complete the delegation.
 fan-out and estimated time. Nothing is executed and nothing is created.
 
 Cost estimates come from successful runs of the same task or, when there are none, from
-global history (marked with a `PL-123` warning). For a local or free model (`ollama/…`,
-`…-free`, or a zero catalog price) the estimate is `0 USD`: paid history is not a valid
-price source for a task that is not billed (PL-148). Duration and token estimates are
+global history (marked with a `PL-123` warning). For a local model (`ollama/…`), a free
+provider model (`…-free`) or a model with a zero catalog price the estimate is `0 USD`:
+paid history is not a valid price source for a task that is not billed (PL-148, ST-98.1).
+The warning names the exact reason — local model, free provider model or zero catalog
+price — instead of calling every zero-cost model local. Duration and token estimates are
 kept, and the reason is added to the warnings.
 
 The ad-hoc mission API (`runMission` / `agent-steward run --dry-run`) has its own
