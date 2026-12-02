@@ -244,6 +244,31 @@ function Test-ProcessAlive {
 
 ${PS_LOCK_PID_FUNCTION}
 
+# ST-83.2/ST-96.5: имя задачи-владельца из суффикса -owner=<name>.
+# Суффикс пишется последним, поэтому LastIndexOf устойчив к дефисам в имени.
+function Get-LockOwnerName {
+    param([string]$Content)
+    $text = "$Content".Trim()
+    $marker = "-owner="
+    $pos = $text.LastIndexOf($marker)
+    if ($pos -lt 0) { return "" }
+    return $text.Substring($pos + $marker.Length).Trim()
+}
+
+# ST-83.2: проверяем, что lock всё ещё наш, перед post-flight и снятием.
+# Если владелец перехвачен (stale-вытеснение мёртвого PID и т.п.), коммитить
+# чужой diff и удалять чужой lock нельзя.
+function Test-OurLock {
+    param([string]$Path, [string]$ExpectedOwner)
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        $raw = "$(Get-Content -LiteralPath $Path -Raw -ErrorAction Stop)".Trim()
+        return ((Get-LockOwnerPid -Content $raw) -eq $PID -and (Get-LockOwnerName -Content $raw) -eq $ExpectedOwner)
+    } catch {
+        return $false
+    }
+}
+
 # Гарантируем существование папки для лога (на случай прямого вызова обёртки).
 if ($LogFile) {
     try {
@@ -270,6 +295,9 @@ $script:lockAcquired = $false
 $script:timedOut = $false
 $script:attemptExitCode = 0
 $startedAtIso = $startTime.ToUniversalTime().ToString("o")
+# ST-83.2/ST-96.5: общий токен всех lock-файлов этой обёртки. Префикс
+# "$PID-$startedAtIso" совместим со старыми reader'ами, суффикс даёт имя задачи.
+$script:lockToken = "$PID-$startedAtIso" + "-owner=$TaskName"
 $script:runId = ""
 # PL-7.2: разделённые потоки последнего хука для структурированного журнала.
 $script:lastHookStdout = ""
@@ -295,7 +323,7 @@ if ($LockFile) {
         try {
             # B6: единый формат <pid>-<iso> — его читают Node и bash.
             # По PID отличаем живой долгий запуск от осиротевшего после kill -9.
-            $lockBytes = [System.Text.Encoding]::UTF8.GetBytes("$PID-$startedAtIso")
+            $lockBytes = [System.Text.Encoding]::UTF8.GetBytes($script:lockToken)
             $lockStream.Write($lockBytes, 0, $lockBytes.Length)
         } finally {
             $lockStream.Dispose()
@@ -335,7 +363,7 @@ if ($LockFile) {
                 try {
                     $lockStream = [System.IO.File]::Open($LockFile, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
                     try {
-                        $lockBytes = [System.Text.Encoding]::UTF8.GetBytes("$PID-$startedAtIso")
+                        $lockBytes = [System.Text.Encoding]::UTF8.GetBytes($script:lockToken)
                         $lockStream.Write($lockBytes, 0, $lockBytes.Length)
                     } finally {
                         $lockStream.Dispose()
@@ -391,7 +419,7 @@ try {
     }
     $checkoutStream = [System.IO.File]::Open($script:checkoutLockFile, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
     try {
-        $checkoutBytes = [System.Text.Encoding]::UTF8.GetBytes("$PID-$startedAtIso")
+        $checkoutBytes = [System.Text.Encoding]::UTF8.GetBytes($script:lockToken)
         $checkoutStream.Write($checkoutBytes, 0, $checkoutBytes.Length)
     } finally {
         $checkoutStream.Dispose()
@@ -400,9 +428,11 @@ try {
 } catch [System.IO.IOException] {
     $checkoutStale = $false
     $checkoutHolderPid = 0
+    $checkoutHolderOwner = ""
     try {
         $checkoutHolderRaw = "$(Get-Content -LiteralPath $script:checkoutLockFile -Raw -ErrorAction Stop)".Trim()
         $checkoutHolderPid = Get-LockOwnerPid -Content $checkoutHolderRaw
+        $checkoutHolderOwner = Get-LockOwnerName -Content $checkoutHolderRaw
     } catch {}
     if ($checkoutHolderPid -gt 0) {
         $checkoutStale = -not (Test-ProcessAlive -ProcessId $checkoutHolderPid)
@@ -424,7 +454,7 @@ try {
             try {
                 $checkoutStream = [System.IO.File]::Open($script:checkoutLockFile, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
                 try {
-                    $checkoutBytes = [System.Text.Encoding]::UTF8.GetBytes("$PID-$startedAtIso")
+                    $checkoutBytes = [System.Text.Encoding]::UTF8.GetBytes($script:lockToken)
                     $checkoutStream.Write($checkoutBytes, 0, $checkoutBytes.Length)
                 } finally {
                     $checkoutStream.Dispose()
@@ -435,7 +465,13 @@ try {
         }
     }
     if (-not $script:checkoutLockAcquired) {
-        $checkoutSkipReason = "PL-121: в чек-ауте $script:checkoutRoot уже идёт другая задача — запуск пропущен"
+        # ST-96.5: называем владельца и PID, иначе пользователь видит только
+        # «занято» и не понимает, какая задача держит общий checkout.
+        $checkoutDetails = @()
+        if ($checkoutHolderOwner) { $checkoutDetails += "владелец лока: задача «$checkoutHolderOwner»" }
+        if ($checkoutHolderPid -gt 0) { $checkoutDetails += "PID $checkoutHolderPid" }
+        $checkoutDetails += "чтобы не делить checkout, запустите задачу в отдельном worktree"
+        $checkoutSkipReason = "PL-121: в чек-ауте $script:checkoutRoot уже идёт другая задача — запуск пропущен. " + ($checkoutDetails -join "; ")
         Write-Log "[agent-steward] $checkoutSkipReason"
         # PL-146: пропуск должен остаться в истории, иначе файловый триггер
         # теряет событие бесследно (get_history пуст, повторный touch нужен).
@@ -2354,25 +2390,32 @@ try {
 } finally {
     # Post-flight: выполняется ВСЕГДА, даже если основная задача упала.
     if ($AfterScript) {
-        Write-Stage -Stage "postFlight" -Message "Post-flight: $AfterScript"
-        $postCode = Invoke-HookScript -Command $AfterScript
-        Write-HookStructuredOutput -Phase "postFlight" -ExitCode $postCode
-        if ($postCode -ne 0) {
-            # QA-PORT-1: таймаут post-flight не должен перезаписать причину
-            # таймаута задачи и статус 124, иначе история снова уйдёт в error.
-            if ($postCode -eq 124 -and $script:timedOut) {
-                Write-Log "[agent-steward] Таймаут задачи '$TaskName' в post-flight: превышено $TimeoutSeconds с."
-            } else {
-                Write-Log "[agent-steward] ОШИБКА: Post-flight script failed (код $postCode)."
-                if ($script:exitCode -eq 0) {
-                    $script:errorMessage = "Post-flight script failed"
-                    $script:exitCode = 1
-                }
-            }
-            $script:postFlightStatus = "error"
+        # ST-83.2: afterScript обычно коммитит правки. Если checkout-lock за
+        # время задачи перехватили, коммитить чужой diff категорически нельзя.
+        if ($script:checkoutLockAcquired -and -not (Test-OurLock -Path $script:checkoutLockFile -ExpectedOwner $TaskName)) {
+            Write-Log "[agent-steward] ST-83.2: checkout-lock перехвачен другим владельцем — post-flight пропущен, чужой diff не коммитим."
+            $script:postFlightStatus = "skipped"
         } else {
-            $script:postFlightStatus = "success"
-            Write-Log "[agent-steward] Post-flight успешно завершён."
+            Write-Stage -Stage "postFlight" -Message "Post-flight: $AfterScript"
+            $postCode = Invoke-HookScript -Command $AfterScript
+            Write-HookStructuredOutput -Phase "postFlight" -ExitCode $postCode
+            if ($postCode -ne 0) {
+                # QA-PORT-1: таймаут post-flight не должен перезаписать причину
+                # таймаута задачи и статус 124, иначе история снова уйдёт в error.
+                if ($postCode -eq 124 -and $script:timedOut) {
+                    Write-Log "[agent-steward] Таймаут задачи '$TaskName' в post-flight: превышено $TimeoutSeconds с."
+                } else {
+                    Write-Log "[agent-steward] ОШИБКА: Post-flight script failed (код $postCode)."
+                    if ($script:exitCode -eq 0) {
+                        $script:errorMessage = "Post-flight script failed"
+                        $script:exitCode = 1
+                    }
+                }
+                $script:postFlightStatus = "error"
+            } else {
+                $script:postFlightStatus = "success"
+                Write-Log "[agent-steward] Post-flight успешно завершён."
+            }
         }
     }
 
@@ -2450,17 +2493,20 @@ try {
 
     # Снимаем блокировку только если мы её захватили: иначе пропущенный
     # параллельный запуск удалял бы lock активной задачи.
-    if ($script:lockAcquired -and $LockFile -and (Test-Path $LockFile)) {
+    if ($script:lockAcquired -and $LockFile -and (Test-OurLock -Path $LockFile -ExpectedOwner $TaskName)) {
         try {
             Remove-Item $LockFile -Force
         } catch {}
     }
     # PL-121: checkout-lock общий для всех задач чек-аута — снимаем только тот,
     # который захватили сами; чужой живой lock не удаляем никогда.
-    if ($script:checkoutLockAcquired -and $script:checkoutLockFile -and (Test-Path $script:checkoutLockFile)) {
+    # ST-83.2: проверяем текущего владельца перед удалением, а не только флаг захвата.
+    if ($script:checkoutLockAcquired -and $script:checkoutLockFile -and (Test-OurLock -Path $script:checkoutLockFile -ExpectedOwner $TaskName)) {
         try {
             Remove-Item $script:checkoutLockFile -Force
         } catch {}
+    } elseif ($script:checkoutLockAcquired) {
+        Write-Log "[agent-steward] ST-83.2: checkout-lock больше не наш — удаление чужого lock пропущено."
     }
 }
 

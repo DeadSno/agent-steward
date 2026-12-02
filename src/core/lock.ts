@@ -33,11 +33,30 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
-/** Разобранный lock-токен: PID владельца и формат записи. */
+/** Разобранный lock-токен: PID владельца, формат записи и имя задачи-владельца. */
 export interface LockToken {
   pid: number | null;
   createdAt: string | null;
   format: "unified" | "node-legacy" | "ps-legacy" | "pid" | "unknown";
+  /**
+   * ST-96.5: имя задачи из суффикса `-owner=<name>`, который пишет обёртка.
+   * Для старых токенов (до ST-83.2) поле равно null.
+   */
+  owner: string | null;
+}
+
+/**
+ * ST-96.5: достаёт имя владельца из любого токена с суффиксом `-owner=<name>`.
+ * Суффикс всегда последний: обёртка добавляет его уже после PID/ISO/UUID,
+ * поэтому `LastIndexOf` устойчив к дефисам внутри имени задачи (PL-9.1).
+ */
+function parseOwner(content: string): string | null {
+  const text = String(content ?? "").trim();
+  const marker = "-owner=";
+  const at = text.lastIndexOf(marker);
+  if (at < 0) return null;
+  const owner = text.slice(at + marker.length).trim();
+  return owner || null;
 }
 
 /** Достаёт ISO-время из первой части legacy PS-токена (`ISO|PID`). */
@@ -60,8 +79,9 @@ function parseIsoOrNull(value: string | undefined): string | null {
  */
 export function parseLockToken(content: string): LockToken {
   const text = String(content ?? "").trim();
-  if (!text) return { pid: null, createdAt: null, format: "unknown" };
+  if (!text) return { pid: null, createdAt: null, format: "unknown", owner: null };
 
+  const owner = parseOwner(text);
   const withPipe = text.indexOf("|");
   if (withPipe !== -1) {
     const pid = Number.parseInt(text.slice(withPipe + 1).trim(), 10);
@@ -69,6 +89,7 @@ export function parseLockToken(content: string): LockToken {
       pid: Number.isInteger(pid) && pid > 0 ? pid : null,
       createdAt: parseIsoOrNull(text.slice(0, withPipe)),
       format: "ps-legacy",
+      owner,
     };
   }
 
@@ -79,6 +100,7 @@ export function parseLockToken(content: string): LockToken {
       pid: Number.isInteger(pid) && pid > 0 ? pid : null,
       createdAt: unified[2],
       format: "unified",
+      owner,
     };
   }
 
@@ -90,6 +112,7 @@ export function parseLockToken(content: string): LockToken {
       pid: Number.isInteger(pid) && pid > 0 ? pid : null,
       createdAt: null,
       format: "node-legacy",
+      owner,
     };
   }
 
@@ -101,10 +124,11 @@ export function parseLockToken(content: string): LockToken {
       pid: Number.isInteger(pid) && pid > 0 && pid <= 2_147_483_647 ? pid : null,
       createdAt: null,
       format: "pid",
+      owner,
     };
   }
 
-  return { pid: null, createdAt: null, format: "unknown" };
+  return { pid: null, createdAt: null, format: "unknown", owner };
 }
 
 /** PID владельца из токена lock-файла (любой поддерживаемый формат). */

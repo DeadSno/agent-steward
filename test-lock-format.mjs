@@ -35,33 +35,44 @@ console.log("Lock token format (B6)");
 // --- 1. Общий парсер: все известные форматы -------------------------------
 eq(
   parseLockToken(`${4321}-${ISO}`),
-  { pid: 4321, createdAt: ISO, format: "unified" },
+  { pid: 4321, createdAt: ISO, format: "unified", owner: null },
   "parse: единый <pid>-<iso>",
 );
 eq(
   parseLockToken(`${4321}-${ISO}-${UUID}`),
-  { pid: 4321, createdAt: ISO, format: "unified" },
+  { pid: 4321, createdAt: ISO, format: "unified", owner: null },
   "parse: единый токен с uuid-суффиксом",
 );
 eq(
   parseLockToken(`4321-1731912345678-${UUID}`),
-  { pid: 4321, createdAt: null, format: "node-legacy" },
+  { pid: 4321, createdAt: null, format: "node-legacy", owner: null },
   "parse: старый Node <pid>-<epoch>-<uuid>",
 );
 eq(
   parseLockToken(`4321-1731912345678-live-owner`),
-  { pid: 4321, createdAt: null, format: "node-legacy" },
+  { pid: 4321, createdAt: null, format: "node-legacy", owner: null },
   "parse: старый Node с произвольным суффиксом",
 );
 eq(
   parseLockToken(`2026-11-18T10:20:30.1234567Z|8765`),
-  { pid: 8765, createdAt: "2026-11-18T10:20:30.1234567Z", format: "ps-legacy" },
+  { pid: 8765, createdAt: "2026-11-18T10:20:30.1234567Z", format: "ps-legacy", owner: null },
   "parse: legacy PS ISO|PID (PID, а не год)",
 );
 eq(
   parseLockToken("8765\n"),
-  { pid: 8765, createdAt: null, format: "pid" },
+  { pid: 8765, createdAt: null, format: "pid", owner: null },
   "parse: голый PID с переводом строки",
+);
+// ST-83.2/ST-96.5: имя владельца — последний суффикс, дефисы в имени допустимы.
+eq(
+  parseLockToken(`${4321}-${ISO}-owner=ST-83.2`),
+  { pid: 4321, createdAt: ISO, format: "unified", owner: "ST-83.2" },
+  "ST-96.5: парсим owner из единого токена",
+);
+eq(
+  parseLockToken(`4321-1731912345678-${UUID}-owner=ST70 PR-BODIES`),
+  { pid: 4321, createdAt: null, format: "node-legacy", owner: "ST70 PR-BODIES" },
+  "ST-96.5: owner с пробелом и дефисом в legacy-токене",
 );
 eq(parseLockToken(String(Date.now())).pid, null, "parse: epoch без разделителя не владелец");
 eq(parseLockToken("").pid, null, "parse: пустой токен");
@@ -150,9 +161,22 @@ try {
     "PS: общий парсер вставлен в обёртку",
   );
   check(
-    // PL-146: unified-токен пишут и lock, и checkout-lock — всего 4 места.
-    (WRAPPER_SCRIPT.match(/GetBytes\("\$PID-\$startedAtIso"\)/g) ?? []).length === 4,
-    "PS: все места пишут единый <pid>-<iso>",
+    // ST-83.2/ST-96.5: unified-токен с owner пишут и lock, и checkout-lock — 4 места.
+    (WRAPPER_SCRIPT.match(/GetBytes\(\$script:lockToken\)/g) ?? []).length === 4 &&
+      WRAPPER_SCRIPT.includes('"$PID-$startedAtIso" + "-owner=$TaskName"'),
+    "PS: все места пишут единый <pid>-<iso> с суффиксом -owner",
+  );
+  check(
+    WRAPPER_SCRIPT.includes("function Get-LockOwnerName") &&
+      WRAPPER_SCRIPT.includes("function Test-OurLock") &&
+      WRAPPER_SCRIPT.includes("Test-OurLock -Path $script:checkoutLockFile"),
+    "ST-83.2: обёртка проверяет владельца перед post-flight и снятием lock",
+  );
+  check(
+    WRAPPER_SCRIPT.includes("владелец лока: задача «$checkoutHolderOwner»") &&
+      WRAPPER_SCRIPT.includes("PID $checkoutHolderPid") &&
+      WRAPPER_SCRIPT.includes("отдельном worktree"),
+    "ST-96.5: причина PL-121 содержит имя владельца, PID и подсказку worktree",
   );
   check(!WRAPPER_SCRIPT.includes("$startedAtIso|$PID"), "PS: старый ISO|PID больше не пишется");
 
@@ -177,6 +201,7 @@ try {
   const tokens = [
     [`4321-${ISO}`, 4321],
     [`4321-${ISO}-${UUID}`, 4321],
+    [`4321-${ISO}-owner=ST-83.2`, 4321],
     ["2026-11-18T10:20:30.1234567Z|8765", 8765],
     ["8765", 8765],
   ];
