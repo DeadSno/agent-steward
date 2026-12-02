@@ -64,6 +64,7 @@ import {
   planParallelExecution,
   planRuntimeIsolation,
   preflightScope,
+  describeDeferredRun,
 } from "./core/scheduler/run-now.js";
 import {
   findSanitizedNameConflict,
@@ -2840,28 +2841,51 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     };
   }
 
+  const tail = {
+    ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
+    ...(warning ? { warning } : {}),
+    ...(installationWarning ? { installationWarning } : {}),
+  };
+  const baseMessage =
+    (alreadyRunning
+      ? t("tool.task.alreadyRunning", { name })
+      : t("tool.task.started", { name })) +
+    // ST-63.9: успешный запуск после потери ОС-записи честно сообщает о
+    // восстановлении — это не «уже сработавшая» once-задача.
+    (recreatedOsTask ? " Задание планировщика ОС пересоздано." : "");
+
+  if (runInfo) {
+    return {
+      content: JSON.stringify({
+        success: true,
+        message: baseMessage,
+        // ST-65.35: runId/status/startedAt позволяют сразу звать get_history и
+        // get_task_logs без опроса по имени (неоднозначного при параллельных запусках).
+        runId: runInfo.runId,
+        status: runInfo.status,
+        ...(runInfo.startedAt ? { startedAt: runInfo.startedAt } : {}),
+        ...tail,
+      }),
+    };
+  }
+
+  // ST-80.3: короткое окно опроса не гарантирует, что обёртка уже записала
+  // history (пересоздание задания ОС, очередь, гонка старта). Вместо голого
+  // `runIdDeferred: true` сообщаем, что запуск отложен/не подтверждён, почему и
+  // когда задача запланирована, — чтобы вызывающий не считал его потерянным.
+  const deferred = describeDeferredRun({
+    taskName: name,
+    triggerType: definition?.triggerType,
+    nextRun: computeTaskNextRun(definition),
+    pollMs: EVENT_RUN_POLL_ATTEMPTS * EVENT_RUN_POLL_INTERVAL_MS,
+  });
   return {
     content: JSON.stringify({
       success: true,
-      message:
-        (alreadyRunning
-          ? t("tool.task.alreadyRunning", { name })
-          : t("tool.task.started", { name })) +
-        // ST-63.9: успешный запуск после потери ОС-записи честно сообщает о
-        // восстановлении — это не «уже сработавшая» once-задача.
-        (recreatedOsTask ? " Задание планировщика ОС пересоздано." : ""),
-      // ST-65.35: runId/status/startedAt позволяют сразу звать get_history и
-      // get_task_logs без опроса по имени (неоднозначного при параллельных запусках).
-      ...(runInfo
-        ? {
-          runId: runInfo.runId,
-          status: runInfo.status,
-          ...(runInfo.startedAt ? { startedAt: runInfo.startedAt } : {}),
-        }
-        : { runIdDeferred: true }),
-      ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
-      ...(warning ? { warning } : {}),
-      ...(installationWarning ? { installationWarning } : {}),
+      message: `${baseMessage} Запуск принят, но подтверждение в истории ещё не появилось — см. reason и nextRun.`,
+      runIdDeferred: true,
+      ...deferred,
+      ...tail,
     }),
   };
 });

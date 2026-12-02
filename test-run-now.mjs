@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const { runTaskNow, checkoutLockPath, activeCheckoutLock } = await import(
+const { runTaskNow, checkoutLockPath, activeCheckoutLock, describeDeferredRun } = await import(
   "./dist/core/scheduler/run-now.js"
 );
 const { forceFilePath } = await import("./dist/core/ps-wrapper.js");
@@ -239,6 +239,49 @@ fs.rmSync(root18, { recursive: true, force: true });
 check(
   "QA-D316-18: run_task_now превращает skipped в success:false",
   indexSrc.includes("if (skipped)") && /success:\s*false/.test(indexSrc),
+);
+
+// ST-80.3: короткое окно опроса не должно оставлять вызывающего с голым
+// runIdDeferred — ответ обязан объяснять причину и ближайший запланированный
+// запуск, иначе отложенный once/cron выглядит потерянным.
+const deferredOnce = describeDeferredRun({
+  taskName: "ST80.3-PROBE",
+  triggerType: "once",
+  nextRun: "2027-01-01T00:00:00.000Z",
+  pollMs: 2500,
+});
+check("ST-80.3: describeDeferredRun возвращает deferred:true", deferredOnce.deferred === true);
+check(
+  "ST-80.3: reason называет задачу и тип триггера",
+  deferredOnce.reason.includes("ST80.3-PROBE") && deferredOnce.reason.includes("once"),
+);
+check(
+  "ST-80.3: reason содержит окно ожидания и подсказки get_history/get_task_logs",
+  deferredOnce.reason.includes("2.5 с") &&
+    deferredOnce.reason.includes("get_history") &&
+    deferredOnce.reason.includes("get_task_logs"),
+  deferredOnce.reason,
+);
+check(
+  "ST-80.3: nextRun возвращается вызывающему без изменений",
+  deferredOnce.nextRun === "2027-01-01T00:00:00.000Z",
+);
+const deferredCron = describeDeferredRun({
+  taskName: "ST80.3-CRON",
+  triggerType: "cron",
+  nextRun: null,
+  pollMs: 1000,
+});
+check(
+  "ST-80.3: без nextRun отдаётся null, а не выдуманное время",
+  deferredCron.nextRun === null && deferredCron.reason.includes("cron"),
+);
+check(
+  "ST-80.3: run_task_now отдаёт reason/nextRun рядом с runIdDeferred",
+  indexSrc.includes("describeDeferredRun({") &&
+    indexSrc.includes("nextRun: computeTaskNextRun(definition)") &&
+    indexSrc.includes("runIdDeferred: true") &&
+    indexSrc.includes("...deferred"),
 );
 
 console.log(`\n${passed}/${passed + failed} OK`);

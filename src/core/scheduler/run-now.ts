@@ -557,3 +557,48 @@ export async function runTaskNow(
     throw err;
   }
 }
+
+/**
+ * ST-80.3: объяснение отложенного запуска для `run_task_now`.
+ *
+ * Планировщик ОС принимает `/run` асинхронно: обёртка может ещё пересоздавать
+ * задание, стоять в очереди или просто не успеть записать history за короткое
+ * окно опроса. Раньше ответ содержал только `runIdDeferred: true` без причины,
+ * из-за чего вызывающий не понимал, запуск действительно отложен или потерян.
+ * Возвращаем машиночитаемые `deferred`/`nextRun` и человеческую причину с
+ * подсказкой, как проверить фактический старт.
+ */
+export interface DeferredRunDescription {
+  deferred: true;
+  reason: string;
+  nextRun: string | null;
+}
+
+export function describeDeferredRun(input: {
+  taskName: string;
+  triggerType?: string;
+  nextRun?: string | null;
+  pollMs?: number;
+}): DeferredRunDescription {
+  const pollMs =
+    typeof input.pollMs === "number" && Number.isFinite(input.pollMs)
+      ? Math.max(0, input.pollMs)
+      : 2500;
+  const seconds = Math.max(0.1, pollMs / 1000);
+  const windowLabel = Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1);
+  const trigger = input.triggerType?.trim() || "cron";
+  const nextRun = input.nextRun?.trim() || null;
+  const scheduled = nextRun
+    ? ` Ближайший запланированный запуск: ${nextRun}.`
+    : "";
+  return {
+    deferred: true,
+    reason:
+      `Планировщик принял запуск задачи "${input.taskName}" (тип триггера: ${trigger}), ` +
+      `но запись в истории не появилась за ${windowLabel} с — обёртка ещё не дошла до ` +
+      `маркера Run started (пересоздание задания ОС, очередь или гонка старта).${scheduled} ` +
+      "Проверьте get_history и get_task_logs по имени задачи; если запуск так и не " +
+      "появился, повторите run_task_now.",
+    nextRun,
+  };
+}

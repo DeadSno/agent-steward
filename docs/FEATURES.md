@@ -192,7 +192,11 @@ timestamps in the history record.
   hooks, Quality Gate). The response includes `runId`, `status` and `startedAt` of the
   new history record (ST-65.35), so `get_history` / `get_task_logs` can be called for
   that exact run instead of polling by task name. If the wrapper has not written the
-  record within the short wait window, the response carries `runIdDeferred: true`.
+  record within the short wait window, the response carries `runIdDeferred: true`
+  together with `deferred: true`, a human-readable `reason` (task, trigger type, wait
+  window, how to verify) and `nextRun` — the scheduled time for `once` tasks or the
+  next cron occurrence (ST-80.3). This distinguishes an accepted-but-not-yet-confirmed
+  launch from a lost one.
 - `pause_task` / `resume_task` disable and re-enable the OS entry. For a matrix parent
   every clone is paused.
 
