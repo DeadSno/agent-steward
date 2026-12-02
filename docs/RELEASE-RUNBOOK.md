@@ -117,16 +117,20 @@ publish-команды не запускаются.
 2. `gh pr edit 1063 --repo awesome-opencode/awesome-opencode --body-file ...`, комментарии
    https://github.com/awesome-opencode/awesome-opencode/pull/1063#issuecomment-7185920579 и
    https://github.com/awesome-opencode/awesome-opencode/pull/1063#issuecomment-7186242015 —
-   версия обновлена до 0.0.9, добавлены формулировки framework и MCP-first. PR ждёт ревью.
+   версия обновлена до 0.0.9, добавлены формулировки framework и MCP-first (это исторический
+   шаг; 01.12.2026 тело обоих PR переписано на v0.0.11 и MCP-first, старые версии устранены —
+   см. `CHANGELOG.md`, ST-70). PR ждёт ревью.
 3. `gh pr edit 65334 --repo anomalyco/opencode --body-file ...`, комментарии
    https://github.com/anomalyco/opencode/pull/65334#issuecomment-7185920463 и
    https://github.com/anomalyco/opencode/pull/65334#issuecomment-7186239431 — исправлены
    опечатка `^Ggent-steward`, версия v0.0.6 и добавлено MCP-first уточнение; PR ждёт ревью.
 
-Осталось сделать вручную (нет учёток/прав): обновить v0.0.8 → v0.0.11 на страницах OpenDock
-и opencode.im; отправить Show HN, посты в Reddit, DEV, Lobsters, Habr/Telegram; проверить
-Product Hunt и criteria для awesome-selfhosted. После публикации заменить статусы в
-`ANNOUNCEMENTS.md` с 🟡 на ✅ и добавить URL в CHANGELOG записью `docs(announce)`.
+Осталось сделать вручную (нет учёток/прав): отправить Show HN, посты в Reddit, DEV, Lobsters,
+Habr/Telegram; проверить Product Hunt и criteria для awesome-selfhosted. Версии на страницах
+OpenDock и opencode.im обновлять не нужно — оба каталога уже показывают v0.0.11 (проверено
+01.12.2026 и 02.12.2026; шаблон запроса в `ANNOUNCEMENTS.md` помечен историческим).
+После публикации заменить статусы в `ANNOUNCEMENTS.md` с 🟡 на ✅ и добавить URL в CHANGELOG
+записью `docs(announce)`.
 
 Проверка после шага: `gh pr view 1063 --repo awesome-opencode/awesome-opencode`,
 `gh pr view 65334 --repo anomalyco/opencode`, `gh repo view DeadSno/agent-steward --json description`.
