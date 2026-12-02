@@ -1592,7 +1592,7 @@ check(
   check(
     "V009-4: регрессия в test-agent-tools.mjs покрывает update_task и dry_run",
     agentToolTests.includes("V009-PLUGIN-1: update_task восстанавливает definition из ОС-планировщика") &&
-      agentToolTests.includes("V009-PLUGIN-1: dry_run видит задачу без definition в SQLite"),
+      agentToolTests.includes("V009-PLUGIN-1/ST-99.2: dry_run видит задачу без definition в SQLite и помечает пустой prompt невалидным"),
   );
   check(
     "V009-4: строка перенесена из ROADMAP в CHANGELOG",

@@ -25,6 +25,7 @@
   "dryRun.mcp.event": "MCP event {server}:{event}{filter}.",
   "dryRun.mcp.filter": " (filter \"{filter}\")",
   "dryRun.mcp.missing": "MCP event (parameters not set).",
+  "dryRun.emptyPrompt": "ST-99.2: empty prompt — the task is invalid: no estimate or launch is offered. Set a prompt before running.",
   "dryRun.noHistory": "No successful runs in history — duration/tokens/cost estimate is unavailable.",
   "dryRun.osOnlyDefinition": "Definition was missing in SQLite; recovered from the OS scheduler.",
   "dryRun.once": "One-time run.",

@@ -24,6 +24,7 @@ const {
   weakLocalModelAnswerWarning, recommendModelForTaskWithAvailability,
   isReadOnlyTaskDefinition, weakLocalModelMissingGateWarning,
   RUSSIAN_STRUCTURED_MODEL, isRussianStructuredPrompt, weakLocalModelRussianWarning,
+  isEmptyPromptInvalid,
 } = await import("./dist/core/dry-run.js");
 const {
   modelAvailabilityWarning,
@@ -815,6 +816,42 @@ try {
     emptyFallback.warnings.includes(`[PL-123-Empty] ${t("dryRun.noHistory")}`));
   check("PL-123 (б): пометки глобального фолбэка нет",
     !emptyFallback.warnings.some((w) => w.includes("PL-123:")));
+
+  // ST-99.2: определение из ОС с пустым prompt (V009-PLUGIN-1) получало валидный
+  // `opencode run --auto ""` и оценки по глобальной истории. История success
+  // намеренно не пуста — проверяем, что фолбэк больше не срабатывает.
+  recordRun("ST99-Success", "success", new Date(Date.now() - 5000).toISOString(), 5000, null, undefined, 1000);
+  await saveTask({ name: "EmptyPrompt", schedule: "", prompt: "" });
+  await saveTask({ name: "BlankPrompt", schedule: "", prompt: "   \n\t" });
+  const emptyPromptReport = await simulatePipeline("EmptyPrompt");
+  const emptyPromptItem = emptyPromptReport.tasks.find((task) => task.name === "EmptyPrompt");
+  check("ST-99.2: пустой prompt делает отчёт неуспешным", emptyPromptReport.success === false);
+  check("ST-99.2: задача помечена invalid с причиной",
+    emptyPromptItem?.invalid === true &&
+    typeof emptyPromptItem.invalidReason === "string" &&
+    emptyPromptItem.invalidReason.includes("ST-99.2"));
+  check("ST-99.2: предупреждение с префиксом задачи",
+    emptyPromptReport.warnings.some((w) => w.startsWith("[EmptyPrompt] ") && w.includes("ST-99.2")));
+  check("ST-99.2: команда запуска не предлагается", emptyPromptItem?.command === "");
+  check("ST-99.2: оценки задачи обнулены, несмотря на глобальную историю",
+    emptyPromptItem?.estimatedDurationSec == null &&
+    emptyPromptItem?.estimatedCostUsd == null &&
+    emptyPromptItem?.estimatedTokens == null);
+  check("ST-99.2: итоговые оценки обнулены",
+    emptyPromptReport.totals.estimatedDurationSec == null &&
+    emptyPromptReport.totals.estimatedCostUsd == null &&
+    emptyPromptReport.totals.estimatedTokens == null);
+  check("ST-99.2: нет PL-123-фолбэка для пустого prompt",
+    !emptyPromptReport.warnings.some((w) => w.includes("PL-123:")));
+  const blankPromptReport = await simulatePipeline("BlankPrompt");
+  check("ST-99.2: пробельный prompt тоже невалиден",
+    blankPromptReport.success === false && blankPromptReport.tasks[0]?.invalid === true);
+  check("ST-99.2: isEmptyPromptInvalid — чистая функция",
+    isEmptyPromptInvalid("") === true &&
+    isEmptyPromptInvalid("  \n ") === true &&
+    isEmptyPromptInvalid(null) === true &&
+    isEmptyPromptInvalid(undefined) === true &&
+    isEmptyPromptInvalid("x") === false);
 } finally {
   closeDb();
 }

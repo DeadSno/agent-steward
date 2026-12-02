@@ -1,4 +1,17 @@
 /**
+ * ST-99.2: пустой или пробельный prompt делает определение невалидным.
+ *
+ * Чистая функция без ФС/БД: `schedule_task` отклоняет пустой prompt на уровне
+ * Zod, но определения, восстановленные из планировщика ОС (V009-PLUGIN-1),
+ * попадают в dry_run в обход этой валидации. Проверка нужна именно здесь,
+ * чтобы не показывать для такой задачи команду `opencode run --auto ""`
+ * и оценки по глобальной истории.
+ */
+export function isEmptyPromptInvalid(prompt: string | null | undefined): boolean {
+  return typeof prompt !== "string" || prompt.trim().length === 0;
+}
+
+/**
  * Dry-Run (Спринт 14): симуляция конвейера задачи без реального запуска.
  *
  * Строит топологический порядок зависимостей, показывает фактические команды,
@@ -166,6 +179,14 @@ export interface DryRunTaskItem {
   triggerDetails?: DryRunTriggerDetails;
   /** T-7.2: необязательная рекомендация модели по сложности задачи. */
   modelRecommendation?: ModelRecommendation;
+  /**
+   * ST-99.2: задача невалидна — оценка и запуск для неё не предлагаются.
+   * Выставляется, например, для определений с пустым prompt, поднятых из ОС
+   * в обход Zod-валидации `schedule_task`.
+   */
+  invalid?: boolean;
+  /** ST-99.2: человекочитаемая причина невалидности (дублирует warning). */
+  invalidReason?: string;
 }
 
 /** T-7.2: рекомендация модели — подсказка, а не автоматическая подмена choice пользователя. */
@@ -1181,6 +1202,11 @@ export async function simulatePipeline(
     const lower = def.name.toLowerCase();
     const taskWarnings = warningsPerTask.get(lower) ?? [];
 
+    // ST-99.2: пустой prompt (в том числе в определении, restored из ОС) —
+    // невалидная задача. Предупреждаем до оценок и не предлагаем запуск.
+    const emptyPromptInvalid = isEmptyPromptInvalid(def.prompt);
+    if (emptyPromptInvalid) taskWarnings.push(t("dryRun.emptyPrompt"));
+
     // cwd: workspace имеет приоритет над workingDirectory (как в schedulerCreateTask).
     const workspace = def.workspaceId ? getWorkspace(def.workspaceId) : undefined;
     const cwd = workspace?.path || def.workingDirectory || def.workdir || "";
@@ -1235,33 +1261,40 @@ export async function simulatePipeline(
     const prefix = bridge
       ? `${resolveNodeExecutable()} "${RUNNER_BRIDGE_PATH}" <runner-token>`
       : [built.commandPath, ...built.args].join(" ");
-    const command = `${prefix}${modelArg} "${promptPreview}"`;
+    // ST-99.2: для невалидной задачи не показываем command «opencode run --auto ""»
+    // и не предлагаем её к запуску — вместо этого пустая команда + флаг invalid.
+    const command = emptyPromptInvalid ? "" : `${prefix}${modelArg} "${promptPreview}"`;
 
     // Оценки: среднее по последним ESTIMATE_SAMPLE записям истории задачи.
     // PL-123: нет успешных прогонов задачи -> глобальная история с пометкой
     // источника в предупреждении (plain-text, без новых ключей i18n).
+    // ST-99.2: невалидная задача не получает оценок вообще (ни по своей
+    // истории, ни из глобального фолбэка) — иначе пустой промпт выглядит
+    // как рабочий прогон с ценой/длительностью.
     const records = (historyByTask.get(lower) ?? []).filter((r) => r.status === "success");
     let estimatedDurationSec: number | null = null;
     let estimatedCostUsd: number | null = null;
     let estimatedTokens: number | null = null;
-    if (records.length === 0) {
-      const globalSuccess = history.filter((r) => r.status === "success");
-      if (globalSuccess.length > 0) {
-        const estimate = estimateFromHistory(globalSuccess.slice(0, ESTIMATE_SAMPLE));
+    if (!emptyPromptInvalid) {
+      if (records.length === 0) {
+        const globalSuccess = history.filter((r) => r.status === "success");
+        if (globalSuccess.length > 0) {
+          const estimate = estimateFromHistory(globalSuccess.slice(0, ESTIMATE_SAMPLE));
+          estimatedDurationSec = estimate.durationSec;
+          estimatedTokens = estimate.tokens;
+          estimatedCostUsd = estimate.costUsd;
+          taskWarnings.push(
+            "PL-123: оценки по глобальной истории (у задачи нет успешных запусков)",
+          );
+        } else {
+          taskWarnings.push(t("dryRun.noHistory"));
+        }
+      } else {
+        const estimate = estimateFromHistory(records.slice(0, ESTIMATE_SAMPLE));
         estimatedDurationSec = estimate.durationSec;
         estimatedTokens = estimate.tokens;
         estimatedCostUsd = estimate.costUsd;
-        taskWarnings.push(
-          "PL-123: оценки по глобальной истории (у задачи нет успешных запусков)",
-        );
-      } else {
-        taskWarnings.push(t("dryRun.noHistory"));
       }
-    } else {
-      const estimate = estimateFromHistory(records.slice(0, ESTIMATE_SAMPLE));
-      estimatedDurationSec = estimate.durationSec;
-      estimatedTokens = estimate.tokens;
-      estimatedCostUsd = estimate.costUsd;
     }
 
     // PL-148: история стоимости усредняется по всем задачам и не знает про
@@ -1489,6 +1522,9 @@ export async function simulatePipeline(
         def.model ?? null,
         availableModels,
       ),
+      ...(emptyPromptInvalid
+        ? { invalid: true, invalidReason: t("dryRun.emptyPrompt") }
+        : {}),
     });
 
     if (taskWarnings.length > 0) {
@@ -1529,8 +1565,10 @@ export async function simulatePipeline(
     }
     : { estimatedDurationSec: null, estimatedCostUsd: null, estimatedTokens: null };
 
+  // ST-99.2: отчёт не считается успешным, если в конвейере есть невалидная
+  // задача — иначе вызывающий может предложить её к запуску по `success:true`.
   return {
-    success: true,
+    success: !tasks.some((task) => task.invalid === true),
     taskName: root.name,
     tasks,
     totals,

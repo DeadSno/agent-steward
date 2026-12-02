@@ -25,6 +25,7 @@
   "dryRun.mcp.event": "MCP-событие {server}:{event}{filter}.",
   "dryRun.mcp.filter": " (фильтр «{filter}»)",
   "dryRun.mcp.missing": "MCP-событие (параметры не заданы).",
+  "dryRun.emptyPrompt": "ST-99.2: пустой prompt — задача невалидна: оценка и запуск не предлагаются. Укажите prompt перед запуском.",
   "dryRun.noHistory": "Нет успешных запусков в истории — оценка длительности/токенов/стоимости недоступна.",
   "dryRun.osOnlyDefinition": "Определения не было в SQLite; восстановлено из планировщика ОС.",
   "dryRun.once": "Однократный запуск.",

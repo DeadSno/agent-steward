@@ -2137,11 +2137,14 @@ check(
   removeTaskDefinition(probeName);
   const dry = JSON.parse((await handlers.dry_run({ name: probeName })).content);
   check(
-    "V009-PLUGIN-1: dry_run видит задачу без definition в SQLite",
-    dry.success === true &&
+    "V009-PLUGIN-1/ST-99.2: dry_run видит задачу без definition в SQLite и помечает пустой prompt невалидным",
+    dry.success === false &&
       dry.taskName === probeName &&
+      dry.tasks?.[0]?.invalid === true &&
+      dry.tasks?.[0]?.command === "" &&
       Array.isArray(dry.warnings) &&
-      dry.warnings.some((warning) => String(warning).includes("SQLite")),
+      dry.warnings.some((warning) => String(warning).includes("SQLite")) &&
+      dry.warnings.some((warning) => String(warning).includes("ST-99.2")),
     JSON.stringify(dry)
   );
 

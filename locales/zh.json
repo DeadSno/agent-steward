@@ -25,6 +25,7 @@
   "dryRun.mcp.event": "MCP 事件 {server}：{event}{filter}。",
   "dryRun.mcp.filter": "（筛选条件 “{filter}”）",
   "dryRun.mcp.missing": "MCP 事件（参数未设置）。",
+  "dryRun.emptyPrompt": "ST-99.2：prompt 为空——任务无效：不提供估算与启动。运行前请填写 prompt。",
   "dryRun.noHistory": "历史中没有成功运行——无法估算时长/令牌/成本。",
   "dryRun.osOnlyDefinition": "SQLite 中没有定义；已从操作系统调度器恢复。",
   "dryRun.once": "一次性运行。",

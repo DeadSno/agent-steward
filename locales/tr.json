@@ -25,6 +25,7 @@
   "dryRun.mcp.event": "MCP olayı {server}:{event}{filter}.",
   "dryRun.mcp.filter": " (filtre \"{filter}\")",
   "dryRun.mcp.missing": "MCP olayı (parametreler ayarlanmadı).",
+  "dryRun.emptyPrompt": "ST-99.2: boş prompt — görev geçersiz: tahmin ve başlatma önerilmez. Çalıştırmadan önce prompt girin.",
   "dryRun.noHistory": "Geçmişte başarılı çalıştırma yok — süre/token/maliyet tahmini kullanılamıyor.",
   "dryRun.osOnlyDefinition": "SQLite'da tanım yok; işletim sistemi zamanlayıcısından kurtarıldı.",
   "dryRun.once": "Tek seferlik çalıştırma.",
