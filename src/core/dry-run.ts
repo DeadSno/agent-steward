@@ -189,6 +189,38 @@ export interface DryRunTaskItem {
   invalidReason?: string;
 }
 
+/** ST-96.2: минимальный срез истории запуска, достаточный для выбора модели. */
+export interface ModelRunSample {
+  status: string;
+  model?: string | null;
+  durationMs?: number | null;
+  tokens?: number | null;
+}
+
+/**
+ * ST-96.2: контекст выбора модели. Все поля необязательны: без истории
+ * поведение остаётся детерминированной эвристикой по промпту.
+ */
+export interface ModelChoiceContext {
+  prompt?: string | null;
+  currentModel?: string | null;
+  answerExpect?: readonly string[] | null;
+  qualityGate?: string | null;
+  allowedTools?: readonly string[] | null;
+  deniedTools?: readonly string[] | null;
+  /** История конкретной задачи (новые записи сверху). */
+  taskHistory?: readonly ModelRunSample[] | null;
+  /** История всех задач (новые записи сверху). */
+  globalHistory?: readonly ModelRunSample[] | null;
+}
+
+export type ModelChoiceBasis =
+  | "explicit"
+  | "task-history"
+  | "model-history"
+  | "task-shape"
+  | "prompt-heuristic";
+
 /** T-7.2: рекомендация модели — подсказка, а не автоматическая подмена choice пользователя. */
 export interface ModelRecommendation {
   tier: "routine" | "complex";
@@ -197,6 +229,22 @@ export interface ModelRecommendation {
   currentModel: string | null;
   /** false, если пользователь уже задал модель явно. */
   recommended: boolean;
+  /** ST-96.2: на чём основан выбор модели. */
+  basis?: ModelChoiceBasis;
+  taskSize?: "trivial" | "standard" | "large";
+  taskKind?: "structured-check" | "read-only-check" | "mutation" | "audit" | "general";
+  evidence?: {
+    successes: number;
+    failures: number;
+    avgDurationSec: number | null;
+    avgTokens: number | null;
+    model: string;
+  };
+}
+
+export interface TaskShape {
+  taskSize: NonNullable<ModelRecommendation["taskSize"]>;
+  taskKind: NonNullable<ModelRecommendation["taskKind"]>;
 }
 
 export interface DryRunTotals {
@@ -245,12 +293,114 @@ export function isRussianStructuredPrompt(prompt: string | null | undefined): bo
   return /[\u0400-\u04FF]/.test(text) && STRUCTURED_OUTPUT_RE.test(text);
 }
 
+const READ_ONLY_TOOL_NAMES = new Set([
+  "read", "grep", "glob", "list", "webfetch", "websearch", "view", "search",
+]);
+const MUTATION_TOOL_NAMES = new Set([
+  "write", "edit", "shell", "bash", "powershell", "patch", "task", "subagent", "apply_patch",
+]);
+
+/**
+ * ST-96.2: форма задачи считается по объёму промпта, Markup-ARG expectation и
+ * инструментам — а не только по ключевым словам «сложности».
+ */
+export function classifyTaskShape(
+  prompt?: string | null,
+  context?: ModelChoiceContext | null,
+): TaskShape {
+  const text = typeof prompt === "string" ? prompt : typeof context?.prompt === "string" ? context.prompt : "";
+  const taskSize: TaskShape["taskSize"] =
+    text.length > 1200 ? "large" : text.length <= 600 ? "trivial" : "standard";
+  const tools = (context?.allowedTools ?? [])
+    .filter((tool): tool is string => typeof tool === "string")
+    .map((tool) => tool.trim().toLowerCase());
+  const hasGateMarkers = (context?.answerExpect ?? []).some(
+    (item) => typeof item === "string" && item.trim().length > 0,
+  );
+  const structured = hasGateMarkers || STRUCTURED_OUTPUT_RE.test(text);
+  const readOnly = tools.length > 0 && tools.every((tool) => READ_ONLY_TOOL_NAMES.has(tool));
+  const mutation = tools.some((tool) => MUTATION_TOOL_NAMES.has(tool));
+  const audit = COMPLEX_TASK_PATTERN.test(text);
+  let taskKind: TaskShape["taskKind"] = "general";
+  if (structured) taskKind = "structured-check";
+  else if (readOnly) taskKind = "read-only-check";
+  else if (mutation) taskKind = "mutation";
+  else if (audit) taskKind = "audit";
+  return { taskSize, taskKind };
+}
+
+function isSuccessfulRun(status: string | null | undefined): boolean {
+  const value = typeof status === "string" ? status.trim().toLowerCase() : "";
+  return value === "success" || value === "completed" || value === "ok";
+}
+
+function summarizeModelRuns(
+  runs: readonly ModelRunSample[],
+  model?: string | null,
+): NonNullable<ModelRecommendation["evidence"]> | null {
+  const wanted = typeof model === "string" && model.trim() ? model.trim() : null;
+  const relevant = wanted
+    ? runs.filter((run) => typeof run.model === "string" && run.model.trim() === wanted)
+    : runs;
+  const successes = relevant.filter((run) => isSuccessfulRun(run.status));
+  const failures = relevant.length - successes.length;
+  const avg = (pick: (run: ModelRunSample) => number | null | undefined) => {
+    const values = successes
+      .map(pick)
+      .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  };
+  const avgMs = avg((run) => run.durationMs);
+  const avgTokens = avg((run) => run.tokens);
+  return {
+    successes: successes.length,
+    failures,
+    avgDurationSec: avgMs != null ? Math.round(avgMs / 100) / 10 : null,
+    avgTokens: avgTokens != null ? Math.round(avgTokens) : null,
+    model: wanted ?? "",
+  };
+}
+
+/**
+ * ST-96.2: локальная модель с реально успешными прогонами — кандидат для
+ * тривиальной проверки. Кандидат с преобладанием провалов не рекомендуется.
+ */
+function provenLocalModel(
+  history: readonly ModelRunSample[] | null | undefined,
+): NonNullable<ModelRecommendation["evidence"]> | null {
+  const models = new Set<string>();
+  for (const run of history ?? []) {
+    const name = typeof run.model === "string" ? run.model.trim() : "";
+    const provider = name.split("/")[0]?.toLowerCase() ?? "";
+    if (name && isLocalModelProvider(provider)) models.add(name);
+  }
+  const candidates = [...models]
+    .map((model) => summarizeModelRuns(history ?? [], model))
+    .filter((item): item is NonNullable<ModelRecommendation["evidence"]> =>
+      item != null && item.successes > 0 && item.failures <= item.successes);
+  candidates.sort((a, b) => b.successes - a.successes || a.failures - b.failures);
+  return candidates[0] ?? null;
+}
+
+/**
+ * ST-65.44 + ST-96.2: предупреждение о слабой локальной модели остаётся для
+ * нетривиального русского структурированного вывода. Для тривиальной проверки
+ * с успешными прогонами оно теперь подавляется: это ровно тот случай, когда
+ * лёгкая модель справлялась, а тяжёлая зависала.
+ */
 export function weakLocalModelRussianWarning(
   model: string | null | undefined,
   prompt: string | null | undefined,
+  context?: ModelChoiceContext | null,
 ): string | null {
   const name = typeof model === "string" ? model.trim() : "";
   if (!WEAK_LOCAL_MODEL_RE.test(name) || !isRussianStructuredPrompt(prompt)) return null;
+  const shape = classifyTaskShape(prompt, context);
+  if (shape.taskSize === "trivial" && shape.taskKind === "structured-check") return null;
+  const taskEvidence = summarizeModelRuns(context?.taskHistory ?? [], name);
+  if (taskEvidence && taskEvidence.successes > 0 && taskEvidence.failures <= taskEvidence.successes) {
+    return null;
+  }
   return (
     `ST-65.44: модель "${name}" слабая для русскоязычного структурированного вывода: ` +
     "живой зонд отвечал не на том языке и не в формате FINDING:. " +
@@ -258,27 +408,138 @@ export function weakLocalModelRussianWarning(
   );
 }
 
-export function recommendModelForTask(prompt: string, currentModel?: string | null): ModelRecommendation {
+export function recommendModelForTask(
+  prompt: string,
+  currentModel?: string | null,
+  context?: ModelChoiceContext | null,
+): ModelRecommendation {
   const text = typeof prompt === "string" ? prompt : "";
+  const shape = classifyTaskShape(prompt, context);
   const complex = COMPLEX_TASK_PATTERN.test(text) || text.length > 1200;
   const explicit = typeof currentModel === "string" && currentModel.trim().length > 0;
   const current = explicit ? currentModel.trim() : null;
-  // ST-65.44: русский structured output — отдельный маршрут, дешёвая локальная
-  // 1.7B-модель его не выдерживает. Явную модель пользователя не подменяем.
+  const taskHistory = context?.taskHistory ?? [];
   const russianStructured = isRussianStructuredPrompt(text);
-  if (russianStructured) {
-    const keepExplicit = explicit && !WEAK_LOCAL_MODEL_RE.test(current ?? "");
+  const trivialStructured = shape.taskSize === "trivial" && shape.taskKind === "structured-check";
+  const shapeFields = { taskSize: shape.taskSize, taskKind: shape.taskKind };
+
+  // B-2.2: явная модель пользователя не подменяется ни эвристикой, ни историей.
+  // ST-96.2: для тривиальной структурированной проверки она НЕ повышается до
+  // Qwen3-4B — именно это повышение приводило к PL-138/182 с и 0 токенов.
+  if (explicit && current) {
+    if (trivialStructured) {
+      const evidence = summarizeModelRuns(taskHistory, current);
+      const basis: ModelChoiceBasis = evidence && evidence.successes > 0 ? "task-history" : "explicit";
+      return {
+        ...shapeFields,
+        tier: isZeroCostModel(current) ? "routine" : "complex",
+        model: current,
+        reason:
+          `ST-96.2: тривиальная структурированная проверка (${text.length} симв.; ` +
+          `${shape.taskKind}) — явная модель "${current}" сохраняется, ` +
+          `${RUSSIAN_STRUCTURED_MODEL} не рекомендуется` +
+          (basis === "task-history" ? `; по истории задачи: ${evidence?.successes} успешных прогонов.` : "."),
+        currentModel: current,
+        recommended: false,
+        basis,
+        ...(evidence ? { evidence } : {}),
+      };
+    }
+    // ST-65.44: нетривиальный русский structured output — отдельный маршрут.
+    if (russianStructured) {
+      const keepExplicit = !WEAK_LOCAL_MODEL_RE.test(current);
+      return {
+        ...shapeFields,
+        tier: "complex",
+        model: keepExplicit ? current : RUSSIAN_STRUCTURED_MODEL,
+        reason: keepExplicit
+          ? `ST-65.44: явная модель "${current}" для русского структурированного вывода не подменяется.`
+          : "ST-65.44: русскоязычный структурированный вывод (FINDING:/VERDICT:) — " +
+            `${RUSSIAN_STRUCTURED_MODEL}, локальная модель (Q4_K_M) с лучшим следованием инструкциям.`,
+        currentModel: current,
+        recommended: false,
+        basis: "explicit",
+      };
+    }
+  }
+
+  // ST-96.2: факт успешного прогона конкретной задачи важнее «сложности»
+  // промпта. История с преобладанием провалов не используется.
+  const successfulModel = taskHistory.find(
+    (run) => isSuccessfulRun(run.status) && typeof run.model === "string" && run.model.trim().length > 0,
+  );
+  if (successfulModel && typeof successfulModel.model === "string") {
+    const reuse = successfulModel.model.trim();
+    const evidence = summarizeModelRuns(taskHistory, reuse);
+    if (evidence && evidence.successes > 0 && evidence.failures <= evidence.successes &&
+        !(trivialStructured && reuse === RUSSIAN_STRUCTURED_MODEL)) {
+      const stats = [
+        evidence.avgDurationSec != null ? `среднее ${evidence.avgDurationSec} с` : null,
+        evidence.avgTokens != null ? `${evidence.avgTokens} токенов` : null,
+      ].filter(Boolean).join(", ");
+      return {
+        ...shapeFields,
+        tier: isZeroCostModel(reuse) ? "routine" : "complex",
+        model: reuse,
+        reason:
+          `ST-96.2: у задачи ${evidence.successes} успешных прогонов на "${reuse}"` +
+          (stats ? ` (${stats})` : "") +
+          " — используем проверенную модель, а не эвристику по ключевым словам.",
+        currentModel: null,
+        recommended: true,
+        basis: "task-history",
+        evidence,
+      };
+    }
+  }
+
+  // ST-96.2: тривиальная структурированная проверка никогда не уходит на
+  // тяжёлую Q4_K_M. Сначала пробуем локальную модель с реальными успехами.
+  if (trivialStructured) {
+    const proven = provenLocalModel(context?.globalHistory);
+    if (proven) {
+      return {
+        ...shapeFields,
+        tier: "routine",
+        model: proven.model,
+        reason:
+          `ST-96.2: тривиальная структурированная проверка (${text.length} симв.); ` +
+          `в истории ${proven.successes} успешных прогонов на локальной модели "${proven.model}"` +
+          ` (провалов ${proven.failures}) — рекомендуем её вместо ${RUSSIAN_STRUCTURED_MODEL}.`,
+        currentModel: null,
+        recommended: true,
+        basis: "model-history",
+        evidence: proven,
+      };
+    }
     return {
-      tier: "complex",
-      model: keepExplicit && current ? current : RUSSIAN_STRUCTURED_MODEL,
-      reason: keepExplicit
-        ? `ST-65.44: явная модель "${current}" для русского структурированного вывода не подменяется.`
-        : "ST-65.44: русскоязычный структурированный вывод (FINDING:/VERDICT:) — " +
-          `${RUSSIAN_STRUCTURED_MODEL}, локальная модель (Q4_K_M) с лучшим следованием инструкциям.`,
-      currentModel: current,
-      recommended: !explicit,
+      ...shapeFields,
+      tier: "routine",
+      model: ROUTINE_MODEL,
+      reason:
+        `ST-96.2: тривиальная структурированная проверка (${text.length} симв., ` +
+        `${shape.taskKind}) — ${RUSSIAN_STRUCTURED_MODEL} не рекомендуется: ` +
+        "на простых промптах она зависала, пока лёгкая модель проходила content gate. " +
+        `Рекомендуем free-модель ${ROUTINE_MODEL} или явно задать проверенную локальную модель.`,
+      currentModel: null,
+      recommended: true,
+      basis: "task-shape",
     };
   }
+
+  if (russianStructured) {
+    return {
+      ...shapeFields,
+      tier: "complex",
+      model: RUSSIAN_STRUCTURED_MODEL,
+      reason: "ST-65.44: русскоязычный нетривиальный структурированный вывод (FINDING:/VERDICT:) — " +
+        `${RUSSIAN_STRUCTURED_MODEL}, локальная модель (Q4_K_M) с лучшим следованием инструкциям.`,
+      currentModel: null,
+      recommended: true,
+      basis: "prompt-heuristic",
+    };
+  }
+
   const model = complex ? COMPLEX_MODEL : ROUTINE_MODEL;
   const price = catalogPricePerMillion(model);
 
@@ -288,6 +549,7 @@ export function recommendModelForTask(prompt: string, currentModel?: string | nu
   // модель и честно говорим, что платный апгрейд без цены не рекомендуется.
   if (complex && current && isZeroCostModel(current) && price === null) {
     return {
+      ...shapeFields,
       tier: "complex",
       model: current,
       reason:
@@ -296,18 +558,21 @@ export function recommendModelForTask(prompt: string, currentModel?: string | nu
         "Если нужно качество, задайте модель явно.",
       currentModel: current,
       recommended: false,
+      basis: "prompt-heuristic",
     };
   }
 
   const priceText = price === null ? "цена неизвестна" : `${price} USD/1M`;
   return {
+    ...shapeFields,
     tier: complex ? "complex" : "routine",
     model,
     reason: complex
       ? `Сложная задача (ключевые слова или длинный промпт): ${model}, ${priceText}.`
       : `Рутинная задача: free-модель ${model}, ${priceText}.`,
-    currentModel: current,
-    recommended: !explicit,
+    currentModel: null,
+    recommended: true,
+    basis: "prompt-heuristic",
   };
 }
 
@@ -320,8 +585,9 @@ export function recommendModelForTaskWithAvailability(
   prompt: string,
   currentModel?: string | null,
   availableModels?: readonly string[],
+  context?: ModelChoiceContext | null,
 ): ModelRecommendation {
-  const advice = recommendModelForTask(prompt, currentModel);
+  const advice = recommendModelForTask(prompt, currentModel, context);
   if (!advice.recommended || !availableModels || availableModels.length === 0) {
     return advice;
   }
@@ -415,12 +681,13 @@ export function applyModelRecommendation(
   explicitModel?: string | null,
   autoSelectModel = false,
   availableModels?: readonly string[],
+  context?: ModelChoiceContext | null,
 ): AppliedModelRecommendation {
   const explicit = typeof explicitModel === "string" && explicitModel.trim().length > 0;
   if (explicit) {
     return { model: explicitModel.trim(), autoSelected: false, warning: null };
   }
-  const advice = recommendModelForTask(prompt, null);
+  const advice = recommendModelForTask(prompt, null, context);
 
   // ST-53.5: каталог автоподбора статический. Если список доступных моделей
   // известен (`opencode models` / OPENCODE_SCHEDULER_AVAILABLE_MODELS), сверяем
@@ -1201,6 +1468,18 @@ export async function simulatePipeline(
     const { def, matrixParent } = units[index];
     const lower = def.name.toLowerCase();
     const taskWarnings = warningsPerTask.get(lower) ?? [];
+    // ST-96.2: один и тот же контекст (форма задачи + реальные прогоны) идёт
+    // и в предупреждения, и в рекомендацию модели.
+    const modelContext: ModelChoiceContext = {
+      prompt: def.prompt ?? "",
+      currentModel: def.model ?? null,
+      answerExpect: def.answerExpect,
+      qualityGate: def.qualityGate,
+      allowedTools: def.allowedTools,
+      deniedTools: def.deniedTools,
+      taskHistory: historyByTask.get(lower) ?? [],
+      globalHistory: history,
+    };
 
     // ST-99.2: пустой prompt (в том числе в определении, restored из ОС) —
     // невалидная задача. Предупреждаем до оценок и не предлагаем запуск.
@@ -1317,8 +1596,9 @@ export async function simulatePipeline(
       def.model, def.answerExpect, def.qualityGate,
     );
     if (noGateWarning) taskWarnings.push(noGateWarning);
-    // ST-65.44: русский structured output на слабой локальной модели.
-    const russianWarning = weakLocalModelRussianWarning(def.model, def.prompt);
+    // ST-65.44 + ST-96.2: предупреждение подавляется для тривиальных проверок
+    // и когда слабая модель уже успешно проходила content gate.
+    const russianWarning = weakLocalModelRussianWarning(def.model, def.prompt, modelContext);
     if (russianWarning) taskWarnings.push(russianWarning);
 
     // Проверяем опасные паттерны в промпте и хуках.
@@ -1521,6 +1801,7 @@ export async function simulatePipeline(
         def.prompt ?? "",
         def.model ?? null,
         availableModels,
+        modelContext,
       ),
       ...(emptyPromptInvalid
         ? { invalid: true, invalidReason: t("dryRun.emptyPrompt") }

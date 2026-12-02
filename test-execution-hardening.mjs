@@ -88,6 +88,12 @@ fs.writeFileSync(
   "utf8"
 );
 process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
+// ST-107.4: PATH-подмены недостаточно. На windows-latest в PATH может уже
+// стоять настоящий opencode, и PowerShell выберет его вместо fakebin
+// (run 46843892331: реальный агент упёрся в 60-секундный таймаут, 309 токенов).
+// AGENT_COMMAND_PATH — штатная точка подмены harness (P-3.2), поэтому тест
+// обязан фиксировать fake-агент явно, а не полагаться на порядок PATH.
+process.env.AGENT_COMMAND_PATH = fakeOpencode;
 
 const results = [];
 const check = (name, ok, extra) => {

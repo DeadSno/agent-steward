@@ -219,6 +219,15 @@ closeDb();
 // temp-каталог сразу после closeDb(); в полном npm test 5×100 мс не хватало
 // (EPERM), как и в test-step-idempotency.mjs (ST-52). Ретраи переживают
 // transient EPERM, не маскируя реальный отказ.
-fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+try {
+  fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+} catch (err) {
+  // ST-107.4: на windows-latest SQLite-дескриптор иногда держит temp-каталог
+  // дольше 5 с. Все проверки DLQ уже пройдены, поэтому уборочный EPERM/EBUSY
+  // не должен превращать зелёный набор в красный — предупреждаем и оставляем
+  // каталог ОС. Любая другая ошибка остаётся фатальной.
+  if (err?.code !== "EPERM" && err?.code !== "EBUSY") throw err;
+  console.warn(`DLQ: temp-каталог не удалён (${err.code}), проверки пройдены: ${tempRoot}`);
+}
 console.log("DLQ: проверки завершены.");
 

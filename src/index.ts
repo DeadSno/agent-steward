@@ -32,7 +32,7 @@ import {
   runnerModelRequirementIssue,
   type RunnerConfig,
 } from "./core/runner.js";
-import { applyModelRecommendation } from "./core/dry-run.js";
+import { applyModelRecommendation, type ModelChoiceContext } from "./core/dry-run.js";
 import {
   LOCK_DIR,
   LOG_DIR,
@@ -2053,6 +2053,22 @@ function computeTaskNextRun(
   return null;
 }
 
+/**
+ * ST-96.2: контекст выбора модели на write-пути. История задачи и глобальная
+ * история нужны, чтобы рекомендация опиралась на реально успешные прогоны,
+ * а не только на длину/ключевые слова промпта.
+ */
+function modelChoiceContextFromHistory(
+  taskName: string | null | undefined,
+  fields: Pick<ModelChoiceContext, "prompt" | "answerExpect" | "qualityGate" | "allowedTools" | "deniedTools">,
+): ModelChoiceContext {
+  return {
+    ...fields,
+    taskHistory: taskName ? getHistory(taskName, 1000) : [],
+    globalHistory: getHistory(null, 1000),
+  };
+}
+
 /** schedule_task — создаёт задачу в schtasks через общий schedulerCreateTask. */
 const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   // QA-P2.1: RPC-путь не проходит Zod — проверяем диапазоны явно.
@@ -2127,6 +2143,9 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     model ?? null,
     autoSelectModel === true,
     availableModels,
+    modelChoiceContextFromHistory(name, {
+      prompt, answerExpect, qualityGate, allowedTools, deniedTools,
+    }),
   );
   const effectiveModel = modelChoice.model ?? undefined;
 
@@ -3163,6 +3182,13 @@ async function updateTaskFromInput(
     nextModel ?? null,
     autoSelectModel === true,
     availableModels,
+    modelChoiceContextFromHistory(previous.name, {
+      prompt,
+      answerExpect: clearableList(input.answerExpect, previous.answerExpect),
+      qualityGate: clearableString(input.qualityGate, previous.qualityGate),
+      allowedTools: clearableList(input.allowedTools, previous.allowedTools),
+      deniedTools: clearableList(input.deniedTools, previous.deniedTools),
+    }),
   );
   const effectiveModel = modelChoice.model ?? undefined;
   if (effectiveModel) {

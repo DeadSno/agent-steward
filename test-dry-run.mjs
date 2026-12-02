@@ -24,7 +24,7 @@ const {
   weakLocalModelAnswerWarning, recommendModelForTaskWithAvailability,
   isReadOnlyTaskDefinition, weakLocalModelMissingGateWarning,
   RUSSIAN_STRUCTURED_MODEL, isRussianStructuredPrompt, weakLocalModelRussianWarning,
-  isEmptyPromptInvalid,
+  isEmptyPromptInvalid, classifyTaskShape,
 } = await import("./dist/core/dry-run.js");
 const {
   modelAvailabilityWarning,
@@ -632,41 +632,99 @@ try {
     noGateReport.warnings.some((w) => w.includes("ST-65.41:") &&
       w.includes("qualityGate") && w.includes("success")));
 
-  // ST-65.44: русский structured output маршрутизируется на Qwen3-4B.
+  // ST-65.44 + ST-96.2: русский structured output. Раньше любая русская
+  // структурированная проверка уходила на Qwen3-4B; теперь форма задачи и
+  // факты прогонов важнее длины/ключевых слов.
   const ruPrompt = "Разбери §3 ROADMAP-STRATEGY и верни FINDING: и VERDICT: на русском";
+  const longRuPrompt = `${ruPrompt} ${"подробный контекст проверки ".repeat(60)}`;
+  const lightModel = "ollama/qwen3-light:latest";
   check("ST-65.44: русский structured prompt распознаётся",
     isRussianStructuredPrompt(ruPrompt) === true &&
     isRussianStructuredPrompt("Configure the MCP server") === false);
-  check("ST-65.44: слабой локальной модели рекомендуется Qwen3-4B",
+  check("ST-96.2: форма задачи различает тривиальную и нетривиальную проверку",
     (() => {
-      const advice = recommendModelForTask(ruPrompt, "ollama/qwen3-light:latest");
-      return advice.model === RUSSIAN_STRUCTURED_MODEL &&
-        advice.reason.includes("ST-65.44") && advice.recommended === false;
+      const trivial = classifyTaskShape(ruPrompt, { answerExpect: ["FINDING:", "VERDICT:"] });
+      const large = classifyTaskShape(longRuPrompt, { allowedTools: ["read"] });
+      return trivial.taskSize === "trivial" && trivial.taskKind === "structured-check" &&
+        large.taskSize === "large" && large.taskKind === "structured-check";
     })());
-  check("ST-65.44: без явной модели рекомендация активна",
+  check("ST-96.2: тривиальная structured-проверка не повышается до Qwen3-4B (явная модель)",
+    (() => {
+      const advice = recommendModelForTask(ruPrompt, lightModel);
+      return advice.model === lightModel && advice.recommended === false &&
+        advice.reason.includes("ST-96.2") && !advice.reason.includes(RUSSIAN_STRUCTURED_MODEL + ",");
+    })());
+  check("ST-96.2: без явной модели тривиальная structured-проверка получает free-модель",
     (() => {
       const advice = recommendModelForTask(ruPrompt, null);
-      return advice.model === RUSSIAN_STRUCTURED_MODEL && advice.recommended === true;
+      return advice.model === "opencode/hy4-flash-free" && advice.recommended === true &&
+        advice.basis === "task-shape" && !advice.reason.includes(`Рекомендуем ${RUSSIAN_STRUCTURED_MODEL}`);
     })());
-  check("ST-65.44: явная сильная модель не подменяется",
-    recommendModelForTask(ruPrompt, "anthropic/claude-3-5-sonnet").model ===
+  check("ST-96.2: нетривиальный русский structured output по-прежнему идёт на Qwen3-4B",
+    (() => {
+      const advice = recommendModelForTask(longRuPrompt, null);
+      return advice.model === RUSSIAN_STRUCTURED_MODEL && advice.recommended === true &&
+        advice.basis === "prompt-heuristic";
+    })());
+  check("ST-65.44: явная сильная модель не подменяется и на нетривиальном промпте",
+    recommendModelForTask(longRuPrompt, "anthropic/claude-3-5-sonnet").model ===
       "anthropic/claude-3-5-sonnet");
-  check("ST-65.44: предупреждение для слабой локальной модели на русском",
-    weakLocalModelRussianWarning("ollama/qwen3-light:latest", ruPrompt)
-      ?.includes(RUSSIAN_STRUCTURED_MODEL) === true &&
-    weakLocalModelRussianWarning("ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", ruPrompt) === null);
+  check("ST-96.2: успешный прогон задачи важнее эвристики «аудит/сложность»",
+    (() => {
+      const advice = recommendModelForTask("Проведи аудит безопасности и обнови миграцию", null, {
+        taskHistory: [{ status: "success", model: lightModel, durationMs: 26000, tokens: 164 }],
+      });
+      return advice.model === lightModel && advice.basis === "task-history" &&
+        advice.evidence?.successes === 1 && advice.evidence?.avgTokens === 164;
+    })());
+  check("ST-96.2: глобальная история с успешной локальной моделью рекомендует её для тривиальной проверки",
+    (() => {
+      const advice = recommendModelForTask(ruPrompt, null, {
+        globalHistory: [
+          { status: "success", model: lightModel, durationMs: 26000, tokens: 164 },
+          { status: "partial", model: RUSSIAN_STRUCTURED_MODEL, durationMs: 182000, tokens: 0 },
+        ],
+      });
+      return advice.model === lightModel && advice.basis === "model-history" &&
+        advice.evidence?.successes === 1;
+    })());
+  check("ST-96.2: при преобладании провалов локальная модель не рекомендуется",
+    recommendModelForTask(ruPrompt, null, {
+      globalHistory: [
+        { status: "error", model: lightModel },
+        { status: "partial", model: lightModel },
+      ],
+    }).basis === "task-shape");
+  check("ST-96.2: предупреждение ST-65.44 подавлено для тривиальной проверки и успешной истории",
+    weakLocalModelRussianWarning(lightModel, ruPrompt) === null &&
+    weakLocalModelRussianWarning(lightModel, longRuPrompt, {
+      taskHistory: [{ status: "success", model: lightModel }],
+    }) === null &&
+    weakLocalModelRussianWarning(lightModel, longRuPrompt)?.includes(RUSSIAN_STRUCTURED_MODEL) === true);
+  check("ST-96.2: явная модель применена как есть через applyModelRecommendation",
+    (() => {
+      const applied = applyModelRecommendation(ruPrompt, lightModel, true);
+      return applied.model === lightModel && applied.autoSelected === false && applied.warning === null;
+    })());
   await saveTask({
     name: "ST65-44-RU-STRUCTURED",
     schedule: "0 9 * * *",
     prompt: ruPrompt,
-    model: "ollama/qwen3-light:latest",
+    model: lightModel,
     answerExpect: ["FINDING:", "VERDICT:"],
     workingDirectory: sharedCwd,
   });
+  recordRun("ST65-44-RU-STRUCTURED", "success", new Date(base).toISOString(), 26000,
+    null, undefined, 164, 0, lightModel);
   const ruReport = await simulatePipeline("ST65-44-RU-STRUCTURED");
-  check("ST-65.44: dry_run рекомендует Qwen3-4B для русского structured output",
-    ruReport.warnings.some((w) => w.includes("ST-65.44:") &&
-      w.includes(RUSSIAN_STRUCTURED_MODEL)));
+  const ruAdvice = ruReport.tasks.find((item) => item.name === "ST65-44-RU-STRUCTURED")
+    ?.modelRecommendation;
+  check("ST-96.2: dry_run рекомендует проверенную лёгкую модель и не предупреждает ST-65.44",
+    ruAdvice?.model === lightModel && ruAdvice?.basis === "task-history" &&
+    ruReport.warnings.some((w) => w.includes("ST65-44-RU-STRUCTURED") && w.includes("ST-65.44:")) === false);
+  // История зонда нужна только этому чеку: последующие PL-123/PL-148 считают
+  // среднее по всей глобальной истории и не должны видеть наш 26-секундный прогон.
+  getDb().exec("DELETE FROM history WHERE task_name = 'ST65-44-RU-STRUCTURED'");
 
   // B-2: actionable model routing — чистая функция применения рекомендации.
   const explicitModel = "opencode/hy4-flash-free";
