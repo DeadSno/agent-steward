@@ -36,7 +36,7 @@ Scheduler, уведомления, аналитика — триггеры и о
 
 **Выпущено в 0.0.5:** pipeline-as-code (`opencode.pipeline.yaml`: парсер, валидатор, CLI `validate|apply|export`, 3 инструмента, 51 тест) и worktree-изоляция с guard-условиями.
 
-**Чего ещё нет в релизе:** выпадающий список runner в GUI и отображение fail-open (ST-50), capability-карта с LoRA-адаптерами. Декларативный выбор runner **уже выпущен** (EX-1.1): поле `runner` в схеме задачи, RPC `create_task`/`update_task`/`run_mission` и CLI `agent-steward run --runner` (ad-hoc) работают; модули `src/core/runner*.ts` подключены к `AgentInvoker.invoke` с fail-open на `local`. Пользовательская настройка runner, таким образом, доступна без GUI — в GUI остаётся только визуальный селектор. Approvals, изоляция окружений, артефакты и четвёртая локаль `tr` уже реализованы (CHANGELOG A-1…A-5).
+**Крупных незакрытых возможностей релиза нет.** Декларативный выбор runner выпущен (EX-1.1): поле `runner` в схеме задачи, RPC `create_task`/`update_task`/`run_mission` и CLI `agent-steward run --runner` (ad-hoc) работают; модули `src/core/runner*.ts` подключены к `AgentInvoker.invoke` с fail-open на `local`. Визуальный селектор runner и подсказка fail-open в GUI реализованы в ST-50. Capability-карта с LoRA-адаптерами реализована в ST-51 (`src/core/lora-capability.ts`, shadow/canary, eval-метрики). Approvals, изоляция окружений, артефакты и четвёртая локаль `tr` уже реализованы (CHANGELOG A-1…A-5).
 - P-1/P-2 реализованы и подтверждены кодом/тестами (`src/core-entry.ts`, `src/mcp.ts`, subpath exports, `test-watch-paths.mjs`, `test-mcp-adapter.mjs`), закрыты и перенесены в CHANGELOG; в dev-линии незакрытых регрессий нет.
 
 ---
@@ -69,7 +69,7 @@ Scheduler, уведомления, аналитика — триггеры и о
 
 Вынести интерфейс исполнителя агента за пределы OpenCode-specific кода. Позволить запускать задачи не только через OpenCode, но и через других агентов / MCP / стандартные API.
 
-Спринт 38 (Approvals, окружения, артефакты) закрыт: A-1/A-2/A-3/A-5 реализованы и зафиксированы в CHANGELOG; A-4 — runbook docs-сайта (деплой внешним действием). Спринты 32 (Pipeline-as-code) и 36 (Durable DAG) выпущены в 0.0.5 / 0.0.3–0.0.4 (см. CHANGELOG). Абстракция исполнителя остаётся частичной: `runner*.ts` подключены к execution-пути через слой `AgentInvoker` (P-3.2, fail-open на `local`), `agents*.ts` остаются реэкспортом из `execution.ts` с opt-in политиками; выбор runner декларативен с EX-1.1 (поле `runner`, RPC, CLI); в GUI настройка ещё не выставлена (ST-50, см. DS-4 в ARCHITECTURE.md).
+Спринт 38 (Approvals, окружения, артефакты) закрыт: A-1/A-2/A-3/A-5 реализованы и зафиксированы в CHANGELOG; A-4 — runbook docs-сайта (деплой внешним действием). Спринты 32 (Pipeline-as-code) и 36 (Durable DAG) выпущены в 0.0.5 / 0.0.3–0.0.4 (см. CHANGELOG). Абстракция исполнителя остаётся частичной: `runner*.ts` подключены к execution-пути через слой `AgentInvoker` (P-3.2, fail-open на `local`), `agents*.ts` остаются реэкспортом из `execution.ts` с opt-in политиками; выбор runner декларативен с EX-1.1 (поле `runner`, RPC, CLI); визуальный селектор runner и подсказка fail-open реализованы в GUI (ST-50, см. DS-4 в ARCHITECTURE.md).
 
 Конкретные шаги (P-1…P-5) — в [ROADMAP.md](./ROADMAP.md), Деталь 3.9: изоляция ядра → MCP-адаптер (`agent-steward mcp`, ~80% ценности) → `AgentInvoker` + поле `harness` → нативный dsh-плагин → `agent-steward serve`. Один пакет с subpath exports `./core` / `./mcp` / `./dsh`, без монорепо. Экосистема 2026: Cursor / VS Code / IDEA — MCP-клиенты (IDEA — встроенный MCP Server с 2025.2), DeepSeek Harness — Cordis-платформа (`ctx.tools` / `ctx.jobs`, developer preview), ACP — в первую очередь транспорт исполнения. Адаптер OpenCode остаётся неизменным, dual-export V1/V2 не ломается.
 
@@ -131,7 +131,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 
 ### 8. Docker runner (P3) — декларативный выбор ✅ (GUI — ST-50)
 
-Локальный процесс, Docker, SSH-хост. Задача описывает *что* делать, runner — *где*. Изоляцию не изобретаем: Docker / Landstrip. Opt-in, по умолчанию выключен. Статус: модули `runner.ts`/`runner-docker.ts`/`runner-ssh.ts`/`runner-run.ts` и `resolveRunner` с fail-open на `local` подключены к execution-пути через `AgentInvoker.invoke` (P-3.2). С EX-1.1 выбор runner доступен пользователю декларативно: поле `runner` в схеме задачи и RPC `create_task`/`update_task`/`run_mission`, CLI `agent-steward run --runner local|docker|ssh` (ad-hoc; подкоманды `add` в CLI нет); для зарегистрированных задач выбор запекается в обёртку через `runner-run.js`. Неполная конфигурация деградирует в local (fail-open). Остаток — GUI-селектор runner и отображение fail-open (ST-50.1–50.3). Версия присваивается по факту релиза.
+Локальный процесс, Docker, SSH-хост. Задача описывает *что* делать, runner — *где*. Изоляцию не изобретаем: Docker / Landstrip. Opt-in, по умолчанию выключен. Статус: модули `runner.ts`/`runner-docker.ts`/`runner-ssh.ts`/`runner-run.ts` и `resolveRunner` с fail-open на `local` подключены к execution-пути через `AgentInvoker.invoke` (P-3.2). С EX-1.1 выбор runner доступен пользователю декларативно: поле `runner` в схеме задачи и RPC `create_task`/`update_task`/`run_mission`, CLI `agent-steward run --runner local|docker|ssh` (ad-hoc; подкоманды `add` в CLI нет); для зарегистрированных задач выбор запекается в обёртку через `runner-run.js`. Неполная конфигурация деградирует в local (fail-open). GUI-селектор runner и честное отображение fail-open реализованы в ST-50.1–50.3 (см. DS-4 в `docs/ARCHITECTURE.md`). Версия присваивается по факту релиза.
 
 ### 9. Durable DAG (P1 для 0.1.0) — 0.0.3–0.0.4 ✅
 
@@ -191,7 +191,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 | Pipeline-as-code | ✅ (0.0.5) | ✅ | ✅ |
 | MCP-адаптер (`agent-steward mcp`) | ✅ реализован (`src/mcp.ts`, `test-mcp-adapter.mjs`), публикуется в 0.0.11 с регистром `io.github.DeadSno` | ✅ в релизе | ✅ |
 | Subpath exports `./core` / `./mcp` | ✅ реализованы (`src/core-entry.ts`, `test-watch-paths.mjs`) | ✅ | ✅ |
-| Docker runner | ✅ декларативно (поле `runner`, RPC, CLI); GUI — ST-50 | ✅ (код) | ✅ |
+| Docker runner | ✅ декларативно (поле `runner`, RPC, CLI) и селектор в GUI (ST-50) | ✅ (код) | ✅ |
 | Загрузки npm / мес | первые | 300+ | 1500+ |
 | GitHub stars | единицы | 100+ | 500+ |
 

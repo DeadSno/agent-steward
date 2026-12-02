@@ -613,7 +613,7 @@ inside a ±2 s window around the run, optionally restricted to the task's workin
 directory. `record-history.ts` fills only fields that are still missing and emits a
 `usage.from_opencode_db` structured event; a missing or locked database is ignored.
 Offline tool-surface measurement lives in `core/usage-surface.ts`: it accepts an
-injected tokenizer (the test uses `gpt-tokenizer`) so the reported size of the 32-tool
+injected tokenizer (the test uses `gpt-tokenizer`) so the reported size of the 34-tool
 registry is a real token count, not a character heuristic. When none of the sources
 above reports usage, `resolveUsageWithOfflineFallback` runs
 `estimateRunUsage` (prompt + log tail, ~4 characters per token) and records the

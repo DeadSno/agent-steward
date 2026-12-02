@@ -343,7 +343,7 @@ npm run test:en      # same suites with the English locale
 ```
 
 `npm run test:chaos` runs `test-chaos-dag.mjs` separately; `test-prod-install.mjs`
-is likewise invoked through its own script. The **121** in `npm test` counts
+is likewise invoked through its own script. The **138** in `npm test` counts
 exactly the suites listed in that script; every `test-*.mjs` file on disk is
 reachable through at least one npm script.
 

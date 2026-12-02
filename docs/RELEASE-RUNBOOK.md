@@ -103,6 +103,12 @@ https://github.com/DeadSno/agent-steward/releases/tag/v0.0.10 создан workf
 Публикация npm и MCP Registry выполняется только тегом `v0.0.11` через release workflow; локальные
 publish-команды не запускаются.
 
+Фактическое состояние на 02.12.2026 после релиза 0.0.11: npm `latest=0.0.11`
+(проверено `npm view agent-steward version`), тег `v0.0.11` и GitHub release созданы
+release workflow; MCP Registry содержит `io.github.DeadSno/agent-steward` v0.0.11,
+`server.json` соответствует namespace. Исторические пропуски (`v0.0.1`, `v0.0.2`,
+`v1.5.1`, `v1.5.2`) остаются как в блоке 0.0.9 и не пересоздаются без отдельного одобрения.
+
 ## X-6 — анонсы после релиза
 
 Этот шаг не публикует пакет и не создаёт теги/релизы. Он только обновляет тексты о проекте там,

@@ -90,7 +90,7 @@ V1 `ToolResult` (`{ output, metadata }`) и возвращает `Hooks` с `too
 `dispose`. Дашборд общий — `startSchedulerDashboard()`; GUI, RPC и скиллы в V1
 не регистрируются, потому что их API там нет.
 
-**Инструменты в V1.** `createV1Tools(runtime)` отдаёт все 26 спецификаций.
+**Инструменты в V1.** `createV1Tools(runtime)` отдаёт все 34 спецификации.
 `args` — это `z.ZodRawShape` (`z.object(...).shape`), как требует V1 `tool()`;
 схемы собраны корневым `zod@4.6.7`, а валидирует их копия `zod@4.1.8` из V1
 SDK — совместимость мажора проверяется в `test-dual-entry.mjs`. У V1 `tool()`
@@ -103,7 +103,7 @@ SDK — совместимость мажора проверяется в `test-
 
 | Проверка | Что покрывает |
 |---|---|
-| `test-dual-entry.mjs` | форму default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 30 инструментов, совпадение имён с V2-реестром `createToolHandlers`, кросс-версию zod |
+| `test-dual-entry.mjs` | форму default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 инструмента, совпадение имён с V2-реестром `createToolHandlers`, кросс-версию zod |
 | `test-v1-integration.mjs` | реальный V1-путь: `server({ directory })`, изолированные `OPENCODE_SCHEDULER_HOME` и порт дашборда, три read-only инструмента, повторный `dispose` |
 | `test-docs.mjs` | контракт в документации и коде: `exports["./tui"]`, `sidebar_content`, ключи `plugin`/`plugins`, инварианты состояния |
 | `test-surface-contract.mjs` | единый guard поверхности: 34 инструмента и 63 RPC (счётчик + SHA-256 имён), `SCHEMA_VERSION`, внешний контракт и версии Node/OpenCode V1/V2/MCP в `package.json`, этом файле и CI; allowlist subpath-импортов OpenCode/MCP |
