@@ -182,6 +182,43 @@ check("ST-86.1: негатив — возврат semi/quotes в ESLint дете
   assert.ok(!/"quotes"\s*:\s*\["error"/.test(config));
 });
 
+const eslintBin = path.join(root, "node_modules", "eslint", "bin", "eslint.js");
+
+// ST-86.2: правила корректности обязаны быть error; warn — регрессия базы.
+const correctnessRules = [
+  "@typescript-eslint/no-explicit-any",
+  "@typescript-eslint/no-floating-promises",
+  "@typescript-eslint/consistent-type-imports",
+  "@typescript-eslint/no-unsafe-member-access",
+  "@typescript-eslint/no-unsafe-assignment",
+  "@typescript-eslint/no-unsafe-call",
+  "@typescript-eslint/no-unsafe-argument",
+  "@typescript-eslint/no-unsafe-return",
+];
+check("ST-86.2: ключевые lint-правила объявлены с severity error", () => {
+  const config = fs.readFileSync(path.join(root, "eslint.config.mjs"), "utf8");
+  for (const rule of correctnessRules) {
+    const pattern = `"${rule}":\\s*"error"`;
+    assert.ok(new RegExp(pattern).test(config), `${rule} должен быть error`);
+    assert.ok(!new RegExp(`"${rule}":\\s*"warn"`).test(config), `${rule} не должен быть warn`);
+  }
+});
+
+check("ST-86.2: эффективная конфигурация ESLint даёт severity 2 для ключевых правил", () => {
+  const result = spawnSync(process.execPath, [eslintBin, "--print-config", "src/index.ts"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `--print-config завершился с кодом ${result.status}: ${(result.stderr ?? "").slice(0, 1000)}`);
+  const effective = JSON.parse(result.stdout);
+  for (const rule of correctnessRules) {
+    const severity = Array.isArray(effective.rules[rule]) ? effective.rules[rule][0] : effective.rules[rule];
+    assert.equal(severity, 2, `${rule}: эффективная severity ${severity}, ожидалось 2 (error)`);
+  }
+}, !fs.existsSync(eslintBin));
+
 // ST-86.1: формат исходников должен совпадать с конфигурацией на диске.
 const prettierBin = path.join(root, "node_modules", "prettier", "bin", "prettier.cjs");
 check("ST-86.1: реальный прогон prettier --check src даёт 0", () => {
@@ -202,7 +239,6 @@ check("ST-86.1: реальный прогон prettier --check src даёт 0", 
 // Воспроизведение: npm run lint падал с exit 1 при 23 errors, хотя
 // eslint-baseline.json объявлял totals.errors = 0 и afterScript pl-commit.ps1
 // никогда не коммитил/пушил результат задачи.
-const eslintBin = path.join(root, "node_modules", "eslint", "bin", "eslint.js");
 check("QA-D316-1: реальный прогон ESLint (JSON-formatter) даёт 0 errors", () => {
   const result = spawnSync(process.execPath, [eslintBin, "src", "--format", "json"], {
     cwd: root,

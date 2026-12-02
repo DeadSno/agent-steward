@@ -7,14 +7,15 @@ import tseslint from "typescript-eslint";
  * (eslint:recommended здесь не подключён — @eslint/js не является зависимостью).
  * ST-86.1: ESLint отвечает только за семантику; semi/quotes/indent/comma-dangle
  * перенесены в Prettier (.prettierrc.json, npm run format / format:check).
- * Семейство no-unsafe-* и prefer-nullish-coalescing — warn, а не error:
- * в коде много преднамеренных any/|| из до-ESLint эпохи; они не должны
- * падать CI, но подсвечиваются в редакторе.
+ * ST-86.2: правила корректности (floating promises, no-explicit-any, семейство
+ * no-unsafe-*, consistent-type-imports) переведены в error — baseline
+ * (`eslint-baseline.json`) нулевой, легаси-код уже не нарушает их. Остальные
+ * warn-правила — стилистические подсказки, они не блокируют CI.
  */
 /**
- * O-3: запрет `any` в catch-параметрах. `@typescript-eslint/no-explicit-any`
- * здесь остаётся warn (легаси), а это правило — error: новым кодам придётся
- * сужать unknown через type guard, как это сделано в `src/core/*`.
+ * O-3: запрет `any` в catch-параметрах. ST-86.2 поднял и это правило, и
+ * `@typescript-eslint/no-explicit-any` до error: новым кодам придётся сужать
+ * unknown через type guard, как это сделано в `src/core/*`.
  */
 const noAnyInCatch = {
   meta: {
@@ -53,17 +54,17 @@ export default tseslint.config(
       // QW-14.1: у `@typescript-eslint` нет правила `no-console` — используется core-правило.
       "no-console": "off",
       "@typescript-eslint/no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }],
-      "@typescript-eslint/no-explicit-any": "warn",
+      // ST-86.2: правила корректности — error. Легаси уже приведён к нулевому baseline.
+      "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/strict-boolean-expressions": "off",
-      "@typescript-eslint/no-floating-promises": "warn",
-      "@typescript-eslint/consistent-type-imports": "warn",
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/consistent-type-imports": "error",
       "no-empty": ["error", { "allowEmptyCatch": true }],
-      // Legacy-код (до появления ESLint) использует any и || намеренно — не падать CI:
-      "@typescript-eslint/no-unsafe-member-access": "warn",
-      "@typescript-eslint/no-unsafe-assignment": "warn",
-      "@typescript-eslint/no-unsafe-call": "warn",
-      "@typescript-eslint/no-unsafe-argument": "warn",
-      "@typescript-eslint/no-unsafe-return": "warn",
+      "@typescript-eslint/no-unsafe-member-access": "error",
+      "@typescript-eslint/no-unsafe-assignment": "error",
+      "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-argument": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
       "@typescript-eslint/prefer-nullish-coalescing": "off",
       "@typescript-eslint/require-await": "off",
       "@typescript-eslint/no-redundant-type-constituents": "warn",
