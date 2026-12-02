@@ -184,12 +184,25 @@ check(
   "QA-D316-18: активный checkout-lock определяется по живому PID",
   verdict18 !== null && verdict18.reason.includes("PL-121"),
 );
+// ST-96.5: владелец и PID из lock-токена должны попадать в причину пропуска.
+fs.writeFileSync(lock18, `${process.pid}-${new Date().toISOString()}-owner=ST70-PR-BODIES`);
+const verdict96 = await activeCheckoutLock(root18);
+check(
+  "ST-96.5: verdict содержит owner, PID и подсказку про worktree",
+  verdict96 !== null &&
+    verdict96.owner === "ST70-PR-BODIES" &&
+    verdict96.pid === process.pid &&
+    verdict96.reason.includes("ST70-PR-BODIES") &&
+    verdict96.reason.includes(String(process.pid)) &&
+    verdict96.reason.includes("worktree"),
+  verdict96,
+);
 fs.writeFileSync(lock18, `99999999-${new Date().toISOString()}`);
 check(
   "QA-D316-18: lock с мёртвым PID считается осиротевшим",
   (await activeCheckoutLock(root18)) === null,
 );
-fs.writeFileSync(lock18, `${process.pid}-${new Date().toISOString()}`);
+fs.writeFileSync(lock18, `${process.pid}-${new Date().toISOString()}-owner=ST70-PR-BODIES`);
 
 const taskName18 = `qa-d316-18-${process.pid}`;
 saveTask({
@@ -211,6 +224,13 @@ const result18 = await runTaskNow(taskName18, backend18);
 check(
   "QA-D316-18: runTaskNow возвращает skipped с причиной PL-121",
   result18.skipped === true && /PL-121/.test(result18.reason ?? ""),
+);
+check(
+  "ST-96.5: причина run_task_now называет владельца лока и PID",
+  (result18.reason ?? "").includes("ST70-PR-BODIES") &&
+    (result18.reason ?? "").includes(String(process.pid)) &&
+    (result18.reason ?? "").includes("worktree"),
+  result18.reason,
 );
 check("QA-D316-18: бэкенд ОС не вызывается при активном checkout-lock", backendCalled18 === false);
 deleteTask(taskName18);

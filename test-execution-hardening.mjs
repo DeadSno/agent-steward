@@ -2205,6 +2205,21 @@ try {
       psWrapperScript.includes("$script:checkoutLockAcquired")
   );
   check(
+    "ST-83.2: lock пишется с -owner и проверяется перед коммитом/снятием",
+    psWrapperScript.includes('"$PID-$startedAtIso" + "-owner=$TaskName"') &&
+      psWrapperScript.includes("function Get-LockOwnerName") &&
+      psWrapperScript.includes("function Test-OurLock") &&
+      psWrapperScript.includes("Test-OurLock -Path $script:checkoutLockFile -ExpectedOwner $TaskName") &&
+      psWrapperScript.includes("ST-83.2: checkout-lock перехвачен другим владельцем — post-flight пропущен")
+  );
+  check(
+    "ST-96.5: причина PL-121 содержит владельца, PID и подсказку worktree",
+    psWrapperScript.includes("Get-LockOwnerName -Content $checkoutHolderRaw") &&
+      psWrapperScript.includes("владелец лока: задача «$checkoutHolderOwner»") &&
+      psWrapperScript.includes("PID $checkoutHolderPid") &&
+      psWrapperScript.includes("запустите задачу в отдельном worktree")
+  );
+  check(
     "PL-121: errorMessage гейта содержит причину gate-integrity (изменённые пути)",
     psWrapperScript.includes('$gateMarker = "gate-integrity:"') &&
       psWrapperScript.includes("$script:errorMessage = $worktreeDetail") &&

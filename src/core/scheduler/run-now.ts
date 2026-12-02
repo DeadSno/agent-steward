@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { requestImmediateRun } from "../ps-wrapper.js";
 import { isProcessAlive, parseLockToken } from "../lock.js";
+import type { LockToken } from "../lock.js";
 import { LOCK_DIR, STALE_LOCK_MAX_AGE_MS, sanitizeName } from "../../types.js";
 import { getTask } from "../../db/tasks-repo.js";
 import { createSchedulerBackend } from "./index.js";
@@ -356,6 +357,22 @@ export function checkoutLockPath(checkoutRoot: string): string {
 const LOCK_TOKEN_GRACE_MS = 5_000;
 
 /**
+ * ST-83.2/ST-96.5: единый текст причины занятого чек-аута для PowerShell,
+ * `run_task_now` и `emit_event`. Точная подстрока `PL-121: в чек-ауте <root>
+ * уже идёт другая задача` сохраняется для существующих регрессий; новые
+ * владелец, PID и подсказка про worktree идут после неё.
+ */
+export function checkoutBusyReason(checkoutRoot: string, token?: LockToken | null): string {
+  const base = `PL-121: в чек-ауте ${checkoutRoot} уже идёт другая задача — запуск пропущен`;
+  const details: string[] = [];
+  const owner = token?.owner?.trim();
+  if (owner) details.push(`владелец лока: задача «${owner}»`);
+  if (token?.pid != null && token.pid > 0) details.push(`PID ${token.pid}`);
+  details.push("чтобы не делить checkout, запустите задачу в отдельном worktree");
+  return `${base}. ${details.join("; ")}`;
+}
+
+/**
  * ST-65.22: физически снимает lock-артефакты осиротевшего запуска.
  *
  * PL-138 финализирует запись и убивает дерево процесса, но файловый лок задачи
@@ -427,6 +444,10 @@ export async function releaseOrphanedRunLocks(input: {
 export interface CheckoutLockVerdict {
   path: string;
   reason: string;
+  /** ST-96.5: имя задачи-владельца из токена (`-owner=`), если оно есть. */
+  owner: string | null;
+  /** ST-96.5: PID процесса, удерживающего чек-аут. */
+  pid: number | null;
 }
 
 /**
@@ -458,13 +479,19 @@ export async function activeCheckoutLock(
     // Нет токена — решение принимаем по времени изменения файла.
   }
   const token = parseLockToken(content);
-  const reason = `PL-121: в чек-ауте ${checkoutRoot} уже идёт другая задача — запуск пропущен`;
+  const reason = checkoutBusyReason(checkoutRoot, token);
+  const verdict: CheckoutLockVerdict = {
+    path: lockPath,
+    reason,
+    owner: token.owner,
+    pid: token.pid,
+  };
   if (token.pid !== null) {
-    return isProcessAlive(token.pid) ? { path: lockPath, reason } : null;
+    return isProcessAlive(token.pid) ? verdict : null;
   }
   const fromToken = token.createdAt ? Date.parse(token.createdAt) : NaN;
   const age = Number.isFinite(fromToken) ? Date.now() - fromToken : Date.now() - stat.mtimeMs;
-  return age <= STALE_LOCK_MAX_AGE_MS ? { path: lockPath, reason } : null;
+  return age <= STALE_LOCK_MAX_AGE_MS ? verdict : null;
 }
 
 /**

@@ -89,7 +89,7 @@ check("ST-65.43: подписчик mcp-event создан", created.success ===
 const lockPath = checkoutLockPath(checkoutRoot);
 fs.writeFileSync(
   lockPath,
-  `${process.pid}-${new Date().toISOString()}`,
+  `${process.pid}-${new Date().toISOString()}-owner=ST70-PR-BODIES`,
   "utf8"
 );
 try {
@@ -106,6 +106,14 @@ try {
       result.deferredRuns[0].retryAfterMs > 0 &&
       result.message.includes("ST-65.43"),
     result
+  );
+  const reason96 = String(result.deferredRuns?.[0]?.reason ?? "");
+  check(
+    "ST-96.5: причина отложенного события называет владельца, PID и worktree",
+    reason96.includes("ST70-PR-BODIES") &&
+      reason96.includes(String(process.pid)) &&
+      reason96.includes("worktree"),
+    reason96
   );
 } finally {
   fs.rmSync(lockPath, { force: true });
