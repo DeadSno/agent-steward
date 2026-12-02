@@ -356,6 +356,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — process model, modules, backends, data model.
 - [docs/CONCEPT.md](docs/CONCEPT.md) — north-star concept: verifiable local-first orchestration (in Russian).
+- [docs/BASELINE-METRICS.md](docs/BASELINE-METRICS.md) — dated baseline for waves 4–6 with sources and measurement method.
 - [docs/FEATURES.md](docs/FEATURES.md) — full feature catalog with examples.
 - [docs/FAQ.md](docs/FAQ.md) — recovery scenarios, webhook replay, operational answers.
 - [docs/MIGRATION.md](docs/MIGRATION.md) — moving from cron, systemd, launchd or Task Scheduler.
