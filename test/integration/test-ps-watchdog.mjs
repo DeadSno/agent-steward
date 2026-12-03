@@ -458,6 +458,17 @@ check(
     !WRAPPER_SCRIPT.includes("QA-D316-10: PL-134 прервал финализацию")
 );
 
+// ST-102.3: PowerShell-вердикт обязан проверять watchdog-таймаут раньше
+// content gate, иначе exit 124 снова станет partial/off-topic.
+const psWatchdogIndex = WRAPPER_SCRIPT.indexOf("if ($killedByWatchdog) {");
+const psAnswerMismatchIndex = WRAPPER_SCRIPT.indexOf("if ($AnswerMismatch) {");
+check(
+  "ST-102.3: таймаут в Get-RecordVerdict проверяется раньше answerMismatch",
+  psWatchdogIndex >= 0 &&
+    psAnswerMismatchIndex >= 0 &&
+    psWatchdogIndex < psAnswerMismatchIndex
+);
+
 // ST-82.1: stall локальной модели — partial с последним выводом, а не error.
 const stallVerdict = resolveWrapperRecordVerdict({
   timedOut: false,

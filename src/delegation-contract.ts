@@ -15,13 +15,21 @@
  */
 
 export type DelegationFailureReason =
-  "empty-completed" | "token-truncation" | "off-topic" | "stall" | "artifact-missing" | "transport" | "agent-error";
+  | "empty-completed"
+  | "token-truncation"
+  | "off-topic"
+  | "stall"
+  | "timeout"
+  | "artifact-missing"
+  | "transport"
+  | "agent-error";
 
 export const DELEGATION_FAILURE_REASONS: readonly DelegationFailureReason[] = [
   "empty-completed",
   "token-truncation",
   "off-topic",
   "stall",
+  "timeout",
   "artifact-missing",
   "transport",
   "agent-error",
@@ -48,6 +56,14 @@ export interface DelegationFailureContext {
   detail?: string | null;
   /** Хвост лога запуска: используется для detail у agent-error (ST-101.4). */
   logTail?: string | null;
+  /**
+   * ST-116.4: явный ненулевой код возврата из обёртки/лога. Приоритетнее
+   * текста ошибки: `код=1` в логе не должен теряться, если хвост лога его не
+   * содержит (content gate перекрыл последние строки).
+   */
+  exitCode?: number | null;
+  /** ST-116.4: явный stderr-хвост процесса (например, отказ runner'а). */
+  stderr?: string | null;
 }
 
 export interface DelegationReport {
@@ -85,16 +101,18 @@ const READ_RE = /^\s*READ\s*[:\-]\s*(.*)$/i;
 const KEY_RE = /^\s*([A-Z][A-Z0-9_]{0,63})\s*:/;
 const TRUNCATION_RE =
   /(?:response still truncated|truncated after two output token limit|output token limit|token limit (?:reached|exceeded)|обрезан[а-яё]*|обрыв[а-яё]*\s+по\s+токен)/i;
-// ST-101.4: ненулевой exit без известной сигнатуры раньше терялся (null) или
-// маскировался off-topic. Поддерживаем русскую и английскую формулировки.
-const NONZERO_EXIT_RE = /(?:Код возврата|exit(?:ed)?(?:\s+with)?\s+code|exitCode)\s*[:=]?\s*(-?\d+)/gi;
+// ST-101.4/ST-113.4: ненулевой exit без известной сигнатуры раньше терялся
+// (null) или маскировался off-topic. Обёртка пишет его как «Ответ модели
+// получен: код=1», поэтому распознаём и «Код возврата N», и «код=N».
+const NONZERO_EXIT_RE =
+  /(?:Код возврата|Код выхода|exit(?:ed)?(?:\s+with)?\s+code|exitCode)\s*[:=]?\s*(-?\d+)|(?:Ответ модели получен[^\r\n]*?)?код\s*=\s*(-?\d+)/gi;
 
 function findNonZeroExit(text: string): number | null {
   if (!text) return null;
   NONZERO_EXIT_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = NONZERO_EXIT_RE.exec(text)) !== null) {
-    const code = Number(match[1]);
+    const code = Number(match[1] ?? match[2]);
     if (Number.isFinite(code) && code !== 0) return code;
   }
   return null;
@@ -109,8 +127,33 @@ function lastLogLine(text: string | null | undefined): string {
   return lines.length > 0 ? lines[lines.length - 1].slice(0, 180) : "";
 }
 
+/** ST-113.4: detail должен содержать не только последнюю строку лога. */
+function logTailDetail(text: string | null | undefined, maxLines = 3): string {
+  if (!text) return "";
+  const lines = stripAnsi(text)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines
+    .slice(-maxLines)
+    .map((line) => line.slice(0, 180))
+    .join(" | ");
+}
+
 function stripAnsi(text: string): string {
   return String(text ?? "").replace(ANSI_RE, "");
+}
+
+/** ST-116.4: последняя явная stderr-строка (`stderr: ...` / `stderr=...`). */
+function extractStderr(text: string | null | undefined): string {
+  if (!text) return "";
+  const match = /\bstderr\s*[:=]\s*([^\r\n;]+)/i.exec(stripAnsi(text));
+  return match ? match[1].trim().slice(0, 180) : "";
+}
+
+function explicitNonZeroExit(context: DelegationFailureContext): number | null {
+  const value = context.exitCode;
+  return typeof value === "number" && Number.isFinite(value) && value !== 0 ? value : null;
 }
 
 function splitReadPaths(raw: string): string[] {
@@ -257,6 +300,17 @@ export function classifyDelegationFailure(
   if (/ST-65\.32|ожидаемые файлы не найдены|artifact(?:s)? (?:is|are|was|were)? ?missing/i.test(plain)) {
     return failure("artifact-missing", plain, context, firstMatch(plain, /ST-65\.32[^\r\n]*/i));
   }
+  // ST-102.3: таймаут обёртки — отдельная причина. Раньше exit 124 вместе с
+  // content gate превращался в off-topic, а сам код терялся.
+  const explicitExit = explicitNonZeroExit(context);
+  const timeoutCode = explicitExit ?? findNonZeroExit(plain) ?? findNonZeroExit(context.logTail ?? "");
+  if (/Таймаут:|\btimed?\s*out\b|\btimeout\b/i.test(plain) || timeoutCode === 124) {
+    const code = timeoutCode ?? 124;
+    const stderrLine = extractStderr(context.stderr) || extractStderr(context.logTail);
+    const tail = [logTailDetail(context.logTail), stderrLine].filter(Boolean).join(" | ");
+    const detail = tail ? `timeout; exitCode=${code}; ${tail}` : `timeout; exitCode=${code}`;
+    return failure("timeout", plain, context, detail, code);
+  }
   if (TRUNCATION_RE.test(plain)) {
     return failure("token-truncation", plain, context, firstMatch(plain, TRUNCATION_RE));
   }
@@ -285,9 +339,10 @@ export function classifyDelegationFailure(
   // ST-101.4: ненулевой exit — самостоятельная причина. Проверяем после
   // известных сигнатур, но до off-topic: иначе «Код возврата 1» вместе с
   // ST-63.6 маскировался как off-topic (ST-113.4).
-  const exitCode = findNonZeroExit(plain) ?? findNonZeroExit(context.logTail ?? "");
+  const exitCode = explicitExit ?? findNonZeroExit(plain) ?? findNonZeroExit(context.logTail ?? "");
   if (exitCode !== null) {
-    const tail = lastLogLine(context.logTail);
+    const stderrLine = extractStderr(context.stderr) || extractStderr(context.logTail);
+    const tail = [logTailDetail(context.logTail) || lastLogLine(plain), stderrLine].filter(Boolean).join(" | ");
     const detail = tail ? `exitCode=${exitCode}; ${tail}` : `exitCode=${exitCode}`;
     return failure("agent-error", plain, context, detail, exitCode);
   }

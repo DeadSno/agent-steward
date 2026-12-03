@@ -2526,8 +2526,8 @@ check(
     { model: "ollama/qwen3-light:latest", owner: "ST101-NONOS-PROBE" }
   );
   check(
-    "ST-101.2: таймаут обёртки → stall",
-    timedOut?.reason === "stall",
+    "ST-102.3: таймаут обёртки → timeout с кодом 124",
+    timedOut?.reason === "timeout" && timedOut.exitCode === 124,
     timedOut
   );
 
@@ -2589,6 +2589,39 @@ check(
     "ST-101.4/ST-113.4: ненулевой exit не маскируется off-topic",
     exitMaskedOffTopic?.reason === "agent-error" && exitMaskedOffTopic.exitCode === 2,
     exitMaskedOffTopic
+  );
+
+  // ST-113.4: обёртка пишет «Ответ модели получен: код=1», а не «Код возврата».
+  // Раньше этот код не распознавался и прогон оставался off-topic без exitCode.
+  const exitFromWrapperLog = classifyDelegationFailure(
+    "ST-63.6: ответ агента не подтверждён content gate",
+    {
+      model: "ollama/qwen3-light:latest",
+      owner: "ST113-OS-PROBE",
+      logTail: "line before\nОтвет модели получен: код=1, за:9с, модель=test\nstderr: boom",
+    }
+  );
+  check(
+    "ST-113.4: код=1 из лога обёртки → agent-error с exitCode и stderr",
+    exitFromWrapperLog?.reason === "agent-error" &&
+      exitFromWrapperLog.exitCode === 1 &&
+      exitFromWrapperLog.detail?.includes("exitCode=1") &&
+      exitFromWrapperLog.detail?.includes("stderr: boom"),
+    exitFromWrapperLog
+  );
+
+  // ST-102.3: таймаут обёртки (exit 124) — timeout, а не off-topic/stall.
+  const timeoutFromWrapperLog = classifyDelegationFailure("Таймаут: превышено 5 с", {
+    model: "ollama/qwen3-light:latest",
+    owner: "ST102-OS-PROBE",
+    logTail: "Ответ модели получен: код=124, за:5с\nТаймаут: задача 'ST102-OS-PROBE' превысила лимит 5 с — процесс остановлен.",
+  });
+  check(
+    "ST-102.3: Таймаут + код=124 → reason timeout с exitCode 124",
+    timeoutFromWrapperLog?.reason === "timeout" &&
+      timeoutFromWrapperLog.exitCode === 124 &&
+      timeoutFromWrapperLog.detail?.includes("exitCode=124"),
+    timeoutFromWrapperLog
   );
 
   const englishExit = classifyDelegationFailure("process exited with code 3", {

@@ -926,6 +926,24 @@ function Get-RecordVerdict {
             NormalizedExitCode = 0
         }
     }
+    # ST-102.3: таймаут обёртки (watchdog/exit 124) — самостоятельный вердикт.
+    # Content gate и текстовые классификаторы не должны маскировать его как
+    # partial/off-topic: пользователь должен видеть timeout и код 124.
+    # PL-128: если quality gate уже подтвердил состояние, это success.
+    if ($GatePassed -and $killedByWatchdog) {
+        return [pscustomobject]@{
+            Status = "success"
+            Reason = "PL-128: завершено watchdog по таймауту, gate=pass"
+            NormalizedExitCode = 0
+        }
+    }
+    if ($killedByWatchdog) {
+        return [pscustomobject]@{
+            Status = "timeout"
+            Reason = "Таймаут: превышен лимит времени, quality gate не пройден"
+            NormalizedExitCode = $ExitCode
+        }
+    }
     # ST-65.29: субагент не вернул текстовый отчёт или оборвался по лимиту
     # токенов — partial даже при пройденном гейте. Делегирование не состоялось.
     if ($SilentDelegation) {
@@ -955,13 +973,6 @@ function Get-RecordVerdict {
             NormalizedExitCode = 0
         }
     }
-    if ($GatePassed -and $killedByWatchdog) {
-        return [pscustomobject]@{
-            Status = "success"
-            Reason = "PL-128: завершено watchdog по таймауту, gate=pass"
-            NormalizedExitCode = 0
-        }
-    }
     if ($GatePassed) {
         return [pscustomobject]@{
             Status = "success"
@@ -974,13 +985,6 @@ function Get-RecordVerdict {
             Status = "success"
             Reason = "PL-81: успешное завершение без quality gate"
             NormalizedExitCode = 0
-        }
-    }
-    if ($killedByWatchdog) {
-        return [pscustomobject]@{
-            Status = "timeout"
-            Reason = "Таймаут: превышен лимит времени, quality gate не пройден"
-            NormalizedExitCode = $ExitCode
         }
     }
     return [pscustomobject]@{
@@ -3512,7 +3516,9 @@ export interface WrapperRecordVerdict {
  * Порядок приоритетов: quota (PL-114) > stall (ST-82.1) > idle с артефактами
  * и gate=pass (ST-98.2) > idle без артефактов (PL-160) > idle с артефактами
  * без подтверждения гейта (PL-134) > gate=pass + watchdog (PL-128) >
- * gate=pass (PL-81) > таймаут без гейта > ошибка.
+ * таймаут без гейта (ST-102.3) > content gate / meta-ответ > gate=pass (PL-81) >
+ * ошибка. Таймаут стоит выше content gate: иначе exit 124 маскируется как
+ * partial/off-topic и пользователь не видит реальную причину.
  */
 export function resolveWrapperRecordVerdict(input: WrapperRecordVerdictInput): WrapperRecordVerdict {
   const watchdogExitCode = input.watchdogExitCode ?? 124;
@@ -3568,6 +3574,24 @@ export function resolveWrapperRecordVerdict(input: WrapperRecordVerdictInput): W
       normalizedExitCode: 0,
     };
   }
+  // ST-102.3: таймаут обёртки (watchdog/exit 124) — самостоятельный вердикт.
+  // Content gate и текстовые классификаторы не должны маскировать его как
+  // partial/off-topic: пользователь должен видеть timeout и код 124.
+  // PL-128: если quality gate уже подтвердил состояние, это success.
+  if (input.gatePassed && killedByWatchdog) {
+    return {
+      status: "success",
+      reason: "PL-128: завершено watchdog по таймауту, gate=pass",
+      normalizedExitCode: 0,
+    };
+  }
+  if (killedByWatchdog) {
+    return {
+      status: "timeout",
+      reason: "Таймаут: превышен лимит времени, quality gate не пройден",
+      normalizedExitCode: input.exitCode,
+    };
+  }
   // ST-65.29: субагент не вернул текстовый отчёт или оборвался по лимиту
   // токенов. Прогон partial при любом гейте: делегирование не состоялось, и
   // повторные continuation на пустой результат не должны выглядеть успехом.
@@ -3604,13 +3628,6 @@ export function resolveWrapperRecordVerdict(input: WrapperRecordVerdictInput): W
       normalizedExitCode: 0,
     };
   }
-  if (input.gatePassed && killedByWatchdog) {
-    return {
-      status: "success",
-      reason: "PL-128: завершено watchdog по таймауту, gate=pass",
-      normalizedExitCode: 0,
-    };
-  }
   if (input.gatePassed) {
     return {
       status: "success",
@@ -3623,13 +3640,6 @@ export function resolveWrapperRecordVerdict(input: WrapperRecordVerdictInput): W
       status: "success",
       reason: "PL-81: успешное завершение без quality gate",
       normalizedExitCode: 0,
-    };
-  }
-  if (killedByWatchdog) {
-    return {
-      status: "timeout",
-      reason: "Таймаут: превышен лимит времени, quality gate не пройден",
-      normalizedExitCode: input.exitCode,
     };
   }
   return {

@@ -2643,6 +2643,45 @@ try {
     noGateVerdict.status === "timeout" && noGateVerdict.normalizedExitCode === 124,
     JSON.stringify(noGateVerdict)
   );
+  // ST-102.3: content gate не должен маскировать watchdog-таймаут как partial.
+  const timeoutWithAnswerMismatch = resolveWrapperRecordVerdict({
+    timedOut: true,
+    exitCode: 124,
+    gatePassed: false,
+    answerMismatch: "ST101-OS-PROBE",
+  });
+  check(
+    "ST-102.3: timeout с answerMismatch остаётся timeout, код 124",
+    timeoutWithAnswerMismatch.status === "timeout" &&
+      timeoutWithAnswerMismatch.reason.includes("Таймаут") &&
+      timeoutWithAnswerMismatch.normalizedExitCode === 124,
+    JSON.stringify(timeoutWithAnswerMismatch)
+  );
+  const timeoutWithSilentDelegation = resolveWrapperRecordVerdict({
+    timedOut: true,
+    exitCode: 124,
+    gatePassed: false,
+    silentDelegation: "completed without a text response",
+  });
+  check(
+    "ST-102.3: timeout приоритетнее silent delegation",
+    timeoutWithSilentDelegation.status === "timeout" &&
+      timeoutWithSilentDelegation.normalizedExitCode === 124,
+    JSON.stringify(timeoutWithSilentDelegation)
+  );
+  const timeoutWithGatePassAndMismatch = resolveWrapperRecordVerdict({
+    timedOut: true,
+    exitCode: 124,
+    gatePassed: true,
+    answerMismatch: "ST101-OS-PROBE",
+  });
+  check(
+    "ST-102.3: gate=pass + watchdog остаётся PL-128 success",
+    timeoutWithGatePassAndMismatch.status === "success" &&
+      timeoutWithGatePassAndMismatch.reason.startsWith("PL-128:") &&
+      timeoutWithGatePassAndMismatch.normalizedExitCode === 0,
+    JSON.stringify(timeoutWithGatePassAndMismatch)
+  );
   const noGateSuccess = resolveWrapperRecordVerdict({
     timedOut: false,
     exitCode: 0,
