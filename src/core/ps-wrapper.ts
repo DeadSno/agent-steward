@@ -3280,17 +3280,27 @@ export async function writeWrapperCmd(
     lines.push(")");
   }
 
+  lines.push(`:wt_run`);
   lines.push(psArgs.join(" "));
+  lines.push(`set "AGENT_STEWARD_EXIT_CODE=%errorlevel%"`);
+  lines.push(`echo [agent-steward] worktree run exit code: %AGENT_STEWARD_EXIT_CODE% ${wtLogRedirect}`);
+  lines.push(`goto :wt_cleanup`);
 
-  // W-2.1: удаляем одноразовый worktree после прогона при любом коде возврата.
-  // Сначала выходим из него (Windows не даёт удалить текущий каталог), затем
-  // возвращаем исходный код задачи — ошибка очистки не маскирует результат.
+  lines.push(`:wt_cleanup`);
   if (worktree) {
-    lines.push('set "AGENT_STEWARD_EXIT_CODE=%errorlevel%"');
+    // W-2.1: удаляем одноразовый worktree после прогона при любом коде возврата.
+    // Сначала выходим из него (Windows не даёт удалить текущий каталог), затем
+    // возвращаем исходный код задачи — ошибка очистки не маскирует результат.
+    // ST-127.1: cleanup выполняется даже при аварийном завершении opencode
+    // (перезапуск плагина / реaper) — без goto работалась только при нормальном
+    // выходе из PowerShell.
     lines.push(`cd /d "${wtRepo}"`);
     lines.push(`node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`);
-    lines.push("exit /b %AGENT_STEWARD_EXIT_CODE%");
+    lines.push(`if exist "%WT_ERR%" type "%WT_ERR%" ${wtLogRedirect}`);
+    lines.push(`if exist "%WT_RESULT%" del "%WT_RESULT%"`);
+    lines.push(`if exist "%WT_ERR%" del "%WT_ERR%"`);
   }
+  lines.push(`exit /b %AGENT_STEWARD_EXIT_CODE%`);
 
   await fs.writeFile(cmdPath, lines.join("\r\n"), "utf8");
   return cmdPath;
