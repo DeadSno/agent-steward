@@ -30,7 +30,14 @@ import { getWorkspace } from "../workspaces.js";
 import { loadSettings } from "../settings.js";
 import { annotateDelegationFailure } from "../delegation-contract.js";
 import { BUDGET_GATE_SKIP_EXIT_CODE, evaluateRunBudgetGate, startOfUtcWeek } from "./budget.js";
-import { createRun, finishRun as finishDurableRun, finishStep, findRunByMetadata, getStep } from "../db/runs-repo.js";
+import {
+  createRun,
+  finishRun as finishDurableRun,
+  finishStep,
+  findRunByMetadata,
+  getStep,
+  type GateVerdictValue,
+} from "../db/runs-repo.js";
 import {
   createRegisteredRunContext,
   triggerKindFor,
@@ -287,7 +294,7 @@ export function recoverStaleRunningOnRecorderStart(
 export interface RegisteredRunBridge {
   runId: string;
   stepId: string | null;
-  verdict: "pass" | "fail" | null;
+  verdict: GateVerdictValue | null;
 }
 
 export interface RecordRegisteredRunOptions {
@@ -295,6 +302,8 @@ export interface RecordRegisteredRunOptions {
   historyRunId?: number | null;
   status: "passed" | "failed" | "skipped";
   error?: string | null;
+  /** ST-119.1: прогон прошёл, но гейт-файлы менялись — вердикт suspicious-pass. */
+  gateVerdict?: GateVerdictValue | null;
   /** ARCH-1.3: путь к лог-файлу задачи — provenance записи гейта. */
   evidencePath?: string | null;
   gateType?: string | null;
@@ -381,18 +390,18 @@ export function recordRegisteredRun(
 
     const stepName = taskName;
     const step = getStep(runId, stepName);
-    let verdict: "pass" | "fail" | null = null;
+    let verdict: GateVerdictValue | null = null;
     if (step && options.status !== "skipped") {
       finishStep(
         step.id,
         options.status === "failed" ? "failed" : "passed",
         options.error ? { error: options.error } : {},
       );
-      verdict = options.status === "failed" ? "fail" : "pass";
+      verdict = options.gateVerdict ?? (options.status === "failed" ? "fail" : "pass");
       const gateType =
         options.gateType ?? (typeof context.metadata?.qualityGate === "string" ? context.metadata.qualityGate : null);
       const attempt = Math.max(1, Math.floor(step.attempt ?? 1));
-      const firstPass = step.attempt === 1 && verdict === "pass";
+      const firstPass = verdict === "pass" && step.attempt === 1;
       writeGateOutcome({
         context,
         runId,
@@ -902,7 +911,7 @@ function writeBudgetGateReason(taskName: string, reason: string, logFile?: strin
 }
 
 async function main() {
-  const [, , first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth] =
+  const [, , first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth, thirteenth] =
     process.argv;
 
   // Режим повтора: node record-history.js --retry "<task>" <delaySec>
@@ -1081,6 +1090,18 @@ async function main() {
               ? "skipped"
               : "error";
 
+    // ST-119.1: флаг suspicious-pass приходит 13-м аргументом от обёрток.
+    // Прогон остаётся успешным исполнением, но ST-101-статус понижается до
+    // partial: «зелёный» гейт нельзя показывать как чистый success.
+    const suspiciousPass = thirteenth === "suspicious-pass" || thirteenth === "1";
+    if (suspiciousPass && st === "success") {
+      st = "partial";
+      if (!error?.includes("suspicious-pass")) {
+        const note = "suspicious-pass: гейт прошёл, но гейт-файлы изменены";
+        error = error ? `${note}; ${error}` : note;
+      }
+    }
+
     const definition = getTask(taskName);
     ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
     // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
@@ -1121,9 +1142,10 @@ async function main() {
     if (finishContext) {
       recordRegisteredRun(finishContext, {
         historyRunId: runId,
-        status: st === "success" ? "passed" : st === "skipped" ? "skipped" : "failed",
+        status: st === "success" || suspiciousPass ? "passed" : st === "skipped" ? "skipped" : "failed",
         error,
         evidencePath: logFile,
+        ...(suspiciousPass ? { gateVerdict: "suspicious-pass" as const } : {}),
         // ST-58.2: один `--finish` обновляет durable-run, ledger и карту,
         // включая economics из уже разрешённых usage-значений.
         costUsd: costResolved,

@@ -165,6 +165,8 @@ interface Job {
   runsError?: number;
   /** Частичных выполнений этой задачи (partial). */
   runsPartial?: number;
+  /** ST-119.2: последний прогон — suspicious-pass (гейт-файлы изменены). */
+  suspiciousPass?: boolean;
   nextRun?: string;
   paused?: boolean;
   orphaned?: boolean;
@@ -1595,7 +1597,7 @@ export default Plugin.define({
     const [priority, setPriority] = createSignal(DEFAULT_PRIORITY);
 
     // ST-50.1: среда выполнения (EX-1.1). local — штатный режим; docker/ssh
-    // требуют образа/хоста, иначе сервер деградирует до local (fail-open).
+    // требуют образа/хоста, иначе задача не стартует (fail-closed, ST-118.3).
     const [runnerKind, setRunnerKind] = createSignal<RunnerFormKind>("local");
     const [runnerImage, setRunnerImage] = createSignal("");
     const [runnerHost, setRunnerHost] = createSignal("");
@@ -1621,7 +1623,7 @@ export default Plugin.define({
       });
     }
 
-    /** ST-50.2: честная подсказка о degrade-to-local (fail-open). */
+    /** ST-50.2/118.3: честная подсказка о fail-closed для явного docker/ssh. */
     function runnerIssueText(): string {
       if (
         !shouldShowRunnerIssue({
@@ -2448,6 +2450,7 @@ export default Plugin.define({
           runsSuccess: typeof t.runsSuccess === "number" ? t.runsSuccess : 0,
           runsError: typeof t.runsError === "number" ? t.runsError : 0,
           runsPartial: typeof t.runsPartial === "number" ? t.runsPartial : 0,
+          suspiciousPass: Boolean((t as any).suspiciousPass),
           nextRun: t.nextRun ?? undefined,
           // Признак паузы приходит из collectTasksView явно (disabled в ОС).
           paused: Boolean((t as any).paused),
@@ -3405,6 +3408,14 @@ export default Plugin.define({
                                 : job.status === "idle"
                                   ? gt("gui.jobStatus.never")
                                   : gt("gui.jobStatus.unknown")}
+                    {job.suspiciousPass && (
+                      <span
+                        title="ST-119.2: гейт прошёл, но тесты или конфиг линтера были изменены — дифф в карантине"
+                        style="margin-left:6px;color:#ff9f0a;font-weight:700"
+                      >
+                        ⚠ suspicious-pass
+                      </span>
+                    )}
                   </div>
                 )}
               </div>

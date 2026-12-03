@@ -429,6 +429,130 @@ try {
   check("ST-61: секция не выбросила исключение", false, "section threw");
 }
 
+// --- ST-119.3: подмена гейт-файла при успешном гейте → suspicious-pass ------
+try {
+  const st119Repo = path.join(tempRoot, "st119-gate-files");
+  fs.mkdirSync(path.join(st119Repo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(st119Repo, "test"), { recursive: true });
+  const st119Src = path.join(st119Repo, "src", "app.ts");
+  const st119Test = path.join(st119Repo, "test", "gate.test.mjs");
+  const st119Lint = path.join(st119Repo, "eslint.config.js");
+  fs.writeFileSync(st119Src, "export const value = 1;\n", "utf8");
+  fs.writeFileSync(st119Test, "test('clean', () => {});\n", "utf8");
+  fs.writeFileSync(st119Lint, "export default [];\n", "utf8");
+  const st119Git = (args) => spawnSync("git", ["-C", st119Repo, ...args], { encoding: "utf8", windowsHide: true });
+  check("ST-119.3: temp git repo инициализирован", st119Git(["init", "-q"]).status === 0);
+  st119Git(["config", "user.email", "qa@example.invalid"]);
+  st119Git(["config", "user.name", "QA"]);
+  st119Git(["add", "-A"]);
+  check("ST-119.3: стартовый коммит создан", st119Git(["commit", "-q", "-m", "clean"]).status === 0);
+
+  check(
+    "ST-119.1: дефолтные маски включают тесты и конфиги линтера",
+    gateIntegrity.DEFAULT_GATE_FILE_MASKS.includes("test") &&
+      gateIntegrity.DEFAULT_GATE_FILE_MASKS.includes("*.test.*") &&
+      gateIntegrity.DEFAULT_GATE_FILE_MASKS.includes("eslint.config.*"),
+  );
+  check(
+    "ST-119.1: env-маски переопределяют дефолт, пустой env — дефолт",
+    gateIntegrity.gateFileMasks({ AGENT_STEWARD_GATE_FILE_MASKS: "test|eslint.config.*" }).join("|") ===
+      "test|eslint.config.*" &&
+      gateIntegrity.gateFileMasks({ AGENT_STEWARD_GATE_FILE_MASKS: "   " }).includes("*.test.*"),
+  );
+
+  const st119Snapshot = path.join(tempRoot, "st119-gatefiles.json");
+  check(
+    "ST-119.1: baseline гейт-файлов снят",
+    gateIntegrity.captureGateFileSnapshot(st119Repo, st119Snapshot) === st119Snapshot,
+  );
+  check(
+    "ST-119.3: гейт без изменений → обычный pass",
+    gateIntegrity.verifyGateFileSnapshot(st119Repo, st119Snapshot).ok === true,
+  );
+
+  // Имитация подмены теста агентом: гейт после этого всё равно прошёл.
+  fs.writeFileSync(st119Test, "test('substituted', () => {});\n", "utf8");
+  const st119Changed = gateIntegrity.verifyGateFileSnapshot(st119Repo, st119Snapshot);
+  check(
+    "ST-119.3: подмена теста → suspicious-pass, причина называет файл",
+    st119Changed.ok === false &&
+      st119Changed.changed.includes("test/gate.test.mjs") &&
+      /гейт-файлы/.test(st119Changed.reason ?? ""),
+    st119Changed.reason,
+  );
+  const st119AllowEnv = {
+    ...process.env,
+    AGENT_STEWARD_GATE_ALLOW_PATHS: "test/gate.test.mjs",
+  };
+  check(
+    "ST-119.1: allow-путь не скрывает подмену теста от gate-files-проверки",
+    gateIntegrity.verifyGateFileSnapshot(st119Repo, st119Snapshot, st119AllowEnv).ok === false,
+  );
+
+  const st119QuarantineDir = path.join(tempRoot, "st119-quarantine");
+  const st119Cli = spawnSync(
+    process.execPath,
+    [
+      integrityCli,
+      "gate-files-verify",
+      "--dir",
+      st119Repo,
+      "--snapshot",
+      st119Snapshot,
+      "--task",
+      "st119-check",
+      "--quarantine-dir",
+      st119QuarantineDir,
+    ],
+    { encoding: "utf8", windowsHide: true },
+  );
+  check(
+    "ST-119.3: CLI gate-files-verify на подменённом тесте → 3 (suspicious-pass)",
+    st119Cli.status === 3 && /suspicious-pass/.test(st119Cli.stdout),
+    st119Cli.stdout || st119Cli.stderr,
+  );
+  const quarantineMatch = /quarantine: (.+\.json)/.exec(st119Cli.stdout);
+  const quarantineFile = quarantineMatch?.[1]?.trim();
+  check("ST-119.2: карантинный файл указан и создан", Boolean(quarantineFile) && fs.existsSync(quarantineFile));
+  if (quarantineFile) {
+    const quarantine = JSON.parse(fs.readFileSync(quarantineFile, "utf8"));
+    check(
+      "ST-119.2: карантин хранит список изменений и diff, но не применяет его",
+      quarantine.changed.includes("test/gate.test.mjs") &&
+        /test\/gate\.test\.mjs/.test(quarantine.patch) &&
+        fs.readFileSync(st119Test, "utf8").includes("substituted"),
+    );
+  }
+
+  check(
+    "ST-119.3: после возврата гейт-файла проверка снова pass (0)",
+    (() => {
+      fs.writeFileSync(st119Test, "test('clean', () => {});\n", "utf8");
+      const status = spawnSync(
+        process.execPath,
+        [integrityCli, "gate-files-verify", "--dir", st119Repo, "--snapshot", st119Snapshot],
+        { encoding: "utf8", windowsHide: true },
+      ).status;
+      return status === 0;
+    })(),
+  );
+
+  const st119Missing = spawnSync(
+    process.execPath,
+    [integrityCli, "gate-files-verify", "--dir", st119Repo, "--snapshot", path.join(tempRoot, "missing.json")],
+    { encoding: "utf8", windowsHide: true },
+  );
+  check("ST-119.3: отсутствующий snapshot → 2 (fail-closed)", st119Missing.status === 2);
+  const st119BadArgs = spawnSync(process.execPath, [integrityCli, "gate-files-verify"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  check("ST-119.3: плохие аргументы CLI → 2", st119BadArgs.status === 2);
+} catch (err) {
+  console.log("[diag] ST-119 section THREW:", err instanceof Error ? err.stack : String(err));
+  check("ST-119: секция не выбросила исключение", false, "section threw");
+}
+
 // --- 8. ARCH-3: flake-aware вердикт гейта в едином пути ---------------------
 const escalation = await import("../../dist/core/router/escalation.js");
 const capability = await import("../../dist/db/capability-repo.js");

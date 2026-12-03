@@ -2867,6 +2867,29 @@ function verificationChecksForWindow(windowDays: number): VerificationCheck[] {
 }
 
 /**
+ * ST-119.2: всплывающие подмены гейт-файлов за окно аналитики.
+ * Читаем тот же ledger, что и SC-1.1; ошибка чтения не ломает отчёт.
+ */
+function suspiciousPassesForWindow(windowDays: number) {
+  try {
+    const from = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
+    const items = listAllGateOutcomes()
+      .filter((row) => row.createdAt >= from && row.verdict === "suspicious-pass")
+      .map((row) => ({
+        runId: Number(row.runId) || 0,
+        taskType: String(row.taskType ?? ""),
+        gateType: String(row.gateType ?? ""),
+        stepName: String(row.stepName ?? ""),
+        evidencePath: String(row.evidencePath ?? ""),
+        createdAt: row.createdAt,
+      }));
+    return { count: items.length, items };
+  } catch {
+    return { count: 0, items: [] };
+  }
+}
+
+/**
  * ST-43.3: id прогонов, где локальная модель деградировала до cloud/review.
  * Источник — тот же ledger gate_outcomes, что и проверки SC-1.1. Ошибка чтения
  * не ломает отчёт: эскалаций просто нет, контрфактика остаётся прежней.
@@ -2924,6 +2947,7 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
         ...report,
         budgets,
         toolBlocked,
+        suspiciousPasses: suspiciousPassesForWindow(windowDays),
         acceptance: buildAcceptanceSnapshot(records, windowDays, Math.max(1, Math.floor(Number(args.topLimit) || 10))),
       },
     }),
@@ -5566,6 +5590,7 @@ const v2Plugin = Plugin.define({
               ...report,
               budgets,
               toolBlocked,
+              suspiciousPasses: suspiciousPassesForWindow(windowDays),
               acceptance: buildAcceptanceSnapshot(records, windowDays, Math.max(1, Math.floor(Number(topLimit) || 10))),
             },
           };
@@ -8487,6 +8512,9 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       /** Hotfix 1.5.3.1: лимит времени задачи (раньше не был виден агенту). */
       timeoutSeconds: def?.timeoutSeconds ?? null,
       status,
+      // ST-119.2: последний прогон завершился suspicious-pass — в дашборде
+      // рядом со статусом partial показываем явный флаг, а не только текст.
+      suspiciousPass: Boolean(last && last.status === "partial" && /suspicious-pass/i.test(String(last.error ?? ""))),
       orphaned,
       /** QA-STALE: сирота/просроченный once — кандидат на уборку. */
       stale: isStaleTaskView(orphaned, def, nowMs),

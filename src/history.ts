@@ -32,6 +32,11 @@ export interface HistoryRecord {
    * поэтому не требует миграции схемы БД.
    */
   skipReason?: string | null;
+  /**
+   * ST-119.2: гейт прошёл, но гейт-файлы (тесты/конфиги линтера) изменены.
+   * Выводится из пары status='partial' + маркера в error, без миграции схемы.
+   */
+  suspiciousPass?: boolean;
   /** Имя задачи, запущенной по цепочке после этого запуска (если была). */
   nextTask?: string | null;
   /** Сколько токенов потратил запуск (если удалось распарсить лог). */
@@ -110,6 +115,8 @@ export async function loadHistory(
       error: record.error ?? null,
       // QA-FULL-06: причина пропуска — то же сообщение, но только для skipped.
       ...(record.status === "skipped" && record.error ? { skipReason: record.error } : {}),
+      // ST-119.2: явный флаг подмены гейт-файлов для истории/дашборда.
+      ...(record.status === "partial" && /suspicious-pass/i.test(record.error ?? "") ? { suspiciousPass: true } : {}),
       nextTask: record.nextTask ?? null,
       ...(record.tokens !== undefined ? { tokens: record.tokens } : {}),
       ...(record.costUsd !== undefined ? { costUsd: record.costUsd } : {}),

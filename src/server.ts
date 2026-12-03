@@ -2082,7 +2082,13 @@ function renderPage(nonce: string): string {
         : '<span class="badge okb">🟢 Готова</span>';
     }
     if (status === 'error') return '<span class="badge errb">🔴 Ошибка</span>';
-    if (status === 'partial') return '<span class="badge part">🟠 Частично</span>';
+    if (status === 'partial') {
+      // ST-119.2: подмена гейт-файлов при пройденном гейте видна сразу.
+      if (task && task.suspiciousPass) {
+        return '<span class="badge part" title="ST-119.2: гейт прошёл, но тесты или конфиг линтера изменены; дифф в карантине">⚠ suspicious-pass</span>';
+      }
+      return '<span class="badge part">🟠 Частично</span>';
+    }
     if (status === 'idle') {
       return '<span class="badge unk" title="Задача создана, но ещё ни разу не запускалась">⚪ Не запускалась</span>';
     }

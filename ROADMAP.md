@@ -29,9 +29,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 **Цель:** завершить техническую базу после декомпозиции точки входа и раскладки тестов.
 
-1. **ST-118.2 → ST-118.3** — fail-closed для явного docker/ssh (ST-118.1 закрыта); неявный local-фолбэк сохраняется (правило fail-open для необязательных подсистем).
-2. **ST-119.1 → ST-119.2 → ST-119.3** — детекция подмены гейт-файлов (`suspicious-pass`) поверх `src/core/gate-integrity.ts` и статусов ST-101.
-3. **ST-121.1 → ST-121.2 → ST-121.5** — kill mid-run по бюджету, wiring `router.learn` к `gate_outcomes`, декларативные write-scope маски + post-run diff; затем ST-121.3 → ST-121.4 (dataset export, weekly report).
+1. **ST-118.3** — fail-closed для явного docker/ssh (ST-118.1/118.2 закрыты); неявный local-фолбэк сохраняется (правило fail-open для необязательных подсистем).
+2. **ST-121.1 → ST-121.2 → ST-121.5** — kill mid-run по бюджету, wiring `router.learn` к `gate_outcomes`, декларативные write-scope маски + post-run diff; затем ST-121.3 → ST-121.4 (dataset export, weekly report).
 
 ### Волна 3 — Интерфейс
 
@@ -67,7 +66,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | Волна | Подзадачи |
 |---|---|
-| 2 — Техбаза | ST-118.2–118.3, ST-119.1–119.3, ST-121.1–121.5 |
+| 2 — Техбаза | ST-118.3, ST-121.1–121.5 |
 | 3 — Интерфейс | ST-89.1, ST-89.3, ST-89.2, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-120.1–120.3 |
 | 4 — Внешнее | ST-117.1–117.4, ST-95.1, ST-69.7, ST-71.2–71.3, ST-122.1, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2, ST-122.2–122.5, ST-123.1–123.2, ST-77.1 |
 
@@ -82,11 +81,10 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | ST-95.1 | ST-82, ST-76.3 | Бенчмарки публикуются только на стабильном и честном ядре. |
 | ST-77.1 | ST-72.3, ST-74.1, ST-75.1, ST-95.1 | Сравнивать нужно после публикаций. |
 | ST-69.7, ST-71, ST-72, ST-74, ST-75 | ST-76.3 | Внешние тексты и цифры — из проверенной базы. |
-| ST-118.2–118.3 | — | Явный docker/ssh — обязательный запрос изоляции; fail-open остаётся только для неявного local. |
-| ST-119.1–119.3 | ST-101, `src/core/gate-integrity.ts` | `suspicious-pass` требует честных статусов и SHA-256 снимков гейт-файлов. |
+| ST-118.3 | — | Явный docker/ssh — обязательный запрос изоляции; fail-open остаётся только для неявного local. |
 | ST-120.1–120.3 | approval-ядро уже есть (`audit.ts`, `approval-api.ts`, PL-103) | Telegram-гейт только обвязывает pause/resume и кнопки; не строится с нуля. |
 | ST-121.2 | S-2, ledger `gate_outcomes` | Flywheel замыкается на существующем роутере и ledger. |
-| ST-121.3–121.5 | ST-121.2, ST-119.1 | Датасет и write-scope маски используют те же gate outcomes и `git diff`. |
+| ST-121.3–121.5 | ST-121.2 | Датасет и write-scope маски используют те же gate outcomes и `git diff` (ST-119.1 закрыт). |
 | ST-117.1–117.4 | ST-72.2, ST-76.3 | Витрина и демо — из проверенной базы; гварды `test-docs` синхронизируются. |
 | ST-122.2 | ST-69.7, ST-95.1 | Публичные цифры только после домена и бенчмарков с методологией. |
 | ST-122.3, ST-122.4 | S-1, P-3 | Контракт OPEN-SPEC 1.0 и Generic AgentInvoker уже реализованы. |
@@ -315,6 +313,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-124.1 ⬜ — **NEW: `get_task_logs` сообщает «задача ещё не запускалась» для удалённой одноразовой задачи, хотя история запуска есть.** 02.12.2026, повторная проверка зондов ST-88.1: `get_history({taskName:"ST88-1-DECOMP-OS"})` и `get_history({taskName:"ST88-1-DECOMP-NONOS"})` возвращают по 1 записи `partial` (runs **1081/1080**), а `get_task_logs({name:...})` для обоих и для `ST85.2-OS-CACHE` отвечает `success:false` — «Лог задачи … не найден по пути … (задача ещё не запускалась)». Причина: `src/core/scheduler/logs.ts:152–157` при `ENOENT` всегда пишет эту фразу, не сверяясь с `get_history`; логи одноразовых задач удаляются вместе с задачей, history остаётся. Дополнительно `dry_run` по удалённым зондам честно отвечает «задача не найдена» — контраст показывает, что именно диагностика логов вводит в заблуждение. Action: различать «нет запуска» и «лог удалён/задача удалена», в ошибке ссылаться на `get_history` и архив логов; регрессия в `test-task-logs.mjs`. P3.
 - [ ] ST-125.1 ⬜ — **NEW: descriptions в схеме `schedule_task` противоречат ST-118.1.** `src/tools/schemas.ts:157,158,770`: `image` — «required for docker (otherwise local)», `host` — «required for ssh (otherwise local)», `runner` — «absent/incomplete → local». После ST-118.1 неполный явный docker/ssh даёт `RunnerUnavailableError`; в UI/агентах описание по-прежнему обещает тихий local. Action: переписать descriptions на fail-closed (`optOut:true` — единственный явный local), обновить golden-хэши инструментов в `test-surface-contract-golden.json` и регрессию в `test-tool-specs.mjs`. P1.
 - [ ] ST-125.2 ⬜ — (повтор ST-113.4/ST-116.2/ST-65.40 — не новый дефект): живые зонды ST-118.1 (`ST1181-OS-FAILCLOSED` run **1087**, `ST1181-EVENT-LOCAL` run **1086**) на лёгкой модели `opencode/hy4-flash-free` закрылись `partial` за ~67 с: лог показывает `код=1`, но `delegationFailure.reason:"off-topic"` без exit-кода, а `answerExpect` не пройден content gate ST-63.6/ST-63.13. Preflight ОС-зонда при этом честно `preFlightStatus:"success"` (ST-115.2 не воспроизведён), оба `dry_run` зелёные, `emit_event` — matched/triggered 1. Action: единый structured-output контракт для форматных зондов и включение exit-кода/stderr в `delegationFailure`, как в ST-113.4/ST-116.2. P2.
+- [ ] ST-125.3 ⬜ — **NEW: ST-65.20 регрессировал при `npm run build`.** После ST-118.2 инкрементальная сборка вернула код 0, но `dist/index.js` остался со старыми inline-схемами вместо `export * from "./tools/schemas.js"`; полный `npm test` упал на `ST-88.1: index.ts переэкспортирует схемы без копирования (identity)` (54/55 в `test-tool-specs.mjs`). Полная сборка `npx tsc --incremental false` восстанавливает `dist`, после неё 55/55. Action: сделать `npm run build` полным/атомарным (очистка `dist` или отдельный `tsbuildinfo` на чек-аут) и добавить проверку свежести `dist` в preflight. P1.
+- [ ] ST-126.1 ⬜ — **NEW (UX `list_tasks`): у one-shot задач поле `schedule` пустое, а триггер виден только в `runAt`/`triggerType`.** Живая проверка 03.12.2026: `list_tasks` для `QVER-33-1` вернул `"schedule":""`, `"triggerType":"cron"`, `"runAt":"2030-01-01…"`; в таблице пустой `schedule` читается как «задача без расписания», хотя запуск запланирован. Action: выводить в списке единое поле ближайшего запуска (`nextRun`/`runAt`) либо явно подписывать one-shot как `once @ <дата>`; регрессия на форматирование в `test-agent-tools.mjs`. P3.
 
 ### Деталь 4.10 — Декомпозиция ядра и интерфейсов
 
@@ -391,7 +391,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | «~138 тестов в корне, нет coverage» | ЧАСТИЧНО | Фактически 149 `test-*.mjs` (`AGENTS.md`, VOLNA 2 в этом файле); 138 — число параллельных сюит из CHANGELOG. Метрики coverage и бейджа нет (`README.md:5-10`, `package.json` без c8/nyc). |
 | Версия/бренд путают | TRUE | `package.json:3` — 0.0.12, `README.md:12` — опубликован 0.0.11, legacy 1.5.10 (`ROADMAP.md:16`), коммит `167f6bb feat: public release 1.0.0`, тёзка на PyPI (`README.md:22`). |
 | «Approval step — самый большой недостающий кусок, building from scratch» | FALSE (ядро) / ЧАСТИЧНО (Telegram) | Уже есть: `src/core/audit.ts:656-833` (requestApproval/decideApproval), `src/core/approval-api.ts:64-93` (deferred plan), `src/core/execution.ts:1669-1690` (PL-103), `src/core/permissions.ts:79-83` (R2/R3), `src/gui.tsx:1267-1322,5281-5356` (Approve/Reject). Нет: шага `approval` в `pipeline-spec.ts`/`opencode.pipeline.yaml`, кнопок в `src/notifications.ts:443-524` (только `sendTelegramMessage`) и resume по нажатию. |
-| Reward hacking не детектируется | TRUE | `docs/CONCEPT.md:299-302` прямо признаёт подмену тестов агентом; `src/core/gate-integrity.ts` снимает SHA-256 гейт-файлов, но статуса `suspicious-pass` нет. |
+| Reward hacking не детектируется | FALSE | ST-119: обе обёртки снимают SHA-256 гейт-файлов по маскам и после успешного гейта дают `suspicious-pass`, карантин диффа, флаг в дашборде/отчёте; см. `docs/CONCEPT.md:294-312`. |
 | Write-scope «планируется» | ЧАСТИЧНО | `src/core/permissions.ts:479-638` — SC-1.2 guard, deny-by-default, `outside-allowed`; аудит решений `src/core/audit.ts:428-500`. Нет декларативных масок (`allow src/`, `deny tests/`) и post-run проверки по `git diff` (`CONCEPT.md:302`). |
 | Hard budget caps «в плане E-4.1» | ЧАСТИЧНО | `src/core/budget.ts:13-19,166-207,211-306,371-503` — лимиты $/день/неделя/токены и прогноз уже реализованы и покрыты `test-budget.mjs`; E-4.1/E-4.2 закрыты (`CHANGELOG.md:646,648`), но `docs/ARCHITECTURE.md:663-666` всё ещё называет их дизайном. Реальный пробел — kill посреди прогона, а не сами лимиты. |
 | Роутинг учится на `gate_outcomes` | ЧАСТИЧНО | `src/router.ts:6-11,97,177-196` (`learn`, `applyLearningOutcome`), ledger `src/db/runs-repo.ts:738-832`; но вызовов `.learn()` вне роутера нет — цикл не замкнут. `CONCEPT.md:273` описывает bandit, `CONCEPT.md:303` — что ledger лишь tamper-evident. |
@@ -419,16 +419,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 > **Волна 2. Зависит от:** —. Правило «fail-open по умолчанию» (`ROADMAP.md:374`) сохраняется для необязательных подсистем: явный выбор docker/ssh — обязательный запрос изоляции, поэтому деградация в local недопустима.
 
-- [ ] ST-118.2 ⬜ — P0 — Обновить `test-runner-selection.mjs`: прежние проверки fail-open заменить на явные кейсы «docker без image», «docker binary missing», «ssh без host», «ssh недоступен» → ошибка; добавить позитивный кейс неявного local fallback. Действие: зелёный `npm test`.
 - [ ] ST-118.3 ⬜ — P1 — Отразить новое поведение в существующих подсказках `runnerFormIssue`/`shouldShowRunnerIssue` (`src/shared/runner-form.ts`) и зафиксировать в `SECURITY.md`/`docs/COMPATIBILITY.md`, без нового UI-фреймворка.
-
-#### Задача ST-119 — Детекция подмены тестов (suspicious-pass)
-
-> **Волна 2. Зависит от:** ST-101 (честные статусы), `src/core/gate-integrity.ts` (SHA-256 снимков гейтов).
-
-- [ ] ST-119.1 ⬜ — P1 — Post-run проверка `git diff` по маскам гейт-файлов (тесты, конфиги линтера): если агент изменил файл, входящий в гейт, а гейт прошёл — выставлять статус `suspicious-pass`. Источник: `docs/CONCEPT.md:299-302`, `src/core/gate-integrity.ts`.
-- [ ] ST-119.2 ⬜ — P1 — Показывать флаг `suspicious-pass` в дашборде/отчёте и карантинировать дифф (не применять автоматически). Переиспользовать существующие статусы ST-101, не вводить параллельную систему.
-- [ ] ST-119.3 ⬜ — P2 — Регрессионный тест: симулировать подмену теста агентом + успешный гейт → `suspicious-pass`; гейт без изменений → обычный pass.
 
 #### Задача ST-120 — Telegram-native approval gate
 
@@ -448,7 +439,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-121.2 ⬜ — P1 — Подключить вызов `CapabilityRouter.learn(outcome)` (`src/router.ts:177-196`, `applyLearningOutcome` из `src/core/router/capability-math.ts:141`) к записям `gate_outcomes` (`src/db/runs-repo.ts:738-832`) в execution path; эскалация только там, где локальная модель статистически не тянет, с explore budget (`CONCEPT.md:273`). Добавить regression.
 - [ ] ST-121.3 ⬜ — P2 — CLI `agent-steward dataset export` → JSONL `(prompt, diff, verdict gate)` из gate-passed run + `gate_outcomes` (`src/db/runs-repo.ts:867`). Сейчас `export` в `src/cli.ts:470-487,887` — только pipeline YAML; `scorecard` уже есть (`:265-291,850`). Связать с LP-серией в CONCEPT (`:139,198,236-237,274`).
 - [ ] ST-121.4 ⬜ — P2 — Weekly compounding report: временные ряды local success rate, числа эскалаций и сэкономленных $ поверх `src/core/self-analysis.ts` (`source: gate_outcomes.ledger`, `:232,1023,1422`) и существующих дайджестов. Учесть открытый QVER-33-3 про тренд `first_pass_rate`.
-- [ ] ST-121.5 ⬜ — P2 — Декларативные write-scope маски (`allow src/`, `deny tests/`) + post-run проверка по `git diff`, поверх работающего SC-1.2 guard (`src/core/permissions.ts:479-638`, аудит `src/core/audit.ts:428-500`). Совместить с ST-119.1; `CONCEPT.md:302` обновить после закрытия.
+- [ ] ST-121.5 ⬜ — P2 — Декларативные write-scope маски (`allow src/`, `deny tests/`) + post-run проверка по `git diff`, поверх работающего SC-1.2 guard (`src/core/permissions.ts:479-638`, аудит `src/core/audit.ts:428-500`). Post-run детект гейт-файлов уже сделан в ST-119.1; здесь остаются декларативные маски произвольных путей. `CONCEPT.md:302` обновлён после закрытия ST-119.
 
 ### Деталь 4.21 — Экосистема, доказательства и портфолио
 

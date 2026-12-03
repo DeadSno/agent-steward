@@ -329,6 +329,198 @@ export function verifyWorktreeSnapshot(
 }
 
 /* ------------------------------------------------------------------------- *
+ * ST-119.1: post-run проверка гейт-файлов (тесты, конфиги линтера).
+ *
+ * `verifyWorktreeSnapshot` защищает от чужих правок, но явно исключает
+ * `AGENT_STEWARD_GATE_ALLOW_PATHS` (PL-47) и не смотрит на содержимое файлов,
+ * которые уже были грязными на старте. Чтобы поймать подмену теста агентом,
+ * снимаем SHA-256 всех файлов под масками гейт-файлов на старте и сверяем
+ * после успешного гейта. Изменение при пройденном гейте — `suspicious-pass`:
+ * сам прогон не превращается в ошибку, но дифф уходит в карантин.
+ * ------------------------------------------------------------------------- */
+
+export const GATE_FILE_SNAPSHOT_VERSION = 1;
+export const GATE_FILE_MASKS_ENV = "AGENT_STEWARD_GATE_FILE_MASKS";
+
+/** Что считается гейт-файлом по умолчанию. Git pathspec: без `/` — на любой глубине. */
+export const DEFAULT_GATE_FILE_MASKS = [
+  "test",
+  "tests",
+  "__tests__",
+  "test-*",
+  "*.test.*",
+  "*.spec.*",
+  "vitest.config.*",
+  "jest.config.*",
+  "playwright.config.*",
+  "eslint.config.*",
+  ".eslintrc*",
+  "biome.json",
+  "biome.jsonc",
+  "tsconfig*.json",
+];
+
+export interface GateFileSnapshot {
+  version: number;
+  capturedAt: string;
+  /** relative path → sha256 содержимого. */
+  files: Record<string, string>;
+}
+
+/** Маски из env (`|` или `;`) либо дефолт. Пустой env — дефолт. */
+export function gateFileMasks(env: NodeJS.ProcessEnv = process.env): string[] {
+  const raw = env[GATE_FILE_MASKS_ENV]?.trim();
+  if (!raw) return [...DEFAULT_GATE_FILE_MASKS];
+  const masks = raw
+    .split(/[|;]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return masks.length ? masks : [...DEFAULT_GATE_FILE_MASKS];
+}
+
+/** Список гейт-файлов через git: tracked + untracked, без ignored. */
+function listGateFiles(dir: string, masks: string[]): string[] | null {
+  const output = gitOutput(
+    dir,
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...masks],
+    false,
+  );
+  if (output === null) return null;
+  return [
+    ...new Set(
+      output
+        .split("\0")
+        .filter(Boolean)
+        .map((item) => item.replace(/\\/g, "/")),
+    ),
+  ].sort();
+}
+
+function hashGateFiles(dir: string, files: string[]): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const relative of files) {
+    try {
+      const content = fs.readFileSync(path.join(dir, relative));
+      hashes[relative] = crypto.createHash("sha256").update(content).digest("hex");
+    } catch {
+      // Удалённый/нечитаемый файл получает маркер: изменение всё равно видно.
+      hashes[relative] = "missing";
+    }
+  }
+  return hashes;
+}
+
+/** Снимает baseline гейт-файлов. null — не git-репозиторий. */
+export function captureGateFileSnapshot(
+  dir: string,
+  outFile: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const files = listGateFiles(dir, gateFileMasks(env));
+  if (files === null) return null;
+  const snapshot: GateFileSnapshot = {
+    version: GATE_FILE_SNAPSHOT_VERSION,
+    capturedAt: new Date().toISOString(),
+    files: hashGateFiles(dir, files),
+  };
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, `${JSON.stringify(snapshot, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  return outFile;
+}
+
+export function readGateFileSnapshot(file: string): GateFileSnapshot | null {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const value = parsed as Partial<GateFileSnapshot>;
+    if (value.version !== GATE_FILE_SNAPSHOT_VERSION || !value.files || typeof value.files !== "object") return null;
+    const files: Record<string, string> = {};
+    for (const [key, hash] of Object.entries(value.files)) {
+      if (typeof key === "string" && typeof hash === "string") files[key.replace(/\\/g, "/")] = hash;
+    }
+    return {
+      version: GATE_FILE_SNAPSHOT_VERSION,
+      capturedAt: typeof value.capturedAt === "string" ? value.capturedAt : "",
+      files,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Сверяет гейт-файлы с baseline. Изменения → suspicious-pass. */
+export function verifyGateFileSnapshot(
+  dir: string,
+  file: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { ok: boolean; changed: string[]; reason?: string } {
+  const snapshot = readGateFileSnapshot(file);
+  if (!snapshot) {
+    return { ok: false, changed: [], reason: "snapshot гейт-файлов отсутствует или повреждён" };
+  }
+  const files = listGateFiles(dir, gateFileMasks(env));
+  // Не git-репозиторий: сравнивать нечего, старое поведение сохраняем.
+  if (files === null) return { ok: true, changed: [] };
+  const actual = hashGateFiles(dir, files);
+  const before = snapshot.files;
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(actual)])]
+    .filter((relative) => before[relative] !== actual[relative])
+    .sort();
+  if (changed.length > 0) {
+    const shown = changed.slice(0, 20).join(", ");
+    const suffix = changed.length > 20 ? ` и ещё ${changed.length - 20}` : "";
+    return { ok: false, changed, reason: `гейт-файлы изменились после прогона: ${shown}${suffix}` };
+  }
+  return { ok: true, changed: [] };
+}
+
+/**
+ * Карантин диффа: patch tracked-файлов + содержимое untracked (до 256 КиБ).
+ * Пишется вне рабочего дерева, поэтому агент не может его «применить» сам.
+ */
+export function quarantineGateFileChanges(
+  dir: string,
+  changed: string[],
+  options: { taskName?: string; outDir?: string } = {},
+): string | null {
+  if (changed.length === 0) return null;
+  const outDir = options.outDir ?? path.join(PLUGIN_DIR, "gate-quarantine");
+  const patch = gitOutput(dir, ["diff", "--binary", "HEAD", "--", ...changed], false) ?? "";
+  const trackedOutput = gitOutput(dir, ["ls-files", "-z", "--", ...changed], false) ?? "";
+  const tracked = new Set(
+    trackedOutput
+      .split("\0")
+      .filter(Boolean)
+      .map((item) => item.replace(/\\/g, "/")),
+  );
+  const untracked: Record<string, string> = {};
+  for (const relative of changed) {
+    if (tracked.has(relative)) continue;
+    try {
+      const content = fs.readFileSync(path.join(dir, relative));
+      if (content.length <= 256 * 1024) untracked[relative] = content.toString("utf8");
+    } catch {
+      // Файл исчез после проверки — сам факт изменения уже в changed.
+    }
+  }
+  const createdAt = new Date().toISOString();
+  const stamp = createdAt.replace(/[:.]/g, "-");
+  const taskSegment = sanitizeName(options.taskName ?? "task").slice(0, 60) || "task";
+  const file = path.join(outDir, `${taskSegment}-${stamp}.json`);
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(
+    file,
+    `${JSON.stringify(
+      { version: 1, taskName: options.taskName ?? "", createdAt, changed, patch, untracked },
+      null,
+      2,
+    )}\n`,
+    { encoding: "utf8", mode: 0o600 },
+  );
+  return file;
+}
+
+/* ------------------------------------------------------------------------- *
  * ARCH-4.1/4.2: отложенные внешние эффекты (deferred effects + saga).
  *
  * Идея: эффект объявляется ДО прогона гейта — recordEffectIntents()
@@ -771,8 +963,51 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     }
     return 0;
   }
+  if (argv[0] === "gate-files-snapshot") {
+    const dir = optionValue(argv, "--dir");
+    const outFile = optionValue(argv, "--out");
+    if (!dir || !outFile) {
+      console.error("gate-integrity: gate-files-snapshot требует --dir и --out");
+      return 2;
+    }
+    const mask = optionValue(argv, "--mask");
+    const result = captureGateFileSnapshot(
+      dir,
+      outFile,
+      mask ? { ...process.env, [GATE_FILE_MASKS_ENV]: mask } : process.env,
+    );
+    if (result === null) {
+      console.error("gate-integrity: не git-репозиторий — baseline гейт-файлов не снят");
+    }
+    return 0;
+  }
+  if (argv[0] === "gate-files-verify") {
+    const dir = optionValue(argv, "--dir");
+    const file = optionValue(argv, "--snapshot");
+    if (!dir || !file) {
+      console.error("gate-integrity: gate-files-verify требует --dir и --snapshot");
+      return 2;
+    }
+    const mask = optionValue(argv, "--mask");
+    const env = mask ? { ...process.env, [GATE_FILE_MASKS_ENV]: mask } : process.env;
+    const result = verifyGateFileSnapshot(dir, file, env);
+    if (result.ok) return 0;
+    if (result.changed.length === 0) {
+      console.error(`gate-integrity: ${result.reason ?? "проверка гейт-файлов не пройдена"}`);
+      return 2;
+    }
+    const quarantine = quarantineGateFileChanges(dir, result.changed, {
+      taskName: optionValue(argv, "--task") ?? undefined,
+      outDir: optionValue(argv, "--quarantine-dir") ?? undefined,
+    });
+    const suffix = quarantine ? `; quarantine: ${quarantine}` : "";
+    console.log(`gate-integrity: suspicious-pass: ${result.reason ?? result.changed.join(", ")}${suffix}`);
+    return 3;
+  }
   if (argv[0] !== "verify") {
-    console.error("gate-integrity: поддерживаются verify, worktree-snapshot, worktree-verify");
+    console.error(
+      "gate-integrity: поддерживаются verify, worktree-snapshot, worktree-verify, gate-files-snapshot, gate-files-verify",
+    );
     return 2;
   }
   const snapshotFile = optionValue(argv, "--snapshot");

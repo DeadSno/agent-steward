@@ -308,6 +308,9 @@ if ($RecorderFile) {
     $gateIntegrityFile = Join-Path (Split-Path $RecorderFile -Parent) "gate-integrity.js"
 }
 $worktreeSnapshotFile = ""
+# ST-119.1: baseline гейт-файлов (тесты/конфиги линтера) и флаг подмены.
+$gateFilesSnapshotFile = ""
+$script:suspiciousPass = $false
 
 # Hotfix 1.5.3.1: блокировка ДО записи в историю. Раньше lock существовал только
 # в in-process пути (LockManager/withLock), а schtasks-запуск обёртки его не
@@ -1811,6 +1814,13 @@ try {
         if ($GateAllowPaths) { $snapAllowArgs = @("--allow", $GateAllowPaths) }
         $snapOut = & node $gateIntegrityFile worktree-snapshot --dir "$Workdir" --out "$worktreeSnapshotFile" @snapAllowArgs 2>&1
         foreach ($line in $snapOut) { Write-Log "[agent-steward] $line" }
+
+        # ST-119.1: baseline содержимого гейт-файлов. --allow здесь НЕ передаём:
+        # подмена теста/конфига линтера должна детектироваться даже в путях,
+        # которые задача вправе менять.
+        $gateFilesSnapshotFile = [System.IO.Path]::ChangeExtension($GateSnapshotFile, ".gatefiles.json")
+        $gateFilesSnapOut = & node $gateIntegrityFile gate-files-snapshot --dir "$Workdir" --out "$gateFilesSnapshotFile" 2>&1
+        foreach ($line in $gateFilesSnapOut) { Write-Log "[agent-steward] $line" }
     }
 
     if ($WorkspaceName) {
@@ -2362,6 +2372,33 @@ try {
             } else {
                 Write-Log "[agent-steward] Quality Gate пройден."
                 $gatePassed = $true
+                # ST-119.1: гейт прошёл — сверяем гейт-файлы с baseline.
+                # Код 3 = suspicious-pass (гейт-файлы менялись), карантин уже записан.
+                if ($gateFilesSnapshotFile -and (Test-Path -LiteralPath $gateFilesSnapshotFile) -and
+                    (Test-Path -LiteralPath $gateIntegrityFile)) {
+                    $gateFilesOut = & node $gateIntegrityFile gate-files-verify --dir "$Workdir" --snapshot "$gateFilesSnapshotFile" --task "$TaskName" 2>&1
+                    $gateFilesCode = $LASTEXITCODE
+                    foreach ($line in $gateFilesOut) { Write-Log "[agent-steward] $line" }
+                    if ($gateFilesCode -eq 3) {
+                        $script:suspiciousPass = $true
+                        $suspiciousReason = ""
+                        foreach ($line in $gateFilesOut) {
+                            $lineText = "$line"
+                            $markerIndex = $lineText.IndexOf("gate-integrity:")
+                            if ($markerIndex -ge 0) {
+                                $suspiciousReason = $lineText.Substring($markerIndex + "gate-integrity:".Length).Trim()
+                                break
+                            }
+                        }
+                        if (-not $suspiciousReason) { $suspiciousReason = "suspicious-pass: гейт-файлы изменены после прогона" }
+                        if ($script:errorMessage) {
+                            $script:errorMessage = "$suspiciousReason; $($script:errorMessage)"
+                        } else {
+                            $script:errorMessage = $suspiciousReason
+                        }
+                        Write-Log "[agent-steward] ST-119.1: suspicious-pass — гейт прошёл, но гейт-файлы изменены; дифф в карантине, автоматически не применяется."
+                    }
+                }
             }
         }
     }
@@ -2478,6 +2515,8 @@ try {
             $script:exitCode = $recordVerdict.NormalizedExitCode
         }
     }
+    # ST-119.1: подмена гейт-файлов при пройденном гейте — не чистый success.
+    if ($script:suspiciousPass -and $status -eq "success") { $status = "partial" }
     # PL-149: последняя строка лога = финальный вердикт записи, а не промежуточный
     # код выхода. Причина из history-записи (включая ST40/PL-134) сохраняется в логе.
     $finalLogReason = $script:errorMessage
@@ -2507,14 +2546,17 @@ try {
     # postFlight терялся). Теперь всегда передаём непустое значение.
     $errorArg = "-"
     if ($script:errorMessage) { $errorArg = $script:errorMessage }
+    # ST-119.1: 13-й аргумент — флаг suspicious-pass для recorder'а.
+    $suspiciousArg = "-"
+    if ($script:suspiciousPass) { $suspiciousArg = "suspicious-pass" }
     if ($RecorderFile) {
         try {
             if ($script:runId) {
-                & node "$RecorderFile" --finish "$script:runId" "$TaskName" "$status" $durationMs "$errorArg" $tokensArg $costArg "$modelArg" "$script:preFlightStatus" "$script:postFlightStatus" "$LogFile"
+                & node "$RecorderFile" --finish "$script:runId" "$TaskName" "$status" $durationMs "$errorArg" $tokensArg $costArg "$modelArg" "$script:preFlightStatus" "$script:postFlightStatus" "$LogFile" "$suspiciousArg"
             } else {
                 # Fallback: --start не удался (например, старая установка) —
                 # пишем завершённую запись старым способом, без потери истории.
-                & node "$RecorderFile" "$TaskName" "$status" "$startedAtIso" $durationMs "$errorArg" $tokensArg $costArg "$modelArg" "$script:preFlightStatus" "$script:postFlightStatus" "$LogFile"
+                & node "$RecorderFile" "$TaskName" "$status" "$startedAtIso" $durationMs "$errorArg" $tokensArg $costArg "$modelArg" "$script:preFlightStatus" "$script:postFlightStatus" "$LogFile" "$suspiciousArg"
             }
         } catch {}
     }
