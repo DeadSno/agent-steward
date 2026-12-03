@@ -34,6 +34,7 @@ const {
   shouldReapStaleRun,
   shouldReapTimedOutRun,
   describeReapedRunIdle,
+  describeStaleRunOutcome,
   describeEventShutdownFailure,
   PluginShutdownError,
   startStaleRunReaper,
@@ -865,11 +866,45 @@ check(
       staleSeconds: 180,
     }) === "прошло 160 с при timeoutSeconds=150 с"
 );
+// ST-102.1: истёкший timeoutSeconds и осиротевший запуск должны различаться
+// статусом истории и фактической причиной, а не общим PL-138.
+const timeoutOutcome = describeStaleRunOutcome({
+  startedAt: timedStart,
+  logMtimeMs: Date.parse(timedStart) + 70_000,
+  nowMs: Date.parse(timedStart) + 107_000,
+  timeoutSeconds: 90,
+  staleSeconds: 180,
+});
+const orphanOutcome = describeStaleRunOutcome({
+  startedAt: timedStart,
+  logMtimeMs: Date.parse(timedStart),
+  nowMs: Date.parse(timedStart) + 160_000,
+  timeoutSeconds: 200,
+  staleSeconds: 180,
+});
+check(
+  "ST-102.1: timeoutSeconds → статус timeout и причина ST-102.1",
+  timeoutOutcome.status === "timeout" &&
+    timeoutOutcome.reason.includes("ST-102.1") &&
+    timeoutOutcome.reason.includes("timeoutSeconds=90") &&
+    timeoutOutcome.reason.includes("прошло 107") &&
+    !timeoutOutcome.reason.includes("PL-138"),
+  timeoutOutcome
+);
+check(
+  "ST-102.1: тишина лога → статус error и причина PL-138",
+  orphanOutcome.status === "error" &&
+    orphanOutcome.reason.includes("PL-138: осиротевший запуск") &&
+    orphanOutcome.reason.includes("лог не обновлялся 160"),
+  orphanOutcome
+);
 const reaperSource = fs.readFileSync(new URL("../../dist/index.js", import.meta.url), "utf8");
 check(
   "ST-65.23: дозор применяет timeoutSeconds и фактический простой в причине",
   reaperSource.includes("shouldReapTimedOutRun(") &&
     reaperSource.includes("describeReapedRunIdle(") &&
+    reaperSource.includes("describeStaleRunOutcome(") &&
+    reaperSource.includes("outcome.status") &&
     !reaperSource.includes("лог не обновлялся ${staleSec} с")
 );
 const reaper = startStaleRunReaper(60_000);

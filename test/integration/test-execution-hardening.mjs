@@ -5289,7 +5289,9 @@ try {
   );
   check(
     "PL-138: финализация записи и снятие счётчика PL-106 не ниже нуля",
-    indexSrc.includes('finishRun(rec.id, "error", durationMs, reason, null, 0, 0, undefined, "skipped", "skipped")') &&
+    indexSrc.includes("finishRun(rec.id, outcome.status, durationMs, outcome.reason, null, 0, 0, undefined, \"skipped\", \"skipped\")") &&
+      indexSrc.includes("describeStaleRunOutcome(") &&
+      indexSrc.includes("ST-102.1: истёк timeoutSeconds=") &&
       indexSrc.includes("staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition)") &&
       indexSrc.includes("activeNonIsolatedByCheckout.delete(checkoutKey)")
   );

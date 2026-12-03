@@ -248,7 +248,8 @@ export function recoverStaleRunningOnRecorderStart(
         continue;
       }
 
-      const error = `Прервано: запуск старше timeoutSeconds=${seconds}с; возможны частичные правки в worktree; требуется явный повтор`;
+      const elapsedSeconds = Math.max(0, Math.floor(ageMs / 1000));
+      const error = `Прервано: ST-102.1: истёк timeoutSeconds=${seconds}с (прошло ${elapsedSeconds}с); возможны частичные правки в worktree; требуется явный повтор`;
       close.run(error, timestamp, ageMs, record.id);
       const durable = findRunByMetadata("registeredHistoryId", record.id);
       result.recovered += 1;

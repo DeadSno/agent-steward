@@ -8037,6 +8037,41 @@ export function describeReapedRunIdle(input: {
   return `лог не обновлялся ${idle} с при лимите ${Math.min(stale, timeout)} с`;
 }
 
+/**
+ * ST-102.1: различает истёкший timeoutSeconds и осиротевший запуск. Раньше
+ * `reapStaleRuns` писал общий PL-138 и статус error в обоих случаях, поэтому в
+ * истории нельзя было отличить жёсткий таймаут от тишины лога. Возвращает
+ * статус для `finishRun` и фактическую причину с длительностью.
+ */
+export interface StaleRunOutcome {
+  status: "timeout" | "error";
+  reason: string;
+}
+
+export function describeStaleRunOutcome(input: {
+  startedAt: string;
+  logMtimeMs: number;
+  nowMs?: number;
+  timeoutSeconds?: number;
+  staleSeconds?: number;
+}): StaleRunOutcome {
+  const now = input.nowMs ?? Date.now();
+  const started = Date.parse(input.startedAt);
+  if (shouldReapTimedOutRun({ startedAt: input.startedAt, nowMs: now, timeoutSeconds: input.timeoutSeconds })) {
+    const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : 0;
+    const elapsed = Math.max(0, Math.floor((now - started) / 1000));
+    return {
+      status: "timeout",
+      reason: `ST-102.1: истёк timeoutSeconds=${timeout} с (прошло ${elapsed} с); запуск остановлен, возможны частичные правки в worktree; требуется явный повтор`,
+    };
+  }
+  const idle = describeReapedRunIdle(input);
+  return {
+    status: "error",
+    reason: `PL-138: осиротевший запуск (агент/обёртка не отвечают, ${idle}); требуется явный повтор`,
+  };
+}
+
 async function reapStaleRuns(): Promise<number> {
   const configuredSec = Number(process.env.AGENT_STEWARD_STALE_RUN_LOG_SEC);
   const staleSec = Number.isFinite(configuredSec) && configuredSec > 0 ? configuredSec : 180;
@@ -8104,17 +8139,17 @@ async function reapStaleRuns(): Promise<number> {
       );
     }
 
-    const idle = describeReapedRunIdle({
+    const outcome = describeStaleRunOutcome({
       startedAt: rec.startedAt,
       logMtimeMs: mtimeMs,
       nowMs,
       timeoutSeconds: staleDefinition?.timeoutSeconds,
       staleSeconds: staleSec,
     });
-    const reason = `PL-138: осиротевший запуск (агент/обёртка не отвечают, ${idle}); требуется явный повтор`;
-    const durationMs = nowMs - Date.parse(rec.startedAt);
-    if (finishRun(rec.id, "error", durationMs, reason, null, 0, 0, undefined, "skipped", "skipped")) {
-      console.error(`[agent-steward] ${reason} Задача: ${rec.taskName}, run #${rec.id}.`);
+    const startedMs = Date.parse(rec.startedAt);
+    const durationMs = Number.isFinite(startedMs) ? Math.max(0, nowMs - startedMs) : 0;
+    if (finishRun(rec.id, outcome.status, durationMs, outcome.reason, null, 0, 0, undefined, "skipped", "skipped")) {
+      console.error(`[agent-steward] ${outcome.reason} Задача: ${rec.taskName}, run #${rec.id}.`);
       releaseNonIsolatedRun(staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition));
       reaped += 1;
     }

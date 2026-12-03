@@ -266,9 +266,12 @@ assert(
 assert(
   typeof pl63StaleRecord?.error === "string" &&
     pl63StaleRecord.error.includes("Прервано") &&
+    pl63StaleRecord.error.includes("ST-102.1") &&
+    pl63StaleRecord.error.includes("timeoutSeconds=") &&
+    pl63StaleRecord.error.includes("прошло") &&
     pl63StaleRecord.error.includes("частичные правки") &&
     pl63StaleRecord.error.includes("явный повтор"),
-  "PL-63: причина помечает частичные правки и требует явный повтор",
+  "PL-63/ST-102.1: причина называет истёкший timeoutSeconds и фактическое время",
 );
 assert(pl63StaleRecord?.finishedAt != null, "PL-63: заполнен finished_at прерванной записи");
 assert(
