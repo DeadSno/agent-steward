@@ -31,6 +31,7 @@ const {
   skippedRunSince,
   findNewSkipSince,
   findNewRunSince,
+  findNewRunningRunSince,
   shouldReapStaleRun,
   shouldReapTimedOutRun,
   describeReapedRunIdle,
@@ -807,6 +808,25 @@ check(
     findNewRunSince(runBefore, runAfter, "probe")?.status === "running" &&
     findNewRunSince(runBefore, runAfter, "other") === null &&
     findNewRunSince(runBefore, runBefore, "probe") === null
+);
+// ST-113.1: если история ещё не успела отразить старт, living-запись даёт
+// тот же id — вызывающий получает реальный runId вместо «deferred».
+const runningBefore = [{ id: 41 }, { id: 42 }];
+const runningAfter = [
+  { id: 43, taskName: "probe", startedAt: "2026-12-03T10:00:00.000Z" },
+  { id: 41, taskName: "probe", startedAt: "2026-12-03T09:00:00.000Z" },
+];
+check(
+  "ST-113.1: новый running-run находится по id вне history-снимка",
+  findNewRunningRunSince(runningBefore, runningAfter, "probe")?.runId === 43 &&
+    findNewRunningRunSince(runningBefore, runningAfter, "probe")?.status === "running" &&
+    findNewRunningRunSince(runningBefore, runningAfter, "other") === null &&
+    findNewRunningRunSince(runningBefore, runningBefore, "probe") === null
+);
+check(
+  "ST-113.1: run_task_now опрашивает оба источника и помечает запрет слепого повтора",
+  dist.includes("findNewRunningRunSince(beforeRunning, listRunningRecords(), name)") &&
+    dist.includes("checkBeforeRetry: true")
 );
 // ST-65.7: висящий запуск должен сниматься фоновым дозором по таймауту задачи,
 // а не только перед следующим runTaskEntry (PL-138).

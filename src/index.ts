@@ -1295,6 +1295,10 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   let recreatedOsTask = false;
   // ST-65.35: снимок до старта нужен, чтобы вернуть id конкретного запуска.
   const beforeRows = historyRunSnapshot(name);
+  // ST-113.1: второй источник правды — ещё не завершённые записи. История
+  // может не успеть отразить старт в коротком окне, а дублирование запуска
+  // недопустимо: вызывающий должен получить реальный runId, а не «deferred».
+  const beforeRunning = listRunningRecords();
   try {
     const result = await runTaskEntry(name);
     alreadyRunning = result.alreadyRunning;
@@ -1316,10 +1320,13 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   // history. Ищем новую запись по числовому id тем же окном, что и emit_event.
   let runInfo: ReturnType<typeof findNewRunSince> = null;
   if (!skipped) {
-    runInfo = findNewRunSince(beforeRows, historyRunSnapshot(name), name);
+    const pollRun = (): typeof runInfo =>
+      findNewRunSince(beforeRows, historyRunSnapshot(name), name) ??
+      findNewRunningRunSince(beforeRunning, listRunningRecords(), name);
+    runInfo = pollRun();
     for (let attempt = 0; attempt < EVENT_RUN_POLL_ATTEMPTS && !runInfo; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, EVENT_RUN_POLL_INTERVAL_MS));
-      runInfo = findNewRunSince(beforeRows, historyRunSnapshot(name), name);
+      runInfo = pollRun();
     }
   }
 
@@ -1385,6 +1392,9 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
       success: true,
       message: `${baseMessage} Запуск принят, но подтверждение в истории ещё не появилось — см. reason и nextRun.`,
       runIdDeferred: true,
+      // ST-113.1: машиночитаемый запрет повторять запуск вслепую — сначала
+      // history/логи, иначе возможен дубль реально стартовавшего запуска.
+      checkBeforeRetry: true,
       ...deferred,
       ...tail,
     }),
@@ -3711,6 +3721,32 @@ function historyRunSnapshot(taskName: string): StoredHistoryRecord[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * ST-113.1: история — не единственный подтверждающий источник запуска.
+ *
+ * Обёртка ОС может записать `running` позже окна опроса (пересоздание задания,
+ * очередь), из-за чего `run_task_now` отвечал `runIdDeferred:true`, хотя запуск
+ * уже жив. Снимок `listRunningRecords()` делает тот же самый id, но без лимита
+ * `EVENT_HISTORY_SNAPSHOT_LIMIT`, поэтому служит вторым источником правды и
+ * не даёт вызывающему повторить запуск вслепую.
+ */
+export function findNewRunningRunSince(
+  before: readonly { id: number }[],
+  after: readonly { id: number; taskName: string; startedAt: string }[],
+  taskName: string,
+): { runId: number; status: "running"; startedAt?: string } | null {
+  const seen = new Set(before.map((record) => record.id));
+  for (const record of after) {
+    if (record.taskName !== taskName || seen.has(record.id)) continue;
+    return {
+      runId: record.id,
+      status: "running",
+      ...(record.startedAt ? { startedAt: record.startedAt } : {}),
+    };
+  }
+  return null;
 }
 
 /**
