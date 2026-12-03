@@ -962,6 +962,10 @@ check(
     reaperSource.includes("outcome.status") &&
     !reaperSource.includes("лог не обновлялся ${staleSec} с")
 );
+check(
+  "ST-107.3: реапер передаёт definition.model в finishRun",
+  reaperSource.includes("staleDefinition?.model") && reaperSource.includes("finishRun("),
+);
 const reaper = startStaleRunReaper(60_000);
 check("ST-65.7: фоновый дозор запускается и останавливается", typeof reaper.dispose === "function");
 reaper.dispose();

@@ -171,6 +171,7 @@ export function startRun(
   allowedTools?: string[] | null,
   deniedTools?: string[] | null,
   owner?: { pid?: number | null; host?: string | null; startedAt?: string | null },
+  model?: string | null,
 ): number {
   const id = insertHistory({
     taskName,
@@ -180,6 +181,7 @@ export function startRun(
     workspaceId,
     allowedTools,
     deniedTools,
+    model: model ?? undefined,
     ownerPid: owner?.pid ?? null,
     ownerHost: owner?.host ?? null,
     ownerStartedAt: owner?.startedAt ?? null,
@@ -220,9 +222,12 @@ export function finishRun(
   const ok = withTransaction(() => {
     const instance = getDb();
     // QA-A2-T3: граница node:sqlite — get() возвращает any, сужаем к доменному типу.
-    const row = instance.prepare("SELECT finished_at FROM history WHERE id = ?").get(id) as unknown as
-      Pick<HistoryRow, "finished_at"> | undefined;
+    const row = instance.prepare("SELECT finished_at, model FROM history WHERE id = ?").get(id) as unknown as
+      Pick<HistoryRow, "finished_at" | "model"> | undefined;
     if (!row || row.finished_at != null) return false;
+    // ST-107.3: модель могла быть записана при старте (definition.model). Реапер
+    // и другие пути без явной модели не должны стирать её из истории.
+    const effectiveModel = model ?? row.model ?? null;
 
     instance
       .prepare(
@@ -240,7 +245,7 @@ export function finishRun(
         nextTask ?? null,
         tokens ?? null,
         costUsd ?? null,
-        model ?? null,
+        effectiveModel,
         preFlightStatus ?? null,
         postFlightStatus ?? null,
         id,

@@ -33,13 +33,12 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | ID | Задача | Примечание |
 |---|---|---|---|
-| 5 | ST-107.3 | Прокинуть модель в ОС-обёртку | Группа R2 |
-| 6 | ST-113.2, ST-108.1 | Строгие Zod-схемы инструментов, SCOPE только по реальным путям, требование модели при явном runner в описании | Группа R3 |
-| 7 | ST-115.3, ST-104.1, ST-115.1, ST-114.6 | Read-only/verification-задачи с отчётом считаются выполненными; SCOPE↔qualityGate без иллюзии поля SCOPE; self-edit manifest | Группа R3 |
-| 8 | ST-121.1, ST-121.2 | Kill посреди прогона по бюджету + wiring `router.learn(gate_outcomes)` | Ядро flywheel |
-| 9 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
-| 10 | ST-125.1 | Descriptions `schedule_task` перевести на fail-closed | Контракт после ST-118.x |
-| 11 | ST-122.1, ST-71.2, ST-71.3 | Листинги и PR (Glama → awesome-mcp-servers → остальные) | Часть кнопкой человека |
+| 5 | ST-113.2, ST-108.1 | Строгие Zod-схемы инструментов, SCOPE только по реальным путям, требование модели при явном runner в описании | Группа R3 |
+| 6 | ST-115.3, ST-104.1, ST-115.1, ST-114.6 | Read-only/verification-задачи с отчётом считаются выполненными; SCOPE↔qualityGate без иллюзии поля SCOPE; self-edit manifest | Группа R3 |
+| 7 | ST-121.1, ST-121.2 | Kill посреди прогона по бюджету + wiring `router.learn(gate_outcomes)` | Ядро flywheel |
+| 8 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
+| 9 | ST-125.1 | Descriptions `schedule_task` перевести на fail-closed | Контракт после ST-118.x |
+| 10 | ST-122.1, ST-71.2, ST-71.3 | Листинги и PR (Glama → awesome-mcp-servers → остальные) | Часть кнопкой человека |
 
 ### Волна C — P2. Интерфейс, доказательная база, дистрибуция
 
@@ -70,7 +69,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Волна | ID |
 |---|---|
 | A (P0) | — (нет открытых P0) |
-| B (P1) | ST-101.5, ST-104.1, ST-107.3, ST-108.1, ST-113.2, ST-114.6, ST-115.1, ST-115.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-71.2, ST-71.3 |
+| B (P1) | ST-101.5, ST-104.1, ST-108.1, ST-113.2, ST-114.6, ST-115.1, ST-115.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-71.2, ST-71.3 |
 | C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-128.4, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
 | D (P3) | ST-69.7, ST-77.1, ST-114.3, ST-114.4, ST-123.1–123.2, ST-126.1 |
 
@@ -140,8 +139,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 > Одна проблема: пользователь не может отличить ненулевой exit, таймаут и «deferred», поэтому не знает, повторять запуск или нет.
 
 - [ ] ST-101.5 ⬜ — Мета-ответ «input unclear» проходит как `success` без `answerExpect`: расширить `detectMetaAnswer()` и требовать ключи отчёта.
-- [ ] ST-107.3 ⬜ — ОС-привязанный прогон теряет модель: run 1057 без поля `model`, `delegationFailure.model:"unknown"`. Прокинуть модель из definition в обёртку.
-- [ ] ST-128.2 ⬜ **P2** — Reaper-таймаут (ST-102.1) теряет структурированную причину: run 1105 `ST102-OS-PROBE` (OS `once`) получил history `status:"timeout"` с текстом `ST-102.1: истёк timeoutSeconds=5 с (прошло 20 с)`, но без `delegationFailure`, exit-кода и строки «Таймаут: задача …» в логе. Повтор 03.12.2026 на не-ОС `mcp-event`: run 1117 `ST1023-VFY-NONOS` (`timeoutSeconds:5`, `ollama/qwen3-light:latest`) закрыт reaper'ом через 22 с тем же `error:"ST-102.1: истёк timeoutSeconds=5 с (прошло 22 с)"`, без `delegationFailure` и exit-кода; лог обрывается на «Ожидание ответа модели». Контрольный run 1118 `ST1023-VFY-OS` с той же моделью и промптом остановлен обёрткой за 6,5 с: `delegationFailure.reason:"timeout"`, `exitCode:124`, `detail` с хвостом лога — то есть ST-102.3/ST-113.4 работают на ветке обёртки, дефект именно в ветке reaper. Действие: при reaper-таймауте писать `delegationFailure` с reason `timeout`, exitCode 124 и хвостом лога либо убивать процесс сразу по истечении `timeoutSeconds`.
+- [ ] ST-128.2 ⬜ **P2** — Reaper-таймаут (ST-102.1) теряет структурированную причину: run 1105 `ST102-OS-PROBE` (OS `once`) получил history `status:"timeout"` с текстом `ST-102.1: истёк timeoutSeconds=5 с (прошло 20 с)`, но без `delegationFailure`, exit-кода и строки «Таймаут: задача …» в логе. Повтор 03.12.2026 на не-ОС `mcp-event`: run 1117 `ST1023-VFY-NONOS` (`timeoutSeconds:5`, `ollama/qwen3-light:latest`) закрыт reaper'ом через 22 с тем же `error:"ST-102.1: истёк timeoutSeconds=5 с (прошло 22 с)"`, без `delegationFailure` и exit-кода; лог обрывается на «Ожидание ответа модели». Контрольный run 1118 `ST1023-VFY-OS` с той же моделью и промптом остановлен обёрткой за 6,5 с: `delegationFailure.reason:"timeout"`, `exitCode:124`, `detail` с хвостом лога — то есть ST-102.3/ST-113.4 работают на ветке обёртки, дефект именно в ветке reaper. Действие: при reaper-таймауте писать `delegationFailure` с reason `timeout`, exitCode 124 и хвостом лога либо убивать процесс сразу по истечении `timeoutSeconds`. Свежий повтор 03.12.2026 на пересобранном `dist` (run 1145 `ST1073-LIVE-OS` и run 1147 `ST1073-LIVE-NS`, `timeoutSeconds:5`, `ollama/qwen3-light:latest`): оба закрыты reaper'ом с `status:"timeout"` и корректным `model`, но без `delegationFailure` и exit-кода; лог обрывается на «Ожидание ответа модели», а процессы обёрток остались жить после закрытия истории — дефект воспроизведён повторно.
 
 #### R2 — Событийная доставка [P1]
 

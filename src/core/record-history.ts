@@ -1039,6 +1039,9 @@ async function main() {
       definition?.allowedTools ?? null,
       definition?.deniedTools ?? null,
       owner,
+      // ST-107.3: фиксируем модель уже на старте. Если запуск закроет реапер
+      // или задача исчезнет до --finish, модель останется в истории.
+      definition?.model ?? null,
     );
     // ARCH-1.1: та же задача идёт через durable createRun. stdout не трогаем —
     // обёртка читает оттуда ТОЛЬКО history id.
@@ -1125,9 +1128,12 @@ async function main() {
 
     const definition = getTask(taskName);
     ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
+    // ST-107.3: обёртка могла не передать модель (или упасть до --finish).
+    // Источником правды остаётся definition.model — он же фиксируется в истории.
+    const resolvedModel = model ?? definition?.model;
     // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
     error = annotateDelegationFailure(error, {
-      model: model ?? definition?.model,
+      model: resolvedModel,
       owner: taskName,
       logTail: delegationDiagnostics.logTail,
       exitCode: delegationDiagnostics.exitCode,
@@ -1148,7 +1154,7 @@ async function main() {
       chainTarget,
       tokensResolved,
       costResolved,
-      model,
+      resolvedModel,
       preFlightStatus,
       postFlightStatus,
     );
@@ -1174,7 +1180,7 @@ async function main() {
         // включая economics из уже разрешённых usage-значений.
         costUsd: costResolved,
         timeMs: durationMs,
-        model,
+        model: resolvedModel,
       });
     }
 
@@ -1249,9 +1255,11 @@ async function main() {
 
   const definition = getTask(taskName);
   ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
+  // ST-107.3: тот же fallback для устаревшего пути без --start.
+  const resolvedModel = model ?? definition?.model;
   // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
   error = annotateDelegationFailure(error, {
-    model: model ?? definition?.model,
+    model: resolvedModel,
     owner: taskName,
     logTail: delegationDiagnostics.logTail,
     exitCode: delegationDiagnostics.exitCode,
@@ -1273,7 +1281,7 @@ async function main() {
     chainTarget,
     tokensResolved,
     costResolved,
-    model,
+    resolvedModel,
     preFlightStatus,
     postFlightStatus,
     new Date().toISOString(),

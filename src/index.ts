@@ -8297,7 +8297,9 @@ async function reapStaleRuns(): Promise<number> {
         null,
         0,
         0,
-        undefined,
+        // ST-107.3: run 1057 закрылся реапером без модели. Берём definition.model;
+        // если задача удалена, finishRun сохранит модель, записанную при старте.
+        staleDefinition?.model,
         hookStatuses.preFlightStatus,
         hookStatuses.postFlightStatus,
       )

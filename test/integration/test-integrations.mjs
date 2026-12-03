@@ -292,6 +292,24 @@ assert(finishLog.tokens === 1234 && finishLog.costUsd === 0.05, "run.finished с
 assert(finishLog.nextTask === "next-task" && finishLog.model === "gpt-test", "run.finished содержит nextTask и model");
 assert(finishRun(runId, "error", 1) === false, "повторный finishRun не логируется и возвращает false");
 
+// ST-107.3: модель фиксируется при старте и не стирается финализацией без model
+// (так закрывает осиротевшие запуски реапер).
+const startModelId = startRun(
+  "db-reaper-model",
+  "2026-02-01T10:00:00.000Z",
+  null,
+  null,
+  null,
+  undefined,
+  "ollama/qwen3-light:latest",
+);
+assert(finishRun(startModelId, "error", 1000, "PL-138: осиротевший запуск") === true, "реаперный finishRun завершает запуск");
+const [startModelRecord] = getHistory("db-reaper-model", 1);
+assert(
+  startModelRecord?.model === "ollama/qwen3-light:latest",
+  `ST-107.3: finishRun без model сохраняет модель старта, получено ${startModelRecord?.model}`,
+);
+
 const recordedId = recordRun("legacy-task", "error", "2026-02-02T09:00:00.000Z", 2500, "boom", null, 10, 0.01, "m1");
 assert(recordedId > 0, "recordRun создаёт запись истории");
 records = readStructuredLogs({ task: "legacy-task" }).records;
