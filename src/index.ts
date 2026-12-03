@@ -150,7 +150,7 @@ import {
   type RunBudgetGateDecision,
 } from "./core/budget.js";
 import { buildAcceptanceDataset, computeAcceptanceMetrics, generateSelfAnalysisReport } from "./core/self-analysis.js";
-import { listAllGateOutcomes } from "./db/runs-repo.js";
+import { listAllGateOutcomes, findRunByMetadata, finishRun as runsFinishRun, listRuns } from "./db/runs-repo.js";
 import type { VerificationCheck } from "./core/savings.js";
 import {
   countHistoryFiltered,
@@ -1382,6 +1382,25 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   // history (пересоздание задания ОС, очередь, гонка старта). Вместо голого
   // `runIdDeferred: true` сообщаем, что запуск отложен/не подтверждён, почему и
   // когда задача запланирована, — чтобы вызывающий не считал его потерянным.
+  //
+  // ST-106.1: перед «deferred» проверяем, не создался ли уже durable run —
+  // если история ещё не успела, а durable-ран live, отдаём его id вместо deferred,
+  // чтобы вызывающий не повторил запуск вслепую.
+  const durableRuns = listRuns(name).filter((r) => r.status === "running" || r.status === "pending");
+  if (durableRuns.length > 0) {
+    const dr = durableRuns[0];
+    return {
+      content: JSON.stringify({
+        success: true,
+        message: `${baseMessage} Запуск принят (durable run ${dr.id}), история ещё не успела записаться.`,
+        runId: dr.id,
+        status: dr.status,
+        ...(dr.startedAt ? { startedAt: dr.startedAt } : {}),
+        checkBeforeRetry: true,
+        ...tail,
+      }),
+    };
+  }
   const deferred = describeDeferredRun({
     taskName: name,
     triggerType: definition?.triggerType,
@@ -8273,6 +8292,17 @@ async function reapStaleRuns(): Promise<number> {
       console.error(`[agent-steward] ${outcome.reason} Задача: ${rec.taskName}, run #${rec.id}.`);
       releaseNonIsolatedRun(staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition));
       reaped += 1;
+
+      // ST-106.1: финализируем связанный durable run, чтобы он
+      // не остался status running после закрытия history. Связь через
+      // metadata.registeredHistoryId (устанавливается в beginRegisteredRun).
+      const durableRun = findRunByMetadata("registeredHistoryId", rec.id);
+      if (durableRun && (durableRun.status === "running" || durableRun.status === "pending")) {
+        runsFinishRun(durableRun.id, "failed", { error: outcome.reason });
+        console.error(
+          `[agent-steward] ST-106.1: durable run ${durableRun.id} для истории #${rec.id} переведён в failed.`,
+        );
+      }
     }
   }
   return reaped;

@@ -1,4 +1,5 @@
 import { getDb, withTransaction } from "./index.js";
+import { findRunByMetadata, finishRun as runsFinishRun } from "./runs-repo.js";
 import { incrementMetricsUnsafe } from "./metrics-repo.js";
 import { appendStructuredLog } from "../core/structured-log.js";
 import os from "node:os";
@@ -628,7 +629,10 @@ export function recoverInterrupted(options: RecoverInterruptedOptions = {}): Rec
         const age = Number.isFinite(since) ? now.getTime() - since : 0;
         if (staleAfter > 0 && age >= staleAfter) {
           const result = staleUpdate.run(nowIso, nowIso, row.id);
-          if (Number(result.changes) > 0) recovered += 1;
+          if (Number(result.changes) > 0) {
+            recovered += 1;
+            finalizeDurableRunForHistory(row.id, "Запуск прерван: владелец завершён (schtasks /End или аналог)");
+          }
         } else {
           keptAlive += 1;
         }
@@ -644,10 +648,22 @@ export function recoverInterrupted(options: RecoverInterruptedOptions = {}): Rec
       }
 
       const result = update.run(nowIso, nowIso, row.id);
-      if (Number(result.changes) > 0) recovered += 1;
+      if (Number(result.changes) > 0) {
+        recovered += 1;
+        finalizeDurableRunForHistory(row.id, "Прервано (сбой/перезагрузка)");
+      }
     }
   });
   return { recovered, keptAlive };
+}
+
+/** ST-106.1: финализирует связанный durable run по registeredHistoryId,
+ *  чтобы он не остался status running после закрытия истории. */
+function finalizeDurableRunForHistory(historyId: number, error: string): void {
+  const durableRun = findRunByMetadata("registeredHistoryId", historyId);
+  if (durableRun && (durableRun.status === "running" || durableRun.status === "pending")) {
+    runsFinishRun(durableRun.id, "failed", { error });
+  }
 }
 
 /** Количество записей истории (для миграции и тестов). */
