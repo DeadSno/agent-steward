@@ -87,8 +87,8 @@ import { findSanitizedNameConflict, sanitizedConflictMessage, validateModelRefer
 import { modelAvailabilityIssue, modelAvailabilityWarning, type ModelAvailabilityIssue } from "./core/opencode-cli.js";
 import {
   eventDeliveryKey,
-  isDuplicateEventDelivery,
-  recordEventDelivery,
+  isDuplicateEventDeliveryForTask,
+  recordEventDeliveryForTask,
   deferredEventDeliveryKey,
   isDeferredEventDelivery,
   recordDeferredEventDelivery,
@@ -3931,7 +3931,9 @@ export async function emitEventCore(
     // освобождения чек-аута и должна получить свой deferred-ответ.
     const pendingKey = deferredEventDeliveryKey(deliveryKey, def.name);
     if (deliveryKey) {
-      const dup = isDuplicateEventDelivery(deliveryKey);
+      // ST-107.1: дубль считается только для этого подписчика — один eventId
+      // должен запустить всех подписчиков, а не только первого.
+      const dup = isDuplicateEventDeliveryForTask(deliveryKey, def.name);
       if (dup.duplicate) {
         deduplicated.push(def.name);
         continue;
@@ -4018,7 +4020,7 @@ export async function emitEventCore(
         // ST-45.3: фиксируем доставку, чтобы повторная доставка с тем же
         // eventId была пропущена (идемпотентность).
         if (deliveryKey) {
-          recordEventDelivery(deliveryKey);
+          recordEventDeliveryForTask(deliveryKey, def.name);
           // ST-96.3: событие больше не в очереди ожидания — повтор после
           // освобождения чек-аута считается доставленным дублем.
           if (pendingKey) clearDeferredEventDelivery(pendingKey);

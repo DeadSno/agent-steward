@@ -21,6 +21,9 @@ const {
   eventDeliveryKey,
   isDuplicateEventDelivery,
   recordEventDelivery,
+  eventDeliveryKeyForTask,
+  isDuplicateEventDeliveryForTask,
+  recordEventDeliveryForTask,
   clearEventDelivery,
   resetEventDeliveryStore,
   deferredEventDeliveryKey,
@@ -85,6 +88,45 @@ check(isDuplicateEventDelivery(k).duplicate === false, "после clear: не �
 resetEventDedup();
 recordEventDelivery("a::b::c");
 check(isDuplicateEvent("a::b::c").duplicate === true, "alias isDuplicateEvent работает");
+
+// --- 4b. ST-107.1: один eventId адресует несколько подписчиков -------------
+resetEventDeliveryStore();
+const sharedKey = eventDeliveryKey({ event: "deploy.finished", server: "ci", eventId: "shared-1" });
+const subA = "subscriber-A";
+const subB = "subscriber-B";
+check(
+  eventDeliveryKeyForTask(sharedKey, subA) === `${sharedKey}::task::${subA}` &&
+    eventDeliveryKeyForTask(sharedKey, subA) !== eventDeliveryKeyForTask(sharedKey, subB),
+  "ST-107.1: ключ доставки различает подписчиков",
+);
+check(
+  isDuplicateEventDeliveryForTask(sharedKey, subA).duplicate === false &&
+    isDuplicateEventDeliveryForTask(sharedKey, subB).duplicate === false,
+  "ST-107.1: первый eventId не дубль ни для одного подписчика",
+);
+recordEventDeliveryForTask(sharedKey, subA);
+check(
+  isDuplicateEventDeliveryForTask(sharedKey, subA).duplicate === true &&
+    isDuplicateEventDeliveryForTask(sharedKey, subB).duplicate === false,
+  "ST-107.1: доставка подписчику A не делает дублем подписчика B",
+);
+recordEventDeliveryForTask(sharedKey, subB);
+check(
+  isDuplicateEventDeliveryForTask(sharedKey, subB).duplicate === true,
+  "ST-107.1: повтор для того же подписчика — дубль",
+);
+resetEventDeliveryStore();
+recordEventDelivery(sharedKey); // ключ, записанный до ST-107.1
+const legacyDup = isDuplicateEventDeliveryForTask(sharedKey, subA);
+check(
+  legacyDup.duplicate === true && legacyDup.reason.includes("legacy key"),
+  "ST-107.1: Legacy-глобальный ключ читается как дубль",
+);
+check(
+  isDuplicateEventDeliveryForTask("", subA).duplicate === false && eventDeliveryKeyForTask("", subA) === "",
+  "ST-107.1: пустой ключ не создаёт доставку",
+);
+resetEventDeliveryStore();
 
 // --- 5. normalizeEvent alias ----------------------------------------------
 const a2 = normalizeEvent({ event: "x", eventId: "y" });

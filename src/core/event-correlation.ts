@@ -116,6 +116,38 @@ export function recordEventDelivery(key: string, now: number = Date.now()): void
   dedupStore.set(key, now);
 }
 
+/**
+ * ST-107.1: доставка события адресуется подписчику, а не только самому событию.
+ * Один eventId может быть подписан на несколько задач — каждая должна получить
+ * свою доставку. Старые глобальные ключи продолжаем только ЧИТАТЬ (см. ниже).
+ */
+export function eventDeliveryKeyForTask(key: string, taskName: string): string {
+  if (!key) return "";
+  const name = taskName.trim();
+  return name ? `${key}::task::${name}` : key;
+}
+
+export function isDuplicateEventDeliveryForTask(
+  key: string,
+  taskName: string,
+  now: number = Date.now(),
+): EventDedupDecision {
+  const scopedKey = eventDeliveryKeyForTask(key, taskName);
+  if (!scopedKey) return { duplicate: false, key, reason: "" };
+  const scoped = isDuplicateEventDelivery(scopedKey, now);
+  if (scoped.duplicate) return scoped;
+  // Обратная совместимость: доставки, записанные до ST-107.1, лежат по глобальному ключу.
+  const legacy = isDuplicateEventDelivery(key, now);
+  if (legacy.duplicate) {
+    return { duplicate: true, key: scopedKey, reason: `duplicate event delivery (legacy key=${key})` };
+  }
+  return { duplicate: false, key: scopedKey, reason: "" };
+}
+
+export function recordEventDeliveryForTask(key: string, taskName: string, now: number = Date.now()): void {
+  recordEventDelivery(eventDeliveryKeyForTask(key, taskName), now);
+}
+
 export function clearEventDelivery(key: string): void {
   if (!key) return;
   dedupStore.delete(key);
@@ -188,6 +220,8 @@ export const isDuplicateEvent = isDuplicateEventDelivery;
 export const recordEvent = recordEventDelivery;
 export const clearEvent = clearEventDelivery;
 export const resetEventDedup = resetEventDeliveryStore;
+export const isDuplicateEventForTask = isDuplicateEventDeliveryForTask;
+export const recordEventForTask = recordEventDeliveryForTask;
 export const isDeferredEvent = isDeferredEventDelivery;
 export const recordDeferredEvent = recordDeferredEventDelivery;
 export const clearDeferredEvent = clearDeferredEventDelivery;
