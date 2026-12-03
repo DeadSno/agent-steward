@@ -606,7 +606,8 @@ try {
     (() => {
       const weak = weakLocalModelAnswerWarning("ollama/qwen3-light:latest", ["FINDING:"]);
       return typeof weak === "string" && weak.includes("ST-65.40:") &&
-        weak.includes("answerExpect") && weak.includes("FINDING:/VERDICT:") &&
+        weak.includes("answerExpect") && weak.includes("FINDING: 1..N") &&
+        weak.includes("VERDICT: PASS|FAIL|PARTIAL") && weak.includes("READ: <paths>") &&
         weakLocalModelAnswerWarning("opencode/hy4-flash-free", ["FINDING:"]) === null &&
         weakLocalModelAnswerWarning("ollama/qwen3-light:latest", []) === null &&
         weakLocalModelAnswerWarning("ollama/qwen3-light:latest", ["  "]) === null &&

@@ -78,6 +78,7 @@ const {
   detectMetaAnswer,
   resolveWrapperRecordVerdict,
   verifyAnswerContent,
+  WRAPPER_SCRIPT,
 } = await import("../../dist/core/ps-wrapper.js");
 const {
   parseDelegationReport,
@@ -88,6 +89,7 @@ const {
   annotateDelegationFailure,
   planDelegationFallback,
   extractDelegationLogDiagnostics,
+  STRUCTURED_OUTPUT_CONTRACT,
 } = await import("../../dist/delegation-contract.js");
 const { loadTemplates, saveTemplate, deleteTemplate } = await import("../../dist/templates.js");
 const { saveTask, getTask } = await import("../../dist/db/tasks-repo.js");
@@ -2700,6 +2702,66 @@ check(
     "ST-116.4: пустой лог не даёт диагностики",
     extractDelegationLogDiagnostics("").exitCode === null &&
       extractDelegationLogDiagnostics("").stderr === null
+  );
+
+  // ST-125.2: единый structured-output контракт. Повтор ST-113.4/ST-116.2 на
+  // зондах ST-118.1: подсказки называли только FINDING:/VERDICT: и теряли READ:,
+  // поэтому отчёт без подтверждённых файлов снова уходил в partial/off-topic.
+  const contract = STRUCTURED_OUTPUT_CONTRACT;
+  check(
+    "ST-125.2: контракт содержит FINDING/VERDICT/READ",
+    contract.includes("FINDING: 1..N") &&
+      contract.includes("VERDICT: PASS|FAIL|PARTIAL") &&
+      contract.includes("READ: <paths>"),
+    contract
+  );
+
+  const mismatchVerdict = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: false,
+    gateEvaluated: true,
+    answerMismatch: "MISSING",
+    metaAnswer: "",
+  });
+  check(
+    "ST-125.2: TS-вердикт ST-63.13 цитирует единый контракт",
+    mismatchVerdict.status === "partial" && mismatchVerdict.reason.includes(contract),
+    mismatchVerdict
+  );
+
+  const metaVerdict = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: false,
+    gateEvaluated: false,
+    answerMismatch: "",
+    metaAnswer: "I'm ready to help",
+  });
+  check(
+    "ST-125.2: TS-вердикт ST-65.41 цитирует единый контракт",
+    metaVerdict.status === "partial" && metaVerdict.reason.includes(contract),
+    metaVerdict
+  );
+
+  check(
+    "ST-125.2: PS-обёртка интерполирует тот же контракт",
+    WRAPPER_SCRIPT.includes(contract) &&
+      (WRAPPER_SCRIPT.match(/FINDING: 1\.\.N/g) ?? []).length >= 2,
+    { occurrences: (WRAPPER_SCRIPT.match(/FINDING: 1\.\.N/g) ?? []).length }
+  );
+
+  const skillSource = fs.readFileSync(path.join(process.cwd(), "src", "skill.ts"), "utf8");
+  const skillMarkdown = fs.readFileSync(
+    path.join(process.cwd(), "skills", "scheduled-job-best-practices", "SKILL.md"),
+    "utf8"
+  );
+  const dryRunSource = fs.readFileSync(path.join(process.cwd(), "src", "core", "dry-run.ts"), "utf8");
+  check(
+    "ST-125.2: skill fallback, SKILL.md и dry_run используют тот же контракт",
+    skillSource.includes("STRUCTURED_OUTPUT_CONTRACT") &&
+      skillMarkdown.includes(contract) &&
+      dryRunSource.includes("STRUCTURED_OUTPUT_CONTRACT")
   );
 
   const encodedAgentError = formatDelegationFailure({

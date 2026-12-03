@@ -5,6 +5,7 @@ import type { ScheduleGateSpec } from "./schedule-v2.js";
 import type { TaskGuards } from "./guard.js";
 import { inspectPromptSafety } from "./guard.js";
 import { createGateSnapshot } from "./gate-integrity.js";
+import { STRUCTURED_OUTPUT_CONTRACT, structuredOutputHint } from "../delegation-contract.js";
 
 /**
  * Путь к единому generic-обёртке PowerShell, которая реализует запуск opencode run
@@ -961,7 +962,7 @@ function Get-RecordVerdict {
     if ($AnswerMismatch) {
         return [pscustomobject]@{
             Status = "partial"
-            Reason = "ST-63.6: ответ агента не подтверждён content gate: $AnswerMismatch; ST-63.13: для точных токенов answerExpect используйте модель покрупнее или structured output (либо добавьте повтор с ужесточённым промптом)."
+            Reason = "ST-63.6: ответ агента не подтверждён content gate: $AnswerMismatch; ST-63.13: для точных токенов answerExpect используйте модель покрупнее или structured output (${STRUCTURED_OUTPUT_CONTRACT}) (либо добавьте повтор с ужесточённым промптом)."
             NormalizedExitCode = 0
         }
     }
@@ -969,7 +970,7 @@ function Get-RecordVerdict {
     if ($MetaAnswer -and -not $GateEvaluated) {
         return [pscustomobject]@{
             Status = "partial"
-            Reason = "ST-65.41: ответ агента не содержит результата ($MetaAnswer); для локальной модели добавьте answerExpect или content gate и структурированный вывод (FINDING:/VERDICT:)."
+            Reason = "ST-65.41: ответ агента не содержит результата ($MetaAnswer); для локальной модели добавьте answerExpect или content gate и структурированный вывод (${STRUCTURED_OUTPUT_CONTRACT})."
             NormalizedExitCode = 0
         }
     }
@@ -2175,7 +2176,7 @@ try {
         $missingExpected = @(Test-AnswerContent -Text $answerText -Expected $AnswerExpect)
         if ($missingExpected.Count -gt 0) {
             $script:answerMismatch = ($missingExpected -join ", ")
-            Write-Log "[agent-steward] ST-63.6: ответ агента не подтверждён content gate: $($script:answerMismatch); ST-63.13: используйте модель покрупнее или structured output для точных токенов answerExpect."
+            Write-Log "[agent-steward] ST-63.6: ответ агента не подтверждён content gate: $($script:answerMismatch); ST-63.13: используйте модель покрупнее или structured output (${STRUCTURED_OUTPUT_CONTRACT}) для точных токенов answerExpect."
         }
     }
 
@@ -3613,7 +3614,7 @@ export function resolveWrapperRecordVerdict(input: WrapperRecordVerdictInput): W
       status: "partial",
       reason:
         `ST-63.6: ответ агента не подтверждён content gate: ${input.answerMismatch}; ` +
-        "ST-63.13: для точных токенов answerExpect используйте модель покрупнее или structured output (либо добавьте повтор с ужесточённым промптом).",
+        `ST-63.13: для точных токенов answerExpect используйте модель покрупнее или ${structuredOutputHint()} (либо добавьте повтор с ужесточённым промптом).`,
       normalizedExitCode: 0,
     };
   }
@@ -3624,7 +3625,7 @@ export function resolveWrapperRecordVerdict(input: WrapperRecordVerdictInput): W
       status: "partial",
       reason:
         `ST-65.41: ответ агента не содержит результата (${input.metaAnswer}); ` +
-        "для локальной модели добавьте answerExpect или content gate и структурированный вывод (FINDING:/VERDICT:).",
+        `для локальной модели добавьте answerExpect или content gate и структурированный вывод (${STRUCTURED_OUTPUT_CONTRACT}).`,
       normalizedExitCode: 0,
     };
   }

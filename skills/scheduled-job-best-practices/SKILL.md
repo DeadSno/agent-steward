@@ -118,6 +118,10 @@ machine-readable report before its result is accepted:
 - task-specific keys spelled out in the prompt (for example `BASE:`, `CNAME:`,
   `WORKFLOW_VARS:`, `RUNBOOK_7:`).
 
+Canonical machine-readable contract: `FINDING: 1..N, VERDICT: PASS|FAIL|PARTIAL, READ: <paths>`
+(ST-125.2). The wrapper and `dry_run` hints emit the same string, so a report that
+omits any of the three sections is invalid.
+
 The main agent checks four things before accepting the result: **existence**
 (the report file and every `READ:` path exist), **non-emptiness** (no blank
 report), **schema** (all required keys present) and **relevance** (findings

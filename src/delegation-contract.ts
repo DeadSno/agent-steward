@@ -35,6 +35,23 @@ export const DELEGATION_FAILURE_REASONS: readonly DelegationFailureReason[] = [
   "agent-error",
 ];
 
+/**
+ * ST-125.2: единый machine-readable контракт отчёта делегирования.
+ *
+ * Одна строка — источник правды для всех подсказок: PS-обёртка (`Get-RecordVerdict`,
+ * pre-flight лог), TS-зеркало `resolveWrapperRecordVerdict()`, встроенный fallback
+ * скилла и `dry_run`. Раньше подсказки называли только `FINDING:`/`VERDICT:` и
+ * теряли `READ:`, поэтому агент возвращал отчёт без подтверждения прочитанных
+ * файлов, а прогон снова уходил в `partial`/`off-topic` (повтор ST-113.4/ST-116.2
+ * на зондах ST-118.1). Новые подсказки обязаны цитировать эту константу.
+ */
+export const STRUCTURED_OUTPUT_CONTRACT = "FINDING: 1..N, VERDICT: PASS|FAIL|PARTIAL, READ: <paths>" as const;
+
+/** Готовая подсказка для логов и причин: `structured output (FINDING: …, …)`. */
+export function structuredOutputHint(): string {
+  return `structured output (${STRUCTURED_OUTPUT_CONTRACT})`;
+}
+
 export interface DelegationFailure {
   reason: DelegationFailureReason;
   /** Модель, на которой выполнялось делегирование (или "unknown"). */

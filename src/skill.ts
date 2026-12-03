@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { STRUCTURED_OUTPUT_CONTRACT } from "./delegation-contract.js";
 
 export const SCHEDULER_SKILL_ID = "scheduled-job-best-practices";
 export const SCHEDULER_SKILL_NAME = "Scheduled Job Best Practices";
@@ -41,7 +42,8 @@ const FALLBACK_CONTENT = [
   "ST-65.46: a general sub-agent on a weak local model may return `completed` with empty text;",
   "treat it as partial, use a stronger model or require a structured report file (ST-65.46).",
   "ST-101.1: a delegated run must leave a machine-readable report with `FINDING 1..N`,",
-  "`VERDICT:` and `READ:` plus the task-specific keys asked for in the prompt; require",
+  "`VERDICT:` and `READ:` plus the task-specific keys asked for in the prompt.",
+  `Canonical contract: \`${STRUCTURED_OUTPUT_CONTRACT}\`; require`,
   "`read` before answering. Verify existence, non-emptiness, schema and relevance in the",
   "main agent before accepting it: absent, empty, off-topic or token-truncated reports are",
   "`partial` with a `delegationFailure` reason, never success/completed (ST-101.1/2).",

@@ -142,8 +142,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 > Одна проблема: пользователь не может отличить ненулевой exit, таймаут и «deferred», поэтому не знает, повторять запуск или нет.
 
-- [ ] ST-113.4 ⬜ — `код=1` в `get_task_logs` маскируется как `off-topic` без exit-кода и stderr в `delegationFailure`. ST-116.4 закрыт 03.12.2026 (exit-код и stderr доходят до `delegationFailure`); остаётся единый structured-output контракт — ST-125.2.
-- [ ] ST-125.2 ⬜ — Повтор ST-113.4/ST-116.2 на зондах ST-118.1: единый structured-output контракт + exit-код в diag.
+- [ ] ST-113.4 ⬜ — `код=1` в `get_task_logs` маскируется как `off-topic` без exit-кода и stderr в `delegationFailure`. ST-116.4 закрыт 03.12.2026 (exit-код и stderr доходят до `delegationFailure`); единый structured-output контракт закрыт ST-125.2 03.12.2026.
 - [ ] ST-101.5 ⬜ — Мета-ответ «input unclear» проходит как `success` без `answerExpect`: расширить `detectMetaAnswer()` и требовать ключи отчёта.
 - [ ] ST-113.1 ⬜ — `run_task_now` возвращает `runIdDeferred:true`, хотя запуск реально стартует (run 1071); риск дублирования. Перед повтором проверять историю/логи.
 - [ ] ST-115.2 ⬜ — Reaper (PL-138) пишет `preFlightStatus:"skipped"`/`postFlightStatus:"skipped"` после успешного preflight: `src/index.ts:9305` жёстко передаёт `undefined`. Брать статус из журнала, иначе `null`/`unknown`.

@@ -23,6 +23,7 @@ import path from "node:path";
 import { execFileText } from "./async-shell.js";
 import { loadTaskDefinitions } from "../task-transfer.js";
 import { getHistory } from "../db/history-repo.js";
+import { STRUCTURED_OUTPUT_CONTRACT } from "../delegation-contract.js";
 import { getWorkspace } from "../workspaces.js";
 import { expandMatrixTask } from "./matrix.js";
 import {
@@ -472,7 +473,7 @@ export function recommendModelForTask(
         model: keepExplicit ? current : RUSSIAN_STRUCTURED_MODEL,
         reason: keepExplicit
           ? `ST-65.44: явная модель "${current}" для русского структурированного вывода не подменяется.`
-          : "ST-65.44: русскоязычный структурированный вывод (FINDING:/VERDICT:) — " +
+          : `ST-65.44: русскоязычный структурированный вывод (${STRUCTURED_OUTPUT_CONTRACT}) — ` +
             `${RUSSIAN_STRUCTURED_MODEL}, локальная модель (Q4_K_M) с лучшим следованием инструкциям.`,
         currentModel: current,
         recommended: false,
@@ -557,7 +558,7 @@ export function recommendModelForTask(
       tier: "complex",
       model: RUSSIAN_STRUCTURED_MODEL,
       reason:
-        "ST-65.44: русскоязычный нетривиальный структурированный вывод (FINDING:/VERDICT:) — " +
+        `ST-65.44: русскоязычный нетривиальный структурированный вывод (${STRUCTURED_OUTPUT_CONTRACT}) — ` +
         `${RUSSIAN_STRUCTURED_MODEL}, локальная модель (Q4_K_M) с лучшим следованием инструкциям.`,
       currentModel: null,
       recommended: true,
@@ -654,7 +655,7 @@ export function weakLocalModelAnswerWarning(
   return (
     `ST-65.40: модель "${model}" локальная, а answerExpect содержит ${expected} ` +
     "строк(и): малая локальная модель может проигнорировать инструкции, и content gate " +
-    "даст partial. Используйте структурированный вывод (FINDING:/VERDICT:) или модель сильнее."
+    `даст partial. Используйте структурированный вывод (${STRUCTURED_OUTPUT_CONTRACT}) или модель сильнее.`
   );
 }
 
@@ -678,7 +679,9 @@ export function weakLocalModelMissingGateWarning(
   return (
     `ST-65.41: модель "${model}" локальная, но у задачи нет answerExpect и qualityGate — ` +
     "пустой или мета-ответ (`I'm ready to help…`) будет записан как success. " +
-    "Добавьте answerExpect с FINDING:/VERDICT: или content gate, либо используйте модель сильнее."
+    "Добавьте answerExpect с " +
+    STRUCTURED_OUTPUT_CONTRACT +
+    " или content gate, либо используйте модель сильнее."
   );
 }
 

@@ -5679,6 +5679,31 @@ try {
       (recordHistorySource.match(/stderr: delegationDiagnostics\.stderr/g) || []).length >= 2 &&
       recordHistorySource.includes("extractDelegationLogDiagnostics")
   );
+
+  // ST-125.2: контракт объявлен в delegation-contract.ts и цитируется всеми
+  // подсказками; старые усечённые «FINDING:/VERDICT:» не должны остаться.
+  const psWrapperSource = fs.readFileSync(path.resolve("src/core/ps-wrapper.ts"), "utf8");
+  const skillSource = fs.readFileSync(path.resolve("src/skill.ts"), "utf8");
+  const dryRunSource = fs.readFileSync(path.resolve("src/core/dry-run.ts"), "utf8");
+  const contractSource = fs.readFileSync(path.resolve("src/delegation-contract.ts"), "utf8");
+  const skillMarkdown = fs.readFileSync(
+    path.resolve("skills/scheduled-job-best-practices/SKILL.md"),
+    "utf8"
+  );
+  const canonical =
+    "FINDING: 1..N, VERDICT: PASS|FAIL|PARTIAL, READ: <paths>";
+  check(
+    "ST-125.2: structured-output контракт объявлен один раз и цитируется всеми подсказками",
+    (contractSource.match(new RegExp(canonical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || [])
+      .length === 1 &&
+      (psWrapperSource.match(/\$\{STRUCTURED_OUTPUT_CONTRACT\}/g) || []).length >= 2 &&
+      psWrapperSource.includes("structuredOutputHint()") &&
+      skillSource.includes("STRUCTURED_OUTPUT_CONTRACT") &&
+      dryRunSource.includes("STRUCTURED_OUTPUT_CONTRACT") &&
+      skillMarkdown.includes(canonical) &&
+      !psWrapperSource.includes("FINDING:/VERDICT:") &&
+      !dryRunSource.includes("FINDING:/VERDICT:")
+  );
 }
 
 const failed = results.filter((r) => !r.ok);
