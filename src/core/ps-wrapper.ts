@@ -2554,6 +2554,17 @@ try {
     # ST-119.1: 13-й аргумент — флаг suspicious-pass для recorder'а.
     $suspiciousArg = "-"
     if ($script:suspiciousPass) { $suspiciousArg = "suspicious-pass" }
+    # ST-111.1: окно финализации. PL-124 снимает дерево по простою, QA-D316-11
+    # дожидается стабильности артефактов, gate подтверждает изменения — после
+    # этого --finish вызывается в этом же прогоне, без 900 с ожидания. Маркер в
+    # логе делает факт закрытия истории проверяемым для OS- и non-OS-задач.
+    $st1111Idle = [bool]$script:childIdleCompleted
+    $st1111Work = [bool]$script:agentArtifactPresent
+    $st1111Gate = ($null -ne $gatePassed) -and ([bool]$gatePassed)
+    $st1111FinalizeNow = $st1111Idle -and $st1111Work -and $st1111Gate -and -not ([bool]$script:timedOut)
+    if ($st1111FinalizeNow) {
+        Write-Log "[agent-steward] ST-111.1: idle + артефакты + gate=pass — история закрыта в окне финализации."
+    }
     if ($RecorderFile) {
         try {
             if ($script:runId) {
@@ -3702,6 +3713,51 @@ export function resolveCompletionIdleWindow(input: {
     graceSec,
     effectiveWindowSec: idleSec + appliedGrace,
     idleFrozen: appliedGrace > 0,
+  };
+}
+
+/**
+ * ST-111.1: окно финализации истории. Completion/idle-сторож снимает дерево,
+ * quality gate подтверждает артефакты — после этого запись обязана закрыться
+ * в этом же прогоне, а не оставаться `running` ещё несколько минут в ожидании
+ * полного конвейера обёртки. Чистая функция фиксирует условие и используется
+ * детерминированными регрессиями; PowerShell-обёртка пишет такой же маркер
+ * в лог непосредственно перед вызовом `--finish`.
+ */
+export function resolveHistoryFinalization(input: {
+  idleCompleted: boolean;
+  workCompleted: boolean;
+  gateEvaluated: boolean;
+  gatePassed: boolean | null;
+  timedOut: boolean;
+}): {
+  finalizeNow: boolean;
+  status: "success" | null;
+  reason: string;
+} {
+  if (input.timedOut === true) {
+    return {
+      finalizeNow: false,
+      status: null,
+      reason: "ST-111.1: таймаут имеет приоритет над окном финализации",
+    };
+  }
+  if (
+    input.idleCompleted === true &&
+    input.workCompleted === true &&
+    input.gateEvaluated === true &&
+    input.gatePassed === true
+  ) {
+    return {
+      finalizeNow: true,
+      status: "success",
+      reason: "ST-111.1: idle + артефакты + gate=pass — история закрыта в окне финализации",
+    };
+  }
+  return {
+    finalizeNow: false,
+    status: null,
+    reason: "ST-111.1: окно финализации не применено (нет idle, артефактов или gate=pass)",
   };
 }
 

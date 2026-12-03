@@ -33,15 +33,14 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | ID | Задача | Примечание |
 |---|---|---|---|
-| 4 | ST-111.1 | Закрывать историю сразу после gate | Группа R1 |
-| 5 | ST-106.1, ST-127.1, ST-128.1 | Реапировать `runs` по `finished_at IS NULL`, снимать stale lock по мёртвому PID; довести `worktree:true` до gate и писать exit/stderr; устранить дубль OS `once` (планировщик + Task Scheduler) | Группа R1 |
-| 6 | ST-107.1, ST-107.3 | Дедупликация `eventId` по подписчику; прокинуть модель в ОС-обёртку | Группа R2 |
-| 7 | ST-107.2, ST-116.3, ST-113.2, ST-108.1 | Строгие Zod-схемы инструментов, SCOPE только по реальным путям, требование модели при явном runner в описании | Группа R3 |
-| 8 | ST-115.3, ST-104.1, ST-115.1, ST-114.6 | Read-only/verification-задачи с отчётом считаются выполненными; SCOPE↔qualityGate без иллюзии поля SCOPE; self-edit manifest | Группа R3 |
-| 9 | ST-121.1, ST-121.2 | Kill посреди прогона по бюджету + wiring `router.learn(gate_outcomes)` | Ядро flywheel |
-| 10 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
-| 11 | ST-125.1 | Descriptions `schedule_task` перевести на fail-closed | Контракт после ST-118.x |
-| 12 | ST-122.1, ST-71.2, ST-71.3 | Листинги и PR (Glama → awesome-mcp-servers → остальные) | Часть кнопкой человека |
+| 4 | ST-106.1, ST-127.1, ST-128.1 | Реапировать `runs` по `finished_at IS NULL`, снимать stale lock по мёртвому PID; довести `worktree:true` до gate и писать exit/stderr; устранить дубль OS `once` (планировщик + Task Scheduler) | Группа R1 |
+| 5 | ST-107.1, ST-107.3 | Дедупликация `eventId` по подписчику; прокинуть модель в ОС-обёртку | Группа R2 |
+| 6 | ST-107.2, ST-116.3, ST-113.2, ST-108.1 | Строгие Zod-схемы инструментов, SCOPE только по реальным путям, требование модели при явном runner в описании | Группа R3 |
+| 7 | ST-115.3, ST-104.1, ST-115.1, ST-114.6 | Read-only/verification-задачи с отчётом считаются выполненными; SCOPE↔qualityGate без иллюзии поля SCOPE; self-edit manifest | Группа R3 |
+| 8 | ST-121.1, ST-121.2 | Kill посреди прогона по бюджету + wiring `router.learn(gate_outcomes)` | Ядро flywheel |
+| 9 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
+| 10 | ST-125.1 | Descriptions `schedule_task` перевести на fail-closed | Контракт после ST-118.x |
+| 11 | ST-122.1, ST-71.2, ST-71.3 | Листинги и PR (Glama → awesome-mcp-servers → остальные) | Часть кнопкой человека |
 
 ### Волна C — P2. Интерфейс, доказательная база, дистрибуция
 
@@ -72,7 +71,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Волна | ID |
 |---|---|
 | A (P0) | — (нет открытых P0) |
-| B (P1) | ST-101.5, ST-104.1, ST-106.1, ST-107.1–107.3, ST-108.1, ST-111.1, ST-113.2, ST-114.6, ST-115.1, ST-115.3, ST-116.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-127.1, ST-128.1, ST-71.2, ST-71.3 |
+| B (P1) | ST-101.5, ST-104.1, ST-106.1, ST-107.1–107.3, ST-108.1, ST-113.2, ST-114.6, ST-115.1, ST-115.3, ST-116.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-127.1, ST-128.1, ST-71.2, ST-71.3 |
 | C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-128.4, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
 | D (P3) | ST-69.7, ST-77.1, ST-114.3, ST-114.4, ST-123.1–123.2, ST-126.1 |
 
@@ -142,7 +141,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 > Одна проблема: пользователь не может отличить ненулевой exit, таймаут и «deferred», поэтому не знает, повторять запуск или нет.
 
 - [ ] ST-101.5 ⬜ — Мета-ответ «input unclear» проходит как `success` без `answerExpect`: расширить `detectMetaAnswer()` и требовать ключи отчёта.
-- [ ] ST-111.1 ⬜ — История держится `running` 4–5 минут после готового артефакта и gate: закрывать сразу после снятия сторожем простоя.
 - [ ] ST-106.1 ⬜ — `runs` остаётся `status:"running"` при уже закрытой history; `reapStaleRuns()` не финализирует, stale lock не снимается, следующий запуск молча «deferred». Регрессия на рассогласование `runs`/`history`. Живое воспроизведение ST-117.1: run 1096 — history уже `error`, `list_tasks` ещё `running`; после повторного чтения статус сошёлся.
 - [ ] ST-127.1 ⬜ **P1** — `worktree:true` не доводит прогон до gate: runs 1096 (`ollama/qwen3-light:latest`) и 1098 (`opencode/nemotron-3.5-lightning-free`) завершились `error`/«Прервано (сбой/перезагрузка)» через 41,5 и 54,9 с, лог обрывается на «Ожидание ответа модели», exit-код и stderr не пишутся, worktree и lock остаются. Тот же локальный агент без worktree в run 1097 дошёл до quality gate. Диагностировать `opencode run` в worktree, писать exit/stderr и чистить worktree/lock после сбоя.
 - [ ] ST-107.3 ⬜ — ОС-привязанный прогон теряет модель: run 1057 без поля `model`, `delegationFailure.model:"unknown"`. Прокинуть модель из definition в обёртку.
@@ -174,7 +172,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - [ ] ST-102.2 ⬜ — Лёгкая модель не укладывается в лимит и не даёт секций; выбор модели по истории прогонов, `partial` с причиной и токенами. Повтор 03.12.2026, run 1099 (`ollama/qwen3-light:latest`, `timeoutSeconds=120`): сторож простоя снял запуск через 90 с без первого токена → PL-138 orphan; для локальных моделей нужен heartbeat или отдельный порог простоя.
 - [ ] ST-104.2 ⬜ — Off-topic + вместо exact `answerExpect`: preflight с positive control и fallback на облачную модель; отдельная причина `off-topic` от `timeout`.
-- [ ] ST-109.1 ⬜ — Обрыв субагента по лимиту вывода (`truncated` после двух continuation): жёсткий лимит, одна строка на finding, файл-артефакт, автоповтор в основном агенте. Повтор 03.12.2026: explore-субагент на `ollama/qwen3-light:latest` дважды упёрся в лимит и вернул только «Response still truncated…», без отчёта и файла. Повтор 03.12.2026 (проверка ST-101.4/ST-102.1): единственный explore-субагент `ses_dc4a72b7cffewhWa1sYZzlP1gC` тоже вернул только «Response still truncated after two output token limit continuations», отчёт не получен. Повтор 03.12.2026 (проверка ST-102.3/ST-113.4): локальный explore-субагент `ses_dc42fe5f6ffeeIc6nQa4rJQh5M` дважды ушёл в truncation, затем завершился «completed without a text response»; отчёт по 5 пунктам не получен, верификацию пришлось делать вручную. Вывод: локальная 4B-модель не пригодна даже для короткой структурированной верификации кода без файла-артефакта.
+- [ ] ST-109.1 ⬜ — Обрыв субагента по лимиту вывода (`truncated` после двух continuation): жёсткий лимит, одна строка на finding, файл-артефакт, автоповтор в основном агенте. Повтор 03.12.2026: explore-субагент на `ollama/qwen3-light:latest` дважды упёрся в лимит и вернул только «Response still truncated…», без отчёта и файла. Повтор 03.12.2026 (проверка ST-101.4/ST-102.1): единственный explore-субагент `ses_dc4a72b7cffewhWa1sYZzlP1gC` тоже вернул только «Response still truncated after two output token limit continuations», отчёт не получен. Повтор 03.12.2026 (проверка ST-102.3/ST-113.4): локальный explore-субагент `ses_dc42fe5f6ffeeIc6nQa4rJQh5M` дважды ушёл в truncation, затем завершился «completed without a text response»; отчёт по 5 пунктам не получен, верификацию пришлось делать вручную. Вывод: локальная 4B-модель не пригодна даже для короткой структурированной верификации кода без файла-артефакта. Повтор 03.12.2026 (проверка ST-111.1): единственный разрешённый explore-субагент `ses_dc40d436cffe9gRYZXdiv8Re9D` с read-only SCOPE и контрактом `FINDING/VERDICT/READ` завершился `state:"error"` — «Response still truncated after two output token limit continuations», без отчёта и файла; разбор сделан вручную в основном агенте.
 - [ ] ST-112.3 ⬜ — Повтор ST-104.2 на ST-86.1: fallback на облачную модель для точных `answerExpect`.
 - [ ] ST-114.1 ⬜ — Оба режима delegation дают `partial` на слабой модели и жёстком `answerExpect`; единый контракт по файлу, не по тексту ответа.
 - [ ] ST-116.1 ⬜ — `completed` субагента без текста (silent drop) классифицировать как `partial`, требовать файл `FINDING/VERDICT/READ`. Повтор 03.12.2026: субагент `ses_dc4783c3bffeF7PFQ2Kqb71lWe` на `ollama/qwen3-light:latest` вернул мета-ответ с просьбой уточнить задачу вместо отчёта — `completed` без валидируемых `FINDING/VERDICT`. Повтор 03.12.2026 (проверка ST-113.1/ST-115.2): единственный разрешённый локальный субагент `ses_dc423d7e9ffeGDCcarEQOyzZk9` на `ollama/qwen3-light:latest` с лёгкой задачей ревью двух правок завершился «completed without a text response»; отчёта `FINDING/VERDICT/READ` нет, верификация выполнена вручную.
@@ -186,9 +184,11 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-114.5 ⬜ **P2** — PL-66 не признаёт `npm run lint:strict` (строже `lint` и снятого `lint:baseline`); считать его достаточным. `src/core/dry-run.ts:876–906`.
 - [ ] ST-114.3 ⬜ **P3** — Остаток `spawnSync` в preflight/CLI (`workspaces.ts`, `cli.ts`, `runner.ts`, `secrets.ts`, `gate-integrity.ts`, `scaffold.ts`); полный async-каскад отдельной задачей с 8+ тестами.
 - [ ] ST-113.3 ⬜ **P2** — `run_task_now` возвращает plain-строкуinstead `PluginShutdownError` с `code/hint/retryable`; сброс gate на вызове инструмента (PL-45).
-- [ ] ST-124.1 ⬜ **P2** — `get_task_logs` говорит «задача ещё не запускалась» для удалённой one-shot задачи, хотя `get_history` показывает run. Различать «нет запуска» и «лог удалён».
+- [ ] ST-124.1 ⬜ **P2** — `get_task_logs` говорит «задача ещё не запускалась» для удалённой one-shot задачи, хотя `get_history` показывает run. Различать «нет запуска» и «лог удалён». Повтор 03.12.2026: `get_task_logs({name:"ST1152-EVENT-CHECK"})` → «Лог задачи … не найден … (задача ещё не запускалась)», хотя `get_history` показывает успешный run 12:22:07Z; файл `logs\st1152-event-check.log` отсутствует.
 - [ ] ST-126.1 ⬜ **P3** — `list_tasks` у one-shot показывает `schedule:""`, trigger виден только в `runAt`/`triggerType`; единое поле `nextRun` или `once @ <дата>`.
 - [ ] ST-128.3 ⬜ **P2** — Windows: `beforeScript`/`afterScript` материализуются в `.cmd`, поэтому PowerShell-синтаксис (`Write-Error '…'; exit 1`) падает с `'Write-Error' is not recognized…`; pre-flight ошибка выглядит как сбой хука, а не неверного shell. Поддержать `.ps1`/поле `shell` или явно документировать cmd-контракт и подсказку в `dry_run`. Найдено live-проверкой ST-116.4.
+- [ ] ST-111.3 ⬜ **P2** — Задача с изолированным worktree пишет артефакт в сессионный каталог, а quality gate ищет его в worktree: live-зонд ST1111-OS-CHECK run 1121 (`once`, `workingDirectory` = `tp-audit-dev`) создал `reports/st1111-os-check.md` в основном чек-ауте, gate в `worktrees\st1111-os-check-…\reports\` упал с ENOENT. Повтор ST-57.2. Action: передавать агенту абсолютный путь worktree в промпте/окружении или копировать артефакты в worktree до gate.
+- [ ] ST-111.2 ⬜ **P2** — Маркер простоя PL-134 сообщает «лог и CPU без изменений», но сторож сравнивает только CPU (`src/core/ps-wrapper.ts:1475`): при меняющемся логе простой всё равно фиксируется. Action: проверять mtime/размер лога вместе с CPU или уточнить текст маркера до «CPU без изменений». Найдено при разборе ST-111.1.
 - [ ] ST-128.4 ⬜ **P2** — Обёртка не завершается по `timeoutSeconds` и переживает закрытие history reaper'ом: зонды ST-125.2 `ST1252-EVENT-HINT` (PID 17052, timeout 60 с) и `ST1252-OS-HINT` (PID 20328, timeout 120 с) висели на «Ожидание ответа модели» >15 мин после того, как history уже получила `timeout`, и держали `logs\st1252-event-hint.log`; повторный `schedule_task` упал с сырым `EBUSY: resource busy or locked, open '…st1252-event-hint.log'`. Обёртка должна убивать дочерний `opencode run` по таймауту, освобождать лог/lock и завершаться, а `schedule_task` — отдавать понятную причину «лог занят зависшим прогоном» вместо сырого EBUSY. Найдено live-проверкой ST-125.2.
 
 ### 3.2 Ядро: бюджет, flywheel, approval

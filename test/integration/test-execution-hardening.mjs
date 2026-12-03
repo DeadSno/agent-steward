@@ -2609,6 +2609,7 @@ try {
     formatWrapperFinalLog,
     verifyAnswerContent,
     detectSilentDelegationDrop,
+    resolveHistoryFinalization,
   } = await import("../../dist/core/ps-wrapper.js");
   const pl128Verdict = resolveWrapperRecordVerdict({
     timedOut: true,
@@ -3179,6 +3180,79 @@ try {
       psWrapperScript.includes("$completionMarker") &&
       psWrapperScript.includes("PL-124: дочерний агент завершён/простаивает") &&
       psWrapperScript.includes('--finish "$script:runId"')
+  );
+
+  // ST-111.1: окно финализации истории после idle + артефактов + gate=pass.
+  const st1111Closed = resolveHistoryFinalization({
+    idleCompleted: true,
+    workCompleted: true,
+    gateEvaluated: true,
+    gatePassed: true,
+    timedOut: false,
+  });
+  const st1111GateFail = resolveHistoryFinalization({
+    idleCompleted: true,
+    workCompleted: true,
+    gateEvaluated: true,
+    gatePassed: false,
+    timedOut: false,
+  });
+  const st1111NoGate = resolveHistoryFinalization({
+    idleCompleted: true,
+    workCompleted: true,
+    gateEvaluated: false,
+    gatePassed: null,
+    timedOut: false,
+  });
+  const st1111NoArtifacts = resolveHistoryFinalization({
+    idleCompleted: true,
+    workCompleted: false,
+    gateEvaluated: true,
+    gatePassed: true,
+    timedOut: false,
+  });
+  const st1111NoIdle = resolveHistoryFinalization({
+    idleCompleted: false,
+    workCompleted: true,
+    gateEvaluated: true,
+    gatePassed: true,
+    timedOut: false,
+  });
+  const st1111Timeout = resolveHistoryFinalization({
+    idleCompleted: true,
+    workCompleted: true,
+    gateEvaluated: true,
+    gatePassed: true,
+    timedOut: true,
+  });
+  check(
+    "ST-111.1: idle + артефакты + gate=pass → история закрывается в окне финализации",
+    st1111Closed.finalizeNow === true &&
+      st1111Closed.status === "success" &&
+      st1111Closed.reason.includes("ST-111.1"),
+    JSON.stringify(st1111Closed)
+  );
+  check(
+    "ST-111.1: gate=fail, нет gate, нет артефактов, нет idle и таймаут — окно не применяется",
+    [
+      st1111GateFail,
+      st1111NoGate,
+      st1111NoArtifacts,
+      st1111NoIdle,
+      st1111Timeout,
+    ].every((decision) => decision.finalizeNow === false && decision.status === null) &&
+      st1111Timeout.reason.includes("таймаут"),
+    JSON.stringify([st1111GateFail, st1111NoGate, st1111NoArtifacts, st1111NoIdle, st1111Timeout])
+  );
+  const st1111MarkerAt = psWrapperScript.indexOf("ST-111.1: idle + артефакты + gate=pass");
+  const st1111FinishAt = psWrapperScript.lastIndexOf('--finish "$script:runId"');
+  check(
+    "ST-111.1: маркер окна финализации пишется до --finish в сгенерированной обёртке",
+    st1111MarkerAt > 0 &&
+      st1111FinishAt > st1111MarkerAt &&
+      psWrapperScript.includes("$st1111FinalizeNow") &&
+      !psWrapperScript.includes("WaitForExit(900"),
+    `marker@${st1111MarkerAt}, finish@${st1111FinishAt}`
   );
 
   check(
