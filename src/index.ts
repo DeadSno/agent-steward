@@ -34,6 +34,12 @@ import {
 } from "./core/runner.js";
 import { applyModelRecommendation, type ModelChoiceContext } from "./core/dry-run.js";
 import {
+  expandScopeWithGateTargets,
+  isReadOnlyToolPolicy,
+  qualityGateScopeStatus,
+  type QualityGateScopeStatus,
+} from "./core/dry-run.js";
+import {
   LOCK_DIR,
   LOG_DIR,
   PLUGIN_DIR,
@@ -602,6 +608,19 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     runner,
   } = args;
 
+  // ST-104.1: qualityGate test-docs.mjs проверяет ROADMAP.md/CHANGELOG.md.
+  // Автоматически добавляем эти цели в SCOPE до preflight и записи обёртки,
+  // чтобы гейт не падал на файлах, которых агент не видел. Read-only задачи
+  // не расширяем: им документы для проверки не нужны (PL-122/ST-115.1).
+  const scopeGateExpansion = expandScopeWithGateTargets(prompt, qualityGate, afterScript, {
+    readOnly: isReadOnlyToolPolicy(allowedTools, deniedTools),
+  });
+  const effectivePrompt = scopeGateExpansion.prompt;
+  const scopeGateWarning =
+    scopeGateExpansion.expanded.length > 0
+      ? `PL-117: qualityGate вызывает test-docs.mjs — SCOPE автоматически расширен: ${scopeGateExpansion.expanded.join(", ")}.`
+      : null;
+
   // DEEP-3.3 + PL-146 + ST-65.11: fail-open preflight — диагностика не блокирует
   // создание задачи, но предупреждение попадает в ответ до старта исполнения.
   // Явный workingDirectory важнее всего; без него берём чек-аут загруженного
@@ -614,12 +633,12 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   // рекомендации, и для проверки провайдера (без второго вызова `opencode models`).
   const availableModels = await availableModelsForValidation();
   const modelChoice = applyModelRecommendation(
-    prompt,
+    effectivePrompt,
     model ?? null,
     autoSelectModel === true,
     availableModels,
     modelChoiceContextFromHistory(name, {
-      prompt,
+      prompt: effectivePrompt,
       answerExpect,
       qualityGate,
       allowedTools,
@@ -684,7 +703,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     await schedulerCreateTask(
       name,
       schedule ?? "",
-      prompt,
+      effectivePrompt,
       timeoutSeconds,
       workingDirectory,
       retryCount,
@@ -786,6 +805,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
         ...(modelIssue ? [modelIssue.message] : []),
         ...(installationWarning ? [installationWarning.message] : []),
         ...(osStub ? [osStub.note] : []),
+        ...(scopeGateWarning ? [scopeGateWarning] : []),
       ],
       // DEEP-3.3: машиночитаемое предупреждение дублируется отдельным полем.
       ...(installationWarning ? { installationWarning } : {}),
@@ -793,6 +813,8 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
       ...(modelIssue ? { modelAvailability: modelIssue } : {}),
       model: effectiveModel ?? null,
       autoSelected: modelChoice.autoSelected,
+      // ST-104.1: связь qualityGate ↔ SCOPE видна сразу в результате создания.
+      qualityGateScope: scopeGateExpansion.status,
       task: {
         name,
         schedule,
@@ -1279,6 +1301,10 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
 
   // PL-8.1: тот же дрейф HEAD, что и в dry_run, показываем при ручном старте.
   const definition = getTask(name);
+  // ST-104.1: связь qualityGate ↔ SCOPE видна и в результате ручного запуска.
+  const scopeGateStatus = definition
+    ? qualityGateScopeStatus(definition.prompt, definition.qualityGate, definition.afterScript)
+    : null;
 
   // DEEP-3.3 + PL-146 + ST-65.11: preflight до runTaskEntry — предупреждение не
   // задерживает запуск, но присутствует в ответе даже при skipped/ошибке.
@@ -1313,6 +1339,7 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
         error: err instanceof Error ? err.message : String(err),
         // DEEP-3.3: preflight-предупреждение сохраняется и на ошибке старта.
         ...(installationWarning ? { installationWarning } : {}),
+        ...(scopeGateStatus ? { qualityGateScope: scopeGateStatus } : {}),
       }),
     };
   }
@@ -1341,6 +1368,7 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
         reason: skipReason || "Запуск пропущен.",
         ...(warning ? { warning } : {}),
         ...(installationWarning ? { installationWarning } : {}),
+        ...(scopeGateStatus ? { qualityGateScope: scopeGateStatus } : {}),
       }),
     };
   }
@@ -1349,6 +1377,7 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
     ...(warning ? { warning } : {}),
     ...(installationWarning ? { installationWarning } : {}),
+    ...(scopeGateStatus ? { qualityGateScope: scopeGateStatus } : {}),
   };
   const baseMessage =
     (alreadyRunning ? t("tool.task.alreadyRunning", { name }) : t("tool.task.started", { name })) +
@@ -1488,6 +1517,8 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
   retryable?: true;
   /** ST-65.25: недоступная модель, но обновление не заблокировано. */
   modelAvailability?: ModelAvailabilityIssue;
+  /** ST-104.1: состояние связи qualityGate ↔ SCOPE после обновления. */
+  qualityGateScope?: QualityGateScopeStatus;
 }> {
   const name = input.name?.trim();
   if (!name) {
@@ -1512,6 +1543,21 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
   // задачи. Частичный апдейт (worktree/paused/...) не должен заново требовать
   // существования этих путей — иначе апдейт рвётся из-за ложного отката.
   const preservedScopePaths = extractScopePaths(previous.prompt ?? "");
+  // ST-104.1: те же эффективные значения, что уйдут в schedulerCreateTask.
+  // Расширяем SCOPE до model recommendation и preflight, чтобы гейт и агент
+  // работали с одним и тем же списком файлов.
+  const nextQualityGate = clearableString(input.qualityGate, previous.qualityGate);
+  const nextAfterScript = clearableString(input.afterScript, previous.afterScript);
+  const nextAllowedTools = clearableList(input.allowedTools, previous.allowedTools);
+  const nextDeniedTools = clearableList(input.deniedTools, previous.deniedTools);
+  const scopeGateExpansion = expandScopeWithGateTargets(prompt, nextQualityGate, nextAfterScript, {
+    readOnly: isReadOnlyToolPolicy(nextAllowedTools, nextDeniedTools),
+  });
+  const effectivePrompt = scopeGateExpansion.prompt;
+  const scopeGateWarning =
+    scopeGateExpansion.expanded.length > 0
+      ? `PL-117: qualityGate вызывает test-docs.mjs — SCOPE автоматически расширен: ${scopeGateExpansion.expanded.join(", ")}.`
+      : null;
   const triggerType = input.triggerType ?? previous.triggerType ?? "cron";
   const timezone = clearableString(input.timezone, previous.timezone);
   const notBefore = clearableString(input.notBefore, previous.notBefore);
@@ -1627,12 +1673,12 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
   // ST-53.5: список доступных моделей общий для рекомендации и проверки провайдера.
   const availableModels = await availableModelsForValidation();
   const modelChoice = applyModelRecommendation(
-    prompt,
+    effectivePrompt,
     nextModel ?? null,
     autoSelectModel === true,
     availableModels,
     modelChoiceContextFromHistory(previous.name, {
-      prompt,
+      prompt: effectivePrompt,
       answerExpect: clearableList(input.answerExpect, previous.answerExpect),
       qualityGate: clearableString(input.qualityGate, previous.qualityGate),
       allowedTools: clearableList(input.allowedTools, previous.allowedTools),
@@ -1691,12 +1737,12 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
     await schedulerCreateTask(
       name,
       schedule ?? "",
-      prompt,
+      effectivePrompt,
       input.timeoutSeconds ?? previous.timeoutSeconds,
       clearableString(input.workingDirectory, previous.workingDirectory),
       input.retryCount ?? previous.retryCount,
       input.retryDelay ?? previous.retryDelay,
-      clearableString(input.qualityGate, previous.qualityGate),
+      nextQualityGate,
       clearableString(input.nextTaskOnSuccess, previous.nextTaskOnSuccess),
       clearableString(input.nextTaskOnError, previous.nextTaskOnError),
       triggerType,
@@ -1705,11 +1751,11 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
       effectiveModel,
       input.priority ?? previous.priority,
       clearableString(input.beforeScript, previous.beforeScript),
-      clearableString(input.afterScript, previous.afterScript),
+      nextAfterScript,
       input.mcpEvent ?? previous.mcpEvent,
       clearableString(input.workspaceId, previous.workspaceId),
-      clearableList(input.allowedTools, previous.allowedTools),
-      clearableList(input.deniedTools, previous.deniedTools),
+      nextAllowedTools,
+      nextDeniedTools,
       matrixNext,
       undefined,
       // Если задача была матрицей — синхронизируем клонов, а не
@@ -1800,7 +1846,10 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
         ...(resolved.fromOs ? [t("tool.warn.osOnlyDefinition", { name })] : []),
         ...(modelChoice.warning ? [modelChoice.warning] : []),
         ...(modelIssue ? [modelIssue.message] : []),
+        ...(scopeGateWarning ? [scopeGateWarning] : []),
       ],
+      // ST-104.1: связь qualityGate ↔ SCOPE видна сразу после обновления.
+      qualityGateScope: scopeGateExpansion.status,
       // ST-65.25: недоступная модель провайдера — структурированное поле.
       ...(modelIssue ? { modelAvailability: modelIssue } : {}),
       model: effectiveModel ?? null,
@@ -2133,18 +2182,28 @@ const getHistoryExecute = wrapExecute<HistoryArgs>(async (args) => {
   recoverInterruptedRuns();
   const records = await loadHistory(taskName, limit, args.status, offset, args.skipReason);
   const output = args.compact ? compactHistoryRecords(records) : records;
+  // ST-104.1: в истории показываем, покрывает ли SCOPE задачи цели её
+  // qualityGate. Для удалённых задач определения уже нет — поле опускаем.
+  const historyOutput = output.map((record) => {
+    const definition = getTask(record.taskName);
+    if (!definition) return record;
+    return {
+      ...record,
+      qualityGateScope: qualityGateScopeStatus(definition.prompt, definition.qualityGate, definition.afterScript),
+    };
+  });
   const total = countHistoryFiltered(taskName, args.status, args.skipReason);
   const hasMore = offset + output.length < total;
 
   return {
     content: JSON.stringify({
       success: true,
-      count: output.length,
+      count: historyOutput.length,
       total,
       offset,
       hasMore,
       truncated: hasMore,
-      records: output,
+      records: historyOutput,
     }),
   };
 });

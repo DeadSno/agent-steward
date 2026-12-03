@@ -5,7 +5,7 @@ import type { ScheduleGateSpec } from "./schedule-v2.js";
 import type { TaskGuards } from "./guard.js";
 import { inspectPromptSafety } from "./guard.js";
 import { createGateSnapshot } from "./gate-integrity.js";
-import { STRUCTURED_OUTPUT_CONTRACT, structuredOutputHint } from "../delegation-contract.js";
+import { STRUCTURED_OUTPUT_CONTRACT, parseDelegationReport, structuredOutputHint } from "../delegation-contract.js";
 
 /**
  * Путь к единому generic-обёртке PowerShell, которая реализует запуск opencode run
@@ -2233,8 +2233,9 @@ try {
     # Гейт запускается и при ненулевом коде, если агент оставил артефакты/вывод
     # (workCompleted). Причину кода фиксируем в логе, но статус задачи defines
     # verdict гейта; post-flight в любом случае выполняется в finally.
-    # PL-160: «артефакт работы» — реальное изменение дерева, а не вывод агента.
-    # Разведка (2 шага без правок) создаёт строки в логе, но не изменения в git.
+    # ST-115.3: completion — не только изменение git-дерева. Verification-задача
+    # может подтвердить работу отчётом вне workdir, совпавшим answerExpect или
+    # пройденным qualityGate. Любой явный сигнал снимает PL-160.
     $script:agentArtifactPresent = $false
     if ($Workdir) {
         try {
@@ -2248,15 +2249,37 @@ try {
             }
         } catch {}
     }
-    $agentWorkCompleted = $script:agentArtifactPresent
+    $script:answerConfirmed = ($AnswerExpect.Count -gt 0 -and -not $script:answerMismatch)
+    $script:structuredReportConfirmed = $false
+    try {
+        $runText = [string]$quotaText
+        if ($runText) {
+            # Контракт ST-101.1: FINDING + VERDICT + непустой READ. Это
+            # машинно-проверяемый отчёт, а не просто текст в логе.
+            $script:structuredReportConfirmed = (
+                [regex]::IsMatch($runText, '(?im)^\s*FINDING\b\s*\d*\s*[:.)-]\s*\S') -and
+                [regex]::IsMatch($runText, '(?im)^\s*VERDICT\s*[:\-]\s*(PASS|FAIL|PARTIAL)\b') -and
+                [regex]::IsMatch($runText, '(?im)^\s*READ\s*[:\-]\s*\S')
+            )
+        }
+    } catch {}
+    $completionSignals = @()
+    if ($script:agentArtifactPresent) { $completionSignals += "git" }
+    if ($script:answerConfirmed) { $completionSignals += "answerExpect" }
+    if ($script:structuredReportConfirmed) { $completionSignals += "structured-report" }
+    $agentWorkCompleted = $completionSignals.Count -gt 0
+    if ($agentWorkCompleted) {
+        Write-Log "[agent-steward] ST-115.3: работа подтверждена: $($completionSignals -join ', ')"
+    }
     $gatePassed = $null
     # QA-D316-29: прерванный агент (idle/kill) не даёт гейту права
     # коммитить частичные правки — маркер гейта не создаётся, afterScript
     # (pl-commit.ps1) пропускает такой прогон.
-    # ST-98.2: исключение — idle после мутаций. Гейт запускается, чтобы
-    # подтвердить внешнее состояние; именно его результат решает вердикт.
+    # ST-98.2: исключение — idle после подтверждённой работы (git, answerExpect
+    # или структурированный отчёт). Гейт запускается, чтобы подтвердить
+    # внешнее состояние; именно его результат решает вердикт.
     $agentInterrupted = $script:childIdleCompleted -or $agentExitCode -lt 0 -or $agentExitCode -eq 124
-    $idleWithArtifacts = $script:childIdleCompleted -and $script:agentArtifactPresent
+    $idleWithArtifacts = $script:childIdleCompleted -and $agentWorkCompleted
     $runQualityGate = $QualityGate -and -not $quotaDetected -and
         (-not $agentInterrupted -or $idleWithArtifacts) -and
         ($script:exitCode -eq 0 -or $agentWorkCompleted)
@@ -2412,7 +2435,7 @@ try {
     # изменения внешнего состояния. Не обнуляем $gatePassed (прежнее
     # поведение QA-D316-10): вердикт success выносит Get-RecordVerdict,
     # partial остаётся только когда гейт не запускался или провален.
-    if ($script:childIdleCompleted -and $script:agentArtifactPresent -and $gatePassed -eq $true) {
+    if ($script:childIdleCompleted -and $agentWorkCompleted -and $gatePassed -eq $true) {
         Write-Log "[agent-steward] ST-98.2: PL-134 прервал финализацию после пройденного гейта — изменения подтверждены внешней проверкой, вердикт success."
     }
 
@@ -2420,7 +2443,7 @@ try {
     # ненулевой код возврата агента не делает задачу error: причина кода
     # фиксируется в истории, а post-flight (коммит) выполняется в полном объёме.
     if ($gatePassed -eq $true -and $agentExitCode -ne 0 -and $script:exitCode -ne 0 -and
-        -not ($script:childIdleCompleted -and -not $script:agentArtifactPresent)) {
+        -not ($script:childIdleCompleted -and -not $agentWorkCompleted)) {
         $divergenceReason = "Код возврата $agentExitCode при пройденном qualityGate (PL-81)"
         Write-Log "[agent-steward] PL-81: расхождение: код выхода процесса агента $agentExitCode, qualityGate=pass — задача '$TaskName' считается успешной, причина кода зафиксирована"
         $script:errorMessage = $divergenceReason
@@ -2498,7 +2521,13 @@ try {
     # PL-81, PL-114 и watchdog; --finish вызывается сразу после разблокировки
     # конвейера completion/idle-watcher'ом, без ожидания 900 с.
     $gateEvaluated = $null -ne $gatePassed
-    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$script:agentArtifactPresent) -StallDetected ([bool]$script:progressStalled) -StallReason $script:progressReason -AnswerMismatch $script:answerMismatch -SilentDelegation $script:silentDelegation -MetaAnswer $script:metaAnswer
+    # ST-115.3: пройденный гейт — тоже подтверждение работы, даже если дерево
+    # не изменилось (read-only/verification-задача).
+    $finalWorkCompleted = $agentWorkCompleted -or ($gatePassed -eq $true)
+    if ($gatePassed -eq $true -and -not $agentWorkCompleted) {
+        Write-Log "[agent-steward] ST-115.3: работа подтверждена quality gate"
+    }
+    $recordVerdict = Get-RecordVerdict -TimedOut ([bool]$script:timedOut) -ExitCode ([int]$script:exitCode) -GatePassed ([bool]$gatePassed) -GateEvaluated $gateEvaluated -AgentExitCode ([int]$agentExitCode) -IdleCompleted ([bool]$script:childIdleCompleted) -WorkCompleted ([bool]$finalWorkCompleted) -StallDetected ([bool]$script:progressStalled) -StallReason $script:progressReason -AnswerMismatch $script:answerMismatch -SilentDelegation $script:silentDelegation -MetaAnswer $script:metaAnswer
     if ($quotaDetected) {
         $status = "error"
     } else {
@@ -3498,6 +3527,43 @@ export function detectMetaAnswer(logText: string): string | null {
   return matched ? matched.slice(0, 160) : null;
 }
 
+/** ST-115.3: явные признаки выполненной работы, кроме изменений в git. */
+export interface WorkCompletionSignals {
+  /** В рабочем дереве появились новые изменения/файлы. */
+  artifactPresent?: boolean;
+  /** answerExpect задан и все ожидаемые подстроки найдены в ответе. */
+  answerExpectPassed?: boolean;
+  /** В логе текущего прогона есть полный структурированный отчёт делегирования. */
+  structuredReport?: boolean;
+  /** Quality Gate подтвердил внешнее состояние. */
+  gatePassed?: boolean;
+}
+
+/**
+ * ST-115.3: completion — это не только `git status`. Verification-задача может
+ * написать отчёт вне workdir, подтвердить ответ через answerExpect или пройти
+ * qualityGate, не меняя дерева. Любой явный сигнал считается выполненной
+ * работой; PL-160 остаётся только для прогона без единого сигнала.
+ */
+export function resolveWorkCompletion(signals: WorkCompletionSignals): boolean {
+  return (
+    signals.artifactPresent === true ||
+    signals.answerExpectPassed === true ||
+    signals.structuredReport === true ||
+    signals.gatePassed === true
+  );
+}
+
+/**
+ * ST-115.3: полный отчёт по контракту ST-101.1 — `FINDING`, `VERDICT` и
+ * `READ` с непустыми путями. Пустой/обрезанный/off-topic отчёт не является
+ * подтверждением работы.
+ */
+export function hasStructuredDelegationReport(logText: string | null | undefined): boolean {
+  if (typeof logText !== "string" || logText.trim().length === 0) return false;
+  return parseDelegationReport(logText).valid;
+}
+
 /** Вход канонического вердикта записи ( PL-81 / PL-114 / PL-128 ). */
 export interface WrapperRecordVerdictInput {
   /** Watchdog остановил дерево процесса. */
@@ -3516,7 +3582,11 @@ export interface WrapperRecordVerdictInput {
   agentExitCode?: number;
   /** Агент убит completion/idle-сторожем (PL-124/PL-134). */
   idleCompleted?: boolean;
-  /** В рабочем дереве появились изменения/новые файлы (артефакт работы). */
+  /**
+   * Работа подтверждена явным сигналом: изменения/новые файлы в дереве,
+   * совпавший answerExpect, полный структурированный отчёт или gate=pass
+   * (ST-115.3). Не только `git status`.
+   */
   workCompleted?: boolean;
   /** ST40-PLUGIN-1: агент остановлен сторожем отсутствия прогресса в логе. */
   stallDetected?: boolean;

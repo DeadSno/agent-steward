@@ -37,6 +37,7 @@ import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostReason } from "./opencode-models.js";
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
+import { extractScopePaths } from "./scheduler/run-now.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
   normalizeRunnerConfig,
@@ -928,6 +929,18 @@ const TEST_DOCS_GATE_RE = /test-docs\.mjs|test:docs/i;
 /** PL-117: файлы, проверяемые `test-docs.mjs`, которые обязаны быть в SCOPE. */
 const DOCS_SCOPE_FILES = ["ROADMAP.md", "CHANGELOG.md"] as const;
 
+/** ST-104.1: состояние связи qualityGate ↔ SCOPE для результата запуска/истории. */
+export interface QualityGateScopeStatus {
+  /** Гейт действительно проверяет документы, которые задача обязана видеть. */
+  applicable: boolean;
+  /** Файлы, которые требует гейт. */
+  required: string[];
+  /** Файлы, уже упомянутые в промпте/SCOPE. */
+  present: string[];
+  /** Файлы, которых в SCOPE не хватает. */
+  missing: string[];
+}
+
 /**
  * PL-122: манифест `-Files` из afterScript — это список файлов, которые задача
  * действительно коммитит. Возвращает true, только если среди них есть
@@ -945,6 +958,90 @@ function afterScriptWritesDocs(afterScript: string): boolean {
       return item === name || item.endsWith("/" + name);
     }),
   );
+}
+
+/**
+ * ST-104.1: гейт проверяет документы только когда afterScript отсутствует
+ * (старые фикстуры) или его манифест `-Files` реально пишет ROADMAP/CHANGELOG.
+ * Read-only зонд `test-docs.mjs` не обязан держать документы в SCOPE (PL-122).
+ */
+function docsScopeApplies(qualityGate: string | null | undefined, afterScript?: string | null): boolean {
+  if (!TEST_DOCS_GATE_RE.test(qualityGate ?? "")) return false;
+  const hasAfterScript = typeof afterScript === "string" && afterScript.trim().length > 0;
+  return !hasAfterScript || afterScriptWritesDocs(afterScript ?? "");
+}
+
+/**
+ * ST-104.1: известные цели qualityGate — файлы, которые гейт проверяет и
+ * которые обязаны быть в SCOPE. Сейчас это только `test-docs.mjs`.
+ * Чистая функция: без ФС, БД и часов.
+ */
+export function qualityGateScopeTargets(qualityGate: string | null | undefined, afterScript?: string | null): string[] {
+  return docsScopeApplies(qualityGate, afterScript) ? [...DOCS_SCOPE_FILES] : [];
+}
+
+/**
+ * ST-104.1: связь qualityGate ↔ SCOPE. `present` считается только по путям
+ * первой строки `SCOPE:` (тот же парсер, что у preflight), а не по всему
+ * промпту: упоминание `ROADMAP.md` в Goal не делает его частью SCOPE.
+ * Fail-open: гейт без известных целей неприменим.
+ */
+export function qualityGateScopeStatus(
+  prompt: string | null | undefined,
+  qualityGate: string | null | undefined,
+  afterScript?: string | null,
+): QualityGateScopeStatus {
+  const required = qualityGateScopeTargets(qualityGate, afterScript);
+  if (required.length === 0) {
+    return { applicable: false, required: [], present: [], missing: [] };
+  }
+  const scopePaths = extractScopePaths(typeof prompt === "string" ? prompt : "").map((item) =>
+    item.toLowerCase().replace(/\\/g, "/"),
+  );
+  const present = required.filter((file) => {
+    const name = file.toLowerCase();
+    return scopePaths.some((item) => item === name || item.endsWith("/" + name));
+  });
+  const missing = required.filter((file) => !present.includes(file));
+  return { applicable: true, required, present, missing };
+}
+
+/**
+ * ST-104.1: автоматически добавляет известные цели qualityGate в первый
+ * SCOPE-промпта. Вставка идёт сразу после `SCOPE:` — `extractScopePaths`
+ * читает только ведущие path-подобные токены первой SCOPE-строки, поэтому
+ * дописывание в конец строки после прозы не сработало бы. Read-only задачи
+ * не расширяются: им документы не нужны (ST-115.1/PL-122).
+ */
+export function expandScopeWithGateTargets(
+  prompt: string | null | undefined,
+  qualityGate: string | null | undefined,
+  afterScript?: string | null,
+  options?: { readOnly?: boolean },
+): { prompt: string; status: QualityGateScopeStatus; expanded: string[] } {
+  const source = typeof prompt === "string" ? prompt : "";
+  const status = qualityGateScopeStatus(source, qualityGate, afterScript);
+  if (status.missing.length === 0 || options?.readOnly === true) {
+    return { prompt: source, status, expanded: [] };
+  }
+  const insert = status.missing.join(", ");
+  const scopeLine = /(^|\r?\n)([^\r\n]*\bSCOPE\s*:\s*)([^\r\n]*)/i;
+  if (scopeLine.test(source)) {
+    return {
+      prompt: source.replace(scopeLine, (_match, lead: string, prefix: string, rest: string) => {
+        const body = String(rest ?? "").trim();
+        return `${lead}${prefix}${insert}${body ? `, ${body}` : ""}`;
+      }),
+      status,
+      expanded: status.missing,
+    };
+  }
+  const line = `SCOPE: ${insert}`;
+  return {
+    prompt: source.trim().length > 0 ? `${line}\n${source}` : line,
+    status,
+    expanded: status.missing,
+  };
 }
 
 /**
@@ -976,12 +1073,7 @@ export function qualityGateDocsScopeWarning(
 ): string | null {
   if (!TEST_DOCS_GATE_RE.test(qualityGate ?? "")) return null;
   const duplicates = roadmapDuplicateIds(roadmapText);
-  const hasAfterScript = typeof afterScript === "string" && afterScript.trim().length > 0;
-  let missing: string[] = [];
-  if (!hasAfterScript || afterScriptWritesDocs(afterScript ?? "")) {
-    const scope = typeof scopeText === "string" ? scopeText.toLowerCase() : "";
-    missing = DOCS_SCOPE_FILES.filter((file) => !scope.includes(file.toLowerCase()));
-  }
+  const missing = qualityGateScopeStatus(scopeText, qualityGate, afterScript).missing;
   if (missing.length === 0 && duplicates.length === 0) return null;
 
   const parts: string[] = [];
@@ -1042,10 +1134,13 @@ const WRITE_TOOL_RE = /^(?:write|edit|patch|apply_patch|multiedit|notebookedit|b
  * запись. Fail-open: политики нет — гейт проверяем как раньше (PL-66 остаётся
  * обязательным для задач, меняющих .ts-модули).
  */
-export function isReadOnlyTaskDefinition(def: TaskDefinition): boolean {
+export function isReadOnlyToolPolicy(
+  allowedTools: string[] | null | undefined,
+  deniedTools: string[] | null | undefined,
+): boolean {
   const isWriteTool = (tool: string): boolean => WRITE_TOOL_RE.test(tool.trim());
-  const allowed = Array.isArray(def.allowedTools) ? def.allowedTools : [];
-  const denied = Array.isArray(def.deniedTools) ? def.deniedTools : [];
+  const allowed = Array.isArray(allowedTools) ? allowedTools : [];
+  const denied = Array.isArray(deniedTools) ? deniedTools : [];
   if (allowed.length > 0) return !allowed.some(isWriteTool);
   if (denied.length > 0) {
     return ["write", "edit", "patch", "bash", "shell"].every((tool) =>
@@ -1053,6 +1148,10 @@ export function isReadOnlyTaskDefinition(def: TaskDefinition): boolean {
     );
   }
   return false;
+}
+
+export function isReadOnlyTaskDefinition(def: TaskDefinition): boolean {
+  return isReadOnlyToolPolicy(def.allowedTools, def.deniedTools);
 }
 
 /** PL-2.2: эффективный запрет shell с учётом legacy-режима и политик. */

@@ -2610,6 +2610,8 @@ try {
     verifyAnswerContent,
     detectSilentDelegationDrop,
     resolveHistoryFinalization,
+    resolveWorkCompletion,
+    hasStructuredDelegationReport,
   } = await import("../../dist/core/ps-wrapper.js");
   const pl128Verdict = resolveWrapperRecordVerdict({
     timedOut: true,
@@ -3055,9 +3057,87 @@ try {
       psWrapperScript.includes("[bool]$WorkCompleted = $false") &&
       psWrapperScript.includes("-AgentExitCode ([int]$agentExitCode)") &&
       psWrapperScript.includes("-IdleCompleted ([bool]$script:childIdleCompleted)") &&
-      psWrapperScript.includes("-WorkCompleted ([bool]$script:agentArtifactPresent)") &&
+      psWrapperScript.includes("-WorkCompleted ([bool]$finalWorkCompleted)") &&
       psWrapperScript.includes("git -C $Workdir status --porcelain --untracked-files=all") &&
-      psWrapperScript.includes("-not ($script:childIdleCompleted -and -not $script:agentArtifactPresent)")
+      psWrapperScript.includes("-not ($script:childIdleCompleted -and -not $agentWorkCompleted)")
+  );
+  check(
+    "ST-115.3: completion учитывает git, answerExpect, отчёт и gate, а не только дерево",
+    psWrapperScript.includes("$script:answerConfirmed = ($AnswerExpect.Count -gt 0 -and -not $script:answerMismatch)") &&
+      psWrapperScript.includes("$script:structuredReportConfirmed") &&
+      psWrapperScript.includes("$completionSignals += \"structured-report\"") &&
+      psWrapperScript.includes("$agentWorkCompleted = $completionSignals.Count -gt 0") &&
+      psWrapperScript.includes("$finalWorkCompleted = $agentWorkCompleted -or ($gatePassed -eq $true)")
+  );
+  check(
+    "ST-115.3: пустой набор сигналов — единица работы не подтверждена",
+    resolveWorkCompletion({}) === false &&
+      resolveWorkCompletion({ artifactPresent: false, answerExpectPassed: false }) === false
+  );
+  check(
+    "ST-115.3: любой явный сигнал подтверждает работу",
+    resolveWorkCompletion({ artifactPresent: true }) === true &&
+      resolveWorkCompletion({ answerExpectPassed: true }) === true &&
+      resolveWorkCompletion({ structuredReport: true }) === true &&
+      resolveWorkCompletion({ gatePassed: true }) === true
+  );
+  const st1153Report = [
+    "FINDING: 1. Проверен test/LAYOUT.json",
+    "FINDING: 2. Гейт не требуется",
+    "VERDICT: PASS",
+    "READ: test/LAYOUT.json, package.json",
+  ].join("\n");
+  check(
+    "ST-115.3: структурированный отчёт распознаётся, обрезанный — нет",
+    hasStructuredDelegationReport(st1153Report) === true &&
+      hasStructuredDelegationReport("FINDING: 1. только начало") === false &&
+      hasStructuredDelegationReport("") === false
+  );
+  const st1153IdleReport = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: null,
+    gateEvaluated: false,
+    agentExitCode: 1,
+    idleCompleted: true,
+    workCompleted: resolveWorkCompletion({ structuredReport: true }),
+  });
+  check(
+    "ST-115.3: idle + отчёт вне workdir — не PL-160, а partial без гейта",
+    st1153IdleReport.status === "partial" &&
+      st1153IdleReport.reason.startsWith("PL-134:") &&
+      !st1153IdleReport.reason.startsWith("PL-160:"),
+    JSON.stringify(st1153IdleReport)
+  );
+  const st1153IdleAnswer = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: null,
+    gateEvaluated: false,
+    agentExitCode: 1,
+    idleCompleted: true,
+    workCompleted: resolveWorkCompletion({ answerExpectPassed: true }),
+  });
+  check(
+    "ST-115.3: idle + совпавший answerExpect — не PL-160",
+    st1153IdleAnswer.status === "partial" &&
+      !st1153IdleAnswer.reason.startsWith("PL-160:"),
+    JSON.stringify(st1153IdleAnswer)
+  );
+  const st1153IdleNone = resolveWrapperRecordVerdict({
+    timedOut: false,
+    exitCode: 0,
+    gatePassed: null,
+    gateEvaluated: false,
+    agentExitCode: 1,
+    idleCompleted: true,
+    workCompleted: resolveWorkCompletion({}),
+  });
+  check(
+    "ST-115.3: idle без единого сигнала остаётся PL-160",
+    st1153IdleNone.status === "error" &&
+      st1153IdleNone.reason.startsWith("PL-160:"),
+    JSON.stringify(st1153IdleNone)
   );
   check(
     "ST40-PLUGIN-1: сторож прогресса смотрит на mtime/размер лога и настраивается env",

@@ -20,6 +20,8 @@ const {
   scopeModulesFromText, qualityGateCoverageWarning, MODULE_REQUIRED_TEST_SUITES,
   qualityGateLintWarning, REQUIRED_LINT_CHECKS,
   qualityGateDocsScopeWarning, roadmapDuplicateIds,
+  qualityGateScopeTargets, qualityGateScopeStatus, expandScopeWithGateTargets,
+  isReadOnlyToolPolicy,
   recommendModelForTask, applyModelRecommendation, preflightSkipRiskWarnings,
   weakLocalModelAnswerWarning, recommendModelForTaskWithAvailability,
   isReadOnlyTaskDefinition, weakLocalModelMissingGateWarning,
@@ -508,6 +510,67 @@ try {
     (qualityGateDocsScopeWarning("node test-docs.mjs", "SCOPE: src/core/dry-run.ts") ?? "").includes("ROADMAP.md"));
   check("PL-122: дубли ID сообщаются независимо от afterScript",
     (qualityGateDocsScopeWarning("node test-docs.mjs", "SCOPE: ROADMAP.md; CHANGELOG.md", dupText, afterScriptNoDocs) ?? "").includes("дубли ID"));
+
+  // ST-104.1: qualityGate ↔ SCOPE не только предупреждение, но и
+  // автоматическое расширение SCOPE известными целями test-docs.
+  check("ST-104.1: test-docs gate требует ROADMAP.md и CHANGELOG.md",
+    JSON.stringify(qualityGateScopeTargets("node test-docs.mjs")) === JSON.stringify(["ROADMAP.md", "CHANGELOG.md"]) &&
+    qualityGateScopeTargets("npm run build").length === 0 &&
+    qualityGateScopeTargets("node test-docs.mjs", afterScriptNoDocs).length === 0);
+  const docsScopeMissingStatus = qualityGateScopeStatus("SCOPE: src/core/dry-run.ts", "node test-docs.mjs");
+  check("ST-104.1: статус показывает отсутствующие цели гейта",
+    docsScopeMissingStatus.applicable === true &&
+    JSON.stringify(docsScopeMissingStatus.required) === JSON.stringify(["ROADMAP.md", "CHANGELOG.md"]) &&
+    docsScopeMissingStatus.present.length === 0 &&
+    JSON.stringify(docsScopeMissingStatus.missing) === JSON.stringify(["ROADMAP.md", "CHANGELOG.md"]));
+  check("ST-104.1: полный SCOPE — missing пуст",
+    qualityGateScopeStatus("SCOPE: ROADMAP.md; CHANGELOG.md; src/core/dry-run.ts", "node test-docs.mjs").missing.length === 0 &&
+    qualityGateScopeStatus("SCOPE: ROADMAP.md; CHANGELOG.md", "node test-docs.mjs").applicable === true);
+  check("ST-104.1: гейт без test-docs не применим, статус пустой",
+    qualityGateScopeStatus("SCOPE: src/core/dry-run.ts", "npm run build").applicable === false &&
+    qualityGateScopeStatus("SCOPE: src/core/dry-run.ts", null).missing.length === 0);
+  const docsExpanded = expandScopeWithGateTargets("SCOPE: src/core/dry-run.ts; test-dry-run.mjs", "node test-docs.mjs");
+  check("ST-104.1: недостающие цели добавляются в первую строку SCOPE",
+    docsExpanded.expanded.length === 2 &&
+    docsExpanded.prompt.startsWith("SCOPE: ROADMAP.md, CHANGELOG.md, src/core/dry-run.ts; test-dry-run.mjs") &&
+    docsExpanded.status.missing.length === 2);
+  check("ST-104.1: частичное присутствие расширяет только недостающее",
+    (() => {
+      const result = expandScopeWithGateTargets("SCOPE: ROADMAP.md; src/core/dry-run.ts", "node test-docs.mjs");
+      return result.expanded.length === 1 &&
+        result.expanded[0] === "CHANGELOG.md" &&
+        result.prompt.startsWith("SCOPE: CHANGELOG.md, ROADMAP.md; src/core/dry-run.ts");
+    })());
+  check("ST-104.1: без строки SCOPE создаётся новая первая строка",
+    expandScopeWithGateTargets("Проверь гейт", "node test-docs.mjs").prompt.startsWith(
+      "SCOPE: ROADMAP.md, CHANGELOG.md\nПроверь гейт"));
+  check("ST-104.1: full SCOPE не мутируется",
+    (() => {
+      const prompt = "SCOPE: ROADMAP.md; CHANGELOG.md; src/core/dry-run.ts";
+      const result = expandScopeWithGateTargets(prompt, "node test-docs.mjs");
+      return result.prompt === prompt && result.expanded.length === 0;
+    })());
+  check("ST-104.1: read-only задача не расширяется",
+    expandScopeWithGateTargets("SCOPE: src/core/dry-run.ts", "node test-docs.mjs", null, { readOnly: true }).prompt ===
+      "SCOPE: src/core/dry-run.ts");
+  check("ST-104.1: read-only политика инструментов распознаётся до расширения",
+    isReadOnlyToolPolicy(undefined, ["write", "edit", "patch", "bash", "shell"]) === true &&
+    isReadOnlyToolPolicy(undefined, ["write"]) === false &&
+    isReadOnlyToolPolicy(["read", "glob"], undefined) === true &&
+    isReadOnlyToolPolicy(["read", "write"], undefined) === false);
+  check("ST-104.1: afterScript без docs не расширяет SCOPE (PL-122)",
+    expandScopeWithGateTargets("SCOPE: src/core/dry-run.ts", "node test-docs.mjs", afterScriptNoDocs).prompt ===
+      "SCOPE: src/core/dry-run.ts");
+  check("ST-104.1: упоминание доков вне SCOPE не считается присутствием",
+    (() => {
+      const prompt = "Goal: обновить ROADMAP.md и CHANGELOG.md\nSCOPE: src/core/dry-run.ts";
+      const status = qualityGateScopeStatus(prompt, "node test-docs.mjs");
+      const result = expandScopeWithGateTargets(prompt, "node test-docs.mjs");
+      return status.present.length === 0 &&
+        status.missing.length === 2 &&
+        result.expanded.length === 2 &&
+        result.prompt.includes("\nSCOPE: ROADMAP.md, CHANGELOG.md, src/core/dry-run.ts");
+    })());
 
   const docsScopeDir = fs.mkdtempSync(path.join(os.tmpdir(), "ws-scheduler-docs-"));
   await saveTask({

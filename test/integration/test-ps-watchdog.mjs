@@ -449,7 +449,7 @@ check(
 check(
   "ST-98.2: idle с артефактами и пройденным гейтом — success, гейт не обнуляется",
   WRAPPER_SCRIPT.includes(
-    "$idleWithArtifacts = $script:childIdleCompleted -and $script:agentArtifactPresent"
+    "$idleWithArtifacts = $script:childIdleCompleted -and $agentWorkCompleted"
   ) &&
     WRAPPER_SCRIPT.includes("(-not $agentInterrupted -or $idleWithArtifacts)") &&
     WRAPPER_SCRIPT.includes(
