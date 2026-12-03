@@ -36,6 +36,8 @@ const {
   shouldReapTimedOutRun,
   describeReapedRunIdle,
   describeStaleRunOutcome,
+  deriveHookStatusesFromStructuredRecords,
+  deriveHookStatusesFromLogText,
   describeEventShutdownFailure,
   PluginShutdownError,
   startStaleRunReaper,
@@ -827,6 +829,36 @@ check(
   "ST-113.1: run_task_now опрашивает оба источника и помечает запрет слепого повтора",
   dist.includes("findNewRunningRunSince(beforeRunning, listRunningRecords(), name)") &&
     dist.includes("checkBeforeRetry: true")
+);
+// ST-115.2: реaper больше не должен превращать успешный preflight в skipped.
+const hookRecords = [
+  { ts: "2026-12-03T10:00:00.000Z", event: "hook.output", phase: "preFlight", preFlightExitCode: 0 },
+  { ts: "2026-12-03T10:00:01.000Z", event: "run.started", status: "running" },
+];
+check(
+  "ST-115.2: exit 0 preflight → status success из structured log",
+  deriveHookStatusesFromStructuredRecords(hookRecords).preFlightStatus === "success" &&
+    deriveHookStatusesFromStructuredRecords(hookRecords).postFlightStatus === undefined
+);
+check(
+  "ST-115.2: ненулевой exit hook → error, без данных → undefined",
+  deriveHookStatusesFromStructuredRecords([
+    ...hookRecords,
+    { ts: "2026-12-03T10:01:00.000Z", event: "hook.output", phase: "postFlight", postFlightExitCode: 2 },
+  ]).postFlightStatus === "error" &&
+    deriveHookStatusesFromStructuredRecords([]).preFlightStatus === undefined
+);
+check(
+  "ST-115.2: текстовый лог даёт тот же статус, что и журнал",
+  deriveHookStatusesFromLogText("[agent-steward] Pre-flight успешно завершён.").preFlightStatus === "success" &&
+    deriveHookStatusesFromLogText("Pre-flight script failed (код 1)").preFlightStatus === "error" &&
+    deriveHookStatusesFromLogText("").postFlightStatus === undefined
+);
+check(
+  "ST-115.2: реaper не пишет жёсткие skipped и читает журнал по runId",
+  dist.includes("resolveReaperHookStatuses(rec)") &&
+    dist.includes("readStructuredLogs({ runId: rec.id") &&
+    !dist.includes('undefined, "skipped", "skipped")')
 );
 // ST-65.7: висящий запуск должен сниматься фоновым дозором по таймауту задачи,
 // а не только перед следующим runTaskEntry (PL-138).

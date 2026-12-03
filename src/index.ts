@@ -13,7 +13,7 @@ import type { z } from "zod";
 import type { Tool } from "@opencode/schema/tool";
 import type { Skill } from "@opencode/schema/skill";
 import { createRequire } from "node:module";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { spawn } from "node:child_process";
@@ -162,7 +162,8 @@ import {
   recordRun,
   type StoredHistoryRecord,
 } from "./db/history-repo.js";
-import { appendStructuredLog } from "./core/structured-log.js";
+import { appendStructuredLog, readStructuredLogs } from "./core/structured-log.js";
+import type { StructuredLogRecord } from "./core/structured-log.js";
 import { planDelegationFallback, readDelegationFailure, type DelegationFailure } from "./delegation-contract.js";
 import { getAllMetrics, getDailyMetrics } from "./db/metrics-repo.js";
 import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
@@ -8108,6 +8109,75 @@ export function describeStaleRunOutcome(input: {
   };
 }
 
+/**
+ * ST-115.2: фактические статусы хуков осиротевшего запуска.
+ *
+ * PL-138 закрывает запись раньше обёртки, поэтому `--finish` ещё не пишет
+ * pre/postFlightStatus в history. Раньше реaper жёстко передавал "skipped",
+ * и успешный preflight выглядел пропущенным. Источники правды — журнал
+ * `hook.output` (реальный exit code) и, как fallback, текст лога задачи.
+ * Нет данных → undefined → history пишет null (не выдуманный "skipped").
+ */
+export function deriveHookStatusesFromStructuredRecords(records: readonly StructuredLogRecord[]): {
+  preFlightStatus?: "success" | "error";
+  postFlightStatus?: "success" | "error";
+} {
+  const fromExitCode = (
+    phase: "preFlight" | "postFlight",
+    field: "preFlightExitCode" | "postFlightExitCode",
+  ): "success" | "error" | undefined => {
+    let latest: { ts: string; code: number } | null = null;
+    for (const record of records) {
+      if (record.event !== "hook.output" || record.phase !== phase) continue;
+      const code = record[field];
+      if (typeof code !== "number" || !Number.isFinite(code)) continue;
+      const ts = typeof record.ts === "string" ? record.ts : "";
+      if (latest === null || ts > latest.ts) latest = { ts, code };
+    }
+    return latest === null ? undefined : latest.code === 0 ? "success" : "error";
+  };
+  const result: { preFlightStatus?: "success" | "error"; postFlightStatus?: "success" | "error" } = {};
+  const preFlightStatus = fromExitCode("preFlight", "preFlightExitCode");
+  const postFlightStatus = fromExitCode("postFlight", "postFlightExitCode");
+  if (preFlightStatus) result.preFlightStatus = preFlightStatus;
+  if (postFlightStatus) result.postFlightStatus = postFlightStatus;
+  return result;
+}
+
+/** ST-115.2: текстовый fallback, когда журнал hook.output недоступен. */
+export function deriveHookStatusesFromLogText(text: string): {
+  preFlightStatus?: "success" | "error";
+  postFlightStatus?: "success" | "error";
+} {
+  const result: { preFlightStatus?: "success" | "error"; postFlightStatus?: "success" | "error" } = {};
+  if (text.includes("Pre-flight успешно завершён")) result.preFlightStatus = "success";
+  else if (text.includes("Pre-flight script failed") || text.includes("Pre-flight причина"))
+    result.preFlightStatus = "error";
+  if (text.includes("Post-flight успешно завершён")) result.postFlightStatus = "success";
+  else if (text.includes("Post-flight script failed")) result.postFlightStatus = "error";
+  return result;
+}
+
+async function resolveReaperHookStatuses(rec: {
+  id: number;
+  taskName: string;
+  startedAt: string;
+}): Promise<{ preFlightStatus?: "success" | "error"; postFlightStatus?: "success" | "error" }> {
+  try {
+    const structured = readStructuredLogs({ runId: rec.id, limit: 200 });
+    const fromJournal = deriveHookStatusesFromStructuredRecords(structured.records);
+    if (fromJournal.preFlightStatus || fromJournal.postFlightStatus) return fromJournal;
+  } catch {
+    // Наблюдаемость не должна ломать финализацию.
+  }
+  try {
+    const log = readFileSync(await resolveTaskLogPath(rec.taskName), "utf8");
+    return deriveHookStatusesFromLogText(log);
+  } catch {
+    return {};
+  }
+}
+
 async function reapStaleRuns(): Promise<number> {
   const configuredSec = Number(process.env.AGENT_STEWARD_STALE_RUN_LOG_SEC);
   const staleSec = Number.isFinite(configuredSec) && configuredSec > 0 ? configuredSec : 180;
@@ -8184,7 +8254,22 @@ async function reapStaleRuns(): Promise<number> {
     });
     const startedMs = Date.parse(rec.startedAt);
     const durationMs = Number.isFinite(startedMs) ? Math.max(0, nowMs - startedMs) : 0;
-    if (finishRun(rec.id, outcome.status, durationMs, outcome.reason, null, 0, 0, undefined, "skipped", "skipped")) {
+    // ST-115.2: статусы хуков берём из журнала/лога, а не выдумываем skipped.
+    const hookStatuses = await resolveReaperHookStatuses(rec);
+    if (
+      finishRun(
+        rec.id,
+        outcome.status,
+        durationMs,
+        outcome.reason,
+        null,
+        0,
+        0,
+        undefined,
+        hookStatuses.preFlightStatus,
+        hookStatuses.postFlightStatus,
+      )
+    ) {
       console.error(`[agent-steward] ${outcome.reason} Задача: ${rec.taskName}, run #${rec.id}.`);
       releaseNonIsolatedRun(staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition));
       reaped += 1;
