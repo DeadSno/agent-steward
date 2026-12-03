@@ -13,6 +13,7 @@ import {
   resolveNodeExecutable,
   RUNNER_BRIDGE_PATH,
   resolveRunner,
+  RunnerUnavailableError,
   runnerModelRequirementIssue,
 } from "../../dist/core/runner.js";
 import {
@@ -56,13 +57,35 @@ check("EX-1.1: normalizeRunnerConfig принимает только поля з
   assert.deepEqual(normalizeRunnerConfig({ kind: "unknown" }), {});
 });
 
-check("EX-1.1: fail-open — невалидный/неполный runner деградирует в local", () => {
-  for (const config of [undefined, {}, { kind: "unknown" }, { kind: "docker" }, { kind: "ssh" }, { kind: "local", optOut: true }]) {
+check("ST-118.1: явный docker/ssh без обязательных параметров — fail-closed", () => {
+  for (const [config, reason] of [
+    [{ kind: "docker" }, "docker image missing"],
+    [{ kind: "ssh" }, "ssh host missing"],
+  ]) {
+    assert.throws(
+      () => resolveRunner(config),
+      (err) =>
+        err instanceof RunnerUnavailableError &&
+        err.code === "RUNNER_UNAVAILABLE" &&
+        err.requested === config.kind &&
+        err.reason === reason,
+      `${config.kind}: ожидалась RunnerUnavailableError`,
+    );
+  }
+});
+
+check("ST-118.1: неявный local fallback сохранён", () => {
+  for (const config of [undefined, {}, { kind: "unknown" }, { kind: "local" }, { kind: "local", optOut: true }]) {
     const resolved = resolveRunner(config);
-    assert.equal(resolved.requested === "docker" || resolved.requested === "ssh" ? resolved.fallback : true, true);
     assert.equal(resolved.runner.name, "local");
+    assert.equal(resolved.fallback, false);
     assert.equal(resolved.verdict({ command: "cmd", args: [] }).runner, "local");
   }
+  const optedOut = resolveRunner({ kind: "docker", optOut: true });
+  assert.equal(optedOut.runner.name, "local");
+  assert.equal(optedOut.fallback, true);
+  assert.equal(optedOut.reason, "docker opt-out");
+  assert.equal(optedOut.verdict({ command: "cmd", args: [] }).runner, "local");
 });
 
 check("EX-1.1: runnerTaskSchema принимает допустимые поля и отклоняет мусор", () => {

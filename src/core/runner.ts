@@ -88,6 +88,25 @@ export interface RunnerConfig {
   deps?: RunnerDeps;
 }
 
+/**
+ * ST-118.1: явный запрос изоляции (`docker`/`ssh`) не деградирует в local.
+ * Ошибка отдельного типа, чтобы вызывающая сторона могла отличить
+ * «пользователь явно выбрал недоступный транспорт» от прочих сбоев.
+ */
+export class RunnerUnavailableError extends Error {
+  readonly code = "RUNNER_UNAVAILABLE";
+  constructor(
+    readonly requested: RunnerKind,
+    readonly reason: string,
+  ) {
+    super(
+      `Runner ${requested} недоступен: ${reason}. Явный запрос изоляции не деградирует в local; ` +
+        `задайте optOut:true, если действительно нужен локальный запуск.`,
+    );
+    this.name = "RunnerUnavailableError";
+  }
+}
+
 /** Байт-стабильное описание выбора и команды (D-3.1). */
 export interface RunnerVerdict {
   requested: RunnerKind;
@@ -349,10 +368,14 @@ export function createLocalRunner(): Runner {
 }
 
 /**
- * D-2.1/D-3.1: выбор runner'а по конфигурации. По умолчанию и при любом
- * fail-open (нет бинарника, нет обязательного параметра, явный opt-out)
- * возвращается local; вердикт зависит только от спеки и не использует часы
- * или случайные числа.
+ * D-2.1/D-3.1: выбор runner'а по конфигурации.
+ *
+ * ST-118.1: правило fail-open сохраняется только для неявного local (поле не
+ * задано, `kind:"local"` или неизвестное значение) и для явного `optOut:true`.
+ * Явный `docker`/`ssh` — обязательный запрос изоляции: неполная конфигурация
+ * или недоступный бинарник дают `RunnerUnavailableError`, тихого local-фолбэка
+ * больше нет. Вердикт по-прежнему зависит только от спеки и не использует
+ * часы или случайные числа.
  */
 export function resolveRunner(config: RunnerConfig = {}): ResolvedRunner {
   const requested = config.kind ?? "local";
@@ -376,25 +399,30 @@ export function resolveRunner(config: RunnerConfig = {}): ResolvedRunner {
     },
   });
 
-  if (requested === "local") return make(createLocalRunner(), false, "");
+  // Неявный local: поле не задано, явный local или неизвестное значение.
+  // Здесь fail-open остаётся штатным поведением.
+  if (requested !== "docker" && requested !== "ssh") {
+    return make(createLocalRunner(), false, "");
+  }
 
+  // optOut — явное разрешение пользователя на local вместо изоляции.
   if (config.optOut === true) {
     return make(createLocalRunner(), true, `${requested} opt-out`);
   }
 
   if (requested === "docker") {
-    if (!config.image) return make(createLocalRunner(), true, "docker image missing");
+    if (!config.image) throw new RunnerUnavailableError("docker", "docker image missing");
     const runner = createDockerRunner({ image: config.image, deps });
     if (!runner.available()) {
-      return make(createLocalRunner(), true, "docker binary not available");
+      throw new RunnerUnavailableError("docker", "docker binary not available");
     }
     return make(runner, false, "");
   }
 
-  if (!config.host) return make(createLocalRunner(), true, "ssh host missing");
+  if (!config.host) throw new RunnerUnavailableError("ssh", "ssh host missing");
   const runner = createSSHRunner({ host: config.host, user: config.user, deps });
   if (!runner.available()) {
-    return make(createLocalRunner(), true, "ssh binary not available");
+    throw new RunnerUnavailableError("ssh", "ssh binary not available");
   }
   return make(runner, false, "");
 }

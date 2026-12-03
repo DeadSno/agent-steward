@@ -29,7 +29,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 **Цель:** завершить техническую базу после декомпозиции точки входа и раскладки тестов.
 
-1. **ST-118.1 → ST-118.2 → ST-118.3** — fail-closed для явного docker/ssh; неявный local-фолбэк сохраняется (правило fail-open для необязательных подсистем).
+1. **ST-118.2 → ST-118.3** — fail-closed для явного docker/ssh (ST-118.1 закрыта); неявный local-фолбэк сохраняется (правило fail-open для необязательных подсистем).
 2. **ST-119.1 → ST-119.2 → ST-119.3** — детекция подмены гейт-файлов (`suspicious-pass`) поверх `src/core/gate-integrity.ts` и статусов ST-101.
 3. **ST-121.1 → ST-121.2 → ST-121.5** — kill mid-run по бюджету, wiring `router.learn` к `gate_outcomes`, декларативные write-scope маски + post-run diff; затем ST-121.3 → ST-121.4 (dataset export, weekly report).
 
@@ -67,7 +67,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | Волна | Подзадачи |
 |---|---|
-| 2 — Техбаза | ST-118.1–118.3, ST-119.1–119.3, ST-121.1–121.5 |
+| 2 — Техбаза | ST-118.2–118.3, ST-119.1–119.3, ST-121.1–121.5 |
 | 3 — Интерфейс | ST-89.1, ST-89.3, ST-89.2, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-120.1–120.3 |
 | 4 — Внешнее | ST-117.1–117.4, ST-95.1, ST-69.7, ST-71.2–71.3, ST-122.1, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2, ST-122.2–122.5, ST-123.1–123.2, ST-77.1 |
 
@@ -82,7 +82,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | ST-95.1 | ST-82, ST-76.3 | Бенчмарки публикуются только на стабильном и честном ядре. |
 | ST-77.1 | ST-72.3, ST-74.1, ST-75.1, ST-95.1 | Сравнивать нужно после публикаций. |
 | ST-69.7, ST-71, ST-72, ST-74, ST-75 | ST-76.3 | Внешние тексты и цифры — из проверенной базы. |
-| ST-118.1–118.3 | — | Явный docker/ssh — обязательный запрос изоляции; fail-open остаётся только для неявного local. |
+| ST-118.2–118.3 | — | Явный docker/ssh — обязательный запрос изоляции; fail-open остаётся только для неявного local. |
 | ST-119.1–119.3 | ST-101, `src/core/gate-integrity.ts` | `suspicious-pass` требует честных статусов и SHA-256 снимков гейт-файлов. |
 | ST-120.1–120.3 | approval-ядро уже есть (`audit.ts`, `approval-api.ts`, PL-103) | Telegram-гейт только обвязывает pause/resume и кнопки; не строится с нуля. |
 | ST-121.2 | S-2, ledger `gate_outcomes` | Flywheel замыкается на существующем роутере и ledger. |
@@ -313,6 +313,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-116.3 ⬜ — (свежее воспроизведение ST-107.2): `get_history({task:"ST88-1-DECOMP-OS"})` молча проигнорировал ключ `task` и вернул 122 записи **всех** задач, тогда как `get_history({taskName:"ST88-1-DECOMP-OS"})` вернул ровно 1 запись. Опечатка в имени параметра выглядит как успешный ответ. Action: включить `.strict()` в Zod-схему `get_history` (или явно отклонять неизвестные ключи) и добавить регрессию в `test-mcp-adapter.mjs`. P2.
 - [ ] ST-116.4 ⬜ — (повтор ST-113.4 — не новый дефект): в `get_history` обоих зондов ST-88.1 (runs 1080/1081) ненулевой exit-код агента (`код=1` в `get_task_logs`) маскируется как `status:'partial'` с `delegationFailure.reason:'off-topic'` — без exit-кода и stderr в деталях. Action: включать exit-код и последние строки stderr в `delegationFailure.detail` либо классифицировать как `agent-error`. P2.
 - [ ] ST-124.1 ⬜ — **NEW: `get_task_logs` сообщает «задача ещё не запускалась» для удалённой одноразовой задачи, хотя история запуска есть.** 02.12.2026, повторная проверка зондов ST-88.1: `get_history({taskName:"ST88-1-DECOMP-OS"})` и `get_history({taskName:"ST88-1-DECOMP-NONOS"})` возвращают по 1 записи `partial` (runs **1081/1080**), а `get_task_logs({name:...})` для обоих и для `ST85.2-OS-CACHE` отвечает `success:false` — «Лог задачи … не найден по пути … (задача ещё не запускалась)». Причина: `src/core/scheduler/logs.ts:152–157` при `ENOENT` всегда пишет эту фразу, не сверяясь с `get_history`; логи одноразовых задач удаляются вместе с задачей, history остаётся. Дополнительно `dry_run` по удалённым зондам честно отвечает «задача не найдена» — контраст показывает, что именно диагностика логов вводит в заблуждение. Action: различать «нет запуска» и «лог удалён/задача удалена», в ошибке ссылаться на `get_history` и архив логов; регрессия в `test-task-logs.mjs`. P3.
+- [ ] ST-125.1 ⬜ — **NEW: descriptions в схеме `schedule_task` противоречат ST-118.1.** `src/tools/schemas.ts:157,158,770`: `image` — «required for docker (otherwise local)», `host` — «required for ssh (otherwise local)», `runner` — «absent/incomplete → local». После ST-118.1 неполный явный docker/ssh даёт `RunnerUnavailableError`; в UI/агентах описание по-прежнему обещает тихий local. Action: переписать descriptions на fail-closed (`optOut:true` — единственный явный local), обновить golden-хэши инструментов в `test-surface-contract-golden.json` и регрессию в `test-tool-specs.mjs`. P1.
+- [ ] ST-125.2 ⬜ — (повтор ST-113.4/ST-116.2/ST-65.40 — не новый дефект): живые зонды ST-118.1 (`ST1181-OS-FAILCLOSED` run **1087**, `ST1181-EVENT-LOCAL` run **1086**) на лёгкой модели `opencode/hy4-flash-free` закрылись `partial` за ~67 с: лог показывает `код=1`, но `delegationFailure.reason:"off-topic"` без exit-кода, а `answerExpect` не пройден content gate ST-63.6/ST-63.13. Preflight ОС-зонда при этом честно `preFlightStatus:"success"` (ST-115.2 не воспроизведён), оба `dry_run` зелёные, `emit_event` — matched/triggered 1. Action: единый structured-output контракт для форматных зондов и включение exit-кода/stderr в `delegationFailure`, как в ST-113.4/ST-116.2. P2.
 
 ### Деталь 4.10 — Декомпозиция ядра и интерфейсов
 
@@ -385,7 +387,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Ширина: 34 инструмента, 4 локали, 30+ доков при 5 звёздах | TRUE (факты) | `test-surface-contract-golden.json:2-10` — 34 tools / 63 RPC; `locales/{en,ru,zh,tr}.json`, 46 `docs/*.md`; GitHub API: stars 5, forks 1; npm API: 3645 загрузок за 2026-11-02…12-01. Вывод «заморозить ширину» — стратегия, не факт кода. Bus factor = 1 не проверяем по коду. |
 | «Половина триггеров требует открытого OpenCode» | TRUE | `README.md:392-401`: file/git/mcp-event/webhook требуют процесс плагина; cron/once работают через нативные планировщики ОС. |
 | `serve` «лежит в этапе 2» / его нет | ЧАСТИЧНО | `src/serve.ts` реализован и отмечен как P-5 (`ROADMAP.md:88`), но это только standalone-дашборд + запуск/удаление через планировщик ОС; полноценного headless-демона для всех триггеров нет, в README секции `serve` нет (`cli.ts:63,77,835-837`). |
-| `runner` fail-open в local | TRUE | `src/core/runner.ts:352-399` явно описывает деградацию в local; docker без image / без бинарника, ssh без host → fallback. `test-runner-selection.mjs:59-64` закрепляет fail-open. Утверждение про GUI-деградацию кодом не подтверждено; есть только form-подсказки `src/shared/runner-form.ts` (`runnerFormIssue`/`shouldShowRunnerIssue`). |
+| `runner` fail-open в local | FALSE (после ST-118.1) | `src/core/runner.ts`: явный `docker`/`ssh` без image/host или с недоступным бинарником бросает `RunnerUnavailableError`; local остаётся только для неявного выбора и `optOut:true`. `test/integration/test-runner-selection.mjs` закрепляет fail-closed и позитивный local fallback. Утверждение про GUI-деградацию кодом не подтверждено; есть только form-подсказки `src/shared/runner-form.ts` (`runnerFormIssue`/`shouldShowRunnerIssue`). |
 | «~138 тестов в корне, нет coverage» | ЧАСТИЧНО | Фактически 149 `test-*.mjs` (`AGENTS.md`, VOLNA 2 в этом файле); 138 — число параллельных сюит из CHANGELOG. Метрики coverage и бейджа нет (`README.md:5-10`, `package.json` без c8/nyc). |
 | Версия/бренд путают | TRUE | `package.json:3` — 0.0.12, `README.md:12` — опубликован 0.0.11, legacy 1.5.10 (`ROADMAP.md:16`), коммит `167f6bb feat: public release 1.0.0`, тёзка на PyPI (`README.md:22`). |
 | «Approval step — самый большой недостающий кусок, building from scratch» | FALSE (ядро) / ЧАСТИЧНО (Telegram) | Уже есть: `src/core/audit.ts:656-833` (requestApproval/decideApproval), `src/core/approval-api.ts:64-93` (deferred plan), `src/core/execution.ts:1669-1690` (PL-103), `src/core/permissions.ts:79-83` (R2/R3), `src/gui.tsx:1267-1322,5281-5356` (Approve/Reject). Нет: шага `approval` в `pipeline-spec.ts`/`opencode.pipeline.yaml`, кнопок в `src/notifications.ts:443-524` (только `sendTelegramMessage`) и resume по нажатию. |
@@ -417,7 +419,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 > **Волна 2. Зависит от:** —. Правило «fail-open по умолчанию» (`ROADMAP.md:374`) сохраняется для необязательных подсистем: явный выбор docker/ssh — обязательный запрос изоляции, поэтому деградация в local недопустима.
 
-- [ ] ST-118.1 ⬜ — P0 — `resolveRunner` (`src/core/runner.ts:352-399`): если пользователь явно задал `runner: docker|ssh`, но конфигурация неполная/бинарник недоступен — жёсткая ошибка (fail-closed), без тихого local-фолбэка. Неявный local-фолбэк оставить как есть. Источник: `test-runner-selection.mjs:59-64`.
 - [ ] ST-118.2 ⬜ — P0 — Обновить `test-runner-selection.mjs`: прежние проверки fail-open заменить на явные кейсы «docker без image», «docker binary missing», «ssh без host», «ssh недоступен» → ошибка; добавить позитивный кейс неявного local fallback. Действие: зелёный `npm test`.
 - [ ] ST-118.3 ⬜ — P1 — Отразить новое поведение в существующих подсказках `runnerFormIssue`/`shouldShowRunnerIssue` (`src/shared/runner-form.ts`) и зафиксировать в `SECURITY.md`/`docs/COMPATIBILITY.md`, без нового UI-фреймворка.
 
