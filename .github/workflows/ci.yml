@@ -149,9 +149,9 @@ jobs:
 
       - name: Check V2 entrypoint and adapter
         run: |
-          node test-dual-entry.mjs
-          node test-agent-tools.mjs
-          node test-audit.mjs
+          node test/integration/test-dual-entry.mjs
+          node test/integration/test-agent-tools.mjs
+          node test/integration/test-audit.mjs
 
   compat-v1:
     name: V1 SDK 1.19.x
@@ -175,9 +175,9 @@ jobs:
 
       - name: Check V1 server() and tools
         run: |
-          node test-dual-entry.mjs
-          node test-v1-integration.mjs
-          node test-docs.mjs
+          node test/integration/test-dual-entry.mjs
+          node test/integration/test-v1-integration.mjs
+          node test/unit/test-docs.mjs
 
   # P0-1: smoke-проверка, что шим opencode-windows-scheduler ставится
   # в чистую директорию. Ставим локально собранные tarball'ы: установка из

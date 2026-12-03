@@ -1,7 +1,7 @@
 import { createEffect, createSignal, onCleanup, ErrorBoundary } from "solid-js";
 import { Panel, Plugin } from "@opencode/plugin/gui";
 import { SchedulerRpc } from "./rpc.js";
-import { loadHistory, loadMetrics, type HistoryRecord } from "./history.js";
+import type { HistoryRecord } from "./history.js";
 import { buildAuditFilename, formatAuditCsv } from "./shared/audit-csv.js";
 import {
   buildProfileBundle,

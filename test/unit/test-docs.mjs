@@ -412,7 +412,18 @@ check(
   "CI: отдельные jobs compat-v1 и compat-v2",
   /compat-v1:/.test(ciSrc) &&
     /compat-v2:/.test(ciSrc) &&
-    /node test-v1-integration\.mjs/.test(ciSrc)
+    /node test\/integration\/test-v1-integration\.mjs/.test(ciSrc)
+);
+// ST-87.1 перенёс тесты в test/unit и test/integration, но workflow остались
+// со старыми плоскими путями и падали ещё до запуска проверок. Держим пути
+// в workflow синхронными с деревом тестов.
+const workflowTestPaths = [".github/workflows/ci.yml", ".github/workflows/nightly.yml"].flatMap((rel) => {
+  const text = fs.readFileSync(path.join(root, rel), "utf8");
+  return [...text.matchAll(/\bnode\s+(test[^\s"']+\.mjs)/g)].map((match) => match[1]);
+});
+check(
+  "CI: node test-*.mjs в workflow ссылаются на существующие файлы",
+  workflowTestPaths.length > 0 && workflowTestPaths.every((rel) => fs.existsSync(path.join(root, rel)))
 );
 // P3-32: "22" в setup-node резолвится в последний 22.x (обычно НОВЕЕ минимума),
 // поэтому комментарий про «старее» был неверным. Пин нужен для стабильности
