@@ -8514,7 +8514,7 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       status,
       // ST-119.2: последний прогон завершился suspicious-pass — в дашборде
       // рядом со статусом partial показываем явный флаг, а не только текст.
-      suspiciousPass: Boolean(last && last.status === "partial" && /suspicious-pass/i.test(String(last.error ?? ""))),
+      suspiciousPass: last?.status === "partial" && /suspicious-pass/i.test(String(last.error ?? "")),
       orphaned,
       /** QA-STALE: сирота/просроченный once — кандидат на уборку. */
       stale: isStaleTaskView(orphaned, def, nowMs),
