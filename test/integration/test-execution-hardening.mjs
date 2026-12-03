@@ -3505,7 +3505,7 @@ try {
 // Здесь проверяется только чистое построение команды и флаг доступности:
 // никаких docker/ssh-процессов, сети и реальных бинарников не вызывается.
 try {
-  const { resolveRunner, binaryAvailable, createLocalRunner } = await import(
+  const { resolveRunner, binaryAvailable, createLocalRunner, RunnerUnavailableError } = await import(
     "../../dist/core/runner.js"
   );
   const { createDockerRunner } = await import("../../dist/core/runner-docker.js");
@@ -3708,31 +3708,27 @@ try {
     !/Date\.now|new Date\(|Math\.random|performance\.now/.test(runnerSource),
   );
 
-  // D-2.1: fail-open при отсутствии бинарника и при явном opt-out.
-  const noDocker = resolveRunner({
-    kind: "docker",
-    image: "alpine:3.20",
-    deps: { ...deps, exists: () => false },
-  });
-  check(
-    "D-2.1: docker без бинарника → local fail-open",
-    noDocker.runner.name === "local" &&
-      noDocker.fallback === true &&
-      /binary/.test(noDocker.reason),
-    JSON.stringify({ name: noDocker.runner.name, reason: noDocker.reason }),
-  );
-  const noSsh = resolveRunner({
-    kind: "ssh",
-    host: "build.example",
-    deps: { ...deps, exists: () => false },
-  });
-  check(
-    "D-2.1: ssh без бинарника → local fail-open",
-    noSsh.runner.name === "local" &&
-      noSsh.fallback === true &&
-      /binary/.test(noSsh.reason),
-    JSON.stringify({ name: noSsh.runner.name, reason: noSsh.reason }),
-  );
+  // ST-118.1/D-2.1: fail-closed при отсутствии бинарника; fail-open остаётся
+  // только для неявного local и явного opt-out.
+  for (const [config, reason] of [
+    [{ kind: "docker", image: "alpine:3.20", deps: { ...deps, exists: () => false } }, "docker binary not available"],
+    [{ kind: "ssh", host: "build.example", deps: { ...deps, exists: () => false } }, "ssh binary not available"],
+  ]) {
+    let error;
+    try {
+      resolveRunner(config);
+    } catch (err) {
+      error = err;
+    }
+    check(
+      `ST-118.2: ${config.kind} без бинарника → RunnerUnavailableError`,
+      error instanceof RunnerUnavailableError &&
+        error.code === "RUNNER_UNAVAILABLE" &&
+        error.requested === config.kind &&
+        error.reason === reason,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
   const optedOut = resolveRunner({
     kind: "ssh",
     host: "build.example",

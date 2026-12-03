@@ -88,6 +88,29 @@ check("ST-118.1: неявный local fallback сохранён", () => {
   assert.equal(optedOut.verdict({ command: "cmd", args: [] }).runner, "local");
 });
 
+check("ST-118.2: недоступный binary явного docker/ssh — fail-closed", () => {
+  const deps = { env: { PATH: "" }, exists: () => false, delimiter: ";", dockerBinary: "docker", sshBinary: "ssh" };
+  for (const [config, reason] of [
+    [{ kind: "docker", image: "alpine:3", deps }, "docker binary not available"],
+    [{ kind: "ssh", host: "srv", deps }, "ssh binary not available"],
+  ]) {
+    assert.throws(
+      () => resolveRunner(config),
+      (err) =>
+        err instanceof RunnerUnavailableError &&
+        err.code === "RUNNER_UNAVAILABLE" &&
+        err.requested === config.kind &&
+        err.reason === reason,
+      `${config.kind}: ожидалась RunnerUnavailableError`,
+    );
+  }
+  // optOut остаётся единственным легальным путём в local при недоступном бинарнике.
+  const optedOut = resolveRunner({ kind: "docker", image: "alpine:3", optOut: true, deps });
+  assert.equal(optedOut.runner.name, "local");
+  assert.equal(optedOut.fallback, true);
+  assert.equal(optedOut.reason, "docker opt-out");
+});
+
 check("EX-1.1: runnerTaskSchema принимает допустимые поля и отклоняет мусор", () => {
   assert.equal(runnerTaskSchema.safeParse({ kind: "local" }).success, true);
   assert.equal(runnerTaskSchema.safeParse({ kind: "docker", image: "alpine:3", optOut: false }).success, true);
@@ -187,6 +210,24 @@ await checkAsync("EX-1.1: runner-run.js отклоняет битый токен
   const result = spawnSync(process.execPath, [path.join(root, "dist/core/runner-run.js"), "broken-token", "noop"], { encoding: "utf8" });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /runner|Runner/);
+});
+
+await checkAsync("ST-118.2: bridge завершается кодом 1 на явном docker без image", async () => {
+  const harness = { commandPath: process.execPath, args: ["-e", "process.stdout.write('SHOULD-NOT-RUN')"] };
+  const token = encodeRunnerAgentDefaults({ runner: { kind: "docker" }, harness });
+  const result = spawnSync(process.execPath, [path.join(root, "dist/core/runner-run.js"), token.args[1], "noop"], { encoding: "utf8" });
+  assert.equal(result.status, 1, `stderr: ${result.stderr}`);
+  assert.match(result.stderr, /runner|Runner/);
+  assert.match(result.stderr, /docker image missing/);
+  assert.ok(!/SHOULD-NOT-RUN/.test(result.stdout), `команда не должна исполняться: ${result.stdout}`);
+});
+
+await checkAsync("ST-118.2: bridge сохраняет неявный local fallback", async () => {
+  const harness = { commandPath: process.execPath, args: ["-e", "process.stdout.write('ST1182-LOCAL-OK')"] };
+  const token = encodeRunnerAgentDefaults({ runner: {}, harness });
+  const result = spawnSync(process.execPath, [path.join(root, "dist/core/runner-run.js"), token.args[1], "noop"], { encoding: "utf8" });
+  assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+  assert.equal(result.stdout.trim(), "ST1182-LOCAL-OK");
 });
 
 check("ST-50.1: форма GUI собирает payload runner", () => {
