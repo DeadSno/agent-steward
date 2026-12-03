@@ -64,7 +64,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 34 | Приложение B |
 | RPC-методов | 63 | Приложение A |
 | HTTP-эндпоинтов | 19 | Приложение C |
-| Файлов test-*.mjs | 149 | корень репозитория |
+| Файлов test-*.mjs | 149 | test/unit, test/integration |
 | npm-скриптов test* | 137 | package.json |
 | Покрытие в §5 | 149 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 15 | src/db/schema.ts |
@@ -108,8 +108,8 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D14 | Интерфейсы: GUI, дашборд, TUI | `src/gui.tsx`, `src/server.ts`, `src/tui.tsx`, `src/i18n.ts` | через RPC/API | все три интерфейса | `test-dashboard*`, `test-jobs-view`, `test-i18n`, `test:en`, `test:zh`, `test:gui-bundle` |
 | D15 | Данные: SQLite, миграции, восстановление | `src/db/*`, `core/lock.ts` | косвенно (все tool-вызовы) | «Скачать БД», история | `test-sqlite`, `test-user-version`, `test-run-state`, `test-run-journal`, `test-run-resume`, `test-step-idempotency`, `test-run-dlq`, `test-run-context`, `test-migrate-partial`, `test-crash-recovery` |
 | D16 | Поставка: сборка, пакет, документация | `package.json`, `vite.config.ts`, `docs/*`, `CHANGELOG.md` | — (проверка доступности tool-набора) | — | `test-docs`, `npm run build`, `build:gui`, `test:package-exports`, `test:prod-install`, `test:registry-resilience`, `test:workflows` |
-| D17 | Обратная связь / `report_bug` | `src/core/feedback.ts`, `src/index.ts`, `src/settings.ts` | `report_bug`, `self_analysis` (диагностика) | кнопка «Сообщить о баге» в отчёте/хуке | `test-feedback.mjs` (F-4.1) |
-| D18 | Pipeline-as-code | `src/core/pipeline-*.ts`, `src/index.ts` | `pipeline_validate`, `pipeline_apply`, `pipeline_export` | CLI `pipeline validate\|apply\|export`, конфиг `opencode.pipeline.yaml` | `test-pipeline.mjs` |
+| D17 | Обратная связь / `report_bug` | `src/core/feedback.ts`, `src/index.ts`, `src/settings.ts` | `report_bug`, `self_analysis` (диагностика) | кнопка «Сообщить о баге» в отчёте/хуке | `test/integration/test-feedback.mjs` (F-4.1) |
+| D18 | Pipeline-as-code | `src/core/pipeline-*.ts`, `src/index.ts` | `pipeline_validate`, `pipeline_apply`, `pipeline_export` | CLI `pipeline validate\|apply\|export`, конфиг `opencode.pipeline.yaml` | `test/unit/test-pipeline.mjs` |
 
 ---
 
@@ -462,7 +462,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S13.1.5 | 🧪 OTel | включить env, выполнить запуск | Спан с именем задачи и атрибутами |
 | S13.1.6 | 🧪 Prometheus | включить endpoint | Метрики запусков/ошибок доступны |
 | S13.1.7 | 🧪 Ротация | большой лог | Не растёт бесконечно, старые части удаляются |
-| S13.1.8 | 🤖 `self_analysis` | `self_analysis` через MCP и RPC | Отчёт самоанализа: health score, реальные метрики, рекомендации; формат стабилен, 0 ошибок (регрессия `test-self-analysis.mjs`) |
+| S13.1.8 | 🤖 `self_analysis` | `self_analysis` через MCP и RPC | Отчёт самоанализа: health score, реальные метрики, рекомендации; формат стабилен, 0 ошибок (регрессия `test/integration/test-self-analysis.mjs`) |
 
 ---
 
@@ -552,7 +552,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
 | S16.1.4 | 🧪 Тесты | `npm test` | 149 файлов `test-*.mjs` (137 npm-скриптов), 0 падений |
-| S16.1.5 | 🧪 Docs | `node test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
+| S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
 | S16.1.8 | 🧪 Бенчмарк | `npm run bench:local -- --help` и прогон без Ollama | Выходит валидный JSON, exit 2 при отсутствии Ollama, справка на русском |
@@ -686,26 +686,26 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 
 | Деталь | Работает (команда / артефакт) | Доступ агента (MCP / артефакт) | Доступ пользователя (UI / артефакт) |
 |---|---|---|---|
-| D01 | `node test-schedule-v2.mjs`, `node test-window-v3.mjs`, `node test-one-shot.mjs`, `node test-cron-to-schtasks.mjs`, `node test-at-fallback.mjs`; macOS — `node test-mac-launchctl.mjs`, `node test-mac-cron.mjs` (N/A на win32, CI-матрица) | `schedule_task`, `update_task`, `dry_run`; `list_tasks` → `osAvailable=true` | GUI-форма (пресеты, окно, timezone); дашборд `GET /api/tasks` → `nextRun` |
-| D02 | `node test-agent-tools.mjs`, `node test-task-status.mjs`, `node test-task-name-limit.mjs`, `node test-task-name-collision.mjs`, `node test-validation.mjs` | `list_tasks`, `update_task`, `delete_task`, `pause_task`, `resume_task`; `get_audit_log` | GUI-таблица и форма; дашборд `POST /api/run/:name`, `POST /api/delete/:name` |
-| D03 | `node test-execution-pipeline.mjs`, `node test-crash-recovery.mjs`, `node test-ps-watchdog.mjs`, `node test-run-now.mjs`, `node test-stale-lock.mjs`, `node test-lock-format.mjs` | `run_task_now`, `get_task_logs`, `get_history` | GUI «Запустить/Логи/История»; дашборд `POST /api/run/:name`; TUI log |
-| D04 | `node test-tool-specs.mjs`, `node test-agent-tools.mjs`, `node test-skill.mjs`, `node test-env.mjs`, `node test-mcp-adapter.mjs` | 34 инструмента из Приложения B (например, `list_tasks`, `schedule_task`); каталог Code Mode — 8, остальные через MCP/CLI/RPC (QA-D316-19) | GUI-аудит с `actor=mcp`; дашборд `GET /api/audit` |
-| D05 | `node test-dag.mjs`, `node test-dag-latest-history.mjs`, `node test-dry-run.mjs`, `node test-retry-counter.mjs` | `dry_run`, поля `dependsOn` / `nextTaskOnSuccess` / `nextTaskOnError` в `schedule_task` | GUI-форма DAG; дашборд-граф `GET /api/summary` |
-| D06 | `node test-matrix.mjs`, `node test-matrix-lifecycle.mjs`, `node test-matrix-sync.mjs` | `matrix_control`, поле `matrix` в `schedule_task` | GUI-форма Matrix; дашборд `GET /api/matrix/:parent`, `POST /api/cancel-matrix/:name` |
-| D07 | `node test-git-trigger.mjs`, `node test-glob.mjs`, `node test-watch-paths.mjs`, `node test-integrations.mjs` | `schedule_task`, `update_task`, `emit_event`, `run_task_now` | GUI-форма триггеров; дашборд `POST /api/hooks/:name` |
-| D08 | `node test-metrics.mjs`, `node test-retention.mjs`, `node test-dashboard-json.mjs`, `node test-history-load.mjs`, `node test-usage-from-log.mjs` | `get_history`, `get_metrics`, `get_analytics`, `cleanup_history` | GUI-история; дашборд `GET /api/history/export?format=csv\|json` |
-| D09 | `node test-notifications-v2.mjs`, `node test-notifications-v3.mjs`, `node test-notifications-dedup.mjs`, `node test-local-ai.mjs`, `node test-triage-shadow.mjs` | `send_notification`, `manage_settings`, `manage_local_ai` | GUI-секция «Уведомления» и блок триажа (режим/модель/порог/shadow) |
-| D10 | `node test-secrets.mjs`, `node test-audit.mjs`, `node test-role-scoped.mjs`, `node test-permissions-policy.mjs` | `manage_secrets`, `get_audit_log`, `manage_settings` | GUI-секреты и аудит; дашборд `GET /api/audit` |
-| D11 | `node test-profiles.mjs`, `node test-workspaces.mjs`, `node test-profile-isolation.mjs`, `node test-delete-profile.mjs` | `manage_profiles`, `manage_workspaces` | GUI-профили/workspace; дашборд-табы workspace |
-| D12 | `node test-integrations.mjs` (шаблоны и перенос — частично, ограничение §4) | `manage_templates`, `transfer_tasks` | GUI «Сохранить как шаблон», «Экспорт/Импорт» |
-| D13 | `node test-audit.mjs`, `node test-dashboard-trust.mjs`, `node test-self-analysis.mjs`, `node test-integrations.mjs` | `get_audit_log`, `get_dashboard_info`, `self_analysis`; OTel/Prometheus — env процесса | GUI-аудит; дашборд `GET /api/health`, `GET /api/logs` |
-| D14 | `node test-dashboard.mjs`, `node test-i18n.mjs`, `node test-gui-bundle.mjs`, `npm run test:en`, `npm run test:zh`, `npm run test:tr` | RPC/Code Mode мост: `tools.list_tasks`, `get_dashboard_info` | GUI OpenCode; дашборд `get_dashboard_info` → `url`; TUI `run/pause/resume/log` |
-| D15 | `node test-sqlite.mjs`, `node test-user-version.mjs`, `node test-run-state.mjs`, `node test-run-journal.mjs`, `node test-run-resume.mjs`, `node test-run-dlq.mjs`, `node test-migrate-partial.mjs` | `backup_db`, `restore_db`; мутации через все tool-вызовы | дашборд `GET /api/export-db`; GUI-история |
-| D16 | `npm run build`, `npm run build:gui`, `node test-docs.mjs`, `node test-package-exports.mjs`, `node test-portability-exports.mjs`, `npm run test:parallel` | `get_dashboard_info` → `plugin.version` / `modulePath`; Code Mode каталог | установка плагина; GUI-панель; CLI `agent-steward --help` |
-| D17 | `node test-feedback.mjs`, `node test-feedback-worker.mjs` (подзадачи закрыты, CHANGELOG F-1…F-4) | `report_bug`, `self_analysis` | GUI-кнопка «Сообщить о баге»; дашборд форма отчёта |
-| D18 | `node test-pipeline.mjs`, `node test-open-spec.mjs`, `node test-router.mjs` | `pipeline_validate`, `pipeline_apply`, `pipeline_export` | CLI `agent-steward pipeline validate\|apply\|export`; конфиг `opencode.pipeline.yaml` |
+| D01 | `node test/integration/test-schedule-v2.mjs`, `node test/integration/test-window-v3.mjs`, `node test/integration/test-one-shot.mjs`, `node test/integration/test-cron-to-schtasks.mjs`, `node test/integration/test-at-fallback.mjs`; macOS — `node test/integration/test-mac-launchctl.mjs`, `node test/integration/test-mac-cron.mjs` (N/A на win32, CI-матрица) | `schedule_task`, `update_task`, `dry_run`; `list_tasks` → `osAvailable=true` | GUI-форма (пресеты, окно, timezone); дашборд `GET /api/tasks` → `nextRun` |
+| D02 | `node test/integration/test-agent-tools.mjs`, `node test/integration/test-task-status.mjs`, `node test/integration/test-task-name-limit.mjs`, `node test/integration/test-task-name-collision.mjs`, `node test/unit/test-validation.mjs` | `list_tasks`, `update_task`, `delete_task`, `pause_task`, `resume_task`; `get_audit_log` | GUI-таблица и форма; дашборд `POST /api/run/:name`, `POST /api/delete/:name` |
+| D03 | `node test/integration/test-execution-pipeline.mjs`, `node test/integration/test-crash-recovery.mjs`, `node test/integration/test-ps-watchdog.mjs`, `node test/integration/test-run-now.mjs`, `node test/integration/test-stale-lock.mjs`, `node test/integration/test-lock-format.mjs` | `run_task_now`, `get_task_logs`, `get_history` | GUI «Запустить/Логи/История»; дашборд `POST /api/run/:name`; TUI log |
+| D04 | `node test/integration/test-tool-specs.mjs`, `node test/integration/test-agent-tools.mjs`, `node test/unit/test-skill.mjs`, `node test/unit/test-env.mjs`, `node test/integration/test-mcp-adapter.mjs` | 34 инструмента из Приложения B (например, `list_tasks`, `schedule_task`); каталог Code Mode — 8, остальные через MCP/CLI/RPC (QA-D316-19) | GUI-аудит с `actor=mcp`; дашборд `GET /api/audit` |
+| D05 | `node test/integration/test-dag.mjs`, `node test/integration/test-dag-latest-history.mjs`, `node test/integration/test-dry-run.mjs`, `node test/unit/test-retry-counter.mjs` | `dry_run`, поля `dependsOn` / `nextTaskOnSuccess` / `nextTaskOnError` в `schedule_task` | GUI-форма DAG; дашборд-граф `GET /api/summary` |
+| D06 | `node test/integration/test-matrix.mjs`, `node test/integration/test-matrix-lifecycle.mjs`, `node test/integration/test-matrix-sync.mjs` | `matrix_control`, поле `matrix` в `schedule_task` | GUI-форма Matrix; дашборд `GET /api/matrix/:parent`, `POST /api/cancel-matrix/:name` |
+| D07 | `node test/integration/test-git-trigger.mjs`, `node test/unit/test-glob.mjs`, `node test/integration/test-watch-paths.mjs`, `node test/integration/test-integrations.mjs` | `schedule_task`, `update_task`, `emit_event`, `run_task_now` | GUI-форма триггеров; дашборд `POST /api/hooks/:name` |
+| D08 | `node test/unit/test-metrics.mjs`, `node test/integration/test-retention.mjs`, `node test/integration/test-dashboard-json.mjs`, `node test/unit/test-history-load.mjs`, `node test/integration/test-usage-from-log.mjs` | `get_history`, `get_metrics`, `get_analytics`, `cleanup_history` | GUI-история; дашборд `GET /api/history/export?format=csv\|json` |
+| D09 | `node test/unit/test-notifications-v2.mjs`, `node test/unit/test-notifications-v3.mjs`, `node test/unit/test-notifications-dedup.mjs`, `node test/integration/test-local-ai.mjs`, `node test/integration/test-triage-shadow.mjs` | `send_notification`, `manage_settings`, `manage_local_ai` | GUI-секция «Уведомления» и блок триажа (режим/модель/порог/shadow) |
+| D10 | `node test/unit/test-secrets.mjs`, `node test/integration/test-audit.mjs`, `node test/unit/test-role-scoped.mjs`, `node test/unit/test-permissions-policy.mjs` | `manage_secrets`, `get_audit_log`, `manage_settings` | GUI-секреты и аудит; дашборд `GET /api/audit` |
+| D11 | `node test/integration/test-profiles.mjs`, `node test/integration/test-workspaces.mjs`, `node test/integration/test-profile-isolation.mjs`, `node test/integration/test-delete-profile.mjs` | `manage_profiles`, `manage_workspaces` | GUI-профили/workspace; дашборд-табы workspace |
+| D12 | `node test/integration/test-integrations.mjs` (шаблоны и перенос — частично, ограничение §4) | `manage_templates`, `transfer_tasks` | GUI «Сохранить как шаблон», «Экспорт/Импорт» |
+| D13 | `node test/integration/test-audit.mjs`, `node test/integration/test-dashboard-trust.mjs`, `node test/integration/test-self-analysis.mjs`, `node test/integration/test-integrations.mjs` | `get_audit_log`, `get_dashboard_info`, `self_analysis`; OTel/Prometheus — env процесса | GUI-аудит; дашборд `GET /api/health`, `GET /api/logs` |
+| D14 | `node test/integration/test-dashboard.mjs`, `node test/unit/test-i18n.mjs`, `node test/integration/test-gui-bundle.mjs`, `npm run test:en`, `npm run test:zh`, `npm run test:tr` | RPC/Code Mode мост: `tools.list_tasks`, `get_dashboard_info` | GUI OpenCode; дашборд `get_dashboard_info` → `url`; TUI `run/pause/resume/log` |
+| D15 | `node test/unit/test-sqlite.mjs`, `node test/unit/test-user-version.mjs`, `node test/integration/test-run-state.mjs`, `node test/integration/test-run-journal.mjs`, `node test/integration/test-run-resume.mjs`, `node test/integration/test-run-dlq.mjs`, `node test/integration/test-migrate-partial.mjs` | `backup_db`, `restore_db`; мутации через все tool-вызовы | дашборд `GET /api/export-db`; GUI-история |
+| D16 | `npm run build`, `npm run build:gui`, `node test/unit/test-docs.mjs`, `node test/integration/test-package-exports.mjs`, `node test/integration/test-portability-exports.mjs`, `npm run test:parallel` | `get_dashboard_info` → `plugin.version` / `modulePath`; Code Mode каталог | установка плагина; GUI-панель; CLI `agent-steward --help` |
+| D17 | `node test/integration/test-feedback.mjs`, `node test/integration/test-feedback-worker.mjs` (подзадачи закрыты, CHANGELOG F-1…F-4) | `report_bug`, `self_analysis` | GUI-кнопка «Сообщить о баге»; дашборд форма отчёта |
+| D18 | `node test/unit/test-pipeline.mjs`, `node test/unit/test-open-spec.mjs`, `node test/unit/test-router.mjs` | `pipeline_validate`, `pipeline_apply`, `pipeline_export` | CLI `agent-steward pipeline validate\|apply\|export`; конфиг `opencode.pipeline.yaml` |
 
-Гейт целостности матрицы — `node test-docs.mjs` (DEEP-4.1). Результаты прогонов каждой группы фиксируются в §8.
+Гейт целостности матрицы — `node test/unit/test-docs.mjs` (DEEP-4.1). Результаты прогонов каждой группы фиксируются в §8.
 
 ---
 
@@ -713,155 +713,155 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 
 | Набор | Детали |
 |---|---|
-| `test-open-spec.mjs` | D18 (открытый spec pipeline, CLI describe) |
-| `test-router.mjs` | D18 (capability-роутинг, сабпат `./router`) |
-| `test-scorecard.mjs` | D18 (публичная метрика объективных гейтов) |
-| `test-recipes.mjs` | D18 (gate-passed рецепты и верификатор) |
-| `test-verified-chat.mjs` | D18 (ответ только с гейтом/источником) |
-| `test-scaffold.mjs` | D18 (scaffolding из gate-passed рецептов одной командой) |
-| `test-windows-list-dedup.mjs` | D01 (дедупликация вывода schtasks /list) |
-| `test-schedule-v2.mjs` | D01.1 |
-| `test-one-shot.mjs` | D01.4 |
-| `test-window-v3.mjs` | D01.1 (окна, дни) |
-| `test-cron-to-schtasks.mjs` | D01.2 |
-| `test-mac-launchctl.mjs` | D01.3 |
-| `test-mac-cron.mjs` | D01.3 |
-| `test-at-fallback.mjs` | D01 (Linux fallback) |
-| `test-at-e2e.mjs` | D01.4 (one-shot с реальным `at`, Linux/WSL) |
-| `test-posix-create-rollback.mjs` | D01 (POSIX: откат createTask при ошибке installEntry, P2-17) |
-| `test-posix-cron.mjs` | D01 (POSIX: crontab Vixie-синтаксис, P3-31) |
-| `test-posix-defer.mjs` | D01 (POSIX: defer-файл с PID и реактивация, QW-9) |
-| `test-posix-e2e.mjs` | D01 (POSIX: e2e bash-обёртки, T-10) |
-| `test-schtasks-errors.mjs` | D01.2 (разбор кодов и текстов ошибок schtasks) |
-| `test-schtasks-locales.mjs` | D01.2 (локали `schtasks /query /fo LIST`, P2-12.T3) |
-| `test-windows-locales.mjs` | D01 (формат даты one-shot en-US/zh-CN, P1-8.T1.4) |
-| `test-windows-oem.mjs` | D01 (декодирование консоли OEMCP, T-06) |
-| `test-agent-tools.mjs` | D02, D04 |
-| `test-task-status.mjs` | D02 |
-| `test-task-name-limit.mjs` | D02.1.15 |
-| `test-task-name-collision.mjs` | D02.1.5 |
-| `test-path-safety.mjs` | D02 (path-safety: writePromptFile / lockFilePath) |
-| `test-task-name-limit-profile.mjs` | D02.1.15 (лимит имени для не-default профиля, T-04) |
-| `test-validation.mjs` | D02 (отклонение невалидных значений create/update, QA-P2.1) |
-| `test-catch-up.mjs` | D01, D03 (пропущенные тики: пауза, triggerType, история — QW-2) |
-| `test-crash-recovery.mjs` | D03, D15 |
-| `test-session-continuity.mjs` | D03.9 |
-| `test-ps-watchdog.mjs` | D03 (watchdog, fail-closed kill) |
-| `test-prompt-argv.mjs` | D03 (промпт после `--`, лимит argv) |
-| `test-execution-pipeline.mjs` | AC-1 (единый путь createRun → план → маршрут → GATE → ledger) |
-| `test-mission-run.mjs` | ad-hoc `run_mission` без регистрации в ОС |
-| `test-run-now.mjs` | D03.1.1 |
-| `test-pause-one-shot.mjs` | D03 (пауза one-shot) |
-| `test-stale-lock.mjs` | D03.BP.1 (застрявшие блокировки) |
-| `test-lock-format.mjs` | D03 (формат lock-файлов) |
-| `test-capability-map.mjs` | D03 (роутер слой 2: capability_map, 0 токенов) |
-| `test-lora-capability.mjs` | D03/ST-51 (capability map: adapter:<id>, eval-lift shadow-only, canary 5% gate) |
-| `test-escalation.mjs` | D03 (роутер: эскалация после Quality Gate) |
-| `test-execution-hardening.mjs` | D03 (исполнение: timeout / lock / retry / хуки) |
-| `test-events-cep.mjs` | ST-45.2/D03 (CEP-корреляция входящих событий и идемпотентность доставки) |
-| `test-quota-scope.mjs` | D03 (определение квоты только по текущему прогону лога, QW-7) |
-| `test-guards.mjs` | D03 (guard-условия shell и семантические, CLI, обёртки) |
-| `test-planner.mjs` | D03 (роутер слой 3: декомпозиция миссии) |
-| `test-router-dispatch.mjs` | D03 (роутер: маршрутизация известных типов без модели) |
-| `test-router-rules.mjs` | D03 (роутер слой 1: статические правила, 0 токенов) |
-| `test-shutdown.mjs` | D03 (ворота выгрузки плагина, grace shutdown) |
-| `test-shutdown-gate.mjs` | D03 (PL-10/QV-2: наблюдаемость ворот выгрузки, автосброс) |
-| `test-w4.mjs` | D03 (видимый статус `skipped` для guard-пропусков) |
-| `test-worktree.mjs` | D03 (git worktree: изоляция и очистка, W-1/W-2) |
-| `test-sqlite.mjs` | D15 |
-| `test-user-version.mjs` | D15 (версия схемы) |
-| `test-run-state.mjs` | D15 |
-| `test-run-journal.mjs` | D15 |
-| `test-run-resume.mjs` | D15 |
-| `test-step-idempotency.mjs` | D15 |
-| `test-run-dlq.mjs` | D15 (dead-letter queue) |
-| `test-run-context.mjs` | D15 |
-| `test-run-artifact.mjs` | D15 (ST-40: контракт артефакта прогона, компиляция сквозного контекста и честная метрика повторного использования) |
-| `test-crew-roles.mjs` | D15 (ST-41: контракт ролей, handoff worker → reviewer и запрет подмены гейта/Effect Intent) |
-| `test-cross-run-memory.mjs` | D15 (ST-46.1: схема cross-run памяти, TTL/затухание, безопасные структурированные поля и компиляция в промпт) |
-| `test-cross-run-memory-store.mjs` | D15 (ST-46.2: файловое хранилище, fail-closed чтение, лок/атомарная запись, RPC-контракт 63 методов) |
-| `test-migrate-partial.mjs` | D15.1.2 (частичная миграция) |
-| `test-dag.mjs` | D05 |
-| `test-dag-latest-history.mjs` | D05 |
-| `test-dry-run.mjs` | D05 |
-| `test-retry-counter.mjs` | D05.1.7 |
-| `test-matrix.mjs` | D06 |
-| `test-matrix-lifecycle.mjs` | D06.4–06.6 |
-| `test-matrix-sync.mjs` | D06.4 |
-| `test-git-trigger.mjs` | D07.2 |
-| `test-glob.mjs` | D07.1 |
-| `test-watch-paths.mjs` | D07.1 |
-| `test-notifications-v2.mjs` | D09 |
-| `test-notifications-v3.mjs` | D09 |
-| `test-notifications-dedup.mjs` | D09.BP.1 |
-| `test-notifications-embedding.mjs` | D09 |
-| `test-notifications-summary.mjs` | D09 |
-| `test-local-ai.mjs` | D09.2 (триаж, fail-open, shadow) |
-| `test-settings.mjs` | D09 (настройки триажа и семантики правил) |
-| `test-triage.mjs` | D09 (триаж: базовый сценарий) |
-| `test-triage-async.mjs` | D09 (триаж: асинхронный режим) |
-| `test-triage-audit.mjs` | D09 (триаж: аудит) |
-| `test-triage-chain.mjs` | D09 (триаж: цепочки) |
-| `test-triage-compare.mjs` | D09 (триаж: сравнение моделей) |
-| `test-triage-rules.mjs` | D09 (триаж: правила) |
-| `test-triage-shadow.mjs` | D09 (триаж: shadow-режим) |
-| `test-secrets.mjs` | D10.1–10.4 |
-| `test-audit.mjs` | D10.7, D13 |
-| `test-role-scoped.mjs` | D10.6 |
-| `test-permissions-policy.mjs` | D10.5 |
-| `test-profiles.mjs` | D11.1–11.4 |
-| `test-workspaces.mjs` | D11.5–11.8 |
-| `test-profile-isolation.mjs` | D11.1.3 |
-| `test-delete-profile.mjs` | D11.1.4 |
-| `test-integrations.mjs` | D07.4, D12, D13 |
-| `test-retention.mjs` | D08.5, D10.8 |
-| `test-history-load.mjs` | D08 (QA-A3/BP-D08-1: 100500 записей, индексы lower(task_name)/lower(status), скорость выборок и ретеншна) |
-| `test-metrics.mjs` | D08.3–08.4 |
-| `test-budget.mjs` | D08 (бюджеты день/неделя и tokenBudget, E-1/E-2) |
-| `test-savings.mjs` | D08 (счётчик «сэкономлено $», 31.6) |
-| `test-usage-from-log.mjs` | D08 (парсинг токенов/стоимости из лога, QA-F.1) |
-| `test-dashboard.mjs` | D14.2 |
-| `test-dashboard-trust.mjs` | D13 |
-| `test-dashboard-dag.mjs` | D05.1.6 |
-| `test-dashboard-json.mjs` | D08.1.7 |
-| `test-dashboard-xss.mjs` | D14.2 (XSS в атрибутах) |
-| `test-dlq-gui.mjs` | D14, D15 (DLQ в GUI: список, retry/discard через RPC) |
-| `test-models-analysis.mjs` | D14 (What-If: анализ моделей без блокировки event loop) |
-| `test-models-config.mjs` | D14 (What-If: каталог моделей models.dev / `opencode models`) |
-| `test-pause-gui.mjs` | D14, D15 (пауза/resume durable-запусков в GUI) |
-| `test-jobs-view.mjs` | D14.3 |
-| `test-i18n.mjs` | D14.1 |
-| `test-gui-bundle.mjs` | D16.1.2 |
-| `test-docs.mjs` | D16 |
-| `test-dual-entry.mjs` | D16 (dual-export V1/V2: id/setup + server) |
-| `test-eslint-baseline.mjs` | D16 (baseline-гейт ESLint, QA-A2.0) |
-| `test-shell-cache.mjs` | D16 (ST-85.2: TTL-кэш read-only shell-команд, инвалидация по файлам) |
-| `test-pipeline.mjs` | D18 (pipeline-as-code: схема/валидатор/CLI, S18.1.1–S18.1.7) |
-| `test-test-plan.mjs` | D16 (TP-6.1: качество TEST-PLAN.md, 26 проверок) |
-| `test-feedback.mjs` | D17 (обратная связь / report_bug, S17.1.1–S17.1.6; F-4.1) |
-| `test-feedback-worker.mjs` | D17 (приёмник: валидация, дедуп, rate-limit, honeypot; F-4.2) |
-| `test-v1-integration.mjs` | D16 (V1-адаптер без OpenCode CLI) |
-| `test-package-exports.mjs` | D16.1.3 |
-| `test-prod-install.mjs` | D16.1.6 |
-| `test-tool-specs.mjs` | D04 (снимок 34 инструментов, паритет с RPC) |
-| `test-mcp-adapter.mjs` | D04 (MCP stdio: 34 инструмента и SKILL.md) |
-| `test-mcp-event.mjs` | D04 (ST-65.43/65.47: deferred при занятом чек-ауте, PL-121/PL-106) |
-| `test-invokers.mjs` | D04 (инвокеры, usage, harness) |
-| `test-dsh-adapter.mjs` | D04 (defineTool ×34, SKILL, версия dsh) |
-| `test-portability-exports.mjs` | D16 (serve и subpath exports) |
-| `test-workdir-response.mjs` | D05/D06 (QA-D316-15: ответ `schedule_task` ↔ definition ↔ `dry_run`) |
-| `test-registry-resilience.mjs` | D16 |
-| `test-workflows.mjs` | CI-структура |
-| `test-self-analysis.mjs` | D13 (самоанализ) |
-| `test-skill.mjs` | D04.1.6 |
-| `test-env.mjs` | D04 |
-| `test-model-validation.mjs` | D04 (валидация идентификатора модели в tool-аргументах, P2-11) |
-| `test-chaos-dag.mjs` | D05, D15 (nightly crash/kill-9 DAG) |
-| `test-task-logs.mjs` | D16 (PL-67: поиск лога задачи по короткому/префиксному имени) |
-| `test-runner-selection.mjs` | D16 (EX-1.1: выбор runner local/docker/ssh, fail-open) |
-| `test-native-scheduler.mjs` | D16 (AD-1.1: режим nativeScheduler, host-capability и fallback) |
-| `test-external-contract.mjs` | D16 (AD-1.2: версионируемый внешний контракт, golden-проверка и паритет планов) |
-| `test-surface-contract.mjs` | D16 (ST-56.3: guard 34 инструментов / 63 RPC, SCHEMA_VERSION, внешний контракт, версии Node/OpenCode V1/V2/MCP и allowlist host-импортов) |
+| `test/unit/test-open-spec.mjs` | D18 (открытый spec pipeline, CLI describe) |
+| `test/unit/test-router.mjs` | D18 (capability-роутинг, сабпат `./router`) |
+| `test/unit/test-scorecard.mjs` | D18 (публичная метрика объективных гейтов) |
+| `test/unit/test-recipes.mjs` | D18 (gate-passed рецепты и верификатор) |
+| `test/unit/test-verified-chat.mjs` | D18 (ответ только с гейтом/источником) |
+| `test/unit/test-scaffold.mjs` | D18 (scaffolding из gate-passed рецептов одной командой) |
+| `test/integration/test-windows-list-dedup.mjs` | D01 (дедупликация вывода schtasks /list) |
+| `test/integration/test-schedule-v2.mjs` | D01.1 |
+| `test/integration/test-one-shot.mjs` | D01.4 |
+| `test/integration/test-window-v3.mjs` | D01.1 (окна, дни) |
+| `test/integration/test-cron-to-schtasks.mjs` | D01.2 |
+| `test/integration/test-mac-launchctl.mjs` | D01.3 |
+| `test/integration/test-mac-cron.mjs` | D01.3 |
+| `test/integration/test-at-fallback.mjs` | D01 (Linux fallback) |
+| `test/integration/test-at-e2e.mjs` | D01.4 (one-shot с реальным `at`, Linux/WSL) |
+| `test/integration/test-posix-create-rollback.mjs` | D01 (POSIX: откат createTask при ошибке installEntry, P2-17) |
+| `test/integration/test-posix-cron.mjs` | D01 (POSIX: crontab Vixie-синтаксис, P3-31) |
+| `test/integration/test-posix-defer.mjs` | D01 (POSIX: defer-файл с PID и реактивация, QW-9) |
+| `test/integration/test-posix-e2e.mjs` | D01 (POSIX: e2e bash-обёртки, T-10) |
+| `test/integration/test-schtasks-errors.mjs` | D01.2 (разбор кодов и текстов ошибок schtasks) |
+| `test/integration/test-schtasks-locales.mjs` | D01.2 (локали `schtasks /query /fo LIST`, P2-12.T3) |
+| `test/integration/test-windows-locales.mjs` | D01 (формат даты one-shot en-US/zh-CN, P1-8.T1.4) |
+| `test/integration/test-windows-oem.mjs` | D01 (декодирование консоли OEMCP, T-06) |
+| `test/integration/test-agent-tools.mjs` | D02, D04 |
+| `test/integration/test-task-status.mjs` | D02 |
+| `test/integration/test-task-name-limit.mjs` | D02.1.15 |
+| `test/integration/test-task-name-collision.mjs` | D02.1.5 |
+| `test/integration/test-path-safety.mjs` | D02 (path-safety: writePromptFile / lockFilePath) |
+| `test/integration/test-task-name-limit-profile.mjs` | D02.1.15 (лимит имени для не-default профиля, T-04) |
+| `test/unit/test-validation.mjs` | D02 (отклонение невалидных значений create/update, QA-P2.1) |
+| `test/integration/test-catch-up.mjs` | D01, D03 (пропущенные тики: пауза, triggerType, история — QW-2) |
+| `test/integration/test-crash-recovery.mjs` | D03, D15 |
+| `test/integration/test-session-continuity.mjs` | D03.9 |
+| `test/integration/test-ps-watchdog.mjs` | D03 (watchdog, fail-closed kill) |
+| `test/unit/test-prompt-argv.mjs` | D03 (промпт после `--`, лимит argv) |
+| `test/integration/test-execution-pipeline.mjs` | AC-1 (единый путь createRun → план → маршрут → GATE → ledger) |
+| `test/integration/test-mission-run.mjs` | ad-hoc `run_mission` без регистрации в ОС |
+| `test/integration/test-run-now.mjs` | D03.1.1 |
+| `test/integration/test-pause-one-shot.mjs` | D03 (пауза one-shot) |
+| `test/integration/test-stale-lock.mjs` | D03.BP.1 (застрявшие блокировки) |
+| `test/integration/test-lock-format.mjs` | D03 (формат lock-файлов) |
+| `test/integration/test-capability-map.mjs` | D03 (роутер слой 2: capability_map, 0 токенов) |
+| `test/unit/test-lora-capability.mjs` | D03/ST-51 (capability map: adapter:<id>, eval-lift shadow-only, canary 5% gate) |
+| `test/integration/test-escalation.mjs` | D03 (роутер: эскалация после Quality Gate) |
+| `test/integration/test-execution-hardening.mjs` | D03 (исполнение: timeout / lock / retry / хуки) |
+| `test/integration/test-events-cep.mjs` | ST-45.2/D03 (CEP-корреляция входящих событий и идемпотентность доставки) |
+| `test/unit/test-quota-scope.mjs` | D03 (определение квоты только по текущему прогону лога, QW-7) |
+| `test/unit/test-guards.mjs` | D03 (guard-условия shell и семантические, CLI, обёртки) |
+| `test/unit/test-planner.mjs` | D03 (роутер слой 3: декомпозиция миссии) |
+| `test/unit/test-router-dispatch.mjs` | D03 (роутер: маршрутизация известных типов без модели) |
+| `test/unit/test-router-rules.mjs` | D03 (роутер слой 1: статические правила, 0 токенов) |
+| `test/integration/test-shutdown.mjs` | D03 (ворота выгрузки плагина, grace shutdown) |
+| `test/integration/test-shutdown-gate.mjs` | D03 (PL-10/QV-2: наблюдаемость ворот выгрузки, автосброс) |
+| `test/integration/test-w4.mjs` | D03 (видимый статус `skipped` для guard-пропусков) |
+| `test/integration/test-worktree.mjs` | D03 (git worktree: изоляция и очистка, W-1/W-2) |
+| `test/unit/test-sqlite.mjs` | D15 |
+| `test/unit/test-user-version.mjs` | D15 (версия схемы) |
+| `test/integration/test-run-state.mjs` | D15 |
+| `test/integration/test-run-journal.mjs` | D15 |
+| `test/integration/test-run-resume.mjs` | D15 |
+| `test/integration/test-step-idempotency.mjs` | D15 |
+| `test/integration/test-run-dlq.mjs` | D15 (dead-letter queue) |
+| `test/integration/test-run-context.mjs` | D15 |
+| `test/integration/test-run-artifact.mjs` | D15 (ST-40: контракт артефакта прогона, компиляция сквозного контекста и честная метрика повторного использования) |
+| `test/unit/test-crew-roles.mjs` | D15 (ST-41: контракт ролей, handoff worker → reviewer и запрет подмены гейта/Effect Intent) |
+| `test/integration/test-cross-run-memory.mjs` | D15 (ST-46.1: схема cross-run памяти, TTL/затухание, безопасные структурированные поля и компиляция в промпт) |
+| `test/integration/test-cross-run-memory-store.mjs` | D15 (ST-46.2: файловое хранилище, fail-closed чтение, лок/атомарная запись, RPC-контракт 63 методов) |
+| `test/integration/test-migrate-partial.mjs` | D15.1.2 (частичная миграция) |
+| `test/integration/test-dag.mjs` | D05 |
+| `test/integration/test-dag-latest-history.mjs` | D05 |
+| `test/integration/test-dry-run.mjs` | D05 |
+| `test/unit/test-retry-counter.mjs` | D05.1.7 |
+| `test/integration/test-matrix.mjs` | D06 |
+| `test/integration/test-matrix-lifecycle.mjs` | D06.4–06.6 |
+| `test/integration/test-matrix-sync.mjs` | D06.4 |
+| `test/integration/test-git-trigger.mjs` | D07.2 |
+| `test/unit/test-glob.mjs` | D07.1 |
+| `test/integration/test-watch-paths.mjs` | D07.1 |
+| `test/unit/test-notifications-v2.mjs` | D09 |
+| `test/unit/test-notifications-v3.mjs` | D09 |
+| `test/unit/test-notifications-dedup.mjs` | D09.BP.1 |
+| `test/unit/test-notifications-embedding.mjs` | D09 |
+| `test/unit/test-notifications-summary.mjs` | D09 |
+| `test/integration/test-local-ai.mjs` | D09.2 (триаж, fail-open, shadow) |
+| `test/unit/test-settings.mjs` | D09 (настройки триажа и семантики правил) |
+| `test/integration/test-triage.mjs` | D09 (триаж: базовый сценарий) |
+| `test/integration/test-triage-async.mjs` | D09 (триаж: асинхронный режим) |
+| `test/integration/test-triage-audit.mjs` | D09 (триаж: аудит) |
+| `test/integration/test-triage-chain.mjs` | D09 (триаж: цепочки) |
+| `test/integration/test-triage-compare.mjs` | D09 (триаж: сравнение моделей) |
+| `test/integration/test-triage-rules.mjs` | D09 (триаж: правила) |
+| `test/integration/test-triage-shadow.mjs` | D09 (триаж: shadow-режим) |
+| `test/unit/test-secrets.mjs` | D10.1–10.4 |
+| `test/integration/test-audit.mjs` | D10.7, D13 |
+| `test/unit/test-role-scoped.mjs` | D10.6 |
+| `test/unit/test-permissions-policy.mjs` | D10.5 |
+| `test/integration/test-profiles.mjs` | D11.1–11.4 |
+| `test/integration/test-workspaces.mjs` | D11.5–11.8 |
+| `test/integration/test-profile-isolation.mjs` | D11.1.3 |
+| `test/integration/test-delete-profile.mjs` | D11.1.4 |
+| `test/integration/test-integrations.mjs` | D07.4, D12, D13 |
+| `test/integration/test-retention.mjs` | D08.5, D10.8 |
+| `test/unit/test-history-load.mjs` | D08 (QA-A3/BP-D08-1: 100500 записей, индексы lower(task_name)/lower(status), скорость выборок и ретеншна) |
+| `test/unit/test-metrics.mjs` | D08.3–08.4 |
+| `test/integration/test-budget.mjs` | D08 (бюджеты день/неделя и tokenBudget, E-1/E-2) |
+| `test/unit/test-savings.mjs` | D08 (счётчик «сэкономлено $», 31.6) |
+| `test/integration/test-usage-from-log.mjs` | D08 (парсинг токенов/стоимости из лога, QA-F.1) |
+| `test/integration/test-dashboard.mjs` | D14.2 |
+| `test/integration/test-dashboard-trust.mjs` | D13 |
+| `test/integration/test-dashboard-dag.mjs` | D05.1.6 |
+| `test/integration/test-dashboard-json.mjs` | D08.1.7 |
+| `test/integration/test-dashboard-xss.mjs` | D14.2 (XSS в атрибутах) |
+| `test/integration/test-dlq-gui.mjs` | D14, D15 (DLQ в GUI: список, retry/discard через RPC) |
+| `test/unit/test-models-analysis.mjs` | D14 (What-If: анализ моделей без блокировки event loop) |
+| `test/unit/test-models-config.mjs` | D14 (What-If: каталог моделей models.dev / `opencode models`) |
+| `test/integration/test-pause-gui.mjs` | D14, D15 (пауза/resume durable-запусков в GUI) |
+| `test/integration/test-jobs-view.mjs` | D14.3 |
+| `test/unit/test-i18n.mjs` | D14.1 |
+| `test/integration/test-gui-bundle.mjs` | D16.1.2 |
+| `test/unit/test-docs.mjs` | D16 |
+| `test/integration/test-dual-entry.mjs` | D16 (dual-export V1/V2: id/setup + server) |
+| `test/integration/test-eslint-baseline.mjs` | D16 (baseline-гейт ESLint, QA-A2.0) |
+| `test/integration/test-shell-cache.mjs` | D16 (ST-85.2: TTL-кэш read-only shell-команд, инвалидация по файлам) |
+| `test/unit/test-pipeline.mjs` | D18 (pipeline-as-code: схема/валидатор/CLI, S18.1.1–S18.1.7) |
+| `test/integration/test-test-plan.mjs` | D16 (TP-6.1: качество TEST-PLAN.md, 26 проверок) |
+| `test/integration/test-feedback.mjs` | D17 (обратная связь / report_bug, S17.1.1–S17.1.6; F-4.1) |
+| `test/integration/test-feedback-worker.mjs` | D17 (приёмник: валидация, дедуп, rate-limit, honeypot; F-4.2) |
+| `test/integration/test-v1-integration.mjs` | D16 (V1-адаптер без OpenCode CLI) |
+| `test/integration/test-package-exports.mjs` | D16.1.3 |
+| `test/integration/test-prod-install.mjs` | D16.1.6 |
+| `test/integration/test-tool-specs.mjs` | D04 (снимок 34 инструментов, паритет с RPC) |
+| `test/integration/test-mcp-adapter.mjs` | D04 (MCP stdio: 34 инструмента и SKILL.md) |
+| `test/integration/test-mcp-event.mjs` | D04 (ST-65.43/65.47: deferred при занятом чек-ауте, PL-121/PL-106) |
+| `test/integration/test-invokers.mjs` | D04 (инвокеры, usage, harness) |
+| `test/integration/test-dsh-adapter.mjs` | D04 (defineTool ×34, SKILL, версия dsh) |
+| `test/integration/test-portability-exports.mjs` | D16 (serve и subpath exports) |
+| `test/integration/test-workdir-response.mjs` | D05/D06 (QA-D316-15: ответ `schedule_task` ↔ definition ↔ `dry_run`) |
+| `test/integration/test-registry-resilience.mjs` | D16 |
+| `test/integration/test-workflows.mjs` | CI-структура |
+| `test/integration/test-self-analysis.mjs` | D13 (самоанализ) |
+| `test/unit/test-skill.mjs` | D04.1.6 |
+| `test/unit/test-env.mjs` | D04 |
+| `test/unit/test-model-validation.mjs` | D04 (валидация идентификатора модели в tool-аргументах, P2-11) |
+| `test/integration/test-chaos-dag.mjs` | D05, D15 (nightly crash/kill-9 DAG) |
+| `test/integration/test-task-logs.mjs` | D16 (PL-67: поиск лога задачи по короткому/префиксному имени) |
+| `test/integration/test-runner-selection.mjs` | D16 (EX-1.1: выбор runner local/docker/ssh, fail-open) |
+| `test/integration/test-native-scheduler.mjs` | D16 (AD-1.1: режим nativeScheduler, host-capability и fallback) |
+| `test/integration/test-external-contract.mjs` | D16 (AD-1.2: версионируемый внешний контракт, golden-проверка и паритет планов) |
+| `test/integration/test-surface-contract.mjs` | D16 (ST-56.3: guard 34 инструментов / 63 RPC, SCHEMA_VERSION, внешний контракт, версии Node/OpenCode V1/V2/MCP и allowlist host-импортов) |
 
 > Исторические мета-задачи аудита плана закрыты и зафиксированы в `CHANGELOG.md`:
 > TP-1 (корректность счётчиков), TP-2 (полнота §5) и TP-3–TP-6 (верификация
@@ -950,24 +950,24 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 
 | Деталь | Подзадача | Команды (итог прогона) | Результат |
 |---|---|---|---|
-| D01 | DEEP-4.2 | `node test-schedule-v2.mjs` 68/68, `node test-window-v3.mjs` 49/49, `node test-one-shot.mjs` 65/65, `node test-cron-to-schtasks.mjs` 50/50, `node test-mac-launchctl.mjs`, `node test-mac-cron.mjs`, `node test-at-fallback.mjs` — OK; macOS runtime N/A на win32 (CI-матрица) | ✅ |
-| D02 | DEEP-4.2 | `node test-agent-tools.mjs` 129/129 (после `npm run build`), `node test-task-status.mjs` 6/6, `node test-task-name-limit.mjs`, `node test-task-name-collision.mjs`, `node test-validation.mjs` 32/32 | ✅ |
-| D03 | DEEP-4.2 | `node test-execution-pipeline.mjs`, `node test-crash-recovery.mjs`, `node test-ps-watchdog.mjs` 36/36, `node test-run-now.mjs` 20/20, `node test-stale-lock.mjs` 27/27, `node test-lock-format.mjs` 38/38 | ✅ |
-| D04 | DEEP-4.2 | `node test-tool-specs.mjs` 52/52, `node test-agent-tools.mjs` 129/129, `node test-skill.mjs` 28/28, `node test-env.mjs` 59/59, `node test-mcp-adapter.mjs` 10/10 | ✅ |
-| D05 | DEEP-4.2 | `node test-dag.mjs` 16/16, `node test-dag-latest-history.mjs` 5/5, `node test-dry-run.mjs` 103/103, `node test-retry-counter.mjs` 3/3 | ✅ |
-| D06 | DEEP-4.2 | `node test-matrix.mjs` 30/30, `node test-matrix-lifecycle.mjs` 22/22, `node test-matrix-sync.mjs` 19/19 | ✅ |
-| D07 | DEEP-4.3 | `node test-git-trigger.mjs` 31/31, `node test-glob.mjs` 49/49, `node test-watch-paths.mjs`, `node test-integrations.mjs` 139/139 | ✅ |
-| D08 | DEEP-4.3 | `node test-metrics.mjs` 28/28, `node test-retention.mjs` 19/19, `node test-dashboard-json.mjs`, `node test-history-load.mjs` 11/11, `node test-usage-from-log.mjs` 27/27 | ✅ |
-| D09 | DEEP-4.3 | `node test-notifications-v2.mjs` 46/46, `node test-notifications-v3.mjs` 59/59, `node test-notifications-dedup.mjs` 22/22, `node test-local-ai.mjs` 48/48, `node test-triage-shadow.mjs` 26/26; по карте локального сабагента добавлены `node test-notifications-embedding.mjs` 10/10 и `node test-notifications-summary.mjs` 9/9 | ✅ |
-| D10 | DEEP-4.3 | `node test-secrets.mjs` 55/55, `node test-audit.mjs` 81/81, `node test-role-scoped.mjs` 17/17, `node test-permissions-policy.mjs` 130/130 | ✅ |
-| D11 | DEEP-4.3 | `node test-profiles.mjs` 80/80, `node test-workspaces.mjs`, `node test-profile-isolation.mjs`, `node test-delete-profile.mjs` 14/14 | ✅ |
-| D12 | DEEP-4.3 | `node test-integrations.mjs` 139/139 — шаблоны и перенос покрыты частично, отдельного `test-*.mjs` нет (ограничение §4) | ⚠️ |
-| D13 | DEEP-4.4 | `node test-audit.mjs` 81/81, `node test-dashboard-trust.mjs` 21/21, `node test-self-analysis.mjs` 147/147, `node test-integrations.mjs` 139/139; OTel/Prometheus — только env процесса | ✅ |
-| D14 | DEEP-4.4 | `node test-dashboard.mjs`, `node test-i18n.mjs` 100/100, `node test-gui-bundle.mjs`, `npm run test:en`, `npm run test:zh`, `npm run test:tr` — 131/131 наборов на каждой локали | ✅ |
-| D15 | DEEP-4.4 | `node test-sqlite.mjs`, `node test-user-version.mjs`, `node test-run-state.mjs`, `node test-run-journal.mjs`, `node test-run-resume.mjs`, `node test-run-dlq.mjs`, `node test-migrate-partial.mjs` 5/5 | ✅ |
-| D16 | DEEP-4.4 | `npm run build`, `npm run build:gui`, `node test-docs.mjs`, `node test-package-exports.mjs`, `node test-portability-exports.mjs` 9/9, `npm run test:parallel` — 131/131 за 70.5 с; stale-установка зафиксирована как QA-DEEP4-1 в ROADMAP | ✅ |
-| D17 | DEEP-4.4 | `node test-feedback.mjs` 30/30, `node test-feedback-worker.mjs` 16/16 | ✅ |
-| D18 | DEEP-4.4 | `node test-pipeline.mjs` 67/67, `node test-open-spec.mjs`, `node test-router.mjs` 29/29 | ✅ |
+| D01 | DEEP-4.2 | `node test/integration/test-schedule-v2.mjs` 68/68, `node test/integration/test-window-v3.mjs` 49/49, `node test/integration/test-one-shot.mjs` 65/65, `node test/integration/test-cron-to-schtasks.mjs` 50/50, `node test/integration/test-mac-launchctl.mjs`, `node test/integration/test-mac-cron.mjs`, `node test/integration/test-at-fallback.mjs` — OK; macOS runtime N/A на win32 (CI-матрица) | ✅ |
+| D02 | DEEP-4.2 | `node test/integration/test-agent-tools.mjs` 129/129 (после `npm run build`), `node test/integration/test-task-status.mjs` 6/6, `node test/integration/test-task-name-limit.mjs`, `node test/integration/test-task-name-collision.mjs`, `node test/unit/test-validation.mjs` 32/32 | ✅ |
+| D03 | DEEP-4.2 | `node test/integration/test-execution-pipeline.mjs`, `node test/integration/test-crash-recovery.mjs`, `node test/integration/test-ps-watchdog.mjs` 36/36, `node test/integration/test-run-now.mjs` 20/20, `node test/integration/test-stale-lock.mjs` 27/27, `node test/integration/test-lock-format.mjs` 38/38 | ✅ |
+| D04 | DEEP-4.2 | `node test/integration/test-tool-specs.mjs` 52/52, `node test/integration/test-agent-tools.mjs` 129/129, `node test/unit/test-skill.mjs` 28/28, `node test/unit/test-env.mjs` 59/59, `node test/integration/test-mcp-adapter.mjs` 10/10 | ✅ |
+| D05 | DEEP-4.2 | `node test/integration/test-dag.mjs` 16/16, `node test/integration/test-dag-latest-history.mjs` 5/5, `node test/integration/test-dry-run.mjs` 103/103, `node test/unit/test-retry-counter.mjs` 3/3 | ✅ |
+| D06 | DEEP-4.2 | `node test/integration/test-matrix.mjs` 30/30, `node test/integration/test-matrix-lifecycle.mjs` 22/22, `node test/integration/test-matrix-sync.mjs` 19/19 | ✅ |
+| D07 | DEEP-4.3 | `node test/integration/test-git-trigger.mjs` 31/31, `node test/unit/test-glob.mjs` 49/49, `node test/integration/test-watch-paths.mjs`, `node test/integration/test-integrations.mjs` 139/139 | ✅ |
+| D08 | DEEP-4.3 | `node test/unit/test-metrics.mjs` 28/28, `node test/integration/test-retention.mjs` 19/19, `node test/integration/test-dashboard-json.mjs`, `node test/unit/test-history-load.mjs` 11/11, `node test/integration/test-usage-from-log.mjs` 27/27 | ✅ |
+| D09 | DEEP-4.3 | `node test/unit/test-notifications-v2.mjs` 46/46, `node test/unit/test-notifications-v3.mjs` 59/59, `node test/unit/test-notifications-dedup.mjs` 22/22, `node test/integration/test-local-ai.mjs` 48/48, `node test/integration/test-triage-shadow.mjs` 26/26; по карте локального сабагента добавлены `node test/unit/test-notifications-embedding.mjs` 10/10 и `node test/unit/test-notifications-summary.mjs` 9/9 | ✅ |
+| D10 | DEEP-4.3 | `node test/unit/test-secrets.mjs` 55/55, `node test/integration/test-audit.mjs` 81/81, `node test/unit/test-role-scoped.mjs` 17/17, `node test/unit/test-permissions-policy.mjs` 130/130 | ✅ |
+| D11 | DEEP-4.3 | `node test/integration/test-profiles.mjs` 80/80, `node test/integration/test-workspaces.mjs`, `node test/integration/test-profile-isolation.mjs`, `node test/integration/test-delete-profile.mjs` 14/14 | ✅ |
+| D12 | DEEP-4.3 | `node test/integration/test-integrations.mjs` 139/139 — шаблоны и перенос покрыты частично, отдельного `test-*.mjs` нет (ограничение §4) | ⚠️ |
+| D13 | DEEP-4.4 | `node test/integration/test-audit.mjs` 81/81, `node test/integration/test-dashboard-trust.mjs` 21/21, `node test/integration/test-self-analysis.mjs` 147/147, `node test/integration/test-integrations.mjs` 139/139; OTel/Prometheus — только env процесса | ✅ |
+| D14 | DEEP-4.4 | `node test/integration/test-dashboard.mjs`, `node test/unit/test-i18n.mjs` 100/100, `node test/integration/test-gui-bundle.mjs`, `npm run test:en`, `npm run test:zh`, `npm run test:tr` — 131/131 наборов на каждой локали | ✅ |
+| D15 | DEEP-4.4 | `node test/unit/test-sqlite.mjs`, `node test/unit/test-user-version.mjs`, `node test/integration/test-run-state.mjs`, `node test/integration/test-run-journal.mjs`, `node test/integration/test-run-resume.mjs`, `node test/integration/test-run-dlq.mjs`, `node test/integration/test-migrate-partial.mjs` 5/5 | ✅ |
+| D16 | DEEP-4.4 | `npm run build`, `npm run build:gui`, `node test/unit/test-docs.mjs`, `node test/integration/test-package-exports.mjs`, `node test/integration/test-portability-exports.mjs` 9/9, `npm run test:parallel` — 131/131 за 70.5 с; stale-установка зафиксирована как QA-DEEP4-1 в ROADMAP | ✅ |
+| D17 | DEEP-4.4 | `node test/integration/test-feedback.mjs` 30/30, `node test/integration/test-feedback-worker.mjs` 16/16 | ✅ |
+| D18 | DEEP-4.4 | `node test/unit/test-pipeline.mjs` 67/67, `node test/unit/test-open-spec.mjs`, `node test/unit/test-router.mjs` 29/29 | ✅ |
 
 > D07–D12: первый запуск из корневого каталога дал 6 ложных падений (тесты ищут фикстуры/профили относительно cwd); из `.steward-dev` все 22 файла зелёные. D09 дополнительно проверен по карте локального сабагента (`ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`). Протокол фиксирует прогон из рабочего чек-аута.
 

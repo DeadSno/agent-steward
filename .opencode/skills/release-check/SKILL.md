@@ -26,9 +26,9 @@ project: agent-steward
 ### 3. Тесты
 - `npm test` или `npm run test:parallel` — зелёный (~130 `test-*.mjs`).
 - `npm run test:en`, `npm run test:zh`, `npm run test:i18n` — паритет `ru/en/zh`.
-- `node test-docs.mjs` — счётчики tools/RPC, версия схемы (`SCHEMA_VERSION=15`), ключи конфига.
-- `node test-workflows.mjs` — permissions/guards в `.github/workflows`.
-- `node test-package-exports.mjs` + `npm pack --dry-run` — все цели `exports` есть в тарболе,
+- `node test/unit/test-docs.mjs` — счётчики tools/RPC, версия схемы (`SCHEMA_VERSION=15`), ключи конфига.
+- `node test/integration/test-workflows.mjs` — permissions/guards в `.github/workflows`.
+- `node test/integration/test-package-exports.mjs` + `npm pack --dry-run` — все цели `exports` есть в тарболе,
   включая `./rpc`.
 - При изменениях durable-слоя / scheduler — `npm run test:chaos` (nightly) и кросс-ОС тесты.
 

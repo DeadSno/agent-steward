@@ -13,7 +13,7 @@ project: agent-steward
 
 | Изменение | Документы |
 |---|---|
-| Новый/удалённый tool или RPC метод | `README.md`, `docs/ARCHITECTURE.md`, `docs/FEATURES.md`, `TEST-PLAN.md` — счётчики сверяет `node test-docs.mjs` |
+| Новый/удалённый tool или RPC метод | `README.md`, `docs/ARCHITECTURE.md`, `docs/FEATURES.md`, `TEST-PLAN.md` — счётчики сверяет `node test/unit/test-docs.mjs` |
 | Схема БД / `SCHEMA_VERSION` | `docs/ARCHITECTURE.md` (текст версии обязателен для `test-docs`) |
 | Поведение scheduler / gate / guard / worktree | `docs/PIPELINE.md`, `docs/EXECUTION-LOOP.md`, `docs/SAFETY.md` |
 | Совместимость V1/V2 | `docs/COMPATIBILITY.md` (разделы «Двойной экспорт» и «Связанные документы») |
@@ -27,8 +27,8 @@ project: agent-steward
 - Актуальные счётчики (сверены с кодом 02.12.2026): **34** MCP-инструментов (`src/index.ts`),
   **63** RPC-методов (`SchedulerRpc.methods` в `src/rpc.ts`), **139** наборов тестов
   (`npm test`). Числа приведены во всех документах к одним значениям. При сомнении не копировать из соседнего
-  файла, а пересчитать по исходникам и прогнать `node test-docs.mjs`.
-- After правки: `node test-docs.mjs`, `npm run test:i18n`, `node test-package-exports.mjs`.
+  файла, а пересчитать по исходникам и прогнать `node test/unit/test-docs.mjs`.
+- After правки: `node test/unit/test-docs.mjs`, `npm run test:i18n`, `node test/integration/test-package-exports.mjs`.
 
 ## Формат находки
 

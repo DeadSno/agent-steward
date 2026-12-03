@@ -26,7 +26,7 @@ project: agent-steward
    fail-closed watchdog, корректный argv после `--`. Тесты: `test:schtasks-*`, `test:cron-to-schtasks`,
    `test:prompt-argv`, `test:ps-watchdog`.
 7. **Аудит и опубликованные артефакты.** Каждая мутация имеет audit-запись (90 дней / 10k);
-   `secrets.json` не попадает в тарбол; `npm pack --dry-run` и `test-package-exports.mjs`;
+   `secrets.json` не попадает в тарбол; `npm pack --dry-run` и `test/integration/test-package-exports.mjs`;
    Least-privilege в `.github/workflows/release.yml` (OIDC, `--provenance`).
 
 ## Метод

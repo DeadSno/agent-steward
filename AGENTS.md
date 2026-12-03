@@ -22,8 +22,8 @@
 - `npm run build:gui` — пересобрать GUI-бандл перед релизом.
 - `npm test` — полный прогон (139 сюит из 149 файлов `test-*.mjs`, 137 npm-скриптов `test*`, тесты идут против `dist/`); `npm run test:parallel` — быстрее; точечно — `npm run test:<name>`.
 - `npm run test:en`, `npm run test:zh` — локали; `npm run test:i18n` — паритет ключей ru/en/zh/tr.
-- `node test-docs.mjs` — мета-гейт: сверка счётчиков tools/RPC, версии схемы, ключей конфига и доков; `node test-workflows.mjs` — структура CI-воркфлоу.
-- `npm run test:chaos` — nightly-проверки crash/kill-9; `npm pack --dry-run`, `node test-package-exports.mjs` — целостность тарбола и `exports`.
+- `node test/unit/test-docs.mjs` — мета-гейт: сверка счётчиков tools/RPC, версии схемы, ключей конфига и доков; `node test/integration/test-workflows.mjs` — структура CI-воркфлоу.
+- `npm run test:chaos` — nightly-проверки crash/kill-9; `npm pack --dry-run`, `node test/integration/test-package-exports.mjs` — целостность тарбола и `exports`.
 - Публикация **только** через `git tag vX.Y.Z` → `.github/workflows/release.yml` (OIDC + provenance). Локальный `npm publish` не делать; `workflow_dispatch` = dry-run `npm pack`.
 
 ## Карта кода
@@ -42,7 +42,7 @@
 - Правка i18n → `test:i18n`, `test:ru`, `test:en`, `test:zh`, `test:tr` (все четыре локали равноправны).
 - Правка GUI/RPC → `test:dlq-gui`, `test:pause-gui`, `test:gui-bundle` + smoke в Playwright.
 - Новый модуль в `src/core` → новый `test-*.mjs` в корне.
-- Задача в свежем worktree (W-1): сначала подготовить окружение — junction `node_modules` и `dist` из основного чек-аута через `cmd /c mklink /J` либо `npm ci` внутри worktree; иначе `npm run build` и `node test-*.mjs` падают (PL-109). Если `dist/` — junction, self-reference `agent-steward/*` резолвится по реальному пути и не находит зависимости в `node_modules` текущего worktree (QA-PORT-8): тест `test-portability-exports.mjs` сам перезапускается с флагом `--preserve-symlinks` (или дайте worktree собственный `dist`). `npm pack` не упаковывает junction `dist/` (QA-PORT-9): публиковать только из чистого чек-аута, состав tarball проверяет CI.
+- Задача в свежем worktree (W-1): сначала подготовить окружение — junction `node_modules` и `dist` из основного чек-аута через `cmd /c mklink /J` либо `npm ci` внутри worktree; иначе `npm run build` и `node test-*.mjs` падают (PL-109). Если `dist/` — junction, self-reference `agent-steward/*` резолвится по реальному пути и не находит зависимости в `node_modules` текущего worktree (QA-PORT-8): тест `test/integration/test-portability-exports.mjs` сам перезапускается с флагом `--preserve-symlinks` (или дайте worktree собственный `dist`). `npm pack` не упаковывает junction `dist/` (QA-PORT-9): публиковать только из чистого чек-аута, состав tarball проверяет CI.
 - Не редактировать вручную `dist/`, `gui-experimental.cjs`, `legacy/gui-experimental.cjs` — это артефакты сборки.
 - Коммиты: `type(scope): description` латиницей. CHANGELOG/ROADMAP обновлять в той же правке,
   если меняется поведение.

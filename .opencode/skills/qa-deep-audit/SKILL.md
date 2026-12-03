@@ -43,16 +43,16 @@
 - Какие MCP-инструменты (из 34) не имеют отдельного автотеста?
 - Какие RPC-методы (из 63) не покрыты тестами дашборда?
 - Есть ли тесты на:
-  - `src/core/router/planner.ts` → `test-planner.mjs`
+  - `src/core/router/planner.ts` → `test/unit/test-planner.mjs`
   - `src/core/matrix.ts` → `test-matrix*.mjs`
-  - `src/core/schedule-v2.ts` → `test-schedule-v2.mjs`
-  - `src/db/tasks-repo.ts` → `test-agent-tools.mjs`, `test-task-status.mjs`
-  - `src/core/ps-wrapper.ts` → `test-ps-watchdog.mjs`
-  - `src/core/lock.ts` → `test-lock-format.mjs`, `test-stale-lock.mjs`
+  - `src/core/schedule-v2.ts` → `test/integration/test-schedule-v2.mjs`
+  - `src/db/tasks-repo.ts` → `test/integration/test-agent-tools.mjs`, `test/integration/test-task-status.mjs`
+  - `src/core/ps-wrapper.ts` → `test/integration/test-ps-watchdog.mjs`
+  - `src/core/lock.ts` → `test/integration/test-lock-format.mjs`, `test/integration/test-stale-lock.mjs`
   - `src/notifications.ts` → `test-notifications-v2/v3.mjs`
-  - `src/core/local-ai.ts` → `test-local-ai.mjs`
-  - `src/core/secrets.ts` → `test-secrets.mjs`
-  - `src/core/audit.ts` → `test-audit.mjs`
+  - `src/core/local-ai.ts` → `test/integration/test-local-ai.mjs`
+  - `src/core/secrets.ts` → `test/unit/test-secrets.mjs`
+  - `src/core/audit.ts` → `test/integration/test-audit.mjs`
 - Список перечисляет модули, у которых тестов НЕТ. Список, который врёт, хуже отсутствующего.
 
 ### 2. Edge cases

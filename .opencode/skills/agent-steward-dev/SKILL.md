@@ -25,8 +25,8 @@ GUI — SolidJS + Vite; TUI — OpenTUI; SQLite `scheduler.db`, `SCHEMA_VERSION=
 
 `npm run build` (tsc + d.ts) → `npm run lint` → `npm test` (~130 `test-*.mjs` против `dist/`) →
 `npm run build:gui`. Быстрее: `npm run test:parallel`. Локали: `npm run test:en`, `test:zh`,
-`test:i18n`. Мета-гейты: `node test-docs.mjs`, `node test-workflows.mjs`,
-`node test-package-exports.mjs`. Стресс: `npm run test:chaos`, `npm run bench:local`.
+`test:i18n`. Мета-гейты: `node test/unit/test-docs.mjs`, `node test/integration/test-workflows.mjs`,
+`node test/integration/test-package-exports.mjs`. Стресс: `npm run test:chaos`, `npm run bench:local`.
 Тесты изолированы через `OPENCODE_SCHEDULER_HOME` — не трогают реальные данные ОС.
 
 ## Маппинг правка → проверка
@@ -59,4 +59,4 @@ GUI — SolidJS + Vite; TUI — OpenTUI; SQLite `scheduler.db`, `SCHEMA_VERSION=
 закрытых B1.x-фиксов — при ревью проверять фактом по коду, а не верить тексту. Утверждение
 «Secrets are not encrypted» в `docs/FEATURES.md` уже исправлено: сейчас там описан
 AES-256-GCM (см. CHANGELOG). Актуальные счётчики — 34 tools / 63 RPC / 139 наборов тестов;
-сверять через `node test-docs.mjs`, а не копировать из соседнего файла.
+сверять через `node test/unit/test-docs.mjs`, а не копировать из соседнего файла.

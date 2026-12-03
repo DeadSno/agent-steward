@@ -30,7 +30,7 @@ project: agent-steward
 2. Отметить её `🔄 [В РАБОТЕ]` в плагине.
 3. Сделать код + тест + документацию одной правкой.
 4. Прогнать гейты (минимум `npm run build`, точечный `node test-*.mjs`,
-   `node test-docs.mjs`, полный `npm test`).
+   `node test/unit/test-docs.mjs`, полный `npm test`).
 5. Perеместить подзадачу из `ROADMAP.md` в `CHANGELOG.md` (`[Unreleased]` → `Added`/`Fixed`).
    **Убирать строку из ROADMAP и добавлять в CHANGELOG — обязательно.**
 6. Отчитаться в чат: что сделано, какие файлы, результаты тестов, ограничения.
@@ -67,8 +67,8 @@ project: agent-steward
 - В `dist/*.js` **ноль** value-импортов `@opencode-ai/plugin` (v1 — только devDependency,
   тип-импорты допустимы в `.d.ts`). v1 `tool()` — identity, инлайнится локально.
 - `npm run build && npm run build:gui`; `grep -r "@opencode-ai/plugin" dist src`;
-  `node test-package-exports.mjs`, `node test-dual-entry.mjs`, `node test-v1-integration.mjs`,
-  `node test-prod-install.mjs` (чистая установка tarball с `--omit=dev` + import точки входа),
+  `node test/integration/test-package-exports.mjs`, `node test/integration/test-dual-entry.mjs`, `node test/integration/test-v1-integration.mjs`,
+  `node test/integration/test-prod-install.mjs` (чистая установка tarball с `--omit=dev` + import точки входа),
   `npm pack --dry-run` (не должно быть `dist/**/*.test.*`).
 - Не редактировать `dist/` вручную; уборка фантомов — точечное удаление ос Statics артефактов,
   которых нет в исходниках.
