@@ -153,7 +153,12 @@ export function validateTaskInputRanges(input: {
  * клиентов и импорта выгрузок предыдущих версий.
  */
 export const runnerTaskSchema = z.object({
-  kind: z.enum(RUNNER_KINDS).optional().describe("local (default) | docker | ssh."),
+  kind: z
+    .enum(RUNNER_KINDS)
+    .optional()
+    .describe(
+      "local (default) | docker | ssh. ST-108.1: an explicit docker/ssh (or optOut:true) requires model or autoSelectModel:true.",
+    ),
   image: z.string().optional().describe("Docker image; required for docker (otherwise local)."),
   host: z.string().optional().describe("SSH host; required for ssh (otherwise local)."),
   user: z.string().optional().describe("SSH user (optional)."),
@@ -242,7 +247,7 @@ export const scheduleTaskSchema = z
           'Модель должна быть в формате "provider/model" (например, opencode/hy4-flash-free, anthropic/claude-3-5-sonnet, openai/gpt-4o). Модель без префикса провайдера отклоняется; доступные модели: `opencode models`.',
       })
       .describe(
-        "LLM model in OpenCode format provider/model, e.g. opencode/hy4-flash-free or anthropic/claude-3-5-sonnet. A model without a provider/ prefix is rejected. Empty value uses the OpenCode default model.",
+        "LLM model in OpenCode format provider/model, e.g. opencode/hy4-flash-free or anthropic/claude-3-5-sonnet. A model without a provider/ prefix is rejected. Empty value uses the OpenCode default model — except with an explicit docker/ssh/optOut runner, where model (or autoSelectModel:true) is required (ST-108.1).",
       ),
     autoSelectModel: z
       .boolean()
@@ -428,7 +433,7 @@ export const scheduleTaskSchema = z
     runner: runnerTaskSchema
       .optional()
       .describe(
-        "EX-1.1: execution transport local|docker|ssh. Omitted or incomplete config falls back to local (fail-open).",
+        "EX-1.1: execution transport local|docker|ssh. Omitted or incomplete config falls back to local (fail-open). ST-108.1: if the runner is explicit (docker, ssh or optOut:true), pass model or autoSelectModel:true — otherwise creation/update/run is rejected with RUNNER_MODEL_REQUIRED.",
       ),
   })
   .superRefine((value, ctx) => {
@@ -682,7 +687,9 @@ export const updateTaskSchema = z
     runner: runnerTaskSchema
       .nullable()
       .optional()
-      .describe("EX-1.1: new runner config; null clears it and returns to local."),
+      .describe(
+        "EX-1.1: new runner config; null clears it and returns to local. ST-108.1: an explicit docker/ssh/optOut runner requires model or autoSelectModel:true (RUNNER_MODEL_REQUIRED otherwise).",
+      ),
   })
   .superRefine((value, ctx) => {
     if (
@@ -756,7 +763,8 @@ const CORE_FIELD_DESCRIPTIONS: Record<string, string> = {
   prompt: "Prompt passed to the agent on every run.",
   filesCreate: "Files the task will create; these SCOPE paths skip the existence check.",
   timeoutSeconds: "Run timeout in seconds (default 3600).",
-  model: "provider/model, e.g. opencode/hy4-flash-free. Empty = OpenCode default.",
+  model:
+    "provider/model, e.g. opencode/hy4-flash-free. Empty = OpenCode default, except explicit docker/ssh/optOut runner where model or autoSelectModel:true is required (ST-108.1).",
   autoSelectModel: "true: auto-pick a model when none is set. Explicit model always wins.",
   priority: "0..10 (10 highest). Default 5.",
   beforeScript: "Shell command before the run; non-zero exit cancels it.",
@@ -767,7 +775,8 @@ const CORE_FIELD_DESCRIPTIONS: Record<string, string> = {
   worktree: "Run in an isolated git worktree.",
   tokenBudget: "Maximum tokens per run.",
   harness: "Agent invoker: opencode (default) | dsh-headless | acp | cursor-cli.",
-  runner: "Execution transport: {kind: local|docker|ssh, image?, host?, user?, optOut?}; absent/incomplete → local.",
+  runner:
+    "Execution transport: {kind: local|docker|ssh, image?, host?, user?, optOut?}; absent/incomplete → local. Explicit docker/ssh/optOut requires model or autoSelectModel:true (ST-108.1).",
   allowedTools: "Tools the agent may use.",
   deniedTools: "Tools the agent must not use.",
   triggerType: "cron | once | file | mcp-event | git (default cron).",

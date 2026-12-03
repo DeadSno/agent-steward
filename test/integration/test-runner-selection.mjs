@@ -347,6 +347,20 @@ check("ST-82.2: явный runner без модели отклоняется с 
   );
 });
 
+check("ST-108.1: описания runner/model предупреждают о требовании модели", () => {
+  const descriptions = [
+    scheduleTaskSchema.shape.runner.description,
+    updateTaskSchema.shape.runner.description,
+    runnerTaskSchema.shape.kind.description,
+    scheduleTaskSchema.shape.model.description,
+  ].map((value) => value ?? "");
+  for (const text of descriptions) {
+    assert.match(text, /ST-108\.1/, `нет пометки ST-108.1: ${text}`);
+    assert.match(text, /(autoSelectModel|model)/, `нет требования модели: ${text}`);
+  }
+  assert.match(descriptions[0], /RUNNER_MODEL_REQUIRED/);
+});
+
 check("ST-82.2: create/update/run_task_now проверяют runner до запуска", () => {
   const index = read("src/index.ts");
   assert.equal(

@@ -38,7 +38,12 @@ import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostR
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
-import { normalizeRunnerConfig, resolveNodeExecutable, RUNNER_BRIDGE_PATH } from "./runner.js";
+import {
+  normalizeRunnerConfig,
+  resolveNodeExecutable,
+  runnerModelRequirementIssue,
+  RUNNER_BRIDGE_PATH,
+} from "./runner.js";
 import { t } from "../i18n.js";
 import type { TaskDefinition } from "../task-transfer.js";
 
@@ -1509,6 +1514,13 @@ export async function simulatePipeline(
     const harnessName = def.harness as Parameters<typeof resolveInvoker>[0] | undefined;
     const built = resolveInvoker(harnessName ?? "opencode").buildCommand({ env: {} });
     const runner = normalizeRunnerConfig(def.runner);
+    // ST-108.1: явный docker/ssh/optOut без модели отклоняется при создании,
+    // обновлении и запуске. dry_run обязан предупредить заранее, а не только
+    // показать команду, которая всё равно не стартует.
+    const runnerModelIssue = runnerModelRequirementIssue(runner, def.model);
+    if (runnerModelIssue) {
+      taskWarnings.push(`ST-108.1: ${runnerModelIssue.message} ${runnerModelIssue.hint}`);
+    }
     const bridge = runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true;
     const prefix = bridge
       ? `${resolveNodeExecutable()} "${RUNNER_BRIDGE_PATH}" <runner-token>`

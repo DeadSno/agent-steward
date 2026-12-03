@@ -1018,6 +1018,35 @@ try {
     const code = await spawnWait(process.execPath, ["-e", "process.exit(7)"], { timeout: 5000 });
     check("ST-85.1: spawnWait возвращает код возврата", code === 7);
   }
+  // ST-108.1: dry_run предупреждает, что явному docker/ssh/optOut-раннеру
+  // нужна модель или autoSelectModel:true, — иначе запуск всё равно упадёт.
+  await saveTask({
+    name: "ST1081-RunnerModel",
+    schedule: "0 9 * * *",
+    prompt: "проверка dry_run для явного runner",
+    runner: { kind: "docker", image: "alpine:3" },
+  });
+  const runnerModelReport = await simulatePipeline("ST1081-RunnerModel");
+  check(
+    "ST-108.1: dry_run предупреждает о явном runner без модели",
+    runnerModelReport.warnings.some(
+      (w) => w.includes("ST-108.1") && w.includes("autoSelectModel"),
+    ),
+    JSON.stringify(runnerModelReport.warnings),
+  );
+  await saveTask({
+    name: "ST1081-RunnerModelOk",
+    schedule: "0 9 * * *",
+    prompt: "проверка dry_run для явного runner с моделью",
+    model: "opencode/hy4-flash-free",
+    runner: { kind: "docker", image: "alpine:3" },
+  });
+  const runnerModelOkReport = await simulatePipeline("ST1081-RunnerModelOk");
+  check(
+    "ST-108.1: с моделью предупреждения нет",
+    !runnerModelOkReport.warnings.some((w) => w.includes("ST-108.1")),
+    JSON.stringify(runnerModelOkReport.warnings),
+  );
 } finally {
   closeDb();
 }

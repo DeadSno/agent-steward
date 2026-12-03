@@ -33,7 +33,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | ID | Задача | Примечание |
 |---|---|---|---|
-| 5 | ST-108.1 | Требование модели при явном runner в описании | Группа R3 |
 | 6 | ST-115.3, ST-104.1, ST-115.1, ST-114.6 | Read-only/verification-задачи с отчётом считаются выполненными; SCOPE↔qualityGate без иллюзии поля SCOPE; self-edit manifest | Группа R3 |
 | 7 | ST-121.1, ST-121.2 | Kill посреди прогона по бюджету + wiring `router.learn(gate_outcomes)` | Ядро flywheel |
 | 8 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
@@ -69,8 +68,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Волна | ID |
 |---|---|
 | A (P0) | — (нет открытых P0) |
-| B (P1) | ST-101.5, ST-104.1, ST-108.1, ST-114.6, ST-115.1, ST-115.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-71.2, ST-71.3 |
-| C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-128.4, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
+| B (P1) | ST-101.5, ST-104.1, ST-114.6, ST-115.1, ST-115.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-71.2, ST-71.3 |
+| C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-128.4, ST-128.6, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
 | D (P3) | ST-69.7, ST-77.1, ST-114.3, ST-114.4, ST-123.1–123.2, ST-126.1 |
 
 Карта выше — навигация; реестр в §3 — источник правды.
@@ -143,11 +142,10 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### R2 — Событийная доставка [P1]
 
-- [ ] ST-114.4 ⬜ — `emit_event` с занятым checkout даёт `start_failed`/`deferredRuns:1` без явного предупреждения. Изолировать рабочую директорию подписчика или предупреждать.
+- [ ] ST-114.4 ⬜ — `emit_event` с занятым checkout даёт `start_failed`/`deferredRuns:1` без явного предупреждения. Изолировать рабочую директорию подписчика или предупреждать. Повтор 03.12.2026 (ST-108.1): оба зонда имели `worktree:true`, но `emit_event` всё равно вернул `skipped` с PL-121 и владельцем «ST1081-OS-PROBE» — запуск в worktree не изолирует checkout-lock основного каталога, подписчики по-прежнему должны сериализоваться.
 
 #### R3 — Строгие контракты инструментов и quality gate [P1]
 
-- [ ] ST-108.1 ⬜ — Явный `runner` требует модели/`autoSelectModel`, но это только в тексте ошибки. Добавить в описание `runner`/`model` и предупреждения `dry_run`.
 - [ ] ST-125.1 ⬜ — Descriptions в `src/tools/schemas.ts:157,158,770` обещают «otherwise local / absent/incomplete → local» после ST-118.1. Переписать на fail-closed, обновить golden-хэши.
 - [ ] ST-115.1 ⬜ — PL-117 требует `ROADMAP.md`/`CHANGELOG.md` в SCOPE у read-only задачи, хотя отдельного поля SCOPE у `schedule_task` нет. Не требовать docs для `isReadOnlyTaskDefinition`, регрессия в `test-dry-run.mjs`.
 - [ ] ST-104.1 ⬜ — Связь qualityGate ↔ SCOPE остаётся ручной: PL-117 есть только в preview. Выводить и в результат запуска/историю, автоматически расширять SCOPE по известным целям.
@@ -160,7 +158,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 > Fix один: machine-readable отчёт в файле с проверкой quality gate вместо точного совпадения токенов,
 > единая таксономия `partial`/`off-topic`/`timeout`/`transport`, preflight с positive control.
 
-- [ ] ST-102.2 ⬜ — Лёгкая модель не укладывается в лимит и не даёт секций; выбор модели по истории прогонов, `partial` с причиной и токенами. Повтор 03.12.2026, run 1099 (`ollama/qwen3-light:latest`, `timeoutSeconds=120`): сторож простоя снял запуск через 90 с без первого токена → PL-138 orphan; для локальных моделей нужен heartbeat или отдельный порог простоя. Повтор 03.12.2026 (ST-113.2, run 1149, `ollama/mimo-v2.6:9b`, `timeoutSeconds=300`): первый запуск после загрузки 9B не дал первого токена за 90 с, сторож прогресса закрыл run как `partial`/`stall`; `ollama ps` в это время показывал предыдущую qwen3-4b в состоянии `Stopping...`, а `server.log` — долгий warmup новой модели. То есть порог 90 с не учитывает холодную загрузку локальной модели.
+- [ ] ST-102.2 ⬜ — Лёгкая модель не укладывается в лимит и не даёт секций; выбор модели по истории прогонов, `partial` с причиной и токенами. Повтор 03.12.2026, run 1099 (`ollama/qwen3-light:latest`, `timeoutSeconds=120`): сторож простоя снял запуск через 90 с без первого токена → PL-138 orphan; для локальных моделей нужен heartbeat или отдельный порог простоя. Повтор 03.12.2026 (ST-113.2, run 1149, `ollama/mimo-v2.6:9b`, `timeoutSeconds=300`): первый запуск после загрузки 9B не дал первого токена за 90 с, сторож прогресса закрыл run как `partial`/`stall`; `ollama ps` в это время показывал предыдущую qwen3-4b в состоянии `Stopping...`, а `server.log` — долгий warmup новой модели. То есть порог 90 с не учитывает холодную загрузку локальной модели. Повтор 03.12.2026 (ST-108.1, run 1154, `opencode/hy4-flash-free`, `timeoutSeconds=300`): облачная free-модель не дала ни одного токена, PL-138 закрыл прогон через 181 с (`delegationFailure.reason=\"stall\"`, 0 токенов) — сторож отработал корректно, но автоповтора/fallback на другую модель нет; нужен retry с другой моделью после `stall` без токенов. Тот же день (ST-108.1): прямой `POST /api/generate` к `mimo-v2.6:9b` ответил `OK` за 14 с, plugin-проба без инструментов (`ST1081-LOCAL-MIN`, run 1156) — `success` за 27,6 с (147 токенов), а та же модель с `allowedTools=[read,glob,grep,bash]` и worktree (`ST1081-EVENT-PROBE`, run 1155) стопорится на 90 с / 395 токенов без содержательного ответа. Проблема не в загрузке модели, а в tool-loop/размере harness-контекста локальной модели.
 - [ ] ST-104.2 ⬜ — Off-topic + вместо exact `answerExpect`: preflight с positive control и fallback на облачную модель; отдельная причина `off-topic` от `timeout`.
 - [ ] ST-109.1 ⬜ — Обрыв субагента по лимиту вывода (`truncated` после двух continuation): жёсткий лимит, одна строка на finding, файл-артефакт, автоповтор в основном агенте. Повтор 03.12.2026: explore-субагент на `ollama/qwen3-light:latest` дважды упёрся в лимит и вернул только «Response still truncated…», без отчёта и файла. Повтор 03.12.2026 (проверка ST-101.4/ST-102.1): единственный explore-субагент `ses_dc4a72b7cffewhWa1sYZzlP1gC` тоже вернул только «Response still truncated after two output token limit continuations», отчёт не получен. Повтор 03.12.2026 (проверка ST-102.3/ST-113.4): локальный explore-субагент `ses_dc42fe5f6ffeeIc6nQa4rJQh5M` дважды ушёл в truncation, затем завершился «completed without a text response»; отчёт по 5 пунктам не получен, верификацию пришлось делать вручную. Вывод: локальная 4B-модель не пригодна даже для короткой структурированной верификации кода без файла-артефакта. Повтор 03.12.2026 (проверка ST-111.1): единственный разрешённый explore-субагент `ses_dc40d436cffe9gRYZXdiv8Re9D` с read-only SCOPE и контрактом `FINDING/VERDICT/READ` завершился `state:"error"` — «Response still truncated after two output token limit continuations», без отчёта и файла; разбор сделан вручную в основном агенте.
 - [ ] ST-112.3 ⬜ — Повтор ST-104.2 на ST-86.1: fallback на облачную модель для точных `answerExpect`.
