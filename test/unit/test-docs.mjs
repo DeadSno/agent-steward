@@ -1943,6 +1943,16 @@ for (const fileName of ["test/unit/test-user-version.mjs", "test/integration/tes
     /fs\.rmSync\(tempRoot,\s*\{[^}]*maxRetries:\s*[1-9]\d*[^}]*retryDelay:\s*\d+[^}]*\}\)/.test(src),
   );
 }
+{
+  const fileName = "test/integration/test-step-idempotency.mjs";
+  const src = fs.readFileSync(path.join(root, fileName), "utf8");
+  check(
+    "ST-110.1: step-idempotency: уборочный EPERM/EBUSY не валит зелёный набор",
+    /try\s*\{\s*fs\.rmSync\(tempRoot,\s*\{[^}]*maxRetries:[^}]*retryDelay:[^}]*\}\);\s*\}\s*catch\s*\(err\)\s*\{\s*if\s*\(err\?\.code\s*!==\s*"EPERM"\s*&&\s*err\?\.code\s*!==\s*"EBUSY"\)\s*throw err;/.test(
+      src,
+    ),
+  );
+}
 
 // ST-65.37: два набора падали в CI на windows-latest не по логике, а на
 // очистке temp и сравнении 8.3-путей. Держим исправления под гейтом.

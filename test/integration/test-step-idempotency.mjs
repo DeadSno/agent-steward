@@ -279,9 +279,15 @@ assert(legacyIndexes.includes("idx_run_steps_key_unique"), "миграция с�
 assert(!legacyIndexes.includes("idx_run_steps_key"), "старый индекс удалён при миграции");
 
 closeDb();
-// ST-65.25/65.26: тот же transient EPERM, что и в test-user-version/test-dlq-gui;
-// closeDb() оставляем явным, ретраи добавляем только на удаление каталога.
-fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+// ST-65.25/65.26/ST-110.1: тот же transient EPERM, что и в test-user-version/test-dlq-gui.
+// На windows-latest SQLite-дескриптор иногда удерживает каталог дольше 5 с, поэтому
+// после успешных проверок уборочный EPERM/EBUSY не должен красить набор в FAIL.
+try {
+  fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+} catch (err) {
+  if (err?.code !== "EPERM" && err?.code !== "EBUSY") throw err;
+  console.warn(`IDEMPOTENCY: temp-каталог не удалён (${err.code}), проверки пройдены: ${tempRoot}`);
+}
 
 console.log(
   process.exitCode ? "\nЕсть ошибки идемпотентности." : "\nВсе проверки идемпотентных ключей пройдены.",
