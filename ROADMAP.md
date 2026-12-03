@@ -29,8 +29,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 **Цель:** завершить техническую базу после декомпозиции точки входа и раскладки тестов.
 
-1. **ST-118.3** — fail-closed для явного docker/ssh (ST-118.1/118.2 закрыты); неявный local-фолбэк сохраняется (правило fail-open для необязательных подсистем).
-2. **ST-121.1 → ST-121.2 → ST-121.5** — kill mid-run по бюджету, wiring `router.learn` к `gate_outcomes`, декларативные write-scope маски + post-run diff; затем ST-121.3 → ST-121.4 (dataset export, weekly report).
+1. **ST-121.1 → ST-121.2 → ST-121.5** — kill mid-run по бюджету, wiring `router.learn` к `gate_outcomes`, декларативные write-scope маски + post-run diff; затем ST-121.3 → ST-121.4 (dataset export, weekly report).
 
 ### Волна 3 — Интерфейс
 
@@ -66,7 +65,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | Волна | Подзадачи |
 |---|---|
-| 2 — Техбаза | ST-118.3, ST-121.1–121.5 |
+| 2 — Техбаза | ST-121.1–121.5 |
 | 3 — Интерфейс | ST-89.1, ST-89.3, ST-89.2, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-120.1–120.3 |
 | 4 — Внешнее | ST-117.1–117.4, ST-95.1, ST-69.7, ST-71.2–71.3, ST-122.1, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2, ST-122.2–122.5, ST-123.1–123.2, ST-77.1 |
 
@@ -81,7 +80,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | ST-95.1 | ST-82, ST-76.3 | Бенчмарки публикуются только на стабильном и честном ядре. |
 | ST-77.1 | ST-72.3, ST-74.1, ST-75.1, ST-95.1 | Сравнивать нужно после публикаций. |
 | ST-69.7, ST-71, ST-72, ST-74, ST-75 | ST-76.3 | Внешние тексты и цифры — из проверенной базы. |
-| ST-118.3 | — | Явный docker/ssh — обязательный запрос изоляции; fail-open остаётся только для неявного local. |
 | ST-120.1–120.3 | approval-ядро уже есть (`audit.ts`, `approval-api.ts`, PL-103) | Telegram-гейт только обвязывает pause/resume и кнопки; не строится с нуля. |
 | ST-121.2 | S-2, ledger `gate_outcomes` | Flywheel замыкается на существующем роутере и ledger. |
 | ST-121.3–121.5 | ST-121.2 | Датасет и write-scope маски используют те же gate outcomes и `git diff` (ST-119.1 закрыт). |
@@ -387,7 +385,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Ширина: 34 инструмента, 4 локали, 30+ доков при 5 звёздах | TRUE (факты) | `test-surface-contract-golden.json:2-10` — 34 tools / 63 RPC; `locales/{en,ru,zh,tr}.json`, 46 `docs/*.md`; GitHub API: stars 5, forks 1; npm API: 3645 загрузок за 2026-11-02…12-01. Вывод «заморозить ширину» — стратегия, не факт кода. Bus factor = 1 не проверяем по коду. |
 | «Половина триггеров требует открытого OpenCode» | TRUE | `README.md:392-401`: file/git/mcp-event/webhook требуют процесс плагина; cron/once работают через нативные планировщики ОС. |
 | `serve` «лежит в этапе 2» / его нет | ЧАСТИЧНО | `src/serve.ts` реализован и отмечен как P-5 (`ROADMAP.md:88`), но это только standalone-дашборд + запуск/удаление через планировщик ОС; полноценного headless-демона для всех триггеров нет, в README секции `serve` нет (`cli.ts:63,77,835-837`). |
-| `runner` fail-open в local | FALSE (после ST-118.1) | `src/core/runner.ts`: явный `docker`/`ssh` без image/host или с недоступным бинарником бросает `RunnerUnavailableError`; local остаётся только для неявного выбора и `optOut:true`. `test/integration/test-runner-selection.mjs` закрепляет fail-closed и позитивный local fallback. Утверждение про GUI-деградацию кодом не подтверждено; есть только form-подсказки `src/shared/runner-form.ts` (`runnerFormIssue`/`shouldShowRunnerIssue`). |
+| `runner` fail-open в local | FALSE (после ST-118.1–118.3) | `src/core/runner.ts`: явный `docker`/`ssh` без image/host или с недоступным бинарником бросает `RunnerUnavailableError`; local остаётся только для неявного выбора и `optOut:true`. `test/integration/test-runner-selection.mjs` закрепляет fail-closed и позитивный local fallback, а также отсутствие старых fail-open-подсказок. GUI-подсказки `src/shared/runner-form.ts` (`runnerFormIssue`/`shouldShowRunnerIssue`) и все четыре локали переведены на fail-closed; контракт зафиксирован в `SECURITY.md` и `docs/COMPATIBILITY.md`. |
 | «~138 тестов в корне, нет coverage» | ЧАСТИЧНО | Фактически 149 `test-*.mjs` (`AGENTS.md`, VOLNA 2 в этом файле); 138 — число параллельных сюит из CHANGELOG. Метрики coverage и бейджа нет (`README.md:5-10`, `package.json` без c8/nyc). |
 | Версия/бренд путают | TRUE | `package.json:3` — 0.0.12, `README.md:12` — опубликован 0.0.11, legacy 1.5.10 (`ROADMAP.md:16`), коммит `167f6bb feat: public release 1.0.0`, тёзка на PyPI (`README.md:22`). |
 | «Approval step — самый большой недостающий кусок, building from scratch» | FALSE (ядро) / ЧАСТИЧНО (Telegram) | Уже есть: `src/core/audit.ts:656-833` (requestApproval/decideApproval), `src/core/approval-api.ts:64-93` (deferred plan), `src/core/execution.ts:1669-1690` (PL-103), `src/core/permissions.ts:79-83` (R2/R3), `src/gui.tsx:1267-1322,5281-5356` (Approve/Reject). Нет: шага `approval` в `pipeline-spec.ts`/`opencode.pipeline.yaml`, кнопок в `src/notifications.ts:443-524` (только `sendTelegramMessage`) и resume по нажатию. |
@@ -414,12 +412,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-117.4 ⬜ — P2 — Живое демо дашборда на GitHub Pages: инфраструктура уже есть (`.github/workflows/pages.yml`, `scripts/build-site.mjs`, `site/`), добавить интерактивный маршрут с выдержками gate outcomes и сверить `SITE_CNAME`/каноникал с ST-69.7. Источник: ST-69.7, ST-72.2.
 
 ### Деталь 4.19 — Надёжность: изоляция, анти-чит, Approval
-
-#### Задача ST-118 — Fail-closed для явного docker/ssh
-
-> **Волна 2. Зависит от:** —. Правило «fail-open по умолчанию» (`ROADMAP.md:374`) сохраняется для необязательных подсистем: явный выбор docker/ssh — обязательный запрос изоляции, поэтому деградация в local недопустима.
-
-- [ ] ST-118.3 ⬜ — P1 — Отразить новое поведение в существующих подсказках `runnerFormIssue`/`shouldShowRunnerIssue` (`src/shared/runner-form.ts`) и зафиксировать в `SECURITY.md`/`docs/COMPATIBILITY.md`, без нового UI-фреймворка.
 
 #### Задача ST-120 — Telegram-native approval gate
 
@@ -470,7 +462,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 4. **Нет спринтов.** Статусы ⬜ → 🔄 → ✅ независимо от релизов.
 5. **Версия — следствие релиза, а не обещание.** `npm version` в момент релиза.
 6. **Приоритет — по боли пользователя.** P1 = без этого нельзя рекомендовать плагин.
-7. **Fail-open по умолчанию.** Необязательная подсистема при отказе деградирует, а не блокирует.
+7. **Fail-open по умолчанию, fail-closed для явной изоляции.** Необязательная подсистема при отказе деградирует, а не блокирует; явно выбранный `docker`/`ssh` — обязательный запрос изоляции, поэтому его отказ блокирует запуск.
 8. **Сверка с CONCEPT.md.** Четыре столпа (§4), без противоречий §8.
 9. **Честность в маркетинге.** Оценки — с методикой рядом.
 

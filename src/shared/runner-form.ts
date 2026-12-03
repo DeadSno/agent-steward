@@ -5,7 +5,7 @@
  * использовать и в дашборде, и в других клиентах. Серверная нормализация
  * остаётся в src/core/runner.ts (normalizeRunnerConfig/resolveRunner):
  * здесь только то, что нужно форме, чтобы собрать payload и честно
- * предупредить о fail-open (ST-50.2).
+ * предупредить о fail-closed для явного docker/ssh (ST-50.2, ST-118.3).
  */
 
 export type RunnerFormKind = "local" | "docker" | "ssh";
@@ -29,7 +29,7 @@ export interface RunnerPayload {
 }
 
 /**
- * Причина возможного fail-open, которую GUI показывает пользователю.
+ * Причина, по которой явный docker/ssh не сможет запустить задачу.
  * `null` — конфигурация полная (или local, которому ничего не нужно).
  */
 export type RunnerFormIssue = "docker-image-missing" | "ssh-host-missing" | "opt-out" | null;
@@ -65,7 +65,7 @@ export function buildRunnerPayload(value: RunnerFormValue): RunnerPayload | null
   };
 }
 
-/** Первая причина, по которой runner деградирует до local. */
+/** Первая причина, по которой явный docker/ssh не запустится. */
 export function runnerFormIssue(value: RunnerFormValue): RunnerFormIssue {
   if (value.optOut === true) return "opt-out";
   const kind = value.kind ?? "local";
@@ -75,8 +75,8 @@ export function runnerFormIssue(value: RunnerFormValue): RunnerFormIssue {
 }
 
 /**
- * Показывать ли подсказку о fail-open. Для local без opt-out подсказка
- * не нужна: это штатный режим, а не деградация.
+ * Показывать ли подсказку о неполной конфигурации runner. Для local без
+ * opt-out подсказка не нужна: это штатный режим, а не ошибка.
  */
 export function shouldShowRunnerIssue(value: RunnerFormValue): boolean {
   return runnerFormIssue(value) !== null;

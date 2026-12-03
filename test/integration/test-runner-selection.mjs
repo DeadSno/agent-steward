@@ -243,13 +243,44 @@ check("ST-50.1: форма GUI собирает payload runner", () => {
   assert.deepEqual(buildRunnerPayload({ kind: "local", optOut: true }), { kind: "local", optOut: true });
 });
 
-check("ST-50.2: форма честно сообщает о fail-open", () => {
+check("ST-50.2/118.3: форма сообщает о fail-closed", () => {
   assert.equal(runnerFormIssue({ kind: "docker" }), "docker-image-missing");
   assert.equal(runnerFormIssue({ kind: "docker", image: "  " }), "docker-image-missing");
   assert.equal(runnerFormIssue({ kind: "ssh" }), "ssh-host-missing");
   assert.equal(runnerFormIssue({ kind: "ssh", host: "srv" }), null);
   assert.equal(runnerFormIssue({ kind: "docker", image: "alpine", optOut: true }), "opt-out");
   assert.equal(shouldShowRunnerIssue({ kind: "local" }), false);
+});
+
+check("ST-118.3: подсказки и документация описывают fail-closed", () => {
+  assert.ok(!/fail-open/.test(read("src/shared/runner-form.ts")), "runner-form: не должен упоминать fail-open");
+  const gui = read("src/gui.tsx");
+  assert.ok(
+    !/деградирует до local \(fail-open\)|degrade-to-local \(fail-open\)/.test(gui),
+    "gui: старые runner-подсказки про fail-open должны быть удалены"
+  );
+  assert.match(gui, /fail-closed, ST-118\.3/);
+  assert.match(gui, /ST-50\.2\/118\.3/);
+
+  for (const file of ["locales/ru.json", "locales/en.json", "locales/zh.json", "locales/tr.json"]) {
+    assert.ok(
+      !/gui\.runnerIssue(?:DockerMissing|SshMissing)"[^\n]*fail-open/.test(read(file)),
+      `${file}: подсказки runner не должны упоминать fail-open`
+    );
+  }
+  assert.match(read("locales/ru.json"), /задача не запустится/);
+  assert.match(read("locales/en.json"), /will not start/);
+  assert.match(read("locales/zh.json"), /任务不会启动/);
+  assert.match(read("locales/tr.json"), /görev başlamaz/);
+
+  const security = read("SECURITY.md");
+  assert.match(security, /RunnerUnavailableError/);
+  assert.match(security, /runner\.optOut: true/);
+
+  const compat = read("docs/COMPATIBILITY.md");
+  assert.match(compat, /## Runner availability/);
+  assert.match(compat, /RunnerUnavailableError/);
+  assert.match(compat, /runner\.optOut: true/);
 });
 
 check("ST-50.1/50.2: GUI связан с RPC и показывает подсказку", () => {
