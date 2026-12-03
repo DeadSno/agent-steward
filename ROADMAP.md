@@ -33,7 +33,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | ID | Задача | Примечание |
 |---|---|---|---|
-| 4 | ST-113.4, ST-116.4, ST-125.2 | Довести exit-код и stderr до `delegationFailure`; единый structured-output контракт | Одна группа R1 |
+| 4 | ST-102.3, ST-113.4, ST-116.4, ST-125.2 | Таймаут обёртки не маскировать content gate; довести exit-код и stderr до `delegationFailure`; единый structured-output контракт | Одна группа R1 |
 | 5 | ST-113.1, ST-115.2, ST-111.1 | Не выдавать `runIdDeferred:true` при реальном старте; честные `preFlightStatus`/`postFlightStatus`; закрывать историю сразу после gate | Группа R1 |
 | 6 | ST-106.1, ST-127.1 | Реапировать `runs` по `finished_at IS NULL`, снимать stale lock по мёртвому PID; довести `worktree:true` до gate и писать exit/stderr | Группа R1 |
 | 7 | ST-107.1, ST-107.3 | Дедупликация `eventId` по подписчику; прокинуть модель в ОС-обёртку | Группа R2 |
@@ -73,7 +73,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Волна | ID |
 |---|---|
 | A (P0) | — (нет открытых P0) |
-| B (P1) | ST-101.5, ST-104.1, ST-106.1, ST-107.1–107.3, ST-108.1, ST-111.1, ST-113.1, ST-113.2, ST-113.4, ST-114.6, ST-115.1–115.3, ST-116.3, ST-116.4, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-127.1, ST-71.2, ST-71.3 |
+| B (P1) | ST-101.5, ST-102.3, ST-104.1, ST-106.1, ST-107.1–107.3, ST-108.1, ST-111.1, ST-113.1, ST-113.2, ST-113.4, ST-114.6, ST-115.1–115.3, ST-116.3, ST-116.4, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-127.1, ST-71.2, ST-71.3 |
 | C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-125.2, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
 | D (P3) | ST-69.7, ST-77.1, ST-114.3, ST-114.4, ST-123.1–123.2, ST-126.1 |
 
@@ -140,7 +140,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### R1 — Достоверность статуса и завершения запуска [P1]
 
-> Одна проблема: пользователь не может отличить ненулевой exit и «deferred», поэтому не знает, повторять запуск или нет.
+> Одна проблема: пользователь не может отличить ненулевой exit, таймаут и «deferred», поэтому не знает, повторять запуск или нет.
 
 - [ ] ST-113.4 ⬜ — `код=1` в `get_task_logs` маскируется как `off-topic` без exit-кода и stderr в `delegationFailure`. Повтор: ST-116.4, ST-125.2.
 - [ ] ST-116.4 ⬜ — Повтор ST-113.4 на зондах ST-88.1 (runs 1080/1081): включать exit-код и stderr в `delegationFailure.detail`.
@@ -151,6 +151,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-111.1 ⬜ — История держится `running` 4–5 минут после готового артефакта и gate: закрывать сразу после снятия сторожем простоя.
 - [ ] ST-106.1 ⬜ — `runs` остаётся `status:"running"` при уже закрытой history; `reapStaleRuns()` не финализирует, stale lock не снимается, следующий запуск молча «deferred». Регрессия на рассогласование `runs`/`history`. Живое воспроизведение ST-117.1: run 1096 — history уже `error`, `list_tasks` ещё `running`; после повторного чтения статус сошёлся.
 - [ ] ST-127.1 ⬜ **P1** — `worktree:true` не доводит прогон до gate: runs 1096 (`ollama/qwen3-light:latest`) и 1098 (`opencode/nemotron-3.5-lightning-free`) завершились `error`/«Прервано (сбой/перезагрузка)» через 41,5 и 54,9 с, лог обрывается на «Ожидание ответа модели», exit-код и stderr не пишутся, worktree и lock остаются. Тот же локальный агент без worktree в run 1097 дошёл до quality gate. Диагностировать `opencode run` в worktree, писать exit/stderr и чистить worktree/lock после сбоя.
+- [ ] ST-102.3 ⬜ **P1** — Таймаут обёртки (exit 124) маскируется content gate как `partial`/`off-topic`, а не `timeout`: run 1100 `ST101-OS-PROBE` (`timeoutSeconds=5`, `ollama/qwen3-light:latest`) — в логе «Таймаут: задача … превысила лимит 5 с — процесс остановлен», `код=124`, но history записала `partial` с `ST-63.6` и `delegationFailure.reason:"off-topic"`. В `resolveWrapperRecordVerdict()` ветка `answerMismatch` (`src/core/ps-wrapper.ts:3587`) стоит раньше `killedByWatchdog` (`:3628`); дать таймауту приоритет, сохранить exit-код и причину в `delegationFailure`.
 - [ ] ST-107.3 ⬜ — ОС-привязанный прогон теряет модель: run 1057 без поля `model`, `delegationFailure.model:"unknown"`. Прокинуть модель из definition в обёртку.
 
 #### R2 — Событийная доставка [P1]
