@@ -2518,6 +2518,75 @@ check(
     transport
   );
 
+  // ST-101.4: ненулевой exit без известной сигнатуры раньше возвращал null,
+  // поэтому запуск выглядел «без причины». Теперь это agent-error с кодом и
+  // последней строкой лога.
+  const agentError = classifyDelegationFailure("Код возврата 1", {
+    model: "ollama/qwen3-light:latest",
+    owner: "ST101-OS-PROBE",
+    logTail: "stdout: работа завершена\nstderr: boom",
+  });
+  check(
+    "ST-101.4: ненулевой exit без сигнатуры → agent-error с кодом и хвостом лога",
+    agentError?.reason === "agent-error" &&
+      agentError.exitCode === 1 &&
+      agentError.detail?.includes("exitCode=1") &&
+      agentError.detail?.includes("stderr: boom"),
+    agentError
+  );
+
+  const exitFromLog = classifyDelegationFailure("Запуск завершён без отчёта", {
+    model: "ollama/qwen3-light:latest",
+    owner: "ST101-OS-PROBE",
+    logTail: "line 1\nКод возврата 4",
+  });
+  check(
+    "ST-101.4: exit из хвоста лога тоже классифицируется",
+    exitFromLog?.reason === "agent-error" && exitFromLog.exitCode === 4,
+    exitFromLog
+  );
+
+  const exitMaskedOffTopic = classifyDelegationFailure(
+    "ST-63.6: ответ агента не подтверждён content gate; Код возврата 2",
+    { model: "opencode/hy4-flash-free", owner: "ST101-PROBE" }
+  );
+  check(
+    "ST-101.4/ST-113.4: ненулевой exit не маскируется off-topic",
+    exitMaskedOffTopic?.reason === "agent-error" && exitMaskedOffTopic.exitCode === 2,
+    exitMaskedOffTopic
+  );
+
+  const englishExit = classifyDelegationFailure("process exited with code 3", {
+    model: "opencode/hy4-flash-free",
+    owner: "ST101-PROBE",
+  });
+  check(
+    "ST-101.4: английская формулировка exit code распознаётся",
+    englishExit?.reason === "agent-error" && englishExit.exitCode === 3,
+    englishExit
+  );
+
+  const zeroExit = classifyDelegationFailure("Код возврата 0", {
+    model: "opencode/hy4-flash-free",
+    owner: "ST101-PROBE",
+  });
+  check("ST-101.4: нулевой exit не создаёт agent-error", zeroExit === null, zeroExit);
+
+  const encodedAgentError = formatDelegationFailure({
+    reason: "agent-error",
+    model: "ollama/qwen3-light:latest",
+    owner: "ST101-OS-PROBE",
+    artifactExpected: [],
+    detail: "exitCode=7; boom",
+    exitCode: 7,
+  });
+  const decodedAgentError = readDelegationFailure(encodedAgentError);
+  check(
+    "ST-101.4: exitCode сохраняется в delegationFailure",
+    decodedAgentError?.reason === "agent-error" && decodedAgentError.exitCode === 7,
+    decodedAgentError
+  );
+
   const encoded = formatDelegationFailure({
     reason: "off-topic",
     model: "ollama/qwen3-light:latest",

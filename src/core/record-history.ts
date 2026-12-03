@@ -1044,6 +1044,8 @@ async function main() {
     let error = normalizeErrorText(sixth);
     // 12-й аргумент — путь к лог-файлу задачи (добавлен в T-08 / D-08).
     const logFile = twelfth;
+    // ST-101.4: хвост лога нужен для detail agent-error (код возврата + stderr).
+    const logTail = logFile && logFile !== "-" ? readLogTail(logFile, 8).join("\n") : null;
     const tokens = parseOptionalNumber(seventh);
     const costUsd = parseOptionalNumber(eighth);
     // Если обёртка не передала токены/стоимость ("-"), пробуем распарсить из лога.
@@ -1108,6 +1110,7 @@ async function main() {
     error = annotateDelegationFailure(error, {
       model: model ?? definition?.model,
       owner: taskName,
+      logTail,
     });
     const chainTarget =
       st === "success"
@@ -1178,6 +1181,8 @@ async function main() {
   // как режим --finish; отсутствие файла — graceful fallback (parseUsageFromLog
   // возвращает пустой объект и не бросает).
   const logFile = eleventh && eleventh !== "-" ? eleventh : undefined;
+  // ST-101.4: хвост лога нужен для detail agent-error (код возврата + stderr).
+  const logTail = logFile ? readLogTail(logFile, 8).join("\n") : null;
   let tokensResolved = tokens;
   let costResolved = costUsd;
   if ((tokensResolved === undefined || costResolved === undefined) && logFile) {
@@ -1227,6 +1232,7 @@ async function main() {
   error = annotateDelegationFailure(error, {
     model: model ?? definition?.model,
     owner: taskName,
+    logTail,
   });
   const chainTarget =
     st === "success"

@@ -15,7 +15,7 @@
  */
 
 export type DelegationFailureReason =
-  "empty-completed" | "token-truncation" | "off-topic" | "stall" | "artifact-missing" | "transport";
+  "empty-completed" | "token-truncation" | "off-topic" | "stall" | "artifact-missing" | "transport" | "agent-error";
 
 export const DELEGATION_FAILURE_REASONS: readonly DelegationFailureReason[] = [
   "empty-completed",
@@ -24,6 +24,7 @@ export const DELEGATION_FAILURE_REASONS: readonly DelegationFailureReason[] = [
   "stall",
   "artifact-missing",
   "transport",
+  "agent-error",
 ];
 
 export interface DelegationFailure {
@@ -36,6 +37,8 @@ export interface DelegationFailure {
   artifactExpected: string[];
   /** Короткая сигнатура из лога/ошибки, по которой сработала классификация. */
   detail?: string;
+  /** Ненулевой код возврата процесса (для reason="agent-error"). */
+  exitCode?: number;
 }
 
 export interface DelegationFailureContext {
@@ -43,6 +46,8 @@ export interface DelegationFailureContext {
   owner?: string | null;
   artifactExpected?: readonly string[];
   detail?: string | null;
+  /** Хвост лога запуска: используется для detail у agent-error (ST-101.4). */
+  logTail?: string | null;
 }
 
 export interface DelegationReport {
@@ -80,6 +85,29 @@ const READ_RE = /^\s*READ\s*[:\-]\s*(.*)$/i;
 const KEY_RE = /^\s*([A-Z][A-Z0-9_]{0,63})\s*:/;
 const TRUNCATION_RE =
   /(?:response still truncated|truncated after two output token limit|output token limit|token limit (?:reached|exceeded)|обрезан[а-яё]*|обрыв[а-яё]*\s+по\s+токен)/i;
+// ST-101.4: ненулевой exit без известной сигнатуры раньше терялся (null) или
+// маскировался off-topic. Поддерживаем русскую и английскую формулировки.
+const NONZERO_EXIT_RE = /(?:Код возврата|exit(?:ed)?(?:\s+with)?\s+code|exitCode)\s*[:=]?\s*(-?\d+)/gi;
+
+function findNonZeroExit(text: string): number | null {
+  if (!text) return null;
+  NONZERO_EXIT_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = NONZERO_EXIT_RE.exec(text)) !== null) {
+    const code = Number(match[1]);
+    if (Number.isFinite(code) && code !== 0) return code;
+  }
+  return null;
+}
+
+function lastLogLine(text: string | null | undefined): string {
+  if (!text) return "";
+  const lines = stripAnsi(text)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.length > 0 ? lines[lines.length - 1].slice(0, 180) : "";
+}
 
 function stripAnsi(text: string): string {
   return String(text ?? "").replace(ANSI_RE, "");
@@ -183,6 +211,7 @@ function failure(
   text: string,
   context: DelegationFailureContext,
   detail?: string,
+  exitCode?: number,
 ): DelegationFailure {
   return {
     reason,
@@ -193,6 +222,7 @@ function failure(
         ? [...(context.artifactExpected ?? []), ...extractArtifactExpected(text)]
         : [...(context.artifactExpected ?? [])],
     ...(detail ? { detail: detail.slice(0, 240) } : {}),
+    ...(typeof exitCode === "number" && Number.isFinite(exitCode) ? { exitCode } : {}),
   };
 }
 
@@ -252,6 +282,15 @@ export function classifyDelegationFailure(
       firstMatch(plain, /completed without a text response|empty agent answer[^\r\n]*/i),
     );
   }
+  // ST-101.4: ненулевой exit — самостоятельная причина. Проверяем после
+  // известных сигнатур, но до off-topic: иначе «Код возврата 1» вместе с
+  // ST-63.6 маскировался как off-topic (ST-113.4).
+  const exitCode = findNonZeroExit(plain) ?? findNonZeroExit(context.logTail ?? "");
+  if (exitCode !== null) {
+    const tail = lastLogLine(context.logTail);
+    const detail = tail ? `exitCode=${exitCode}; ${tail}` : `exitCode=${exitCode}`;
+    return failure("agent-error", plain, context, detail, exitCode);
+  }
   if (/ST-63\.6|ST-65\.41|не подтверждён content gate|off-topic|не содержит результата|content gate/i.test(plain)) {
     return failure("off-topic", plain, context, firstMatch(plain, /ST-63\.6[^\r\n]*|ST-65\.41[^\r\n]*/i));
   }
@@ -272,6 +311,7 @@ export function formatDelegationFailure(value: DelegationFailure): string {
     artifactExpected: value.artifactExpected,
   };
   if (value.detail) payload.detail = value.detail;
+  if (typeof value.exitCode === "number" && Number.isFinite(value.exitCode)) payload.exitCode = value.exitCode;
   return `delegationFailure:${JSON.stringify(payload)}`;
 }
 
@@ -303,6 +343,9 @@ export function readDelegationFailure(
           owner: (typeof parsed.owner === "string" && parsed.owner.trim()) || (context.owner ?? "").trim() || "unknown",
           artifactExpected: artifactExpected.length > 0 ? artifactExpected : [...(context.artifactExpected ?? [])],
           ...(typeof parsed.detail === "string" && parsed.detail ? { detail: parsed.detail } : {}),
+          ...(typeof parsed.exitCode === "number" && Number.isFinite(parsed.exitCode)
+            ? { exitCode: parsed.exitCode }
+            : {}),
         };
       }
     } catch {
