@@ -44,8 +44,11 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
       spec.name,
       {
         description: spec.description,
-        // zod v4 raw shape из той же спеки, что используют V1/V2 и RPC-контракт.
-        inputSchema: (spec.input as z.ZodObject<z.ZodRawShape>).shape as never,
+        // ST-107.2: передаём схему целиком, а не `.shape`. Raw shape SDK
+        // превращает в z.object(shape), который молча срезает неизвестные ключи
+        // (`task` вместо `taskName`) до вызова обработчика. Полная `.strict()`
+        // схема отклоняет опечатку на входе MCP.
+        inputSchema: spec.input as never,
       },
       (async (args: unknown) => {
         try {

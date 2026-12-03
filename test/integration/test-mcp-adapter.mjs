@@ -89,6 +89,36 @@ try {
     assert.ok(Array.isArray(listed.content) && listed.content.length > 0);
   });
 
+  // ST-107.2/ST-116.3: get_history не должен молча игнорировать неизвестный
+  // ключ (`task` вместо `taskName`) и возвращать историю всех задач.
+  let historyUnknownError = "";
+  try {
+    const historyUnknown = await client.callTool({
+      name: "get_history",
+      arguments: { task: "__qa_st1072__", limit: 3 },
+    });
+    if (historyUnknown.isError) historyUnknownError = historyUnknown.content[0].text;
+  } catch (err) {
+    // Строгая Zod-схема отклоняет аргументы на уровне SDK (InvalidParams).
+    historyUnknownError = err.message;
+  }
+  check("ST-107.2: MCP get_history отклоняет неизвестный ключ task", () => {
+    assert.ok(historyUnknownError, "вызов с ключом task не должен проходить");
+    assert.match(historyUnknownError, /task|Invalid arguments|Unrecognized key/i);
+  });
+  const historyAlias = await client.callTool({
+    name: "get_history",
+    arguments: { taskName: "__qa_st1072_missing__", limit: 3 },
+  });
+  check("ST-107.2: MCP get_history по-прежнему фильтрует по taskName", () => {
+    assert.notEqual(historyAlias.isError, true, JSON.stringify(historyAlias.content));
+    // MCP-адаптер сериализует результат execute как {content: "<json>"}.
+    const outer = JSON.parse(historyAlias.content[0].text);
+    const payload = typeof outer?.content === "string" ? JSON.parse(outer.content) : outer;
+    assert.equal(payload.count, 0);
+    assert.equal(payload.total, 0);
+  });
+
   // IM-4: реальный вызов хелпера — ошибка одного подвызова не отменяет остальные.
   const batched = await client.callTool({
     name: helperName,
