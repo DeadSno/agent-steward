@@ -16,6 +16,7 @@ Translations: [中文](FEATURES.zh.md).
 - [Agent interface](#agent-interface)
 - [Platform support](#platform-support)
 - [Limits and non-goals](#limits-and-non-goals)
+- [Local models and day-gate](#local-models-and-day-gate)
 - [Documentation site (GitHub Pages)](#documentation-site-github-pages)
 - [Site deployment: GitHub Pages and custom domain](#site-deployment-github-pages-and-custom-domain)
 
@@ -1121,6 +1122,74 @@ For Docker, `--workdir` is only a container path — pass `volumes` (for example
   permission-enforcement limitations in ARCHITECTURE.md.
 - **Matrix clones are separate tasks.** They appear in the task list (grouped under the
   parent) and consume global concurrency slots like any other run.
+
+## Local models and day-gate
+
+The scheduler can run background and triggered tasks exclusively on local Ollama models,
+with cloud models reserved for interactive use and escalation after a failed quality gate.
+This is configured per-task via the `model` field and enforced by the plugin profile
+(`AGENT_STEWARD_TOOL_PROFILE=admin` for `manage_*` tools; RPC-equivalent via
+`get_settings`/`save_settings`/`get_templates`/`save_template`).
+
+### Default local-model roles
+
+| Модель | Квант | Роль |
+|---|---|---|
+| `qwen3-light:latest` | Q8_0 | дедуп / лёгкая классификация (пресет с `num_ctx 2048`, тот же blob, что 1.7B Q8_0) |
+| `hf.co/Qwen/Qwen3-1.7B-GGUF:Q8_0` | Q8_0 | дедуп / лёгкая классификация |
+| `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` | Q4_K_M | triage (`manage_local_ai`), candidate for small code edits |
+| `mimo-v2.6:9b` | Q4_K_M (5.8 GB) | фоновые правки кода (day-gate) |
+
+`gpt-oss-20b` is NOT installed and NOT loaded by default. Manual launch via llama.cpp/LM Studio
+with `--n-cpu-moe` only when the user is away from the machine. See `docs/LOCAL-MODELS.md`.
+
+### OpenAI-compatible Ollama provider (`opencode.jsonc`)
+
+```jsonc
+"provider": {
+  "ollama": {
+    "npm": "@ai-sdk/openai-compatible",
+    "name": "Ollama (local)",
+    "options": { "baseURL": "http://localhost:11434/v1" },
+    "models": {
+      "mimo-v2.6:9b": { "name": "MiMo-V2.6-Distill-Qwen-9B Q4_K_M (local code edits)" },
+      "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M": { "name": "Qwen3-4B Q4_K_M (triage/code)" },
+      "hf.co/Qwen/Qwen3-1.7B-GGUF:Q8_0": { "name": "Qwen3-1.7B Q8_0 (dedup/classification)" },
+      "qwen3-light:latest": { "name": "qwen3-light (dedup preset, Q8_0)" }
+    }
+  }
+}
+```
+
+### Day-gate cycle
+
+`npm run test:daygate` = `test:validation && test:workflows && test:workspaces && test:guards`
+(~8.6 s, well under the 180 s budget). Full `npm test` is never run in the background.
+
+| Имя | Триггер | Модель | qualityGate | Цепочка |
+|---|---|---|---|---|
+| `day-gate` | `git`, `gitPollSeconds=60`, `gitPaths=["src/**","locales/**","skills/**"]`, `gitIgnore=["**/*.md"]` | `ollama/mimo-v2.6:9b` | `npm run build && npm run test:daygate` | `nextTaskOnError=day-gate-escalate`, `timeoutSeconds=600`, `retryCount=0` |
+| `day-gate-escalate` | `once` (sleeping placeholder; runs only via chain) | `opencode/big-pickle` | `npm run build && npm run test:daygate` | `allowedTools=["read","edit","glob","grep"]`, diagnosis via `get_task_logs` |
+
+Settings: `maxConcurrent=2`, native notifications enabled, quiet hours off. Triage fallback
+in this plugin version is only `rules\|notify\|skip` — a cloud model cannot be set as triage
+fallback; cloud is used solely by the escalation task.
+
+OS scheduler is not used for background: `schedule_task` creates an inactive ONCE 2099
+placeholder for git tasks (`nextRun=null`); the git watcher runs inside the plugin while
+OpenCode is open, or tasks are started with `run_task_now`.
+
+### A/B experiment: roles decided by the gate, not benchmarks
+
+Five real backlog tasks were run in pairs (4B vs 9B, identical prompt and qualityGate,
+sequential, `maxConcurrent=1`). Both Qwen3-4B Q4_K_M and MiMo-V2.6 9B Q4_K_M stalled at
+the progress watchdog (90 s) through the agent-steward delegation mechanism — no gate
+executed, pass-rate 0% for both. This is a delegation-mechanism limitation, not a model
+capability issue (both models answer correctly via direct Ollama API `api/generate`).
+
+Per the rule "class stays with 4B if pass-rate ≥80% and time is acceptable, otherwise moves
+to 9B": neither model qualifies. Roles remain as defaults (triage = 4B, background edits = 9B).
+Full results with measured durations and tokens: `docs/LOCAL-MODELS.md`.
 
 ## Documentation site (GitHub Pages)
 
