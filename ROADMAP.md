@@ -33,16 +33,15 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | ID | Задача | Примечание |
 |---|---|---|---|
-| 4 | ST-102.3, ST-113.4 | Таймаут обёртки не маскировать content gate; довести exit-код и stderr до `delegationFailure` | Одна группа R1 |
-| 5 | ST-113.1, ST-115.2, ST-111.1 | Не выдавать `runIdDeferred:true` при реальном старте; честные `preFlightStatus`/`postFlightStatus`; закрывать историю сразу после gate | Группа R1 |
-| 6 | ST-106.1, ST-127.1, ST-128.1 | Реапировать `runs` по `finished_at IS NULL`, снимать stale lock по мёртвому PID; довести `worktree:true` до gate и писать exit/stderr; устранить дубль OS `once` (планировщик + Task Scheduler) | Группа R1 |
-| 7 | ST-107.1, ST-107.3 | Дедупликация `eventId` по подписчику; прокинуть модель в ОС-обёртку | Группа R2 |
-| 8 | ST-107.2, ST-116.3, ST-113.2, ST-108.1 | Строгие Zod-схемы инструментов, SCOPE только по реальным путям, требование модели при явном runner в описании | Группа R3 |
-| 9 | ST-115.3, ST-104.1, ST-115.1, ST-114.6 | Read-only/verification-задачи с отчётом считаются выполненными; SCOPE↔qualityGate без иллюзии поля SCOPE; self-edit manifest | Группа R3 |
-| 10 | ST-121.1, ST-121.2 | Kill посреди прогона по бюджету + wiring `router.learn(gate_outcomes)` | Ядро flywheel |
-| 11 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
-| 12 | ST-125.1 | Descriptions `schedule_task` перевести на fail-closed | Контракт после ST-118.x |
-| 13 | ST-122.1, ST-71.2, ST-71.3 | Листинги и PR (Glama → awesome-mcp-servers → остальные) | Часть кнопкой человека |
+| 4 | ST-113.1, ST-115.2, ST-111.1 | Не выдавать `runIdDeferred:true` при реальном старте; честные `preFlightStatus`/`postFlightStatus`; закрывать историю сразу после gate | Группа R1 |
+| 5 | ST-106.1, ST-127.1, ST-128.1 | Реапировать `runs` по `finished_at IS NULL`, снимать stale lock по мёртвому PID; довести `worktree:true` до gate и писать exit/stderr; устранить дубль OS `once` (планировщик + Task Scheduler) | Группа R1 |
+| 6 | ST-107.1, ST-107.3 | Дедупликация `eventId` по подписчику; прокинуть модель в ОС-обёртку | Группа R2 |
+| 7 | ST-107.2, ST-116.3, ST-113.2, ST-108.1 | Строгие Zod-схемы инструментов, SCOPE только по реальным путям, требование модели при явном runner в описании | Группа R3 |
+| 8 | ST-115.3, ST-104.1, ST-115.1, ST-114.6 | Read-only/verification-задачи с отчётом считаются выполненными; SCOPE↔qualityGate без иллюзии поля SCOPE; self-edit manifest | Группа R3 |
+| 9 | ST-121.1, ST-121.2 | Kill посреди прогона по бюджету + wiring `router.learn(gate_outcomes)` | Ядро flywheel |
+| 10 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
+| 11 | ST-125.1 | Descriptions `schedule_task` перевести на fail-closed | Контракт после ST-118.x |
+| 12 | ST-122.1, ST-71.2, ST-71.3 | Листинги и PR (Glama → awesome-mcp-servers → остальные) | Часть кнопкой человека |
 
 ### Волна C — P2. Интерфейс, доказательная база, дистрибуция
 
@@ -73,7 +72,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Волна | ID |
 |---|---|
 | A (P0) | — (нет открытых P0) |
-| B (P1) | ST-101.5, ST-102.3, ST-104.1, ST-106.1, ST-107.1–107.3, ST-108.1, ST-111.1, ST-113.1, ST-113.2, ST-113.4, ST-114.6, ST-115.1–115.3, ST-116.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-127.1, ST-128.1, ST-71.2, ST-71.3 |
+| B (P1) | ST-101.5, ST-104.1, ST-106.1, ST-107.1–107.3, ST-108.1, ST-111.1, ST-113.1, ST-113.2, ST-114.6, ST-115.1–115.3, ST-116.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-127.1, ST-128.1, ST-71.2, ST-71.3 |
 | C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-128.4, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
 | D (P3) | ST-69.7, ST-77.1, ST-114.3, ST-114.4, ST-123.1–123.2, ST-126.1 |
 
@@ -142,7 +141,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 > Одна проблема: пользователь не может отличить ненулевой exit, таймаут и «deferred», поэтому не знает, повторять запуск или нет.
 
-- [ ] ST-113.4 ⬜ — `код=1` в `get_task_logs` маскируется как `off-topic` без exit-кода и stderr в `delegationFailure`. ST-116.4 закрыт 03.12.2026 (exit-код и stderr доходят до `delegationFailure`); единый structured-output контракт закрыт ST-125.2 03.12.2026.
 - [ ] ST-101.5 ⬜ — Мета-ответ «input unclear» проходит как `success` без `answerExpect`: расширить `detectMetaAnswer()` и требовать ключи отчёта.
 - [ ] ST-113.1 ⬜ — `run_task_now` возвращает `runIdDeferred:true`, хотя запуск реально стартует (run 1071); риск дублирования. Перед повтором проверять историю/логи.
 - [ ] ST-115.2 ⬜ — Reaper (PL-138) пишет `preFlightStatus:"skipped"`/`postFlightStatus:"skipped"` после успешного preflight: `src/index.ts:9305` жёстко передаёт `undefined`. Брать статус из журнала, иначе `null`/`unknown`.
@@ -151,7 +149,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-127.1 ⬜ **P1** — `worktree:true` не доводит прогон до gate: runs 1096 (`ollama/qwen3-light:latest`) и 1098 (`opencode/nemotron-3.5-lightning-free`) завершились `error`/«Прервано (сбой/перезагрузка)» через 41,5 и 54,9 с, лог обрывается на «Ожидание ответа модели», exit-код и stderr не пишутся, worktree и lock остаются. Тот же локальный агент без worktree в run 1097 дошёл до quality gate. Диагностировать `opencode run` в worktree, писать exit/stderr и чистить worktree/lock после сбоя.
 - [ ] ST-107.3 ⬜ — ОС-привязанный прогон теряет модель: run 1057 без поля `model`, `delegationFailure.model:"unknown"`. Прокинуть модель из definition в обёртку.
 - [ ] ST-128.1 ⬜ **P1** — OS-привязанный `once` запускается дважды: 03.12.2026 зонд `ST102-OS-PROBE` (`triggerType:"once"`, `delaySeconds:120`) стартовал во встроенном планировщике в 13:20:06 (run 1105), а задача Windows Task Scheduler с `<StartBoundary>13:20:00</StartBoundary>` попыталась запуститься в 13:20:20 (`LastTaskResult:1`, политика `IgnoreNew`). `nextRun` в `schedule_task` (`10:20:50.849Z`) не совпадает с границей ОС-задачи (секунды и минуты теряются). Нужен один источник правды для времени запуска и идемпотентный запуск по ID.
-- [ ] ST-128.2 ⬜ **P2** — OS-прогон с `timeoutSeconds:5` остановлен не обёрткой, а reaper'ом ST-102.1 через 20 с: run 1105 `ST102-OS-PROBE` получил history `status:"timeout"` с текстом `ST-102.1: истёк timeoutSeconds=5 с (прошло 20 с)`, но без `delegationFailure`, exit-кода и строки «Таймаут: задача …» в логе (только старт и «Ожидание ответа модели»). При reaper-таймауте писать структурированный `delegationFailure` с reason `timeout`, exitCode 124 и хвостом лога, либо останавливать процесс сразу по истечении `timeoutSeconds`.
+- [ ] ST-128.2 ⬜ **P2** — Reaper-таймаут (ST-102.1) теряет структурированную причину: run 1105 `ST102-OS-PROBE` (OS `once`) получил history `status:"timeout"` с текстом `ST-102.1: истёк timeoutSeconds=5 с (прошло 20 с)`, но без `delegationFailure`, exit-кода и строки «Таймаут: задача …» в логе. Повтор 03.12.2026 на не-ОС `mcp-event`: run 1117 `ST1023-VFY-NONOS` (`timeoutSeconds:5`, `ollama/qwen3-light:latest`) закрыт reaper'ом через 22 с тем же `error:"ST-102.1: истёк timeoutSeconds=5 с (прошло 22 с)"`, без `delegationFailure` и exit-кода; лог обрывается на «Ожидание ответа модели». Контрольный run 1118 `ST1023-VFY-OS` с той же моделью и промптом остановлен обёрткой за 6,5 с: `delegationFailure.reason:"timeout"`, `exitCode:124`, `detail` с хвостом лога — то есть ST-102.3/ST-113.4 работают на ветке обёртки, дефект именно в ветке reaper. Действие: при reaper-таймауте писать `delegationFailure` с reason `timeout`, exitCode 124 и хвостом лога либо убивать процесс сразу по истечении `timeoutSeconds`.
 
 #### R2 — Событийная доставка [P1]
 
