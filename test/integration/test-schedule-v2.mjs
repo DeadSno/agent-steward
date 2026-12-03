@@ -249,6 +249,26 @@ check("gate: просроченный --force-file игнорируется → 
 check("gate: просроченный маркер тоже удаляется", !fs.existsSync(staleMarker));
 fs.rmSync(forceDir, { recursive: true, force: true });
 
+// --- 8. ST-128.1: claim one-shot по runAt --------------------------------
+const onceDir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-once-"));
+const onceAt = "2030-06-01T12:35:00.000Z";
+const onceFile = path.join(onceDir, "task.lock.once");
+const onceArgs = ["--once-at", onceAt, "--once-file", onceFile];
+check("one-shot: первый запуск разрешён", runGate(onceArgs).status === 0);
+const onceMarker = `${onceFile}.${Math.floor(Date.parse(onceAt) / 1000)}`;
+check("one-shot: маркер привязан к runAt", fs.existsSync(onceMarker));
+check("one-shot: повтор того же runAt отсечён (exit 3)", runGate(onceArgs).status === 3);
+const onceForce = path.join(onceDir, "task.lock.force");
+fs.writeFileSync(onceForce, new Date().toISOString());
+check("one-shot: ручной запуск перекрывает claim", runGate([...onceArgs, "--force-file", onceForce]).status === 0);
+check("one-shot: force-маркер удалён", !fs.existsSync(onceForce));
+const onceOld = new Date(Date.now() - 11 * 60 * 1000);
+fs.utimesSync(onceMarker, onceOld, onceOld);
+check("one-shot: просроченный claim (>10 мин) перезахватывается", runGate(onceArgs).status === 0);
+const badClaim = runGate(["--once-at", "не-дата", "--once-file", path.join(onceDir, "bad.once")]);
+check("one-shot: невалидный once-at fail-open", badClaim.status === 0);
+fs.rmSync(onceDir, { recursive: true, force: true });
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} OK`);
 if (failed.length > 0) {

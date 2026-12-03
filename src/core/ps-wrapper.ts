@@ -3174,6 +3174,13 @@ export async function writeWrapperCmd(
     if (scheduleGate.catchupFile?.trim()) {
       gateArgs.push(`--catchup-file "${scheduleGate.catchupFile.trim()}"`);
     }
+    // ST-128.1: claim конкретного one-shot runAt — второй запуск тихо выйдет.
+    if (scheduleGate.onceAt?.trim()) {
+      gateArgs.push(`--once-at "${scheduleGate.onceAt.replace(/[\r\n"]+/g, "").trim()}"`);
+    }
+    if (scheduleGate.onceFile?.trim()) {
+      gateArgs.push(`--once-file "${scheduleGate.onceFile.replace(/[\r\n"]+/g, "").trim()}"`);
+    }
     // append к логу задачи, чтобы перенос/пропуск был виден в истории запусков
     if (logFile?.trim()) {
       gateArgs.push(`>> "${logFile.trim()}" 2>&1`);

@@ -11,6 +11,8 @@ process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-s
 const {
   MAX_ONESHOT_DELAY_SECONDS,
   normalizeOneShotRunAt,
+  alignOneShotRunAt,
+  oneShotPrecision,
   buildWindowsOneShotFlags,
   formatDateByLocalePattern,
   buildAtTimestamp,
@@ -92,6 +94,29 @@ try {
     check("слишком большая задержка отклоняется", normalizeOneShotRunAt({ delaySeconds: MAX_ONESHOT_DELAY_SECONDS + 1 }).ok === false);
     check("задержка ровно на максимуме принимается", normalizeOneShotRunAt({ delaySeconds: MAX_ONESHOT_DELAY_SECONDS }).ok === true);
     check("строковая задержка отклоняется", normalizeOneShotRunAt({ delaySeconds: "60" }).ok === false);
+  }
+
+  section("ST-128.1: один источник времени запуска");
+  {
+    const raw = "2030-06-01T12:34:56.789Z";
+    const minute = alignOneShotRunAt(raw, "minute");
+    check("выравнивание до минуты округляет вверх", minute === "2030-06-01T12:35:00.000Z");
+    check("выравнивание до минуты идемпотентно", alignOneShotRunAt(minute, "minute") === minute);
+    const second = alignOneShotRunAt(raw, "second");
+    check("выравнивание до секунды сохраняет секунды", second === "2030-06-01T12:34:57.000Z");
+    check("невалидное время не ломается", alignOneShotRunAt("не дата", "minute") === "не дата");
+    check("Windows/Linux — минуты, macOS — секунды", oneShotPrecision("win32") === "minute" && oneShotPrecision("linux") === "minute" && oneShotPrecision("darwin") === "second");
+
+    const nowMs = Date.parse("2030-06-01T12:00:00.000Z");
+    const normalizedMinute = normalizeOneShotRunAt({ runAt: raw }, nowMs, "minute");
+    check("normalize с precision выравнивает runAt", normalizedMinute.ok && normalizedMinute.runAt === minute);
+    check("задержка тоже выравнивается", normalizeOneShotRunAt({ delaySeconds: 90 }, nowMs, "minute").runAt === "2030-06-01T12:02:00.000Z");
+    check("без precision round-trip не меняет runAt", normalizeOneShotRunAt({ runAt: raw }, nowMs).runAt === new Date(raw).toISOString());
+
+    // schtasks /st и nextRun обязаны показывать одну и ту же минуту.
+    const flags = buildWindowsOneShotFlags(normalizedMinute.runAt);
+    const date = new Date(normalizedMinute.runAt);
+    check("StartBoundary совпадает с выровненным runAt", flags[5] === `${pad(date.getHours())}:${pad(date.getMinutes())}` && date.getSeconds() === 0);
   }
 
   section("Форматы планировщиков ОС");

@@ -16,6 +16,32 @@ export const MAX_ONESHOT_DELAY_SECONDS = 5 * 365 * 24 * 60 * 60;
 /** Минимальная задержка — 1 секунда. */
 export const MIN_ONESHOT_DELAY_SECONDS = 1;
 
+/**
+ * Точность триггера ОС: schtasks (`/st`) и `at -t` принимают только минуты,
+ * launchd поддерживает секунды в StartCalendarInterval.
+ */
+export type OneShotPrecision = "minute" | "second";
+
+export function oneShotPrecision(platform: NodeJS.Platform = process.platform): OneShotPrecision {
+  return platform === "darwin" ? "second" : "minute";
+}
+
+/**
+ * ST-128.1: округляет время запуска ВВЕРХ до точности ОС.
+ *
+ * Иначе `runAt` (с секундами/миллисекундами) расходится с StartBoundary,
+ * который schtasks создаёт по минутам: `nextRun` и фактический запуск ОС
+ * показывают разные моменты, а один и тот же запуск может стартовать дважды.
+ * Округление вверх гарантирует, что ОС не сработает раньше объявленного
+ * времени. Повторное применение идемпотентно.
+ */
+export function alignOneShotRunAt(runAt: string, precision: OneShotPrecision = "second"): string {
+  const timestamp = Date.parse(runAt);
+  if (!Number.isFinite(timestamp)) return runAt;
+  const step = precision === "minute" ? 60_000 : 1_000;
+  return new Date(Math.ceil(timestamp / step) * step).toISOString();
+}
+
 export interface OneShotInput {
   /** Абсолютное время запуска (ISO-8601). */
   runAt?: unknown;
@@ -49,8 +75,16 @@ function asDelaySeconds(value: unknown): number | undefined | "invalid" {
  * Если заданы оба поля, приоритет у runAt: delaySeconds сохраняется только
  * как исходная подсказка. Так импорт экспортированной задачи с обоими полями
  * не меняет момент запуска.
+ *
+ * ST-128.1: при указанном `precision` результат выравнивается вверх по точности
+ * ОС. Без precision поведение неизменно (в том числе round-trip импорта задач).
  */
-export function normalizeOneShotRunAt(input: OneShotInput, nowMs: number = Date.now()): OneShotNormalization {
+export function normalizeOneShotRunAt(
+  input: OneShotInput,
+  nowMs: number = Date.now(),
+  precision?: OneShotPrecision,
+): OneShotNormalization {
+  const align = (iso: string) => (precision ? alignOneShotRunAt(iso, precision) : iso);
   const rawRunAt = typeof input.runAt === "string" ? input.runAt.trim() : undefined;
   const delaySeconds = asDelaySeconds(input.delaySeconds);
 
@@ -80,7 +114,7 @@ export function normalizeOneShotRunAt(input: OneShotInput, nowMs: number = Date.
     }
     return {
       ok: true,
-      runAt: new Date(timestamp).toISOString(),
+      runAt: align(new Date(timestamp).toISOString()),
       ...(delaySeconds !== undefined ? { delaySeconds } : {}),
     };
   }
@@ -88,7 +122,7 @@ export function normalizeOneShotRunAt(input: OneShotInput, nowMs: number = Date.
   if (delaySeconds !== undefined) {
     return {
       ok: true,
-      runAt: new Date(nowMs + delaySeconds * 1000).toISOString(),
+      runAt: align(new Date(nowMs + delaySeconds * 1000).toISOString()),
       delaySeconds,
     };
   }

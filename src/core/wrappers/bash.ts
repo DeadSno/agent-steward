@@ -250,6 +250,8 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     `SCHEDULE_DEFER_FILE=${shellQuote(scheduleGate?.deferFile ?? "")}`,
     `SCHEDULE_FORCE_FILE=${shellQuote(scheduleGate?.forceFile ?? "")}`,
     `SCHEDULE_CATCHUP_FILE=${shellQuote(scheduleGate?.catchupFile ?? "")}`,
+    `SCHEDULE_ONCE_AT=${shellQuote(scheduleGate?.onceAt ?? "")}`,
+    `SCHEDULE_ONCE_FILE=${shellQuote(scheduleGate?.onceFile ?? "")}`,
     `ENV_FILE=${shellQuote(envFile ?? "")}`,
     // Спринт 29.2 / 32: права задачи передаются в opencode через переменную
     // окружения. Единый резолвер политики — src/core/permissions.ts.
@@ -330,6 +332,8 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     '  [ -n "$SCHEDULE_DEFER_FILE" ] && SCHED_GATE_ARGS+=(--defer-file "$SCHEDULE_DEFER_FILE")',
     '  [ -n "$SCHEDULE_FORCE_FILE" ] && SCHED_GATE_ARGS+=(--force-file "$SCHEDULE_FORCE_FILE")',
     '  [ -n "$SCHEDULE_CATCHUP_FILE" ] && SCHED_GATE_ARGS+=(--catchup-file "$SCHEDULE_CATCHUP_FILE")',
+    '  [ -n "$SCHEDULE_ONCE_AT" ] && SCHED_GATE_ARGS+=(--once-at "$SCHEDULE_ONCE_AT")',
+    '  [ -n "$SCHEDULE_ONCE_FILE" ] && SCHED_GATE_ARGS+=(--once-file "$SCHEDULE_ONCE_FILE")',
     "  if ! command -v node >/dev/null 2>&1; then",
     '    if [ -n "$SCHEDULE_CRON" ]; then',
     '      log "[scheduler] QW-10: node не найден в PATH при SCHEDULE_CRON — запуск отменён (fail-closed)."',

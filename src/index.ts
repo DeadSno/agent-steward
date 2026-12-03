@@ -54,7 +54,7 @@ import {
   assessCronWindowFeasibility,
   windowFeasibilityReasonText,
 } from "./core/schedule-v2.js";
-import { buildLaunchdOneShotCleanup, normalizeOneShotRunAt } from "./core/one-shot.js";
+import { buildLaunchdOneShotCleanup, normalizeOneShotRunAt, oneShotPrecision } from "./core/one-shot.js";
 import {
   generateSessionId,
   normalizeSessionMode,
@@ -666,7 +666,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
 
   let effectiveRunAt: string | undefined;
   if ((triggerType ?? "cron") === "once") {
-    const normalized = normalizeOneShotRunAt({ runAt, delaySeconds });
+    const normalized = normalizeOneShotRunAt({ runAt, delaySeconds }, Date.now(), oneShotPrecision());
     if (!normalized.ok) {
       return {
         content: JSON.stringify({ success: false, error: normalized.error }),
@@ -1536,10 +1536,11 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
   if (triggerType === "once") {
     const candidateRunAt =
       input.runAt !== undefined ? input.runAt : input.delaySeconds !== undefined ? undefined : previous.runAt;
-    const normalized = normalizeOneShotRunAt({
-      runAt: candidateRunAt,
-      delaySeconds: input.delaySeconds,
-    });
+    const normalized = normalizeOneShotRunAt(
+      { runAt: candidateRunAt, delaySeconds: input.delaySeconds },
+      Date.now(),
+      oneShotPrecision(),
+    );
     if (!normalized.ok) {
       return {
         success: false,
@@ -5252,7 +5253,7 @@ const v2Plugin = Plugin.define({
         };
         let effectiveRunAt: string | undefined;
         if (triggerType === "once") {
-          const normalized = normalizeOneShotRunAt({ runAt, delaySeconds });
+          const normalized = normalizeOneShotRunAt({ runAt, delaySeconds }, Date.now(), oneShotPrecision());
           if (!normalized.ok) {
             return { success: false, message: t("tool.error.taskReason", { name, error: normalized.error }) };
           }
@@ -7038,7 +7039,7 @@ export async function schedulerCreateTask(
   // Для остальных триггеров runAt не имеет смысла и отбрасывается.
   let effectiveRunAt: string | undefined;
   if (effectiveTriggerType === "once") {
-    const normalized = normalizeOneShotRunAt({ runAt });
+    const normalized = normalizeOneShotRunAt({ runAt }, Date.now(), oneShotPrecision());
     if (!normalized.ok) {
       throw new Error(t("tool.error.taskReason", { name, error: normalized.error }));
     }
@@ -7256,7 +7257,17 @@ export async function schedulerCreateTask(
         // BN-1: догон cron-тиков, пропущенных между минутными опросами ОС.
         catchupFile: `${lockFile}.catchup`,
       }
-    : undefined;
+    : // ST-128.1: one-shot тоже нужен gate — но не cron, а claim по runAt.
+      // ОС и встроенный планировщик могут дёрнуть обёртку дважды; второй
+      // вызов получит exit 3 и тихо завершится, не запустив агента.
+      effectiveTriggerType === "once" && effectiveRunAt
+      ? {
+          gateFile: gatePath,
+          forceFile: `${lockFile}.force`,
+          onceAt: effectiveRunAt,
+          onceFile: `${lockFile}.once`,
+        }
+      : undefined;
   // Workspace имеет приоритет над workingDirectory: одна задача = один repo
   // = один cwd. Мы не угадываем, куда мержить, и не смешиваем контексты.
   const normalizedWorkspaceId = workspaceId?.trim() || undefined;

@@ -762,6 +762,13 @@ export interface ScheduleGateSpec {
    * запусков в poll-режиме). Путь вычисляется в index.ts из lock-файла задачи.
    */
   catchupFile?: string;
+  /**
+   * ST-128.1: абсолютное время one-shot запуска (ISO-8601) и файл маркера claim.
+   * Gate отсекает повторное срабатывание того же runAt, даже если ОС и
+   * встроенный планировщик дёрнули обёртку дважды.
+   */
+  onceAt?: string;
+  onceFile?: string;
 }
 
 /**

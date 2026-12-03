@@ -288,6 +288,25 @@ check(
     return src.includes("readCatchupMarker") && src.includes("writeCatchupMarker");
   })(),
 );
+// ST-128.1: claim one-shot должен доезжать до ОБЕХ обёток.
+check(
+  "ST-128.1: ps-обёртка передаёт --once-at/--once-file",
+  (() => {
+    const src = fs.readFileSync("src/core/ps-wrapper.ts", "utf8");
+    return src.includes("--once-at") && src.includes("--once-file");
+  })(),
+);
+check(
+  "ST-128.1: bash-обёртка передаёт --once-at/--once-file",
+  (() => {
+    const src = fs.readFileSync("src/core/wrappers/bash.ts", "utf8");
+    return src.includes("--once-at") && src.includes("--once-file");
+  })(),
+);
+check(
+  "ST-128.1: gate отсекает повторный запуск one-shot",
+  fs.readFileSync("src/core/schedule-gate.ts", "utf8").includes('one-shot ${onceAt} уже запущен'),
+);
 
 console.log(`\n${passed}/${passed + failed} проверок пройдено`);
 process.exit(failed > 0 ? 1 : 0);

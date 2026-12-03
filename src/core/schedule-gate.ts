@@ -8,6 +8,7 @@
  *                                   [--defer-file "C:\...\name.lock.defer"]
  *                                   [--force-file "C:\...\name.lock.force"]
  *                                   [--catchup-file "C:\...\name.lock.catchup"]
+ *                                   [--once-at 2030-01-01T00:00:00.000Z --once-file "C:\...\name.lock.once"]
  *                                   [--now 2026-11-13T12:00:00.000Z]  (для тестов)
  *
  * --force-file — маркер ручного запуска (run_task_now, файловый триггер,
@@ -29,6 +30,7 @@
  * перезаписывается.
  */
 import fs from "node:fs";
+import path from "node:path";
 import {
   activeWindowState,
   cronMatches,
@@ -52,6 +54,11 @@ const CATCHUP_LOOKBACK_MS = 25 * 60 * 60 * 1000;
 
 /** Сколько живёт маркер ручного запуска. */
 const FORCE_TTL_MS = 2 * 60 * 1000;
+
+/** ST-128.1: сколько живёт claim одного one-shot запуска. */
+const ONCE_CLAIM_TTL_MS = 10 * 60 * 1000;
+
+export type OneShotClaim = "claimed" | "duplicate" | "invalid";
 
 function argValue(args: string[], name: string): string | undefined {
   const idx = args.indexOf(name);
@@ -108,6 +115,37 @@ function consumeForceMarker(path: string): boolean {
   }
 }
 
+/**
+ * ST-128.1: атомарно захватывает право на запуск конкретного one-shot.
+ *
+ * Маркер привязан к `onceAt`, поэтому два срабатывания одного и того же
+ * триггера (ОС + встроенный планировщик, повторный тик schtasks) видят
+ * один и тот же файл. Свежий маркер → duplicate; протухший (>10 мин) —
+ * перезахватывается, чтобы застрявший вызов не блокировал задачу вечно.
+ * Ошибки файловой системы fail-open: лучше один лишний запуск, чем
+ * сорванный one-shot из-за недоступного каталога.
+ */
+export function claimOneShotLaunch(onceFile: string, onceAt: string, nowMs: number = Date.now()): OneShotClaim {
+  const timestamp = Date.parse(onceAt);
+  if (!onceFile.trim() || !Number.isFinite(timestamp)) return "invalid";
+  const marker = `${onceFile}.${Math.floor(timestamp / 1000)}`;
+  try {
+    const stat = fs.statSync(marker);
+    if (nowMs - stat.mtimeMs <= ONCE_CLAIM_TTL_MS) return "duplicate";
+    fs.unlinkSync(marker);
+  } catch {
+    /* маркера нет — захватываем ниже */
+  }
+  try {
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    fs.writeFileSync(marker, new Date(nowMs).toISOString(), { encoding: "utf8", flag: "wx" });
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return "duplicate";
+    /* fail-open */
+  }
+  return "claimed";
+}
+
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const cronExpr = argValue(args, "--cron");
@@ -119,6 +157,8 @@ async function main(): Promise<number> {
   const deferFile = argValue(args, "--defer-file");
   const forceFile = argValue(args, "--force-file");
   const catchupFile = argValue(args, "--catchup-file");
+  const onceAt = argValue(args, "--once-at");
+  const onceFile = argValue(args, "--once-file");
   const nowArg = argValue(args, "--now");
 
   const days = daysArg
@@ -144,6 +184,19 @@ async function main(): Promise<number> {
     if (catchupFile) writeCatchupMarker(catchupFile, now.getTime());
     console.error("[schedule-gate] Ручной запуск — проверка расписания пропущена.");
     return 0;
+  }
+
+  // ST-128.1: one-shot запускается ровно один раз для данного runAt.
+  // Claim идёт после force-маркера: run_task_now всегда должен побеждать.
+  if (onceFile && onceAt) {
+    const claim = claimOneShotLaunch(onceFile, onceAt, Date.now());
+    if (claim === "duplicate") {
+      console.error(`[schedule-gate] ST-128.1: one-shot ${onceAt} уже запущен — повтор пропущен.`);
+      return 3;
+    }
+    if (claim === "invalid") {
+      console.error(`[schedule-gate] ST-128.1: некорректный one-shot claim «${onceAt}» — запускаем.`);
+    }
   }
 
   // Невалидный timezone/окно — не блокируем задачу, логируем и продолжаем.
