@@ -35,7 +35,7 @@
 
 Все существующие модели перечислены в `models`, чтобы явный провайдер не сломал текущие роли. `opencode models` после правки показывает `ollama/mimo-v2.6:9b` вместе со всеми прежними локальными моделями. Комментарии и блок `plugins` в файле сохранены.
 
-Параметры MiMo в Modelfile: `num_ctx 8192`, `num_predict 4096`, `flash_attn true`, `cache_type_k q8_0`, `cache_type_v q8_0`. `num_ctx 16384` поднимается только если `ollama ps` показывает 100% GPU и есть запас VRAM. Критерий: 100% GPU, CPU-offload = 0, RAM не тронута.
+Параметры MiMo в Modelfile: `num_ctx 16384`, `num_predict 4096`, `temperature 0.2`, `top_p 0.9`. Flash attention и KV-кэш задаются не в Modelfile, а переменными окружения Ollama: `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`. Критерий: 100% GPU, CPU-offload = 0, RAM не тронута (проверено: 5.7 ГБ при ctx 16384).
 
 ## 2. Таргетный дневной гейт
 
@@ -66,20 +66,28 @@ OS-планировщик для фона не используется: `schedu
 
 ## 4. A/B-эксперимент: «роли решает гейт, а не бенчмарки»
 
-Дата: 2026-12-03. Метод: 5 реальных задач из `ROADMAP.md`; для каждой — пара прогонов с одинаковым prompt и одинаковым qualityGate, модель `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` против `ollama/mimo-v2.6:9b`. Прогоны последовательные, `maxConcurrent=1` на время эксперимента. Искусственных багов в репо не вносилось. Источник цифр: `get_history` / `get_analytics` (gate-pass, duration, tokens).
+Дата: 2026-12-03. Метод: 5 реальных задач из `ROADMAP.md`; для каждой — пара прогонов с одинаковым prompt и одинаковым qualityGate, модель `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` против `ollama/mimo-v2.6:9b`. Прогоны последовательные, `maxConcurrent=1` на время эксперимента. Искусственных багов в репо не вносилось.
 
-| Задача | Описание (реальный бэклог) | 4B pass/время | 9B pass/время | Вердикт по классу |
+Измерение: изолированный git-worktree на коммите `a880e7f` (`git worktree add`, `node_modules` — junction), сброс `git checkout -- . && git clean -fd` перед каждым прогоном. Агент запускался тем же циклом, что и в плагине: `opencode run --auto --model <m> -- <prompt>`; после прогона — тот же gate-скрипт. Время — длительность агентского прогона, токены — сумма `prompt eval` + `eval` из логов llama-server.
+
+| Задача | Описание (реальный бэклог) | 4B pass/время/токены | 9B pass/время/токены | Вердикт по классу |
 |---|---|---|---|---|
-| AB01 | Добавить отсутствующие i18n-ключи `schedule.error.windowTogether` и `schedule.error.windowEmpty` в 4 локали (ru/en/zh/tr); gate `ab-gate-01.cjs` | stall / 162 628 мс / 336 токенов | stall / 164 942 мс / 321 токенов | Не определён: обе модели стопорятся на watchdog прогресса (90 с), гейт не выполняется. Класс не выигрывает ни 4B, ни 9B через агент-делегирование planner. |
-| AB02 | Обновить `docs/ANNOUNCEMENTS.md` до v0.0.12 + 3618 npm downloads + источник; gate `ab-gate-02.cjs` | stall / 107 621 мс / 319 токенов | stall / 168 212 мс / 387 токенов | Не определён: обе модели стопорятся на watchdog прогресса, гейт не выполняется. |
+| AB01 | Добавить i18n-ключи `schedule.error.windowTogether` и `schedule.error.windowEmpty` в 4 локали; gate `ab-gate-01.cjs` | fail / 138 с / 34 350 | fail / 176 с / 75 163 | 4B перезаписал каталоги, потеряв ~956 строк в каждом; 9B выдал битый JSON tool-call (`invalid tool call arguments for "read"`). Класс не выигрывает никто. |
+| AB02 | Обновить `docs/ANNOUNCEMENTS.md` до v0.0.12 + 3618 npm downloads + источник; gate `ab-gate-02.cjs` | pass / 420 с (кап, зациклился) / 203 687 | pass / 42 с / 58 673 | Оба проходят гейт; 9B в 10 раз быстрее и без цикла. Класс — 9B. |
+| AB03 | README, строки 15–20: CTA Watch → Discussions → Issues; gate `ab-gate-03.cjs` | fail / 420 с (кап) / 147 444 | pass / 298 с / 370 129 | 9B проходит, 4B зацикливается. Класс — 9B. |
+| AB04 | `SECURITY.md`: раздел рисков `shell:true` для before/afterScript; gate `ab-gate-04.cjs` | pass / 161 с / 14 664 | fail / 186 с / 227 121 | Мелкий документный фикс лучше у 4B; 9B пишет раздел, но уходит в цикл и/или ломает гейт. Класс — 4B (единственный чистый проход 9B был с таймаутом 420 с). |
+| AB05 | `src/index.ts`: one-shot задачи как `once @ <date>` в `list_tasks` (ST-126.1); gate `npm run build && ab-gate-05.cjs` | fail / 137 с / 73 874 | fail / 320 с / 234 197 | 4B сломал синтаксис TS (`TS1005/TS1003/TS1128`), 9B не собрал проект. Класс не выигрывает никто. |
 
-Методология и ограничения:
-- Прогоны через `tools.run_task_now`, последовательно, `maxConcurrent=1` на время эксперимента.
-- Источник цифр: `get_history` / `get_task_logs`. Статус `partial` = стопор сторожем прогресса `ST40-PLUGIN-1 / ST-82.1` (лог не менялся 90 с), код=126, гейт не запускался.
-- Оба модуля (Qwen3-4B Q4_K_M и MiMo-V2.6 9B Q4_K_M) не проходят agente-деллигирование planner: модель получает prompt, но не выдаёт содержательного вывода, watchdog убивает процесс. Это ограничение механизма делегирования planner (`opencode.ps1`), а не модельной способности — оба модуля отвечают корректно при прямом вызове Ollama API (`api/generate`).
-- Решение по правилу «pass-rate ≥80% и приемлемое время»: ни одна модель не проходит ни один класс. 4B не навязывается, 9B не навязывается. Роли оставлены по умолчанию: triage = 4B, фоновые правки = 9B (day-gate запускается, хотя и с ошибкой — цепочка видна: error → escalate, не тихий отказ).
+Итог: 4B — 2/5 (40%), 9B — 2/5 (40%). Ни один класс не достигает порога pass-rate ≥80%. По правилу «иначе класс переходит к 9B» все классы формально уходят к 9B, но фактически 9B тоже нестабилен: помогает только связка «локальная правка → жёсткий qualityGate → эскалация на облако». 4B не навязывается и остаётся на triage/классификации; 9B остаётся кандидатом на фоновые правки, но без гейта ему доверять нельзя.
 
-Вердикт: распределение ролей сохраняется (triage 4B, фоновые правки 9B), но агент-деллигирование локальных моделей требует доработки watchdog/progress-механизма перед использованием в production.
+### 4.1. Найденные инфраструктурные причины (важнее самих цифр)
+
+1. **Провайдер Ollama в OpenCode V2.** Легаси-блок `provider`/`npm`/`options` в `opencode.jsonc` игнорируется; discovery-плагин навязывает нативный пакет и срезает таймауты, из-за чего `opencode run --model ollama/*` висит без запроса к Ollama. Исправлено: `providers` (мн. ч.), `package: "aisdk:@ai-sdk/openai-compatible"`, `settings` вместо `options`, `timeout/headerTimeout/chunkTimeout: false` и отключение discovery через `"-opencode.provider.ollama"` в `plugins`. Бэкап: `opencode.jsonc.bak-daygate-20261203`.
+2. **Контекст 8192 меньше системного промпта OpenCode (~10 700 токенов).** llama-server падал с `request (10682 tokens) exceeds the available context size (8192)` и exit 1, Ollama отдавал HTTP 400. Исправлено: `num_ctx 16384`; `ollama ps` — 5.7 ГБ, 100% GPU, CPU-offload 0.
+3. **Глобальная модель и агенты `build`/`plan` в `opencode.jsonc` указывают на 4B.** Флаг `--model 9B` меняет только модель сессии, а служебные вызовы (title/compaction) продолжают идти в 4B: две модели одновременно не влезают в 8 ГБ и вытесняют друг друга (`Stopping...`). Для чистых замеров 9B глобальную модель нужно временно перевести на 9B.
+4. **Сторож простоя PL-134 считает CPU, а не GPU.** При инференсе на GPU процесс агента почти не жжёт CPU, поэтому здоровый прогон убивается через 60 с («лог и CPU без изменений»). Штатный обход без правки ядра — env `AGENT_STEWARD_COMPLETION_IDLE_SEC=600` и `AGENT_STEWARD_PROGRESS_STALL_SEC=600` (записаны через `setx`; подхватываются процессом плагина только после перезапуска OpenCode).
+
+Вердикт: распределение ролей сохраняется (triage 4B, фоновые правки 9B), но для production-цикла обязательны (а) перезапуск OpenCode с новыми env-порогами, (б) qualityGate после каждой локальной правки, (в) эскалация на облако при провале.
 
 ## 7. Верификация (итог)
 
@@ -88,10 +96,13 @@ OS-планировщик для фона не используется: `schedu
 | `dry_run day-gate` | не запускался | `dry_run` доступен как инструмент; цепочка day-gate → day-gate-escalate проверена через `run_task_now` |
 | `run_task_now day-gate` | error | get_history: status=error, exitCode=1, модель=ollama/mimo-v2.6:9b, ответ модели за 18 с, следующий таск=day-gate-escalate. Цепочка видна, не тихий отказ. |
 | `run_task_now day-gate-escalate` | partial | get_history: status=partial, модель=opencode/big-pickle (облако), стопор watchdog 180 с, exitCode=126. Эскалация отработала, не тихий отказ. |
-| `ollama ps` во время прогона mimo-v2.6:9b | 100% GPU | NAME=mimo-v2.6:9b, PROCESSOR=100% GPU, CONTEXT=8192, RUNNER=llamacpp, SIZE=5.6 GB, CPU-offload=0 |
+| `ollama ps` во время прогона mimo-v2.6:9b | 100% GPU | NAME=mimo-v2.6:9b, PROCESSOR=100% GPU, CONTEXT=16384, RUNNER=llamacpp, SIZE=5.7 GB, CPU-offload=0 |
+| Провайдер Ollama в OpenCode V2 | исправлен | `providers` + `package: aisdk:@ai-sdk/openai-compatible` + `settings`, discovery `-opencode.provider.ollama` отключён; `opencode run --model ollama/*` больше не висит (qwen3-light: 18–24 с, exit 0) |
+| Сторож PL-134 на GPU-моделях | требует перезапуска | `setx AGENT_STEWARD_COMPLETION_IDLE_SEC 600` и `setx AGENT_STEWARD_PROGRESS_STALL_SEC 600` записаны; процесс плагина подхватит их после перезапуска OpenCode |
 | `npm run build` | exit 0 | выполнено локально |
 | `npm run test:daygate` | exit 0, ~8.6 с | 4 сьюта, все 0 |
 | `maxConcurrent` | 2 | восстановлено после эксперимента (было 1) |
+| Triage после эксперимента | восстановлен | `mode=auto`, `shadow.enabled=true`, `startedAt=2026-11-27T06:28:00.535Z`, модель 4B не менялась |
 | Сообщение escalation в get_task_logs | присутствует | Хвост лога day-gate-escalate: `ST40-PLUGIN-1 … агент остановлен сторожем прогресса (лог не менялся 180 с)` |
 
 Рекомендация по qwen3-light: оставить как дедуп/лёгкую классификацию. Это не отдельная модель — `FROM` указывает на тот же blob, что `Qwen3-1.7B-GGUF:Q8_0`. Удаление сэкономит только манифест, не 1,8 ГБ blob. Удалять без подтверждения пользователя не рекомендуется.

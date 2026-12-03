@@ -1182,14 +1182,25 @@ OpenCode is open, or tasks are started with `run_task_now`.
 ### A/B experiment: roles decided by the gate, not benchmarks
 
 Five real backlog tasks were run in pairs (4B vs 9B, identical prompt and qualityGate,
-sequential, `maxConcurrent=1`). Both Qwen3-4B Q4_K_M and MiMo-V2.6 9B Q4_K_M stalled at
-the progress watchdog (90 s) through the agent-steward delegation mechanism — no gate
-executed, pass-rate 0% for both. This is a delegation-mechanism limitation, not a model
-capability issue (both models answer correctly via direct Ollama API `api/generate`).
+sequential, `maxConcurrent=1`). Result: **4B 2/5 (40%), 9B 2/5 (40%)** — neither reaches the
+80% threshold. 9B was clearly faster on docs (42 s vs 420 s timeout on ANNOUNCEMENTS,
+298 s vs fail on README), 4B won the small SECURITY.md fix (161 s vs fail), and both failed
+the i18n and `src/index.ts` tasks (4B destroyed locale catalogs / broke TS syntax, 9B emitted
+invalid tool-call JSON / failed the build).
+
+Three infrastructure causes were found and fixed: (1) OpenCode V2 ignores the legacy
+`provider`/`npm`/`options` block and needs `providers` + `package: aisdk:@ai-sdk/openai-compatible`
++ `settings`, with the Ollama discovery plugin disabled; (2) `num_ctx 8192` was smaller than
+OpenCode's ~10.7k-token system prompt, so llama-server exited 1 — raised to 16384 at 100% GPU;
+(3) the global `model` and `agents.build/plan` still pointed at 4B, so auxiliary calls competed
+with 9B for 8 GB VRAM. The PL-134 idle watchdog also counts CPU time, which is idle during GPU
+inference; env `AGENT_STEWARD_COMPLETION_IDLE_SEC=600` / `AGENT_STEWARD_PROGRESS_STALL_SEC=600`
+are set and apply after an OpenCode restart.
 
 Per the rule "class stays with 4B if pass-rate ≥80% and time is acceptable, otherwise moves
-to 9B": neither model qualifies. Roles remain as defaults (triage = 4B, background edits = 9B).
-Full results with measured durations and tokens: `docs/LOCAL-MODELS.md`.
+to 9B": no class qualifies for 4B, but 9B is not reliable either — every local edit must be
+gated and escalated on failure. Roles remain: triage = 4B, background edits = 9B.
+Full results, durations and tokens: `docs/LOCAL-MODELS.md`.
 
 ## Documentation site (GitHub Pages)
 
