@@ -45,6 +45,8 @@ Everything runs on your machine. No SaaS, no telemetry, no accounts.
 
 ![Local web dashboard: matrix builds, DAG graph, metrics and run history](docs/dashboard.png)
 
+![60-second tour of the local dashboard: KPI cards, DAG graph, matrix builds, run history and analytics](docs/dashboard-demo.gif)
+
 Want to see it without installing OpenCode? `node scripts/demo-dashboard.mjs` starts the dashboard with demo data at http://localhost:3782.
 
 ## Features
