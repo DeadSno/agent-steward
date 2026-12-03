@@ -2,9 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const { runTaskNow, checkoutLockPath, activeCheckoutLock, describeDeferredRun } = await import(
-  "../../dist/core/scheduler/run-now.js"
-);
+const {
+  runTaskNow,
+  checkoutLockPath,
+  activeCheckoutLock,
+  describeDeferredRun,
+  extractScopePaths,
+  preflightScope,
+} = await import("../../dist/core/scheduler/run-now.js");
 const { forceFilePath } = await import("../../dist/core/ps-wrapper.js");
 const { saveTask, deleteTask } = await import("../../dist/db/tasks-repo.js");
 
@@ -282,6 +287,36 @@ check(
     indexSrc.includes("nextRun: computeTaskNextRun(definition)") &&
     indexSrc.includes("runIdDeferred: true") &&
     indexSrc.includes("...deferred"),
+);
+
+// ST-113.2: голый ID задачи в SCOPE — это ссылка на находку, а не путь.
+// Раньше `.2` в `ST-86.2` проходил проверку расширения, и pre-flight PL-79/PL-82
+// отклонял задачу как «несуществующий путь».
+const bareIds = ["SCOPE: ST-86.2", "SCOPE: PL-79", "SCOPE: QA-D316-3"];
+for (const prompt of bareIds) {
+  const paths = extractScopePaths(prompt);
+  check(
+    `ST-113.2: голый ID не считается путём (${prompt.replace("SCOPE: ", "")})`,
+    paths.length === 0,
+    paths,
+  );
+  const preflight = preflightScope(prompt, process.cwd());
+  check(
+    `ST-113.2: pre-flight не падает на голом ID (${prompt.replace("SCOPE: ", "")})`,
+    preflight.ok === true && preflight.missing.length === 0,
+    preflight,
+  );
+}
+const mixedBareId = extractScopePaths("SCOPE: ST-86.2, src/index.ts, CHANGELOG.md");
+check(
+  "ST-113.2: реальные пути рядом с голым ID по-прежнему разбираются",
+  JSON.stringify(mixedBareId) === JSON.stringify(["src/index.ts", "CHANGELOG.md"]),
+  mixedBareId,
+);
+check(
+  "ST-113.2: путь с ID-подобным именем файла не отбрасывается",
+  JSON.stringify(extractScopePaths("SCOPE: docs/ST-86.2")) === JSON.stringify(["docs/ST-86.2"]),
+  extractScopePaths("SCOPE: docs/ST-86.2"),
 );
 
 console.log(`\n${passed}/${passed + failed} OK`);

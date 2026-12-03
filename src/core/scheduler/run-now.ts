@@ -34,6 +34,14 @@ export function extractScopePaths(text: string): string[] {
   // файла; иначе префлайт PL-79/PL-82 ошибочно объявляет прозу missing.
   const looksLikePath = (value: string): boolean =>
     value.includes("/") || value.includes("\\") || /\.[A-Za-z0-9]{1,8}$/.test(value);
+  // ST-113.2: голый ID задачи в SCOPE (ST-86.2, PL-79, QA-D316-3) — это
+  // ссылка на находку, а не путь. Раньше `.2` в `ST-86.2` проходил проверку
+  // расширения, и pre-flight отклонял задачу как «несуществующий путь».
+  // ID распознаём только без разделителей каталогов, чтобы `docs/ST-86.2`
+  // оставался обычным (пусть и странным) путём.
+  const bareTaskIdRe = /^[A-Za-z]{2,8}-(?:[A-Za-z0-9]+-)*\d+(?:\.\d+)*$/;
+  const isBareTaskId = (value: string): boolean =>
+    !value.includes("/") && !value.includes("\\") && bareTaskIdRe.test(value);
   const result: string[] = [];
   for (const raw of line[1].split(/[,;]/)) {
     const value = raw
@@ -43,7 +51,7 @@ export function extractScopePaths(text: string): string[] {
     const lead = pathRun.exec(value);
     if (!lead) continue;
     const candidate = lead[0].replace(/[`"'\[\].]+$/g, "").trim();
-    if (candidate && looksLikePath(candidate)) {
+    if (candidate && looksLikePath(candidate) && !isBareTaskId(candidate)) {
       // SCOPE может содержать директории вида src/core/scheduler/*.
       result.push(candidate.endsWith("/*") || candidate.endsWith("\\*") ? candidate.slice(0, -2) : candidate);
     }
