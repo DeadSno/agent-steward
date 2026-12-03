@@ -6,6 +6,10 @@ dist/
 site/
 deploy-verification/
 .tsbuildinfo
+.dist-stamp.json
+.dist-staging-*
+.dist-old-*
+.dist-rollback-*
 gui-experimental.cjs
 gui-experimental.debug.cjs
 gui-experimental.debug.cjs.map

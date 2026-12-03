@@ -10,6 +10,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import fs from "node:fs";
+import { verifyDistFreshness } from "./dist-manifest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const targets = [
@@ -18,6 +19,15 @@ const targets = [
 ];
 
 let failed = false;
+
+// ST-125.3: импорт может быть зелёным, даже если dist/ остался от прошлой
+// ревизии. Проверяем отпечаток исходников и хэши всех выходов.
+const freshness = verifyDistFreshness(root);
+for (const error of freshness.errors) {
+  console.error(`QA-DIST: ${error}`);
+  failed = true;
+}
+
 for (const { file, exportName } of targets) {
   const absolute = path.join(root, file);
   if (!fs.existsSync(absolute)) {
@@ -40,4 +50,6 @@ for (const { file, exportName } of targets) {
 if (failed) {
   process.exit(1);
 }
-console.log("QA-DIST: smoke импорта dist/core/execution.js и dist/db/capability-repo.js пройден");
+console.log(
+  "QA-DIST: свежесть dist по .dist-stamp.json и smoke импорта dist/core/execution.js и dist/db/capability-repo.js пройдены"
+);
