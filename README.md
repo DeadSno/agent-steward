@@ -7,9 +7,9 @@
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.11-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Published version: **0.0.11** (npm and MCP Registry at the last release). Version **0.0.12** is released by tag `v0.0.12`: this commit bumps the package version; the release workflow publishes npm and updates the MCP Registry entry.
+> Published version: **0.0.12** (npm `latest` and Official MCP Registry `isLatest`, published 02.12.2026 by tag `v0.0.12`). The badge is a static label, not a live registry query; its version is updated by the release checklist.
 
 Translations: [Russian](docs/README.ru.md) · [中文](docs/README.zh.md).
 
