@@ -84,13 +84,17 @@ check(
 const readmeMain = fs.readFileSync(path.join(root, "README.md"), "utf8");
 check(
   "README: счётчик инструментов совпадает с реестром кода",
-  readmeMain.includes(`${toolRegistry.length} agent tools`) &&
-    readmeMain.includes(`${toolRegistry.length} tools covering`)
+  readmeMain.includes(`${toolRegistry.length} agent tools`),
 );
-const toolsMissingInReadme = toolRegistry.filter((t) => !readmeMain.includes("`" + t + "`"));
+const toolsDoc = fs.readFileSync(path.join(docs, "TOOLS.md"), "utf8");
 check(
-  `README: все ${toolRegistry.length} инструментов реестра описаны в таблице`,
-  toolsMissingInReadme.length === 0
+  "TOOLS: счётчик инструментов и вводная формула совпадают с реестром кода",
+  toolsDoc.includes(`${toolRegistry.length} tools covering`),
+);
+const toolsMissingInToolsDoc = toolRegistry.filter((t) => !toolsDoc.includes("`" + t + "`"));
+check(
+  `TOOLS: все ${toolRegistry.length} инструментов реестра описаны в таблице`,
+  toolsMissingInToolsDoc.length === 0,
 );
 const strategyDoc = fs.readFileSync(path.join(root, "ROADMAP-STRATEGY.md"), "utf8");
 check(
