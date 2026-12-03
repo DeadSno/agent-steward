@@ -87,6 +87,7 @@ const {
   formatDelegationFailure,
   annotateDelegationFailure,
   planDelegationFallback,
+  extractDelegationLogDiagnostics,
 } = await import("../../dist/delegation-contract.js");
 const { loadTemplates, saveTemplate, deleteTemplate } = await import("../../dist/templates.js");
 const { saveTask, getTask } = await import("../../dist/db/tasks-repo.js");
@@ -2639,6 +2640,67 @@ check(
     owner: "ST101-PROBE",
   });
   check("ST-101.4: нулевой exit не создаёт agent-error", zeroExit === null, zeroExit);
+
+  // ST-116.4: обёртка пишет «Ответ модели получен: код=1», а content gate
+  // дописывает свои строки позже. Код и stderr должны извлекаться из всего
+  // последнего прогона, а не только из 8-строчного хвоста.
+  const wrapperLog = [
+    "строка до",
+    "[agent-steward] Model stderr: warning: deprecated option",
+    "Ответ модели получен: код=1, за:9с, модель=test",
+    "ST-63.6: ответ агента не подтверждён content gate",
+  ].join("\n");
+  const wrapperDiagnostics = extractDelegationLogDiagnostics(wrapperLog);
+  check(
+    "ST-116.4: диагностика лога достаёт код=1 и stderr",
+    wrapperDiagnostics.exitCode === 1 &&
+      wrapperDiagnostics.stderr?.includes("warning: deprecated option") &&
+      wrapperDiagnostics.logTail?.includes("ST-63.6"),
+    wrapperDiagnostics
+  );
+
+  const wrapperClassified = classifyDelegationFailure("ST-63.6: ответ агента не подтверждён content gate", {
+    model: "ollama/qwen3-light:latest",
+    owner: "ST116-OS-PROBE",
+    logTail: wrapperDiagnostics.logTail,
+    exitCode: wrapperDiagnostics.exitCode,
+    stderr: wrapperDiagnostics.stderr,
+  });
+  check(
+    "ST-116.4: явный exitCode/stderr не маскируются off-topic",
+    wrapperClassified?.reason === "agent-error" &&
+      wrapperClassified.exitCode === 1 &&
+      wrapperClassified.detail?.includes("exitCode=1") &&
+      wrapperClassified.detail?.includes("stderr: warning: deprecated option"),
+    wrapperClassified
+  );
+
+  const explicitWins = classifyDelegationFailure("Код возврата 2", {
+    model: "opencode/hy4-flash-free",
+    owner: "ST116-PROBE",
+    exitCode: 5,
+    stderr: "runner crashed",
+  });
+  check(
+    "ST-116.4: явный exitCode приоритетнее текста",
+    explicitWins?.reason === "agent-error" &&
+      explicitWins.exitCode === 5 &&
+      explicitWins.detail?.includes("stderr: runner crashed"),
+    explicitWins
+  );
+
+  // Ложное срабатывание: «код=1» в ответе модели — не код возврата процесса.
+  const modelTextCode = classifyDelegationFailure("Модель сказала: код=1 в примере", {
+    model: "opencode/hy4-flash-free",
+    owner: "ST116-PROBE",
+  });
+  check("ST-116.4: код=1 вне строки обёртки не считается exit-кодом", modelTextCode === null, modelTextCode);
+
+  check(
+    "ST-116.4: пустой лог не даёт диагностики",
+    extractDelegationLogDiagnostics("").exitCode === null &&
+      extractDelegationLogDiagnostics("").stderr === null
+  );
 
   const encodedAgentError = formatDelegationFailure({
     reason: "agent-error",

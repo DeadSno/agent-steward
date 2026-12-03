@@ -28,7 +28,11 @@ import { deleteSetting, decrementCounterSetting } from "../db/settings-repo.js";
 import { getTask, listTasks } from "../db/tasks-repo.js";
 import { getWorkspace } from "../workspaces.js";
 import { loadSettings } from "../settings.js";
-import { annotateDelegationFailure } from "../delegation-contract.js";
+import {
+  annotateDelegationFailure,
+  extractDelegationLogDiagnostics,
+  type DelegationLogDiagnostics,
+} from "../delegation-contract.js";
 import { BUDGET_GATE_SKIP_EXIT_CODE, evaluateRunBudgetGate, startOfUtcWeek } from "./budget.js";
 import {
   createRun,
@@ -504,6 +508,20 @@ function readLogTail(filePath: string, maxLines: number): string[] {
     return lines.slice(-maxLines);
   } catch {
     return [];
+  }
+}
+
+/**
+ * ST-116.4: диагностика последнего прогона для `delegationFailure`.
+ * exit-код и stderr ищем по всему последнему прогону, а не только в хвосте:
+ * content gate дописывает свои строки после «Ответ модели получен: код=N».
+ */
+function readDelegationDiagnostics(filePath: string | null | undefined): DelegationLogDiagnostics {
+  if (!filePath || filePath === "-") return { logTail: null, exitCode: null, stderr: null };
+  try {
+    return extractDelegationLogDiagnostics(extractLastRunLog(readTaskLogTailSync(filePath)), 8);
+  } catch {
+    return { logTail: null, exitCode: null, stderr: null };
   }
 }
 
@@ -1045,8 +1063,8 @@ async function main() {
     let error = normalizeErrorText(sixth);
     // 12-й аргумент — путь к лог-файлу задачи (добавлен в T-08 / D-08).
     const logFile = twelfth;
-    // ST-101.4: хвост лога нужен для detail agent-error (код возврата + stderr).
-    const logTail = logFile && logFile !== "-" ? readLogTail(logFile, 8).join("\n") : null;
+    // ST-101.4/ST-116.4: хвост, код возврата и stderr — для detail agent-error.
+    const delegationDiagnostics = readDelegationDiagnostics(logFile);
     const tokens = parseOptionalNumber(seventh);
     const costUsd = parseOptionalNumber(eighth);
     // Если обёртка не передала токены/стоимость ("-"), пробуем распарсить из лога.
@@ -1111,7 +1129,9 @@ async function main() {
     error = annotateDelegationFailure(error, {
       model: model ?? definition?.model,
       owner: taskName,
-      logTail,
+      logTail: delegationDiagnostics.logTail,
+      exitCode: delegationDiagnostics.exitCode,
+      stderr: delegationDiagnostics.stderr,
     });
     const chainTarget =
       st === "success"
@@ -1182,8 +1202,8 @@ async function main() {
   // как режим --finish; отсутствие файла — graceful fallback (parseUsageFromLog
   // возвращает пустой объект и не бросает).
   const logFile = eleventh && eleventh !== "-" ? eleventh : undefined;
-  // ST-101.4: хвост лога нужен для detail agent-error (код возврата + stderr).
-  const logTail = logFile ? readLogTail(logFile, 8).join("\n") : null;
+  // ST-101.4/ST-116.4: хвост, код возврата и stderr — для detail agent-error.
+  const delegationDiagnostics = readDelegationDiagnostics(logFile);
   let tokensResolved = tokens;
   let costResolved = costUsd;
   if ((tokensResolved === undefined || costResolved === undefined) && logFile) {
@@ -1233,7 +1253,9 @@ async function main() {
   error = annotateDelegationFailure(error, {
     model: model ?? definition?.model,
     owner: taskName,
-    logTail,
+    logTail: delegationDiagnostics.logTail,
+    exitCode: delegationDiagnostics.exitCode,
+    stderr: delegationDiagnostics.stderr,
   });
   const chainTarget =
     st === "success"

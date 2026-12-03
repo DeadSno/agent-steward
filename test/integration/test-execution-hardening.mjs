@@ -5673,6 +5673,12 @@ try {
       indexSource.includes("delegationFailure: runInfo.delegationFailure") &&
       indexSource.includes("delegationFallback: planDelegationFallback")
   );
+  check(
+    "ST-116.4: обе ветки финализации передают exitCode и stderr в delegationFailure",
+    (recordHistorySource.match(/exitCode: delegationDiagnostics\.exitCode/g) || []).length >= 2 &&
+      (recordHistorySource.match(/stderr: delegationDiagnostics\.stderr/g) || []).length >= 2 &&
+      recordHistorySource.includes("extractDelegationLogDiagnostics")
+  );
 }
 
 const failed = results.filter((r) => !r.ok);

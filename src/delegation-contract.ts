@@ -58,8 +58,8 @@ export interface DelegationFailureContext {
   logTail?: string | null;
   /**
    * ST-116.4: явный ненулевой код возврата из обёртки/лога. Приоритетнее
-   * текста ошибки: `код=1` в логе не должен теряться, если хвост лога его не
-   * содержит (content gate перекрыл последние строки).
+   * текста ошибки: `код=1` в логе не должен теряться, если content gate
+   * перекрыл последние строки и хвост лога его не содержит.
    */
   exitCode?: number | null;
   /** ST-116.4: явный stderr-хвост процесса (например, отказ runner'а). */
@@ -101,11 +101,11 @@ const READ_RE = /^\s*READ\s*[:\-]\s*(.*)$/i;
 const KEY_RE = /^\s*([A-Z][A-Z0-9_]{0,63})\s*:/;
 const TRUNCATION_RE =
   /(?:response still truncated|truncated after two output token limit|output token limit|token limit (?:reached|exceeded)|обрезан[а-яё]*|обрыв[а-яё]*\s+по\s+токен)/i;
-// ST-101.4/ST-113.4: ненулевой exit без известной сигнатуры раньше терялся
+// ST-101.4/ST-116.4: ненулевой exit без известной сигнатуры раньше терялся
 // (null) или маскировался off-topic. Обёртка пишет его как «Ответ модели
 // получен: код=1», поэтому распознаём и «Код возврата N», и «код=N».
 const NONZERO_EXIT_RE =
-  /(?:Код возврата|Код выхода|exit(?:ed)?(?:\s+with)?\s+code|exitCode)\s*[:=]?\s*(-?\d+)|(?:Ответ модели получен[^\r\n]*?)?код\s*=\s*(-?\d+)/gi;
+  /(?:Код возврата|Код выхода|exit(?:ed)?(?:\s+with)?\s+code|exitCode)\s*[:=]?\s*(-?\d+)|Ответ модели получен[^\r\n]*?код\s*=\s*(-?\d+)/gi;
 
 function findNonZeroExit(text: string): number | null {
   if (!text) return null;
@@ -154,6 +154,54 @@ function extractStderr(text: string | null | undefined): string {
 function explicitNonZeroExit(context: DelegationFailureContext): number | null {
   const value = context.exitCode;
   return typeof value === "number" && Number.isFinite(value) && value !== 0 ? value : null;
+}
+
+export interface DelegationLogDiagnostics {
+  /** Последние строки последнего прогона. */
+  logTail: string | null;
+  /** Последний ненулевой код возврата, найденный в логе. */
+  exitCode: number | null;
+  /** Последняя stderr-строка, которую обёртка записала в лог. */
+  stderr: string | null;
+}
+
+// ST-116.4: обёртка пишет «Ответ модели получен: код=1»; общий «код=1» из
+// ответа модели не считаем кодом возврата, чтобы не ловить ложные срабатывания.
+const WRAPPER_EXIT_RE =
+  /(?:Код возврата|Код выхода|exit(?:ed)?(?:\s+with)?\s+code|exitCode)\s*[:=]?\s*(-?\d+)|Ответ модели получен[^\r\n]*?код\s*=\s*(-?\d+)/gi;
+const STDERR_LINE_RE = /\[agent-steward\][^\r\n]*?\bstderr:\s*([^\r\n]+)/gi;
+
+/**
+ * ST-116.4: извлекает из последнего прогона exit-код и stderr, чтобы
+ * `delegationFailure.detail` не зависел от того, попали ли они в 8-строчный
+ * хвост лога. Чистая функция: файл читает вызывающий.
+ */
+export function extractDelegationLogDiagnostics(
+  content: string | null | undefined,
+  maxLines = 8,
+): DelegationLogDiagnostics {
+  const text = stripAnsi(String(content ?? ""));
+  if (!text.trim()) return { logTail: null, exitCode: null, stderr: null };
+  const lines = text.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  const logTail = lines.slice(-maxLines).join("\n") || null;
+
+  let exitCode: number | null = null;
+  WRAPPER_EXIT_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = WRAPPER_EXIT_RE.exec(text)) !== null) {
+    const code = Number(match[1] ?? match[2]);
+    if (Number.isFinite(code) && code !== 0) exitCode = code;
+  }
+
+  let stderr: string | null = null;
+  STDERR_LINE_RE.lastIndex = 0;
+  while ((match = STDERR_LINE_RE.exec(text)) !== null) {
+    const line = match[1].trim();
+    if (line) stderr = line.slice(0, 180);
+  }
+
+  return { logTail, exitCode, stderr };
 }
 
 function splitReadPaths(raw: string): string[] {
@@ -336,15 +384,18 @@ export function classifyDelegationFailure(
       firstMatch(plain, /completed without a text response|empty agent answer[^\r\n]*/i),
     );
   }
-  // ST-101.4: ненулевой exit — самостоятельная причина. Проверяем после
-  // известных сигнатур, но до off-topic: иначе «Код возврата 1» вместе с
-  // ST-63.6 маскировался как off-topic (ST-113.4).
-  const exitCode = explicitExit ?? findNonZeroExit(plain) ?? findNonZeroExit(context.logTail ?? "");
+  // ST-101.4/ST-116.4: ненулевой exit — самостоятельная причина. Проверяем
+  // после известных сигнатур, но до off-topic: иначе «Код возврата 1» вместе
+  // с ST-63.6 маскировался как off-topic (ST-113.4). Явный exitCode из
+  // обёртки приоритетнее текста: content gate может перекрыть хвост лога.
+  const exitCode = explicitNonZeroExit(context) ?? findNonZeroExit(plain) ?? findNonZeroExit(context.logTail ?? "");
   if (exitCode !== null) {
-    const stderrLine = extractStderr(context.stderr) || extractStderr(context.logTail);
-    const tail = [logTailDetail(context.logTail) || lastLogLine(plain), stderrLine].filter(Boolean).join(" | ");
-    const detail = tail ? `exitCode=${exitCode}; ${tail}` : `exitCode=${exitCode}`;
-    return failure("agent-error", plain, context, detail, exitCode);
+    const tail = logTailDetail(context.logTail) || lastLogLine(plain);
+    const stderr = (context.stderr ?? "").trim() || extractStderr(context.logTail) || extractStderr(plain);
+    const parts = [`exitCode=${exitCode}`];
+    if (stderr && !tail.includes(stderr)) parts.push(`stderr: ${stderr}`);
+    if (tail) parts.push(tail);
+    return failure("agent-error", plain, context, parts.join("; "), exitCode);
   }
   if (/ST-63\.6|ST-65\.41|не подтверждён content gate|off-topic|не содержит результата|content gate/i.test(plain)) {
     return failure("off-topic", plain, context, firstMatch(plain, /ST-63\.6[^\r\n]*|ST-65\.41[^\r\n]*/i));

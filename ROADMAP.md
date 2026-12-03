@@ -33,7 +33,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | ID | Задача | Примечание |
 |---|---|---|---|
-| 4 | ST-116.4, ST-125.2 | Повтор ST-113.4/ST-102.3 на зондах ST-118.1: единый structured-output контракт, exit-код и stderr в `delegationFailure` | Одна группа R1 |
+| 4 | ST-102.3, ST-113.4 | Таймаут обёртки не маскировать content gate; довести exit-код и stderr до `delegationFailure` | Одна группа R1 |
 | 5 | ST-113.1, ST-115.2, ST-111.1 | Не выдавать `runIdDeferred:true` при реальном старте; честные `preFlightStatus`/`postFlightStatus`; закрывать историю сразу после gate | Группа R1 |
 | 6 | ST-106.1, ST-127.1, ST-128.1 | Реапировать `runs` по `finished_at IS NULL`, снимать stale lock по мёртвому PID; довести `worktree:true` до gate и писать exit/stderr; устранить дубль OS `once` (планировщик + Task Scheduler) | Группа R1 |
 | 7 | ST-107.1, ST-107.3 | Дедупликация `eventId` по подписчику; прокинуть модель в ОС-обёртку | Группа R2 |
@@ -73,8 +73,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Волна | ID |
 |---|---|
 | A (P0) | — (нет открытых P0) |
-| B (P1) | ST-101.5, ST-104.1, ST-106.1, ST-107.1–107.3, ST-108.1, ST-111.1, ST-113.1, ST-113.2, ST-114.6, ST-115.1–115.3, ST-116.3, ST-116.4, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-127.1, ST-128.1, ST-71.2, ST-71.3 |
-| C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-125.2, ST-128.2, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
+| B (P1) | ST-101.5, ST-102.3, ST-104.1, ST-106.1, ST-107.1–107.3, ST-108.1, ST-111.1, ST-113.1, ST-113.2, ST-113.4, ST-114.6, ST-115.1–115.3, ST-116.3, ST-120.1, ST-120.2, ST-121.1, ST-121.2, ST-122.1, ST-125.1, ST-127.1, ST-128.1, ST-71.2, ST-71.3 |
+| C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
 | D (P3) | ST-69.7, ST-77.1, ST-114.3, ST-114.4, ST-123.1–123.2, ST-126.1 |
 
 Карта выше — навигация; реестр в §3 — источник правды.
@@ -142,7 +142,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 > Одна проблема: пользователь не может отличить ненулевой exit, таймаут и «deferred», поэтому не знает, повторять запуск или нет.
 
-- [ ] ST-116.4 ⬜ — Повтор ST-113.4 на зондах ST-88.1 (runs 1080/1081): включать exit-код и stderr в `delegationFailure.detail` (базовый exit-код и stderr уже доводятся после ST-113.4; проверить именно зонды ST-88.1).
+- [ ] ST-113.4 ⬜ — `код=1` в `get_task_logs` маскируется как `off-topic` без exit-кода и stderr в `delegationFailure`. ST-116.4 закрыт 03.12.2026 (exit-код и stderr доходят до `delegationFailure`); остаётся единый structured-output контракт — ST-125.2.
 - [ ] ST-125.2 ⬜ — Повтор ST-113.4/ST-116.2 на зондах ST-118.1: единый structured-output контракт + exit-код в diag.
 - [ ] ST-101.5 ⬜ — Мета-ответ «input unclear» проходит как `success` без `answerExpect`: расширить `detectMetaAnswer()` и требовать ключи отчёта.
 - [ ] ST-113.1 ⬜ — `run_task_now` возвращает `runIdDeferred:true`, хотя запуск реально стартует (run 1071); риск дублирования. Перед повтором проверять историю/логи.
@@ -193,6 +193,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-113.3 ⬜ **P2** — `run_task_now` возвращает plain-строкуinstead `PluginShutdownError` с `code/hint/retryable`; сброс gate на вызове инструмента (PL-45).
 - [ ] ST-124.1 ⬜ **P2** — `get_task_logs` говорит «задача ещё не запускалась» для удалённой one-shot задачи, хотя `get_history` показывает run. Различать «нет запуска» и «лог удалён».
 - [ ] ST-126.1 ⬜ **P3** — `list_tasks` у one-shot показывает `schedule:""`, trigger виден только в `runAt`/`triggerType`; единое поле `nextRun` или `once @ <дата>`.
+- [ ] ST-128.3 ⬜ **P2** — Windows: `beforeScript`/`afterScript` материализуются в `.cmd`, поэтому PowerShell-синтаксис (`Write-Error '…'; exit 1`) падает с `'Write-Error' is not recognized…`; pre-flight ошибка выглядит как сбой хука, а не неверного shell. Поддержать `.ps1`/поле `shell` или явно документировать cmd-контракт и подсказку в `dry_run`. Найдено live-проверкой ST-116.4.
 
 ### 3.2 Ядро: бюджет, flywheel, approval
 
