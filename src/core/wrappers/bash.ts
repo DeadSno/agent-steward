@@ -90,6 +90,10 @@ export interface BashWrapperOptions {
   guardHelper?: string;
   /** PL-47: пути, которые задача вправе изменить (из -Files afterScript). */
   gateAllowPaths?: string;
+  /** ST-114.6: точный манифест файлов, которые задача вправе изменить сама. */
+  selfEditFiles?: string;
+  /** ST-114.6: манифест задан явно — пустой отключает широкий PL-150-префикс. */
+  selfEditFilesExplicit?: boolean;
   /** P-3.2: запечённый дефолт не-opencode харнесса (env AGENT_* важнее). */
   harnessDefaults?: { commandPath: string; args: string[] };
 }
@@ -159,6 +163,8 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     guards,
     guardHelper,
     gateAllowPaths,
+    selfEditFiles,
+    selfEditFilesExplicit,
     harnessDefaults,
   } = options;
 
@@ -231,6 +237,8 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     `GATE_SNAPSHOT=${shellQuote(gateSnapshot)}`,
     `GATE_INTEGRITY=${shellQuote(gateIntegrity)}`,
     `GATE_ALLOW_PATHS=${shellQuote(gateAllowPaths ?? "")}`,
+    `GATE_SELF_EDIT_FILES=${shellQuote(selfEditFiles ?? "")}`,
+    `GATE_SELF_EDIT_EXPLICIT=${shellQuote(selfEditFilesExplicit ? "1" : "")}`,
     `MODEL=${shellQuote(model ?? "")}`,
     // Спринт 24: режим сессии — "new" (по умолчанию), "reuse" (--session <id>), "last" (--continue).
     `SESSION_MODE=${shellQuote(sessionMode ?? "new")}`,
@@ -532,8 +540,13 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     'if [ -n "$QUALITY_GATE" ] && [ -n "$GATE_SNAPSHOT" ] && [ -n "$GATE_INTEGRITY" ] && [ -n "$WORKDIR" ] && [ -f "$GATE_INTEGRITY" ]; then',
     '  WT_SNAPSHOT="${GATE_SNAPSHOT%.json}.worktree.json"',
     '  ALLOW_ARGS=""',
-    '  if [ -n "$GATE_ALLOW_PATHS" ]; then ALLOW_ARGS="--allow $GATE_ALLOW_PATHS"; fi',
-    '  node "$GATE_INTEGRITY" worktree-snapshot --dir "$WORKDIR" --out "$WT_SNAPSHOT" $ALLOW_ARGS >> "$LOG_FILE" 2>&1 || true',
+    // ST-114.6: при наличии точного манифеста широкий PL-150-префикс в verify не применяем.
+    '  EFFECTIVE_ALLOW="$GATE_ALLOW_PATHS"',
+    '  if [ -n "$GATE_SELF_EDIT_EXPLICIT" ]; then EFFECTIVE_ALLOW="$GATE_SELF_EDIT_FILES"; fi',
+    '  if [ -n "$EFFECTIVE_ALLOW" ]; then ALLOW_ARGS="--allow $EFFECTIVE_ALLOW"; fi',
+    '  SELF_EDIT_ARGS=""',
+    '  if [ -n "$GATE_SELF_EDIT_FILES" ]; then SELF_EDIT_ARGS="--self-edit $GATE_SELF_EDIT_FILES"; fi',
+    '  node "$GATE_INTEGRITY" worktree-snapshot --dir "$WORKDIR" --out "$WT_SNAPSHOT" $ALLOW_ARGS $SELF_EDIT_ARGS >> "$LOG_FILE" 2>&1 || true',
     // ST-119.1: baseline гейт-файлов. --allow не передаём: подмена теста должна
     // детектироваться даже в путях, которые задача вправе менять.
     '  GATE_FILES_SNAPSHOT="${GATE_SNAPSHOT%.json}.gatefiles.json"',

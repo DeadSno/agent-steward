@@ -130,6 +130,7 @@ const {
   lockFilePath,
   ensureWrapper,
   gateAllowPathsFromScope,
+  selfEditFilesFromScope,
   gateAllowPathsFromAfterScript,
   WRAPPER_SCRIPT: psWrapperScript,
   HIDDEN_LAUNCHER_SCRIPT,
@@ -144,7 +145,7 @@ const { buildBashWrapperScript } = await import("../../dist/core/wrappers/bash.j
 const { createAdHocRunContext, buildExecutionPlan, executeExecutionPlan } = await import(
   "../../dist/core/execution.js"
 );
-const { listEffectIntents, readEffectIntentLedger } = await import(
+const { listEffectIntents, readEffectIntentLedger, SELF_EDIT_FILES_ENV } = await import(
   "../../dist/core/gate-integrity.js"
 );
 const { readAuditLog } = await import("../../dist/core/audit.js");
@@ -2500,6 +2501,119 @@ try {
 } catch (err) {
   console.log("[diag] PL-150 section THREW:", err instanceof Error ? err.stack : String(err));
   check("PL-150: секция не выбросила исключение", false, "section threw");
+}
+
+// --- ST-114.6: self-edit manifest — свои файлы проходят, чужие в том же каталоге нет ---
+try {
+  check(
+    "ST-114.6: SCOPE-каталог не становится широким allow-префиксом",
+    selfEditFilesFromScope(["src", "src/core"], [], undefined) === ""
+  );
+  check(
+    "ST-114.6: конкретные SCOPE-файлы, filesCreate и -Files afterScript объединяются",
+    selfEditFilesFromScope(
+      ["src/core/gate-integrity.ts"],
+      ["reports/new.md"],
+      '-Files "reports/new.md;test-docs.mjs"'
+    ) === "src/core/gate-integrity.ts|reports/new.md|test-docs.mjs"
+  );
+  check(
+    "ST-114.6: .. и маски в манифест не попадают",
+    selfEditFilesFromScope(["../secret", "src/**/*.ts"], [], undefined) === ""
+  );
+  check(
+    "ST-114.6: пустые источники дают пустой манифест",
+    selfEditFilesFromScope([], [], undefined) === ""
+  );
+
+  // Реальный post-flight: манифест точный, соседний файл того же каталога — чужой.
+  const seRepo = path.join(tempRoot, "st1146-self-edit-repo");
+  fs.mkdirSync(path.join(seRepo, "src"), { recursive: true });
+  fs.mkdirSync(path.join(seRepo, "docs"), { recursive: true });
+  const seOwn = path.join(seRepo, "src", "own.ts");
+  const seSibling = path.join(seRepo, "src", "sibling.ts");
+  const seForeign = path.join(seRepo, "docs", "foreign.md");
+  fs.writeFileSync(seOwn, "clean\n", "utf8");
+  fs.writeFileSync(seSibling, "clean\n", "utf8");
+  fs.writeFileSync(seForeign, "clean\n", "utf8");
+  const seGit = (args) =>
+    spawnSync("git", ["-C", seRepo, ...args], { encoding: "utf8", windowsHide: true });
+  seGit(["init", "-q"]);
+  seGit(["config", "user.email", "qa@example.invalid"]);
+  seGit(["config", "user.name", "QA"]);
+  seGit(["add", "."]);
+  seGit(["commit", "-q", "-m", "clean"]);
+
+  const { captureWorktreeSnapshot, verifyWorktreeSnapshot, readWorktreeSnapshot } = await import(
+    "../../dist/core/gate-integrity.js"
+  );
+  const seSnapshot = path.join(tempRoot, "st1146-self-edit-snapshot.json");
+  const seManifest = selfEditFilesFromScope([], ["src/own.ts"], undefined);
+  const seEnv = {
+    ...process.env,
+    AGENT_STEWARD_GATE_GUARD_PATHS: "src|docs",
+    [SELF_EDIT_FILES_ENV]: seManifest,
+  };
+  captureWorktreeSnapshot(seRepo, seSnapshot, seEnv);
+  check(
+    "ST-114.6: манифест заморожен в snapshot и содержит только точный файл",
+    JSON.stringify(readWorktreeSnapshot(seSnapshot)?.selfEditFiles ?? []) === JSON.stringify(["src/own.ts"])
+  );
+
+  fs.writeFileSync(seOwn, "agent edit\n", "utf8");
+  check(
+    "ST-114.6: правка объявленного файла проходит worktree-verify",
+    verifyWorktreeSnapshot(seRepo, seSnapshot, seEnv).ok === true,
+    verifyWorktreeSnapshot(seRepo, seSnapshot, seEnv).reason
+  );
+
+  fs.writeFileSync(seSibling, "foreign edit\n", "utf8");
+  const siblingVerify = verifyWorktreeSnapshot(seRepo, seSnapshot, {
+    ...seEnv,
+    // Попытка расширить манифест после старта не должна сработать: snapshot заморожен.
+    [SELF_EDIT_FILES_ENV]: "src/own.ts|src/sibling.ts",
+  });
+  check(
+    "ST-114.6: правка соседнего файла в том же каталоге отклоняется",
+    siblingVerify.ok === false && /защищённые пути/.test(siblingVerify.reason ?? ""),
+    siblingVerify.reason
+  );
+
+  const indexSrc = fs.readFileSync(path.resolve("src/index.ts"), "utf8");
+  check(
+    "ST-114.6: index передаёт точный манифест в обе обёртки",
+    (indexSrc.match(/selfEditFilesFromScope\(scopeCheck\.paths, filesCreate, normalizedAfter\)/g) || [])
+      .length === 2 && indexSrc.includes("selfEditFilesExplicit: true")
+  );
+  check(
+    "ST-114.6: PowerShell-обёртка передаёт --self-edit и отключает широкий --allow при явном манифесте",
+    psWrapperScript.includes('"--self-edit"') &&
+      psWrapperScript.includes("$GateSelfEditExplicit") &&
+      psWrapperScript.includes("$effectiveAllow = $GateSelfEditFiles")
+  );
+  const bashSelfEditScript = buildBashWrapperScript({
+    sanitizedName: "st1146-self-edit",
+    taskName: "ST1146 Self Edit",
+    promptFile: path.join(tempRoot, "st1146-prompt.txt"),
+    timeoutSeconds: 60,
+    lockFile: path.join(tempRoot, "st1146-self-edit.lock"),
+    workdir: tempRoot,
+    logFile: path.join(tempRoot, "st1146-self-edit.log"),
+    recorderFile: path.join(tempRoot, "record-history.js"),
+    gateAllowPaths: "src",
+    selfEditFiles: "src/own.ts",
+    selfEditFilesExplicit: true,
+  });
+  check(
+    "ST-114.6: bash-обёртка передаёт --self-edit и явный флаг манифеста",
+    bashSelfEditScript.includes("GATE_SELF_EDIT_FILES=") &&
+      bashSelfEditScript.includes("GATE_SELF_EDIT_EXPLICIT=") &&
+      bashSelfEditScript.includes("--self-edit") &&
+      bashSelfEditScript.includes('EFFECTIVE_ALLOW="$GATE_SELF_EDIT_FILES"')
+  );
+} catch (err) {
+  console.log("[diag] ST-114.6 section THREW:", err instanceof Error ? err.stack : String(err));
+  check("ST-114.6: секция не выбросила исключение", false, "section threw");
 }
 
 // --- PL-80/81/101/104/105: регрессии коммит-хелперов и обёртки (B4) ---

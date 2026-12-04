@@ -76,6 +76,7 @@ import {
   lockFilePath,
   requestImmediateRun,
   gateAllowPathsFromScope,
+  selfEditFilesFromScope,
 } from "./core/ps-wrapper.js";
 import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
@@ -7493,6 +7494,9 @@ export async function schedulerCreateTask(
         gateAllowPathsFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
         harnessDefaults,
         normalizedAnswerExpect,
+        // ST-114.6: точный манифест вместо широкого allow-префикса из PL-150.
+        selfEditFilesFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
+        true,
       );
     } else {
       wrapperPath = await writeBashWrapper({
@@ -7524,6 +7528,9 @@ export async function schedulerCreateTask(
         guards: normalizedGuards,
         guardHelper: guardHelperPath,
         gateAllowPaths: gateAllowPathsFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
+        // ST-114.6: точный манифест вместо широкого allow-префикса из PL-150.
+        selfEditFiles: selfEditFilesFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
+        selfEditFilesExplicit: true,
         ...(effectiveTriggerType === "once" && scheduler.platform === "darwin"
           ? { oneShotCleanupCommand: buildLaunchdOneShotCleanup(sanitized, getProfileName()) }
           : {}),

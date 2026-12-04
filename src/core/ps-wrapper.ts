@@ -89,6 +89,10 @@ export const WRAPPER_SCRIPT = `param(
     [string]$GateSnapshotFile = "",
     # PL-47: пути, которые задача вправе изменить (из -Files afterScript).
     [string]$GateAllowPaths = "",
+    # ST-114.6: точный манифест собственных правок (каталоги уже раскрыты).
+    [string]$GateSelfEditFiles = "",
+    # ST-114.6: манифест задан явно — даже пустой отключает широкий PL-150-префикс.
+    [bool]$GateSelfEditExplicit = $false,
     [string]$BeforeScript,
     [string]$AfterScript,
     [string]$EnvFile,
@@ -1817,6 +1821,7 @@ try {
         $worktreeSnapshotFile = [System.IO.Path]::ChangeExtension($GateSnapshotFile, ".worktree.json")
         $snapAllowArgs = @()
         if ($GateAllowPaths) { $snapAllowArgs = @("--allow", $GateAllowPaths) }
+        if ($GateSelfEditExplicit -and $GateSelfEditFiles) { $snapAllowArgs += @("--self-edit", $GateSelfEditFiles) }
         $snapOut = & node $gateIntegrityFile worktree-snapshot --dir "$Workdir" --out "$worktreeSnapshotFile" @snapAllowArgs 2>&1
         foreach ($line in $snapOut) { Write-Log "[agent-steward] $line" }
 
@@ -2315,7 +2320,11 @@ try {
 
         if ($gateIntegrityOk -and $worktreeSnapshotFile -and (Test-Path -LiteralPath $worktreeSnapshotFile)) {
             $verifyAllowArgs = @()
-            if ($GateAllowPaths) { $verifyAllowArgs = @("--allow", $GateAllowPaths) }
+            # ST-114.6: если манифест точных файлов есть, передаём только его —
+            # широкий PL-150-префикс мог бы скрыть чужую правку в том же каталоге.
+            $effectiveAllow = $GateAllowPaths
+            if ($GateSelfEditExplicit) { $effectiveAllow = $GateSelfEditFiles }
+            if ($effectiveAllow) { $verifyAllowArgs = @("--allow", $effectiveAllow) }
             $worktreeOut = & node $gateIntegrityFile worktree-verify --dir "$Workdir" --snapshot "$worktreeSnapshotFile" @verifyAllowArgs 2>&1
             $worktreeCode = $LASTEXITCODE
             foreach ($line in $worktreeOut) { Write-Log "[agent-steward] $line" }
@@ -2847,6 +2856,46 @@ export function gateAllowPathsFromScope(
 }
 
 /**
+ * ST-114.6: точный манифест собственных правок задачи.
+ *
+ * PL-150 передаёт в gate-integrity широкий allow-список, где SCOPE-путь `src`
+ * означает префикс на весь каталог: чужую правку в соседнем файле тот список
+ * тоже скрыл бы. Поэтому в манифест попадают только КОНКРЕТНЫЕ файлы: SCOPE с
+ * расширением, `filesCreate` и `-Files` afterScript. Каталог-пути SCOPE
+ * отбрасываются — задаче нужно объявить редактируемые файлы явно, иначе гейт
+ * fail-closed. `..` и маски тоже отбрасываются.
+ */
+export function selfEditFilesFromScope(
+  scopePaths?: readonly string[] | null,
+  filesCreate?: readonly string[] | null,
+  afterScript?: string,
+): string {
+  const normalize = (item: string): string =>
+    item
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/(^|\/)\.\//g, "$1")
+      .replace(/^\/+/, "")
+      .replace(/\/+$/, "")
+      .trim();
+  const valid = (item: string): boolean => !!item && !item.split("/").includes("..") && !/[*?]/.test(item);
+  const unique = new Set<string>();
+  for (const item of scopePaths ?? []) {
+    const normalized = normalize(item);
+    if (!valid(normalized)) continue;
+    // SCOPE без расширения — каталог; широкий префикс здесь недопустим.
+    if (!path.posix.basename(normalized).includes(".")) continue;
+    unique.add(normalized);
+  }
+  const fromAfterScript = gateAllowPathsFromAfterScript(afterScript).split("|").filter(Boolean);
+  for (const item of [...(filesCreate ?? []), ...fromAfterScript]) {
+    const normalized = normalize(item);
+    if (valid(normalized)) unique.add(normalized);
+  }
+  return [...unique].join("|");
+}
+
+/**
  * Генерирует per-task .cmd-обёртку, которую schtasks вызывает через /tr.
  * Внутри .cmd — жёстко заданный вызов run-task.ps1 с задачей, промптом,
  * таймаутом и lock-файлом. schtasks получает только один путь (в кавычках),
@@ -2976,6 +3025,10 @@ export async function writeWrapperCmd(
   harnessDefaults?: { commandPath: string; args: string[] },
   /** ST-63.6: ожидаемые подстроки ответа агента; пусто — проверки нет. */
   answerExpect?: string[],
+  /** ST-114.6: точный манифест файлов, которые задача вправе изменить сама. */
+  selfEditFiles?: string,
+  /** ST-114.6: пустой манифест явно отключает широкий allow-префикс. */
+  selfEditFilesExplicit?: boolean,
 ): Promise<string> {
   await fs.mkdir(WRAPPER_DIR, { recursive: true });
   const cmdPath = path.join(WRAPPER_DIR, `run-${sanitizedName}.cmd`);
@@ -3049,6 +3102,9 @@ export async function writeWrapperCmd(
     psArgs.push(`-GateSnapshotFile "${snapshotFile}"`);
     const safeAllow = (gateAllowPaths ?? "").replace(/[\r\n"]+/g, "").trim();
     if (safeAllow) psArgs.push(`-GateAllowPaths "${safeAllow}"`);
+    const safeSelfEdit = (selfEditFiles ?? "").replace(/[\r\n"]+/g, "").trim();
+    if (safeSelfEdit) psArgs.push(`-GateSelfEditFiles "${safeSelfEdit}"`);
+    if (selfEditFilesExplicit === true) psArgs.push(`-GateSelfEditExplicit $true`);
   }
 
   if (model?.trim()) {

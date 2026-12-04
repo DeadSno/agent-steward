@@ -138,9 +138,16 @@ export interface WorktreeSnapshot {
   head: string;
   status: string;
   capturedAt: string;
+  /**
+   * ST-114.6: точный список файлов, которые задача вправе изменить сама.
+   * Фиксируется на старте — агент не может расширить его во время прогона.
+   */
+  selfEditFiles?: string[];
 }
 
 export const WORKTREE_SNAPSHOT_VERSION = 1;
+/** ST-114.6: манифест собственных правок задачи (разделитель `|` или `;`). */
+export const SELF_EDIT_FILES_ENV = "AGENT_STEWARD_GATE_SELF_EDIT_FILES";
 
 /**
  * ST-61.1: пути, за которыми следит гейт по умолчанию.
@@ -181,6 +188,40 @@ export function worktreeAllowPaths(env: NodeJS.ProcessEnv = process.env): string
 function pathIsAllowed(relative: string, allowed: string[]): boolean {
   const normalized = relative.replace(/\\/g, "/").replace(/^\.\//, "").trim();
   return allowed.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`));
+}
+
+function normalizeSelfEditPath(value: string): string | null {
+  const normalized = value.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+  if (!normalized || normalized.includes("..") || /[*?]/.test(normalized)) return null;
+  return normalized;
+}
+
+/**
+ * ST-114.6: разворачивает манифест собственных правок в точный список файлов.
+ * Запись `dir/` заменяется файлами, отслеживаемыми git на старте задачи, чтобы
+ * манифест не стал широким префиксом и не скрыл чужую правку в том же каталоге.
+ */
+export function resolveSelfEditFiles(dir: string, spec: string | undefined): string[] {
+  if (!spec?.trim()) return [];
+  const result = new Set<string>();
+  for (const item of spec.split(/[|;]/)) {
+    const raw = item.trim();
+    if (!raw) continue;
+    const isDirectory = /[\\/]$/.test(raw);
+    const normalized = normalizeSelfEditPath(raw.replace(/[\\/]+$/, ""));
+    if (!normalized) continue;
+    if (!isDirectory) {
+      result.add(normalized);
+      continue;
+    }
+    const listed = gitOutput(dir, ["ls-files", "--", normalized]);
+    if (!listed) continue;
+    for (const line of listed.split("\n")) {
+      const file = normalizeSelfEditPath(line.trim());
+      if (file) result.add(file);
+    }
+  }
+  return [...result].sort();
 }
 
 /** ST-85.2: файлы .git, от которых зависят read-only git-команды гейта. */
@@ -229,6 +270,7 @@ function gitOutput(dir: string, args: string[], cache = true): string | null {
 export function readWorktreeState(
   dir: string,
   env: NodeJS.ProcessEnv = process.env,
+  selfEditFiles: readonly string[] = [],
 ): { head: string; status: string } | null {
   const head = gitOutput(dir, ["rev-parse", "HEAD"]);
   if (head === null) return null;
@@ -239,14 +281,16 @@ export function readWorktreeState(
   );
   if (status === null) return null;
   const allowed = worktreeAllowPaths(env);
+  const exact = new Set(selfEditFiles.map((item) => normalizeSelfEditPath(item)).filter(Boolean));
   let filtered = status;
-  if (allowed.length > 0) {
+  if (allowed.length > 0 || exact.size > 0) {
     filtered = status
       .split("\n")
       .filter((line) => {
         if (line.length < 4) return false;
         const relative = line.slice(3).split(" -> ").pop()?.trim() ?? "";
-        return !pathIsAllowed(relative, allowed);
+        const normalized = relative.replace(/\\/g, "/").replace(/^\.\//, "").trim();
+        return !exact.has(normalized) && !pathIsAllowed(relative, allowed);
       })
       .join("\n");
   }
@@ -259,12 +303,14 @@ export function captureWorktreeSnapshot(
   outFile: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  const state = readWorktreeState(dir, env);
+  const selfEditFiles = resolveSelfEditFiles(dir, env[SELF_EDIT_FILES_ENV]);
+  const state = readWorktreeState(dir, env, selfEditFiles);
   if (!state) return null;
   const snapshot: WorktreeSnapshot = {
     version: WORKTREE_SNAPSHOT_VERSION,
     ...state,
     capturedAt: new Date().toISOString(),
+    ...(selfEditFiles.length > 0 ? { selfEditFiles } : {}),
   };
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, `${JSON.stringify(snapshot, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
@@ -278,11 +324,22 @@ export function readWorktreeSnapshot(file: string): WorktreeSnapshot | null {
     const value = parsed as Partial<WorktreeSnapshot>;
     if (value.version !== WORKTREE_SNAPSHOT_VERSION) return null;
     if (typeof value.head !== "string" || typeof value.status !== "string") return null;
+    const selfEditFiles = Array.isArray(value.selfEditFiles)
+      ? [
+          ...new Set(
+            value.selfEditFiles
+              .filter((item): item is string => typeof item === "string")
+              .map((item) => normalizeSelfEditPath(item))
+              .filter((item): item is string => item !== null),
+          ),
+        ].sort()
+      : [];
     return {
       version: WORKTREE_SNAPSHOT_VERSION,
       head: value.head,
       status: value.status,
       capturedAt: typeof value.capturedAt === "string" ? value.capturedAt : "",
+      ...(selfEditFiles.length > 0 ? { selfEditFiles } : {}),
     };
   } catch {
     return null;
@@ -310,7 +367,7 @@ export function verifyWorktreeSnapshot(
   if (!snapshot) {
     return { ok: false, reason: "snapshot рабочего дерева отсутствует или повреждён" };
   }
-  const actual = readWorktreeState(dir, env);
+  const actual = readWorktreeState(dir, env, snapshot.selfEditFiles ?? []);
   // Не git-репозиторий: нечего сравнивать, гейт работает по старой схеме.
   if (!actual) return { ok: true };
   if (actual.head !== snapshot.head) {
@@ -937,10 +994,17 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return 2;
     }
     const allow = optionValue(argv, "--allow");
+    const selfEdit = optionValue(argv, "--self-edit");
     captureWorktreeSnapshot(
       dir,
       outFile,
-      allow ? { ...process.env, AGENT_STEWARD_GATE_ALLOW_PATHS: allow } : process.env,
+      allow || selfEdit
+        ? {
+            ...process.env,
+            ...(allow ? { AGENT_STEWARD_GATE_ALLOW_PATHS: allow } : {}),
+            ...(selfEdit ? { [SELF_EDIT_FILES_ENV]: selfEdit } : {}),
+          }
+        : process.env,
     );
     return 0;
   }
