@@ -348,6 +348,44 @@ best-effort; it only runs when the estimated VRAM after raising fits the
 budget and the reload is confirmed by `/api/ps`. If the model is not loaded,
 there is no `size_vram` sample and the VRAM estimate is unknown.
 
+### VRAM arbiter and single-flight queue
+
+Auxiliary local calls (notification triage and summaries) share one global
+FIFO queue: only one call may talk to a local endpoint at a time. A queued call
+waits at most `AGENT_STEWARD_LOCAL_QUEUE_TIMEOUT_MS`; on timeout or when
+`skipIfBusy` is requested it fails fast with `ST-129.3` instead of starting a
+second inference. Cloud endpoints bypass the queue entirely, so the change does
+not affect non-local triage/summary providers.
+
+Before an auxiliary call, the plugin reads `GET /api/ps`, sums the resident
+models' `size_vram`, and compares the total with
+`VRAM_BYTES - VRAM_RESERVE_BYTES`. If another model is already resident, the
+summary call is skipped and returns a deterministic fallback rather than
+evicting the active session. `dry_run` reports the same pressure as a warning,
+and `run_task_now`/triggered runs expose it as a non-blocking `warning` field.
+
+Ollama chat requests now carry `keep_alive`: `AGENT_STEWARD_LOCAL_KEEP_ALIVE`
+(`5m` by default) for normal calls and `AGENT_STEWARD_AUX_KEEP_ALIVE` (`0` by
+default) for auxiliary-model calls, so a light helper model is unloaded after
+use instead of evicting the pinned session model. An explicit unload helper posts
+`keep_alive: 0` to `/api/generate`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_STEWARD_VRAM_BYTES` | `8589934592` | Total local VRAM budget |
+| `AGENT_STEWARD_VRAM_RESERVE_BYTES` | `1073741824` | Headroom kept free for the main session |
+| `AGENT_STEWARD_LOCAL_SINGLE_FLIGHT` | `1` | Set to `0` to disable the local queue |
+| `AGENT_STEWARD_LOCAL_QUEUE_TIMEOUT_MS` | `120000` | Maximum wait for a queued local call |
+| `AGENT_STEWARD_LOCAL_KEEP_ALIVE` | `5m` | Ollama `keep_alive` for primary calls |
+| `AGENT_STEWARD_AUX_MODEL` | empty | Light model allowed for auxiliary calls |
+| `AGENT_STEWARD_AUX_KEEP_ALIVE` | `0` | Ollama `keep_alive` for auxiliary calls |
+| `AGENT_STEWARD_VRAM_TIMEOUT_MS` | `1500` | Timeout for `/api/ps` pressure checks |
+
+The pressure check fails open: an unreachable Ollama produces a warning, not a
+blocked run. The queue only serializes plugin-side auxiliary calls; it cannot
+control a separate `opencode` process or `agents.build`/`agents.plan` models,
+which must be configured with a light model or disabled by the caller.
+
 ## Limits
 
 - Triage only affects notifications. It never rewrites run results.

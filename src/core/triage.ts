@@ -1,6 +1,14 @@
 import type { TriageSettings } from "../settings.js";
 import { runGuardedNetwork } from "./audit.js";
 import type { EgressGuardOptions } from "./permissions.js";
+import {
+  LocalQueueBusyError,
+  LocalQueueTimeoutError,
+  buildOllamaKeepAlive,
+  isLocalCall,
+  localSingleFlight,
+  resolveLocalVramPolicy,
+} from "./local-vram.js";
 
 /**
  * LLM-классификатор уведомлений (Спринт 30.3).
@@ -223,7 +231,7 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Протокол выбирается по `baseUrl`: `.../v1` — OpenAI-совместимый
  * `/chat/completions`, иначе Ollama `/api/chat`.
  */
-export async function classifyNotification(
+async function classifyNotificationDirect(
   input: TriageInput,
   settings: TriageSettings | undefined,
   options: TriageOptions = {},
@@ -285,6 +293,7 @@ export async function classifyNotification(
               model,
               messages,
               stream: false,
+              keep_alive: buildOllamaKeepAlive(resolveLocalVramPolicy(process.env), "primary"),
               format: TRIAGE_SCHEMA,
               options: { temperature: 0 },
             };
@@ -371,4 +380,45 @@ export async function classifyNotification(
   }
 
   return last;
+}
+
+/**
+ * ST-129.3: локальные вызовы triage проходят через общий single-flight, чтобы
+ * фоновая классификация не вытесняла модель активной сессии. Облачные вызовы
+ * не ограничиваются. Ожидание в очереди не входит в timeout запроса.
+ */
+export async function classifyNotification(
+  input: TriageInput,
+  settings: TriageSettings | undefined,
+  options: TriageOptions = {},
+): Promise<TriageResult> {
+  const model = settings?.model?.trim() ?? "";
+  const baseUrl = settings?.baseUrl?.trim() ?? "";
+  if (!isLocalCall(model, baseUrl)) {
+    return classifyNotificationDirect(input, settings, options);
+  }
+  const policy = resolveLocalVramPolicy(process.env);
+  if (!policy.singleFlight) {
+    return classifyNotificationDirect(input, settings, options);
+  }
+  try {
+    return await localSingleFlight.run(() => classifyNotificationDirect(input, settings, options), {
+      timeoutMs: policy.queueTimeoutMs,
+      label: "triage",
+    });
+  } catch (err) {
+    if (err instanceof LocalQueueTimeoutError || err instanceof LocalQueueBusyError) {
+      return {
+        ok: false,
+        failure: "network",
+        error: err.message,
+        attempts: 0,
+        latencyMs: 0,
+        model,
+        protocol: baseUrl.replace(/\/+$/, "").endsWith("/v1") ? "openai" : "ollama",
+        status: "degraded",
+      };
+    }
+    throw err;
+  }
 }

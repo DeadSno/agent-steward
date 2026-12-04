@@ -42,8 +42,10 @@ function check(name, cond) {
 
 // --- HTTP-серверы -----------------------------------------------------------
 let webhookBodies = [];
+let modelRequests = [];
 async function withServers(modelHandler, fn) {
   webhookBodies = [];
+  modelRequests = [];
   const webhook = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -54,6 +56,7 @@ async function withServers(modelHandler, fn) {
     });
   });
   const model = http.createServer((req, res) => {
+    modelRequests.push(`${req.method} ${req.url}`);
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => modelHandler(req, body, res));
@@ -136,6 +139,10 @@ await withServers(
     check(
       "summary #1: в сообщении строки модели",
       body.includes("Deploy завершился успешно") && body.includes("Все тесты зелёные")
+    );
+    check(
+      "ST-129.3: VRAM-preflight идёт на baseUrl провайдера, а не на глобальный Ollama",
+      modelRequests.includes("GET /api/ps")
     );
   }
 );
@@ -224,7 +231,9 @@ await withServers(
 let modelCallsBlocked = 0;
 await withServers(
   (_req, _body, res) => {
-    modelCallsBlocked++;
+    if (_req.url.includes("/api/chat") || _req.url.includes("/chat/completions")) {
+      modelCallsBlocked++;
+    }
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ message: { content: JSON.stringify({ lines: ["SHOULD NOT REACH"] }) } }));
   },

@@ -38,6 +38,8 @@ import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostR
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
 import { formatCtxOverflowReason, preflightLocalContext } from "./local-ctx.js";
+import { formatVramPressureWarning, preflightVramPressure } from "./local-vram.js";
+import { isLocalModelRef } from "./local-progress.js";
 import { extractScopePaths } from "./scheduler/run-now.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
@@ -1639,6 +1641,14 @@ export async function simulatePipeline(
     });
     if (ctxFit.status === "overflow") {
       taskWarnings.push(formatCtxOverflowReason(ctxFit));
+    }
+    // ST-129.3: предупреждаем, если резиденты Ollama уже занимают VRAM:
+    // запуск не блокируем, но честно показываем риск вытеснения модели.
+    if (isLocalModelRef(def.model ?? "")) {
+      const vramPressure = await preflightVramPressure({ env: process.env });
+      if (vramPressure.status === "warning" || vramPressure.status === "over") {
+        taskWarnings.push(formatVramPressureWarning(vramPressure));
+      }
     }
     const bridge = runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true;
     const prefix = bridge

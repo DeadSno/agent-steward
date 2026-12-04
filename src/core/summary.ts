@@ -8,6 +8,16 @@
 import type { NotificationSummarySettings, TriageSettings } from "../settings.js";
 import { runGuardedNetwork } from "./audit.js";
 import type { EgressGuardOptions } from "./permissions.js";
+import { modelNamesMatch } from "./local-progress.js";
+import {
+  LocalQueueBusyError,
+  LocalQueueTimeoutError,
+  buildOllamaKeepAlive,
+  isLocalCall,
+  localSingleFlight,
+  preflightVramPressure,
+  resolveLocalVramPolicy,
+} from "./local-vram.js";
 
 /** Входные данные саммари — то, что реально есть у уведомления. */
 export interface SummaryInput {
@@ -208,7 +218,7 @@ export interface SummaryProvider {
  * дольше `options.timeoutMs` (по умолчанию 8000 мс): при любой ошибке
  * возвращает детерминированное усечение.
  */
-export async function summarizeNotification(
+async function summarizeNotificationDirect(
   input: SummaryInput,
   settings: NotificationSummarySettings,
   provider: SummaryProvider,
@@ -258,6 +268,7 @@ export async function summarizeNotification(
             model,
             messages,
             stream: false,
+            keep_alive: buildOllamaKeepAlive(resolveLocalVramPolicy(process.env), "primary"),
             format: SUMMARY_SCHEMA,
             options: { temperature: 0 },
           };
@@ -308,6 +319,56 @@ export async function summarizeNotification(
     if (controller.signal.aborted) return fallback("timeout");
     if (err instanceof SummaryParseFailure) return fallback(err.failure);
     return fallback("network");
+  }
+}
+
+/**
+ * ST-129.3: саммари — вспомогательный локальный вызов. Если в VRAM уже живёт
+ * другая модель (активная сессия), не грузим ещё одну и отдаём усечение.
+ * Локальные вызовы дополнительно сериализуются single-flight очередью.
+ */
+export async function summarizeNotification(
+  input: SummaryInput,
+  settings: NotificationSummarySettings,
+  provider: SummaryProvider,
+  options: { timeoutMs?: number } & EgressGuardOptions = {},
+): Promise<SummaryResult> {
+  const baseUrl = provider.baseUrl?.trim() ?? "";
+  const model = provider.model?.trim() ?? "";
+  const fallback = (failure: string): SummaryResult => ({
+    ok: false,
+    lines: truncateSummary(input, settings.maxLines || 3, settings.maxCharsPerLine || 120),
+    source: "fallback",
+    failure,
+    latencyMs: 0,
+    model,
+  });
+  if (!baseUrl || !model || !isLocalCall(model, baseUrl)) {
+    return summarizeNotificationDirect(input, settings, provider, options);
+  }
+  const policy = resolveLocalVramPolicy(process.env);
+  const pressure = await preflightVramPressure({ env: process.env, baseUrl });
+  const active = pressure.models.filter(
+    (running) => !modelNamesMatch(running.name, model) && (running.sizeVram ?? 0) > 0,
+  );
+  if (active.length > 0) {
+    return fallback(
+      `ST-129.3: активна другая локальная модель (${active.map((m) => m.name).join(", ")}), вспомогательный вызов саммари пропущен`,
+    );
+  }
+  if (!policy.singleFlight) {
+    return summarizeNotificationDirect(input, settings, provider, options);
+  }
+  try {
+    return await localSingleFlight.run(() => summarizeNotificationDirect(input, settings, provider, options), {
+      timeoutMs: policy.queueTimeoutMs,
+      label: "summary",
+    });
+  } catch (err) {
+    if (err instanceof LocalQueueTimeoutError || err instanceof LocalQueueBusyError) {
+      return fallback(err.message);
+    }
+    throw err;
   }
 }
 

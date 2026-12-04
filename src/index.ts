@@ -191,6 +191,7 @@ import { shadowReport, resetShadowDecisions } from "./core/triage-shadow.js";
 import { compareTriage } from "./core/triage-compare.js";
 import { applyLocalAiPatch, localAgentFallback, summarizeLocalAi, type LocalAiPatch } from "./core/local-ai.js";
 import { formatCtxOverflowReason, preflightLocalContext } from "./core/local-ctx.js";
+import { vramWarningForModel } from "./core/local-vram.js";
 import { classifyNotification, type TriageInput } from "./core/triage.js";
 import {
   loadTaskDefinitions,
@@ -1316,7 +1317,7 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   // ST-65.11: без workingDirectory задачи используем чек-аут плагина, а не cwd.
   const diagnosticWorkspace = definition?.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
   const installationWarning = buildInstallationWarning(getPluginDiagnostics(diagnosticWorkspace));
-  const warning =
+  let warning =
     definition?.workingDirectory && definition.createdAt
       ? await workingDirectoryDriftWarning(definition, definition.workingDirectory)
       : null;
@@ -1337,6 +1338,7 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     skipped = result.skipped === true;
     skipReason = result.reason;
     recreatedOsTask = result.recreatedOsTask === true;
+    if (result.warning) warning = [warning, result.warning].filter(Boolean).join("; ");
   } catch (err) {
     return {
       content: JSON.stringify({
@@ -8480,6 +8482,7 @@ async function runTaskEntry(name: string): Promise<{
   alreadyRunning: boolean;
   skipped?: boolean;
   reason?: string;
+  warning?: string;
   recreatedOsTask?: boolean;
 }> {
   if (shutdownGate.isShuttingDown()) {
@@ -8523,6 +8526,8 @@ async function runTaskEntry(name: string): Promise<{
   // ST-82.2: существующая задача с явным runner без модели зависнет на
   // `default` до PL-138. Отказываем сразу с actionable-причиной, чтобы
   // run_task_now/триггеры не ждали две минуты.
+  // ST-129.3: давление VRAM не блокирует запуск, но попадает в warning.
+  const vramWarning = definition ? await vramWarningForModel(definition.model) : undefined;
   if (definition) {
     const runnerIssue = runnerModelRequirementIssue(definition.runner, definition.model);
     if (runnerIssue) {
@@ -8622,7 +8627,11 @@ async function runTaskEntry(name: string): Promise<{
       const forceFile = await requestImmediateRun(name);
       try {
         const started = await scheduler.runTask(name);
-        return recreatedOsTask ? { ...started, recreatedOsTask: true } : started;
+        return {
+          ...started,
+          ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
+          ...(vramWarning ? { warning: vramWarning } : {}),
+        };
       } catch (err) {
         // ST-65.9: у mcp-event/file/git нет настоящего ОС-расписания. Если
         // заглушка ST-65.2 пропала (например, после update_task), schtasks /run
