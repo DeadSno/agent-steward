@@ -86,6 +86,7 @@ import {
   requestApproval,
   type ApprovalRecord,
 } from "./audit.js";
+import { buildEscalationContextPack, safePackFileName, writeEscalationContextPack } from "./escalation-context.js";
 import {
   checkEnvironmentCompatibility,
   registerRunArtifacts,
@@ -1589,6 +1590,9 @@ async function executeStepWithEscalation(
   // ST-121.1: расход копится даже если попытка закончилась исключением —
   // callback вызывается сразу после ответа исполнителя.
   const usage: RunUsage = { tokens: 0, costUsd: 0 };
+  // ST-129.5: пак провала передаётся следующей ступени и не теряется между
+  // попытками; сбрасывается только вместе с завершением шага.
+  let escalationPackText = "";
 
   for (;;) {
     const route = routeForTarget(step.route, target);
@@ -1601,6 +1605,11 @@ async function executeStepWithEscalation(
         model: route.executor ? EXECUTOR_MODEL[route.executor] : compiledContext.model,
       }).context;
     }
+    // ST-129.5: на эскалированной ступени промпт дополняется контекст-паком,
+    // чтобы облачная модель не начинала с повторной диагностики.
+    const attemptPlan = escalationPackText
+      ? { ...plan, context: { ...plan.context, prompt: `${escalationPackText}\n\n---\n\n${plan.context.prompt}` } }
+      : plan;
     const effectiveStep: PlannedStep = { ...step, route, compiledContext };
     const executor = route.executor === null ? undefined : pick(route);
     if (!executor) {
@@ -1615,8 +1624,8 @@ async function executeStepWithEscalation(
     consumeExploreBudgetForStep(effectiveStep, compiledContext);
     const result = await executor.execute({
       step: effectiveStep,
-      context: plan.context,
-      plan,
+      context: attemptPlan.context,
+      plan: attemptPlan,
       compiledContext,
       reusedExampleKeys: compiledContext?.examples.map((example) => example.outcomeKey) ?? [],
       ...(agentRole ? { agentRole } : {}),
@@ -1635,8 +1644,8 @@ async function executeStepWithEscalation(
       outcome = await runGateWithRetry(async (attempt) => {
         const verdict = await options.gate!({
           step: effectiveStep,
-          context: plan.context,
-          plan,
+          context: attemptPlan.context,
+          plan: attemptPlan,
           compiledContext,
           result,
           attempt,
@@ -1703,6 +1712,58 @@ async function executeStepWithEscalation(
         );
       }
       if (nextExecutor && decision.next !== "review") {
+        // ST-129.5: собираем пак до перехода, чтобы следующая ступень получила
+        // факты провала, а не повторяла диагностику с нуля.
+        let stdoutText = "";
+        try {
+          stdoutText =
+            typeof result.output === "string"
+              ? result.output
+              : result.output === undefined
+                ? ""
+                : JSON.stringify(result.output);
+        } catch {
+          stdoutText = String(result.output);
+        }
+        const pack = buildEscalationContextPack({
+          taskName: plan.context.taskName,
+          stepName: step.stepName,
+          target: `${target} → ${decision.next}`,
+          gateCommand:
+            typeof plan.context.metadata?.qualityGate === "string" ? plan.context.metadata.qualityGate : null,
+          gateExitCode: agentExitCode,
+          stdout: stdoutText,
+          stderr: result.error ?? "",
+          error: gateResult.reason,
+          prompt: plan.context.prompt,
+          cwd: plan.context.cwd,
+        });
+        escalationPackText = pack.text;
+        const packDir = options.evidencePath
+          ? path.dirname(options.evidencePath)
+          : path.join(plan.context.cwd, ".agent-steward", "escalation");
+        let packFile: string | null = null;
+        try {
+          packFile = writeEscalationContextPack(packDir, pack, safePackFileName(step.stepName, escalations + 1));
+        } catch {
+          packFile = null;
+        }
+        recordAudit({
+          action: "execution.escalation.context_pack",
+          targetType: "run",
+          target: runId,
+          actor: "execution-loop",
+          source: "executeStepWithEscalation",
+          details: {
+            step: step.stepName,
+            from: target,
+            to: decision.next,
+            sections: pack.sections.map((section) => section.name),
+            totalBytes: pack.totalBytes,
+            truncated: pack.truncated,
+            path: packFile,
+          },
+        });
         target = decision.next;
         escalations += 1;
         continue;

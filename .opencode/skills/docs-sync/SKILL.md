@@ -25,7 +25,7 @@ project: agent-steward
 - Приоритет факта: код → тесты → документы. Текст `Known limitations` может отставать от
   закрытых B1.x-фиксов; `docs/FEATURES.md` содержал ложное «Secrets are not encrypted».
 - Актуальные счётчики (сверены с кодом 02.12.2026): **34** MCP-инструментов (`src/index.ts`),
-  **63** RPC-методов (`SchedulerRpc.methods` в `src/rpc.ts`), **147** наборов тестов
+  **63** RPC-методов (`SchedulerRpc.methods` в `src/rpc.ts`), **148** наборов тестов
   (`npm test`). Числа приведены во всех документах к одним значениям. При сомнении не копировать из соседнего
   файла, а пересчитать по исходникам и прогнать `node test/unit/test-docs.mjs`.
 - After правки: `node test/unit/test-docs.mjs`, `npm run test:i18n`, `node test/integration/test-package-exports.mjs`.

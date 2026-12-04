@@ -405,6 +405,20 @@ model gets one retry at temperature 0 with the exact error, without changing
 `SCOPE`. The contract is appended to the prompt file, so the model sees it on
 the first attempt rather than after a failure.
 
+### Escalation context pack
+
+When a gate rejects a local run, the execution loop builds a compact context
+pack before escalating to the next executor. It includes the task `SCOPE`, the
+gate command and exit code, the tail of stdout/stderr, failed test names,
+`git diff --stat` and a truncated diff. Secrets are masked with the standard
+redaction mechanism, and the whole pack is capped at 16 KiB.
+
+The pack is prefixed to the next step's prompt, so the stronger model starts
+from the failure facts instead of repeating diagnostics. It is also written to
+the run directory (`<evidence dir>` or `<cwd>/.agent-steward/escalation`) for
+audit, and each escalation records the section names, byte size and truncation
+flag in the audit log under `execution.escalation.context_pack`.
+
 ## Limits
 
 - Triage only affects notifications. It never rewrites run results.
