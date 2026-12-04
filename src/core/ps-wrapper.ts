@@ -849,7 +849,10 @@ function Get-MetaAnswer {
         $_ -notmatch '^\\[agent-steward\\]' -and
         $_ -notmatch '^\\[role-scoped\\]' -and
         $_ -notlike '=== Run started*' -and
-        $_ -notmatch '^\\d{4}-\\d{2}-\\d{2}' -and
+        # ST-101.5.1: живой лог содержит '[YYYY-MM-DD ...] [stage:run]' и
+        # '[worktree] EBUSY'; без отсева ответ длиннее 400 символов и meta-фраза теряется.
+        $_ -notmatch '^\\[?\\d{4}-\\d{2}-\\d{2}' -and
+        $_ -notmatch '^\\[(?:stage|worktree|policy|gate)\\b' -and
         $_ -notmatch '^\\{\\s*"name"\\s*:' -and
         $_ -notmatch '"arguments"\\s*:'
     })
@@ -3624,7 +3627,11 @@ export function detectMetaAnswer(logText: string): string | null {
         !line.startsWith("[agent-steward]") &&
         !line.startsWith("[role-scoped]") &&
         !line.startsWith("=== Run started") &&
-        !/^\d{4}-\d{2}-\d{2}/.test(line) &&
+        // ST-101.5.1: служебные строки обёртки могут начинаться с «[YYYY-...]»
+        // или «[stage:...]»; без их отсева joined-ответ длиннее 400 символов и
+        // meta-детектор молча отключается на живом логе.
+        !/^\[?\d{4}-\d{2}-\d{2}/.test(line) &&
+        !/^\[(?:stage|worktree|policy|gate)\b/.test(line) &&
         !/^\{\s*"name"\s*:/.test(line) &&
         !/"arguments"\s*:/.test(line),
     );

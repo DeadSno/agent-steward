@@ -5931,6 +5931,38 @@ try {
     reportWins
   );
 
+  // ST-101.5.1: живой лог 1181 закрылся success, потому что служебные строки
+  // начинаются с '[' — они не отсекались, joined-ответ стал длиннее 400 и
+  // детектор meta-ответа молча возвращал null. Воспроизводим формат лога
+  // обёртки, а не синтетический голый ответ модели.
+  const realisticLog = [
+    "[2026-12-04 11:59:55] [stage:run][run:1181] Ожидание ответа модели: opencode/hy4-flash-free",
+    "The input appears to be incomplete or unclear. Could you please provide more context?",
+    "[2026-12-04 12:00:08] [stage:run][run:1181] Ответ модели получен: код=0",
+    "[worktree] Не удалось удалить worktree: EBUSY: resource busy or locked",
+  ].join("\n");
+  const realistic = fakeSubagent(realisticLog);
+  check(
+    "ST-101.5.1: служебные строки [timestamp]/[worktree] не глушат meta-ответ",
+    detectMetaAnswer(realisticLog) !== null &&
+      realistic.verdict.status === "partial" &&
+      realistic.failure?.reason === "off-topic",
+    { detected: detectMetaAnswer(realisticLog), ...realistic }
+  );
+  const realisticWithReport = [
+    realisticLog.split("\n")[0],
+    realisticLog.split("\n")[1],
+    ...validReport.split("\n"),
+    realisticLog.split("\n")[3],
+  ].join("\n");
+  const realisticReportWins = fakeSubagent(realisticWithReport);
+  check(
+    "ST-101.5.1: полный отчёт в живом логе всё равно сильнее meta-фразы",
+    detectMetaAnswer(realisticWithReport) === null &&
+      realisticReportWins.verdict.status === "success",
+    realisticReportWins
+  );
+
   const runId = recordRun(
     "ST101-HIST",
     "partial",
@@ -5994,7 +6026,8 @@ try {
     psWrapperSource.includes("(?:input|request|task|prompt|message)") &&
       psWrapperSource.includes("$hasReport") &&
       psWrapperSource.includes("неполн") &&
-      psWrapperSource.includes("уточните")
+      psWrapperSource.includes("уточните") &&
+      psWrapperSource.includes("stage|worktree|policy|gate")
   );
   const skillSource = fs.readFileSync(path.resolve("src/skill.ts"), "utf8");
   const dryRunSource = fs.readFileSync(path.resolve("src/core/dry-run.ts"), "utf8");
