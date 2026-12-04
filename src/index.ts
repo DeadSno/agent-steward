@@ -8493,6 +8493,20 @@ async function runTaskEntry(name: string): Promise<{
   // иначе следующий запуск блокируется локом PL-121 и счётчиком активных ран.
   await reapStaleRuns();
 
+  // ST-128.10: профиль мог переехать с windows-scheduler на agent-steward, а
+  // generic run-task.ps1 не пересоздаться. Раньше это всплывало только как
+  // сырой код ОС -196608 при immediate/event-запуске. Обновляем обёртку перед
+  // каждым запуском: операция идемпотентная и дешёвая.
+  if (process.platform === "win32") {
+    try {
+      await ensureWrapper();
+    } catch (err) {
+      console.error(
+        `[agent-steward] ensureWrapper before run failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   const trimmed = name.trim();
   // ST-63.9: сообщаем вызывающему, что ОС-запись once пришлось восстановить.
   let recreatedOsTask = false;

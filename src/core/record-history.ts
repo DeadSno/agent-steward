@@ -74,10 +74,29 @@ type Status = "success" | "error" | "timeout" | "partial" | "skipped";
  * create-intent, что и pre-flight SCOPE, чтобы не расходиться с планировщиком.
  */
 export function missingCreatedArtifacts(prompt: string, cwd: string): string[] {
-  const root = cwd.trim() ? path.resolve(cwd) : process.cwd();
+  return missingCreatedArtifactsIn(prompt, [cwd]);
+}
+
+/**
+ * ST-128.11: один и тот же артефакт может быть создан в одноразовом git
+ * worktree, а проверка выполнялась в родительской рабочей директории. Это
+ * давало ложный partial/ST-65.32, хотя qualityGate уже видел файл. Проверяем
+ * все известные корни запуска: worktree, его репозиторий, workspace и
+ * workingDirectory. Файл считается созданным, если он есть хотя бы в одном.
+ */
+export function missingCreatedArtifactsIn(prompt: string, cwds: (string | undefined)[]): string[] {
+  const roots = [
+    ...new Set(
+      cwds
+        .map((cwd) => cwd?.trim())
+        .filter((cwd): cwd is string => Boolean(cwd))
+        .map((cwd) => path.resolve(cwd)),
+    ),
+  ];
+  if (roots.length === 0) roots.push(process.cwd());
   return extractCreateIntentPaths(prompt).filter((item) => {
-    const resolved = path.isAbsolute(item) ? item : path.resolve(root, item);
-    return !fs.existsSync(resolved);
+    if (path.isAbsolute(item)) return !fs.existsSync(item);
+    return !roots.some((root) => fs.existsSync(path.resolve(root, item)));
   });
 }
 
@@ -93,8 +112,14 @@ function verifyCreatedArtifacts(
 ): { status: Status; error: string | null } {
   if (st !== "success" || !definition) return { status: st, error };
   const workspace = definition.workspaceId ? getWorkspace(definition.workspaceId) : undefined;
-  const cwd = workspace?.path || definition.workingDirectory || definition.workdir || process.cwd();
-  const missing = missingCreatedArtifacts(definition.prompt, cwd);
+  const missing = missingCreatedArtifactsIn(definition.prompt, [
+    process.env.AGENT_STEWARD_WORKTREE,
+    process.env.AGENT_STEWARD_WORKTREE_REPO,
+    workspace?.path,
+    definition.workingDirectory,
+    definition.workdir,
+    process.cwd(),
+  ]);
   if (missing.length === 0) return { status: st, error };
   const note = `ST-65.32: ожидаемые файлы не найдены: ${missing.join(", ")}`;
   return { status: "partial", error: error ? `${error}; ${note}` : note };

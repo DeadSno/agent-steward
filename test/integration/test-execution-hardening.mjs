@@ -648,6 +648,43 @@ function readLog(file) {
     verificationCalls === 2,
     `calls=${verificationCalls}`
   );
+
+  // ST-128.11: артефакт создан только в одноразовом worktree. Проверка должна
+  // смотреть туда, а не только в workingDirectory, иначе успешный запуск
+  // ложно понижается до partial.
+  const worktreeDir = path.join(tempRoot, "st65-32-worktree");
+  fs.mkdirSync(worktreeDir, { recursive: true });
+  const worktreeFile = "worktree-report.md";
+  fs.writeFileSync(path.join(worktreeDir, worktreeFile), "report", "utf8");
+  const worktreeSpec = {
+    name: "Exec Hardening ST65-32 Worktree",
+    sanitized: "exec-hardening-st65-32-worktree",
+    timeoutSeconds: 60,
+    prompt: `Создай файл ${worktreeFile} и ответь FAKE-OPENCODE-OK`,
+    workingDirectory: artifactDir,
+  };
+  await prepareTask(worktreeSpec);
+  const recorderEnv = { ...process.env, AGENT_STEWARD_WORKTREE: worktreeDir };
+  const startRun = spawnSync("node", [recorder, "--start", worktreeSpec.name], {
+    encoding: "utf8",
+    env: recorderEnv,
+    timeout: 30000,
+  });
+  const worktreeRunId = String(startRun.stdout || "").trim();
+  const finishRun = spawnSync(
+    "node",
+    [recorder, "--finish", worktreeRunId, worktreeSpec.name, "success", "1", ""],
+    { encoding: "utf8", env: recorderEnv, timeout: 30000 }
+  );
+  const [worktreeRecord] = getHistory(worktreeSpec.name, 5);
+  check(
+    "ST-128.11: артефакт из worktree не даёт ложный partial",
+    startRun.status === 0 &&
+      finishRun.status === 0 &&
+      worktreeRecord?.status === "success" &&
+      !worktreeRecord?.error,
+    `start=${startRun.status} finish=${finishRun.status} ${JSON.stringify(worktreeRecord)}`
+  );
 }
 
 // --- ST-63.6: content-gate ответа в реальной PowerShell-обёртке ---
@@ -5781,14 +5818,21 @@ try {
   const indexSrc = fs.readFileSync(path.resolve("src/index.ts"), "utf8");
   const psWrapperSrc = fs.readFileSync(path.resolve("src/core/ps-wrapper.ts"), "utf8");
   const entryAt = indexSrc.indexOf("async function runTaskEntry(");
-  const entrySrc = indexSrc.slice(entryAt, entryAt + 4000);
+  const entrySrc = indexSrc.slice(entryAt, entryAt + 8000);
   const reapAt = entrySrc.indexOf("await reapStaleRuns()");
   const isolationAt = entrySrc.indexOf("planRuntimeIsolation({");
+  const ensureWrapperAt = entrySrc.indexOf("await ensureWrapper()");
+  const runTaskAt = entrySrc.indexOf("scheduler.runTask(");
 
   check(
     "PL-138: reapStaleRuns() вызывается в начале runTaskEntry до planRuntimeIsolation",
     reapAt >= 0 && isolationAt > reapAt,
     `reapAt=${reapAt}, isolationAt=${isolationAt}`,
+  );
+  check(
+    "ST-128.10: runTaskEntry пересоздаёт run-task.ps1 до запуска задачи",
+    ensureWrapperAt > reapAt && runTaskAt > ensureWrapperAt,
+    `reapAt=${reapAt}, ensureWrapperAt=${ensureWrapperAt}, runTaskAt=${runTaskAt}`,
   );
   check(
     "PL-138: причина осиротевшего запуска и порог из env присутствуют в исходнике",
