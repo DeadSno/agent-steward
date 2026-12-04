@@ -92,7 +92,7 @@ export const WRAPPER_SCRIPT = `param(
     # ST-114.6: точный манифест собственных правок (каталоги уже раскрыты).
     [string]$GateSelfEditFiles = "",
     # ST-114.6: манифест задан явно — даже пустой отключает широкий PL-150-префикс.
-    [bool]$GateSelfEditExplicit = $false,
+    [switch]$GateSelfEditExplicit,
     [string]$BeforeScript,
     [string]$AfterScript,
     [string]$EnvFile,
@@ -3144,9 +3144,9 @@ export async function writeWrapperCmd(
     if (safeAllow) psArgs.push(`-GateAllowPaths "${safeAllow}"`);
     const safeSelfEdit = (selfEditFiles ?? "").replace(/[\r\n"]+/g, "").trim();
     if (safeSelfEdit) psArgs.push(`-GateSelfEditFiles "${safeSelfEdit}"`);
-    // PL-160 (ST-120): в .cmd флаг уходит как строка, поэтому `$true`
-    // PowerShell не может привести к [bool]. 1 конвертируется в $true.
-    if (selfEditFilesExplicit === true) psArgs.push(`-GateSelfEditExplicit 1`);
+    // PL-160 (ST-120): в .cmd флаг уходит строкой, а [bool] не принимает
+    // ни `$true`, ни `1` из `-File`. [switch] передаётся без значения.
+    if (selfEditFilesExplicit === true) psArgs.push(`-GateSelfEditExplicit`);
   }
 
   if (model?.trim()) {

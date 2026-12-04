@@ -2600,13 +2600,16 @@ try {
       psWrapperScript.includes("$GateSelfEditExplicit") &&
       psWrapperScript.includes("$effectiveAllow = $GateSelfEditFiles")
   );
-  // PL-160 (ST-120): cmd.exe передаёт аргумент строкой; `$true` не приводится
-  // к [bool], и run-task.ps1 падает до записи стадий.
+  // PL-160 (ST-120): cmd.exe передаёт аргумент строкой; `$true` и `1` не
+  // приводятся к [bool] при `-File`, поэтому параметр объявлен [switch]
+  // и передаётся без значения.
   {
     const wrapperSource = fs.readFileSync(path.resolve("src/core/ps-wrapper.ts"), "utf8");
     check(
-      "PL-160: .cmd передаёт GateSelfEditExplicit числом 1, а не литералом $true",
-      wrapperSource.includes("-GateSelfEditExplicit 1") &&
+      "PL-160: .cmd передаёт GateSelfEditExplicit как switch без значения",
+      wrapperSource.includes("[switch]$GateSelfEditExplicit") &&
+        wrapperSource.includes("psArgs.push(`-GateSelfEditExplicit`)") &&
+        !wrapperSource.includes("-GateSelfEditExplicit 1") &&
         !wrapperSource.includes("-GateSelfEditExplicit $true")
     );
   }
