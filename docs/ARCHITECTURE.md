@@ -290,6 +290,15 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 - `checkBudgetGate` / `checkRunBudgetGate` are called at tool/RPC/manual entry
   points and on the registered OS-scheduler path via the wrapper's `--budget-gate`
   check (B-1.1, PL-125); an over-limit run is recorded as `skipped` with a reason.
+- ST-121.1 adds an in-flight check. The PowerShell progress watchdog calls
+  `record-history --inflight-gate <task> <log>` every ~30 s (the bash wrapper runs
+  the same check in a background loop). Exit code 3 kills the process tree and
+  writes an `ST-121.1` reason to the log/marker. In-process
+  `executeExecutionPlan` accepts an `inflightBudget` monitor: as soon as a step
+  reports `usage.tokens`/`costUsd` that, together with history, exceeds the
+  per-task `tokenBudget` or the daily/weekly USD limit, the remaining steps are
+  marked `skipped`, the run finishes as `failed`, and `notifyInflightBudgetExceeded`
+  sends the alert.
 - Approval A-1 is closed and runs through `approval-api.ts`, but mission plans with
   deferred effects still need a manual restart after approval.
 - Staged LoRA (LP-1.1/LP-1.2) does not train weights in this repository. It builds
@@ -672,6 +681,9 @@ semantics:
   `preflightScope` validates SCOPE paths before `schedule_task`. `checkBudgetGate`
   blocks over-limit daily/weekly spend and per-task `tokenBudget` at manual/tool/RPC
   entry points and on the OS-scheduler wrapper path since B-1.1 (PL-125).
+  ST-121.1 adds `evaluateInflightBudgetGate`: the wrapper watchdog and the
+  execution loop can stop a run mid-flight and alert instead of only blocking the
+  next run.
 
 Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`) on tool/RPC/manual
 and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JSON export

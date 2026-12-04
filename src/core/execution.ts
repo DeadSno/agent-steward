@@ -29,6 +29,7 @@ import { runStepStatefullyAsync } from "../db/run-journal.js";
 import { verifyExampleReuse } from "../db/run-context.js";
 import type { CompiledContext, CompileContextOptions } from "../db/run-context.js";
 import { consumeExploreUsage, getExploreUsage, isGateQuarantined, recordGateVerdict } from "../db/capability-repo.js";
+import type { InflightBudgetDecision } from "./budget.js";
 import {
   MAX_ESCALATION_STEPS,
   escalateAfterGate,
@@ -795,6 +796,12 @@ export interface StepExecutionInput {
   flywheel?: FlywheelContext;
 }
 
+/** ST-121.1: расход одного шага/попытки, если исполнитель его сообщил. */
+export interface StepUsage {
+  tokens?: number;
+  costUsd?: number;
+}
+
 /** Результат исполнителя шага. */
 export interface StepExecutionResult {
   output?: unknown;
@@ -805,6 +812,12 @@ export interface StepExecutionResult {
    * код сам по себе не означает провал, если qualityGate прошёл.
    */
   exitCode?: number;
+  /**
+   * ST-121.1: фактический расход шага. Исполнитель может не сообщать его —
+   * тогда in-flight бюджет не видит этот шаг и срабатывает на следующем,
+   * где расход появился. Значения складываются по всем шагам и попыткам.
+   */
+  usage?: StepUsage;
 }
 
 /**
@@ -877,7 +890,7 @@ export function createOpenCodeExecutor(invoke: (input: OpenCodeInvocation) => un
     descriptor: { kind: "opencode" },
     supports: (route) => route.executor !== null,
     async execute({ step, context, plan, compiledContext, reusedExampleKeys, agentRole, attempt, handoff, flywheel }) {
-      const output = await invoke({
+      const value = await invoke({
         prompt: flywheel?.prompt ?? plan.context.prompt,
         cwd: plan.context.cwd,
         model: plan.context.profile.model ?? null,
@@ -892,7 +905,13 @@ export function createOpenCodeExecutor(invoke: (input: OpenCodeInvocation) => un
         ...(handoff ? { handoff } : {}),
         ...(flywheel ? { flywheel } : {}),
       });
-      return { output };
+      // ST-121.1: транспорт может вернуть `{output, usage}` вместо голого
+      // вывода. Старый контракт (строка/объект вывода) сохраняется.
+      if (value && typeof value === "object" && "usage" in value) {
+        const structured = value as { output?: unknown; usage?: StepUsage };
+        return { output: structured.output, ...(structured.usage ? { usage: structured.usage } : {}) };
+      }
+      return { output: value };
     },
   };
 }
@@ -1335,6 +1354,27 @@ export interface ExecutionResult {
   snapshot?: WorktreeSnapshotDecision;
   /** ST-59: контекст «последней мили», переданный исполнителям шагов. */
   flywheel?: FlywheelContext;
+  /** ST-121.1: решение, которым прогон был остановлен посреди работы. */
+  budget?: InflightBudgetDecision;
+}
+
+/** ST-121.1: накопленный расход текущего прогона. */
+export interface RunUsage {
+  tokens: number;
+  costUsd: number;
+}
+
+/**
+ * ST-121.1: монитор бюджета начатого прогона.
+ *
+ * `evaluate` вызывается execution loop до первого шага и после каждого шага.
+ * Решение принимает вызывающий (он владеет настройками и историей), поэтому
+ * ядро остаётся независимым от БД. `onExceeded` — точка доставки алерта
+ * (дашборд/Telegram/аудит); его ошибки не должны ломать остановку.
+ */
+export interface InflightBudgetMonitor {
+  evaluate: (usage: RunUsage) => InflightBudgetDecision;
+  onExceeded?: (decision: InflightBudgetDecision) => void;
 }
 
 /**
@@ -1404,6 +1444,12 @@ export interface ExecutePlanOptions {
    * полностью совпадает со старым путём.
    */
   flywheelInput?: FlywheelContextInput;
+  /**
+   * ST-121.1: kill посреди прогона при превышении дневного/недельного $-лимита
+   * или токен-бюджета задачи. Проверяется до первого шага и после каждого.
+   * Без поля поведение не меняется.
+   */
+  inflightBudget?: InflightBudgetMonitor;
 }
 
 function pickExecutor(step: PlannedStep, executors: StepExecutor[]): StepExecutor | undefined {
@@ -1412,6 +1458,15 @@ function pickExecutor(step: PlannedStep, executors: StepExecutor[]): StepExecuto
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** ST-121.1: безопасно складывает расход шага в накопитель прогона. */
+function accumulateStepUsage(target: RunUsage, usage: StepUsage | undefined): void {
+  if (!usage) return;
+  const tokens = Number(usage.tokens);
+  const costUsd = Number(usage.costUsd);
+  if (Number.isFinite(tokens) && tokens > 0) target.tokens += tokens;
+  if (Number.isFinite(costUsd) && costUsd > 0) target.costUsd += costUsd;
 }
 
 /* ------------------------------------------------------------------------- *
@@ -1469,6 +1524,8 @@ interface EscalatedStepExecution {
   target: GateTarget;
   outcome: EscalationOutcome;
   escalations: number;
+  /** ST-121.1: суммарный расход всех попыток шага. */
+  usage: RunUsage;
 }
 
 /**
@@ -1486,6 +1543,7 @@ async function executeStepWithEscalation(
   agentRole?: AgentRole,
   handoff?: CrewHandoffArtifact,
   flywheel?: FlywheelContext,
+  onUsage?: (usage: StepUsage) => void,
 ): Promise<EscalatedStepExecution> {
   const maxEscalations = Math.max(
     1,
@@ -1494,6 +1552,9 @@ async function executeStepWithEscalation(
   let target = gateTargetForRoute(step.route);
   let escalations = 0;
   let compiledContext = step.compiledContext;
+  // ST-121.1: расход копится даже если попытка закончилась исключением —
+  // callback вызывается сразу после ответа исполнителя.
+  const usage: RunUsage = { tokens: 0, costUsd: 0 };
 
   for (;;) {
     const route = routeForTarget(step.route, target);
@@ -1528,6 +1589,8 @@ async function executeStepWithEscalation(
       ...(handoff ? { handoff } : {}),
       ...(flywheel ? { flywheel } : {}),
     });
+    accumulateStepUsage(usage, result.usage);
+    if (result.usage) onUsage?.(result.usage);
     assertNoRoleOverride(agentRole ?? "worker", result.output);
     const agentExitCode = typeof result.exitCode === "number" ? result.exitCode : result.error ? 1 : 0;
     const workCompleted = result.output !== undefined;
@@ -1606,7 +1669,7 @@ async function executeStepWithEscalation(
       throw new Error(`GATE: ${reason} (${decision.action}/${decision.reason})`);
     }
 
-    return { output: result.output, executorId: executor.id, target, outcome, escalations };
+    return { output: result.output, executorId: executor.id, target, outcome, escalations, usage };
   }
 }
 
@@ -1809,6 +1872,37 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
   const executed: ExecutedStep[] = [];
   const sagaResults: EffectSagaResult[] = [];
   let firstError: string | null = null;
+  // ST-121.1: накопленный расход прогона и причина остановки по бюджету.
+  const runUsage: RunUsage = { tokens: 0, costUsd: 0 };
+  let inflightStop: InflightBudgetDecision | null = null;
+  const checkInflightBudget = (): InflightBudgetDecision | null => {
+    if (!options.inflightBudget || inflightStop) return inflightStop;
+    const decision = options.inflightBudget.evaluate(runUsage);
+    if (decision.allowed) return null;
+    inflightStop = decision;
+    firstError = firstError ?? decision.message;
+    try {
+      options.inflightBudget.onExceeded?.(decision);
+    } catch (error) {
+      console.error(`[agent-steward] ST-121.1: алерт о бюджете не доставлен: ${errorMessage(error)}`);
+    }
+    recordAudit({
+      action: "execution.budget.killed",
+      targetType: "run",
+      target: run.id,
+      actor: "execution-loop",
+      source: "executeExecutionPlan",
+      details: {
+        reason: decision.reason,
+        period: decision.period ?? null,
+        limit: decision.limit,
+        used: decision.used,
+        tokens: runUsage.tokens,
+        costUsd: runUsage.costUsd,
+      },
+    });
+    return decision;
+  };
   const stopOnError = options.stopOnError !== false;
   // EX-1.2: роль предыдущего шага — детерминированное чередование worker → reviewer.
   let previousRole: AgentRole | null = null;
@@ -1817,6 +1911,21 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
   let workerHandoffExpected: { stepName: string; attempt: number } | null = null;
 
   for (const step of plan.steps) {
+    // ST-121.1: проверка бюджета до шага — расход предыдущих шагов уже учтён.
+    const budgetStop = checkInflightBudget();
+    if (budgetStop) {
+      const record = getStep(run.id, step.stepName);
+      if (record) finishStep(record.id, "skipped", { error: budgetStop.message });
+      executed.push({
+        stepName: step.stepName,
+        taskType: step.route.taskType,
+        target: step.route.target,
+        status: "skipped",
+        attempt: record?.attempt ?? 0,
+        error: budgetStop.message,
+      });
+      continue;
+    }
     const executor = step.route.executor === null ? undefined : pickExecutor(step, options.executors);
 
     // review/explore, исчерпанный бюджет или нет транспорта — шаг не исполняется.
@@ -1907,6 +2016,7 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
             currentRole,
             handoffForStep,
             flywheel,
+            (usage) => accumulateStepUsage(runUsage, usage),
           );
           escalationState.executorId = escalated.executorId;
           escalationState.target = escalated.target;
@@ -1955,6 +2065,7 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
             ...(flywheel ? { flywheel } : {}),
             attempt,
           });
+          accumulateStepUsage(runUsage, result.usage);
           // ST-41.3: вывод агента не может нести вердикт гейта или Effect Intent.
           assertNoRoleOverride(currentRole ?? "worker", result.output);
           // PL-62: код выхода процесса агента — ещё не вердикт. Даже при
@@ -2084,6 +2195,9 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         });
         workerHandoffExpected = { stepName: step.stepName, attempt: execution.attempt };
       }
+      // ST-121.1: успешный шаг фиксируется, но превышение бюджета остановит
+      // оставшиеся шаги на следующей итерации (и пометит прогон failed).
+      checkInflightBudget();
       // ARCH-1.2: успех гейта пишется из того же пути, что и шаг.
       writeGateOutcome({
         context: plan.context,
@@ -2161,11 +2275,14 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         ...(policyState.formalPostmortem ? { postMortemArtifact: policyState.formalPostmortem } : {}),
         ...(handoffForStep ? { handoffKey: handoffForStep.key } : {}),
       });
+      // ST-121.1: расход неудачной попытки тоже учитывается — kill не должен
+      // ждать следующего шага, которого может не быть.
+      checkInflightBudget();
       if (stopOnError) break;
     }
   }
 
-  const failed = executed.some((step) => step.status === "failed");
+  const failed = inflightStop !== null || executed.some((step) => step.status === "failed");
   finishRun(run.id, failed ? "failed" : "passed", {
     ...(firstError ? { error: firstError } : {}),
   });
@@ -2181,6 +2298,7 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
     ...(snapshotDecision ? { snapshot: snapshotDecision } : {}),
     ...(sagaResults.length > 0 ? { effects: sagaResults } : {}),
     ...(flywheel ? { flywheel } : {}),
+    ...(inflightStop ? { budget: inflightStop } : {}),
   };
 }
 

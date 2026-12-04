@@ -10,7 +10,7 @@ import {
   shouldPauseAfterConsecutiveErrors,
 } from "./scheduler/run-now.js";
 import { createSchedulerBackend } from "./scheduler/index.js";
-import { notifyTaskCompletion } from "../notifications.js";
+import { notifyTaskCompletion, notifyInflightBudgetExceeded } from "../notifications.js";
 import {
   finishRun,
   getHistoryForBudget,
@@ -33,7 +33,12 @@ import {
   extractDelegationLogDiagnostics,
   type DelegationLogDiagnostics,
 } from "../delegation-contract.js";
-import { BUDGET_GATE_SKIP_EXIT_CODE, evaluateRunBudgetGate, startOfUtcWeek } from "./budget.js";
+import {
+  BUDGET_GATE_SKIP_EXIT_CODE,
+  evaluateInflightBudgetGate,
+  evaluateRunBudgetGate,
+  startOfUtcWeek,
+} from "./budget.js";
 import {
   createRun,
   finishRun as finishDurableRun,
@@ -990,6 +995,47 @@ async function main() {
       // Fail-open: сбой чтения настроек/БД не должен блокировать cron-запуск.
       console.error(
         `[agent-steward] budget gate недоступен, запуск разрешён: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return;
+    }
+  }
+
+  /**
+   * ST-121.1: проверка бюджета ПОСРЕДИ прогона (вызывается обёрткой/раннером).
+   * Расход берётся из текущего лога (tokens/cost, которые модель уже напечатала)
+   * плюс завершённая история. Код 3 — прогон превысил лимит, вызывающий обязан
+   * остановить процесс. Любая ошибка — fail-open (прогон продолжается).
+   *
+   * node record-history.js --inflight-gate "<task>" "<logFile>"
+   */
+  if (first === "--inflight-gate") {
+    const taskName = second;
+    try {
+      const settings = await loadSettings();
+      const now = new Date();
+      const records = getHistoryForBudget(startOfUtcWeek(now).toISOString());
+      const definition = taskName ? getTask(taskName) : undefined;
+      const usage = parseUsageFromLog(third ?? "");
+      const decision = evaluateInflightBudgetGate(
+        records,
+        settings.budgets,
+        taskName,
+        definition?.tokenBudget,
+        usage,
+        now,
+      );
+      if (decision.allowed) return;
+      console.log(decision.message);
+      void notifyInflightBudgetExceeded(decision).catch((err: unknown) => {
+        console.error(
+          `[agent-steward] ST-121.1: алерт не отправлен: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+      process.exitCode = BUDGET_GATE_SKIP_EXIT_CODE;
+      return;
+    } catch (err) {
+      console.error(
+        `[agent-steward] ST-121.1: inflight-бюджет недоступен, прогон продолжается: ${err instanceof Error ? err.message : String(err)}`,
       );
       return;
     }

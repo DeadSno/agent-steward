@@ -12,7 +12,7 @@ import {
   type NotificationDedupSettings,
 } from "./settings.js";
 import { buildAnalytics, type AnalyticsRecord, type ErrorAnalyticsRow } from "./core/analytics.js";
-import { formatBudgetAlertMessage, type BudgetGateDecision } from "./core/budget.js";
+import { formatBudgetAlertMessage, type BudgetGateDecision, type InflightBudgetDecision } from "./core/budget.js";
 import { getHistory } from "./db/history-repo.js";
 import { getDb, withTransaction } from "./db/index.js";
 import { sendTelegramMessage } from "./core/telegram.js";
@@ -672,6 +672,23 @@ const BUDGET_ALERT_WINDOW_MINUTES = 24 * 60;
  */
 export async function notifyBudgetExceeded(decision: BudgetGateDecision): Promise<boolean> {
   if (decision.allowed) return false;
+  return deliverBudgetAlert("budget", decision.reason, formatBudgetAlertMessage(decision));
+}
+
+/**
+ * ST-121.1: алерт об остановке уже начатого прогона.
+ *
+ * Использует отдельный dedup-ключ (`budget-inflight`), чтобы kill посреди
+ * прогона не подавлялся суточным дедупом pre-run алерта, и доставляется во
+ * все включённые каналы (Telegram/native), как обычный бюджетный алерт.
+ */
+export async function notifyInflightBudgetExceeded(decision: InflightBudgetDecision): Promise<boolean> {
+  if (decision.allowed) return false;
+  return deliverBudgetAlert("budget-inflight", decision.reason, decision.message);
+}
+
+/** Общая доставка бюджетного алерта с суточным дедупом. */
+async function deliverBudgetAlert(scope: string, reason: string, message: string): Promise<boolean> {
   try {
     const settings = await loadSettings();
     const config = settings.notifications;
@@ -685,11 +702,11 @@ export async function notifyBudgetExceeded(decision: BudgetGateDecision): Promis
       maxCount: 1,
     };
     const db = getDb();
-    const key = dedupKey("budget", decision.reason);
-    const { isDuplicate } = withTransaction(() => dedupReadOrCreate(db, key, "budget", decision.reason, dedup));
+    const key = dedupKey(scope, reason);
+    const { isDuplicate } = withTransaction(() => dedupReadOrCreate(db, key, scope, reason, dedup));
     if (isDuplicate) return false;
 
-    return await deliver(config, formatBudgetAlertMessage(decision));
+    return await deliver(config, message);
   } catch (err) {
     const text = err instanceof Error ? err.message : String(err);
     console.error(`[agent-steward] Бюджетный алерт не отправлен: ${text}`);

@@ -367,6 +367,125 @@ export function evaluateRunBudgetGate(
   };
 }
 
+/**
+ * ST-121.1: расход незавершённого прогона, который ещё не попал в историю.
+ * Значения необязательны: исполнитель может сообщить только токены или
+ * только стоимость. Отрицательные и нечисловые значения отбрасываются.
+ */
+export interface InflightUsage {
+  tokens?: number;
+  costUsd?: number;
+}
+
+/** ST-121.1: причина остановки прогона по бюджету. */
+export type InflightBudgetReason =
+  "disabled" | "within_limit" | "day_exceeded" | "week_exceeded" | "task_token_exceeded";
+
+/** ST-121.1: решение о продолжении уже начатого прогона. */
+export interface InflightBudgetDecision {
+  allowed: boolean;
+  reason: InflightBudgetReason;
+  /** Что именно сработало: день/неделя (USD) или токен-бюджет задачи. */
+  period?: BudgetPeriod | "task";
+  /** Лимит, который сработал (USD для day/week, токены для task). */
+  limit: number;
+  /** Фактический расход с учётом in-flight (USD или токены). */
+  used: number;
+  /** Готовая причина для лога/алерта; пустая, если прогон разрешён. */
+  message: string;
+  /** Снимок истории без in-flight — для аудита решения. */
+  report: BudgetReport;
+  /** Накопленный расход текущего прогона. */
+  inflight: { tokens: number; costUsd: number };
+}
+
+function nonNegativeNumber(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * ST-121.1: проверка бюджета ПОСРЕДИ прогона.
+ *
+ * В отличие от `evaluateRunBudgetGate` (только старт нового запуска), здесь к
+ * уже завершённой истории добавляется расход текущего прогона. Это позволяет
+ * остановить оставшиеся шаги, когда дневной/недельный лимит или токен-бюджет
+ * задачи превышен уже во время исполнения. Fail-open сохранён: выключенные
+ * бюджеты и лимит `0` ничего не блокируют.
+ */
+export function evaluateInflightBudgetGate(
+  records: AnalyticsRecord[],
+  settings: BudgetSettings = DEFAULT_BUDGET_SETTINGS,
+  taskName = "",
+  tokenBudget: number | undefined = undefined,
+  inflight: InflightUsage = {},
+  now: Date = new Date(),
+): InflightBudgetDecision {
+  const report = buildBudgetReport(records, settings, now);
+  const tokens = Math.floor(nonNegativeNumber(inflight.tokens));
+  const costUsd = Math.round(nonNegativeNumber(inflight.costUsd) * 1e6) / 1e6;
+  const dayUsed = roundUsd(report.day.spentUsd + costUsd);
+  const weekUsed = roundUsd(report.week.spentUsd + costUsd);
+  const base = {
+    report,
+    inflight: { tokens, costUsd },
+  };
+
+  if (!settings.enabled && !(typeof tokenBudget === "number" && tokenBudget > 0)) {
+    return {
+      allowed: true,
+      reason: "disabled",
+      limit: 0,
+      used: 0,
+      message: "",
+      report,
+      inflight: { tokens, costUsd },
+    };
+  }
+
+  if (settings.enabled && settings.dailyUsd > 0 && dayUsed >= settings.dailyUsd) {
+    return {
+      allowed: false,
+      reason: "day_exceeded",
+      period: "day",
+      limit: settings.dailyUsd,
+      used: dayUsed,
+      message: `⛔ Agent-steward budget kill: daily spend $${dayUsed} of $${settings.dailyUsd} (in-flight $${costUsd}) — run stopped.`,
+      ...base,
+    };
+  }
+  if (settings.enabled && settings.weeklyUsd > 0 && weekUsed >= settings.weeklyUsd) {
+    return {
+      allowed: false,
+      reason: "week_exceeded",
+      period: "week",
+      limit: settings.weeklyUsd,
+      used: weekUsed,
+      message: `⛔ Agent-steward budget kill: weekly spend $${weekUsed} of $${settings.weeklyUsd} (in-flight $${costUsd}) — run stopped.`,
+      ...base,
+    };
+  }
+  if (typeof tokenBudget === "number" && tokenBudget > 0 && tokens > tokenBudget) {
+    return {
+      allowed: false,
+      reason: "task_token_exceeded",
+      period: "task",
+      limit: tokenBudget,
+      used: tokens,
+      message: `⛔ Agent-steward budget kill: run used ${tokens} of ${tokenBudget} tokens for "${taskName}" — run stopped.`,
+      ...base,
+    };
+  }
+  return {
+    allowed: true,
+    reason: "within_limit",
+    limit: 0,
+    used: 0,
+    message: "",
+    ...base,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Экономика v2, Деталь 3.3: E-3.1 (token efficiency) и E-4.1 (forecast).
 // Обе функции чистые: только уже загруженная история, без БД/HTTP/ОС.

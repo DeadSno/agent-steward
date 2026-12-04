@@ -1217,9 +1217,11 @@ function Invoke-OpenCodeOnce {
         } catch {}
         $progressMarker = Join-Path ([System.IO.Path]::GetTempPath()) ("sched-progress-" + [guid]::NewGuid().ToString("N") + ".flag")
         $progressWatch = Start-Job -ScriptBlock {
-            param([int]$RootId, [string]$Marker, [string]$LogPath, [int]$PollSec, [int]$StallSec)
+            param([int]$RootId, [string]$Marker, [string]$LogPath, [int]$PollSec, [int]$StallSec, [string]$TaskNameW, [string]$RecorderPath)
             $baselineStamp = ""
             $stallTicks = 0
+            $budgetTicks = 0
+            $forcedReason = ""
             $maxTicks = [Math]::Ceiling($StallSec / [double]$PollSec)
             while ($true) {
                 Start-Sleep -Seconds $PollSec
@@ -1231,13 +1233,28 @@ function Invoke-OpenCodeOnce {
                     } catch { continue }
                 }
                 if ($baselineStamp -eq "" -or $stamp -eq "") { $baselineStamp = $stamp; continue }
-                if ($stamp -ne $baselineStamp) {
-                    $baselineStamp = $stamp
-                    $stallTicks = 0
-                    continue
+                # ST-121.1: раз в ~30 с (каждый третий тик) проверяем расход прогона.
+                # Recorder читает usage из лога и историю, код 3 — лимит превышен.
+                if (-not $forcedReason -and $TaskNameW -and $RecorderPath) {
+                    $budgetTicks++
+                    if (($budgetTicks % 3) -eq 0 -and (Test-Path -LiteralPath $RecorderPath)) {
+                        try {
+                            & node "$RecorderPath" --inflight-gate "$TaskNameW" "$LogPath" 2>$null | Out-Null
+                            if ($LASTEXITCODE -eq 3) {
+                                $forcedReason = "ST-121.1: прогон остановлен — превышен бюджет $/токенов (лимит задачи или дня)."
+                            }
+                        } catch {}
+                    }
                 }
-                $stallTicks++
-                if ($stallTicks -lt $maxTicks) { continue }
+                if (-not $forcedReason) {
+                    if ($stamp -ne $baselineStamp) {
+                        $baselineStamp = $stamp
+                        $stallTicks = 0
+                        continue
+                    }
+                    $stallTicks++
+                    if ($stallTicks -lt $maxTicks) { continue }
+                }
                 # ST-82.1: сохраняем последний содержательный вывод до kill —
                 # вызывающий должен видеть, что успела сказать модель.
                 $lastLine = ""
@@ -1254,7 +1271,7 @@ function Invoke-OpenCodeOnce {
                 } catch {}
                 if ($lastLine.Length -gt 240) { $lastLine = $lastLine.Substring(0, 240) + "..." }
                 $lastOutputDetail = if ($lastLine) { " Последний вывод: $lastLine" } else { " Содержательного вывода в логе нет." }
-                $reason = "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — агент остановлен сторожем прогресса (лог не менялся $StallSec с).$lastOutputDetail"
+                $reason = if ($forcedReason) { $forcedReason } else { "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — агент остановлен сторожем прогресса (лог не менялся $StallSec с).$lastOutputDetail" }
                 try { Add-Content -LiteralPath $LogPath -Value "[agent-steward] $reason" -Encoding UTF8 } catch {}
                 try { Set-Content -Path $Marker -Value $reason -Encoding UTF8 } catch {}
                 $all = @()
@@ -1284,7 +1301,7 @@ function Invoke-OpenCodeOnce {
                 }
                 break
             }
-        } -ArgumentList $PID, $progressMarker, $LogFile, $progressPoll, $progressStall
+        } -ArgumentList $PID, $progressMarker, $LogFile, $progressPoll, $progressStall, $TaskName, $RecorderFile
     }
 
     # PL-124: консервативный сторож простоя. Watchdog (124) и health-check (125)
