@@ -15,7 +15,7 @@ import { buildAnalytics, type AnalyticsRecord, type ErrorAnalyticsRow } from "./
 import { formatBudgetAlertMessage, type BudgetGateDecision, type InflightBudgetDecision } from "./core/budget.js";
 import { getHistory } from "./db/history-repo.js";
 import { getDb, withTransaction } from "./db/index.js";
-import { sendTelegramMessage } from "./core/telegram.js";
+import { sendTelegramMessage, buildApprovalKeyboard } from "./core/telegram.js";
 import { sendNativeNotification } from "./core/native-notify.js";
 import { decideTriage } from "./core/triage-chain.js";
 import { recordTriageOutcome } from "./core/triage-shadow.js";
@@ -23,6 +23,7 @@ import { scheduleTriageJob } from "./core/triage-worker.js";
 import { summarizeNotification, summaryProviderFromTriage } from "./core/summary.js";
 import type { TriageInput } from "./core/triage.js";
 import { runGuardedNetwork } from "./core/audit.js";
+import type { ApprovalRecord } from "./core/audit.js";
 import type { EgressGuardOptions } from "./core/permissions.js";
 import { t } from "./i18n.js";
 
@@ -1055,6 +1056,148 @@ function cleanupEmbeddings(db: ReturnType<typeof getDb>, windowMinutes: number, 
         "SELECT key FROM notification_embeddings ORDER BY created_at DESC LIMIT ?)",
     ).run(maxVectors);
   }
+}
+
+/* ------------------------------------------------------------------------- *
+ * ST-120.2: уведомление о точке одобрения с кнопками Approve/Reject.
+ * ------------------------------------------------------------------------- */
+
+export interface ApprovalNotificationInput {
+  approval: ApprovalRecord;
+  /** План исполнения; из него собирается краткая сводка шагов. */
+  plan?: unknown;
+  /** Дифф/патч или иной доказательный текст. */
+  diff?: string | null;
+  /** false — не печатать дифф (настройка `includeDiff`). */
+  includeDiff?: boolean;
+  /** Лимит символов диффа в сообщении (по умолчанию 3000). */
+  maxDiffChars?: number;
+}
+
+function asPlainRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** Краткая сводка плана: задача, класс риска, шаги и их типы. */
+export function formatApprovalPlan(plan: unknown): string {
+  const root = asPlainRecord(plan);
+  if (!root) return "";
+  const context = asPlainRecord(root.context) ?? {};
+  const steps = Array.isArray(root.steps) ? root.steps : [];
+  const lines: string[] = [];
+  if (typeof context.taskName === "string" && context.taskName.trim()) {
+    lines.push(`Задача: ${context.taskName.trim()}`);
+  }
+  if (typeof context.riskClass === "string" && context.riskClass.trim()) {
+    lines.push(`Класс риска: ${context.riskClass.trim()}`);
+  }
+  steps.slice(0, 12).forEach((item, index) => {
+    const step = asPlainRecord(item);
+    if (!step) return;
+    const name = typeof step.stepName === "string" && step.stepName.trim() ? step.stepName.trim() : `шаг ${index + 1}`;
+    const type = typeof step.taskType === "string" && step.taskType.trim() ? ` (${step.taskType.trim()})` : "";
+    lines.push(`${index + 1}. ${name}${type}`);
+  });
+  if (steps.length > 12) {
+    lines.push(`… ещё ${steps.length - 12} шаг(ов)`);
+  }
+  return lines.join("\n");
+}
+
+/** Обрезает дифф до лимита, сохраняя пометку об усечении. */
+export function truncateApprovalDiff(diff: string, maxChars = 3000): string {
+  const value = String(diff ?? "")
+    .replace(/\r\n/g, "\n")
+    .trimEnd();
+  const max = Math.max(100, Math.floor(maxChars));
+  if (value.length <= max) return value;
+  return `${value.slice(0, max)}\n… (дифф обрезан: ${value.length} символов)`;
+}
+
+/** Текст уведомления о запросе одобрения (чистая функция, без сети). */
+export function formatApprovalMessage(input: ApprovalNotificationInput): string {
+  const approval = input.approval;
+  const lines = [
+    `🔐 Требуется одобрение: ${approval.taskName}`,
+    `Класс риска: ${approval.riskClass}`,
+    `Запрос: ${approval.requestId}`,
+  ];
+  if (approval.runRef) lines.push(`Run: ${approval.runRef}`);
+  if (approval.reason) lines.push(`Причина: ${approval.reason}`);
+  const planSummary = formatApprovalPlan(input.plan);
+  if (planSummary) lines.push("", "План:", planSummary);
+  const diff = String(input.diff ?? "").trim();
+  if (diff && input.includeDiff !== false) {
+    lines.push("", "Дифф:", truncateApprovalDiff(diff, input.maxDiffChars));
+  }
+  lines.push("", "Решение: Approve или Reject кнопкой ниже.");
+  return lines.join("\n");
+}
+
+/**
+ * Отправляет запрос одобрения в Telegram с inline-кнопками.
+ *
+ * В отличие от обычных уведомлений, тихие часы и фильтры не применяются:
+ * запрос одобрения блокирует запуск и требует решения. Ошибки не
+ * пробрасываются наружу — гейт не должен падать из-за недоступного канала.
+ */
+export async function notifyApprovalRequested(input: ApprovalNotificationInput): Promise<ChannelDeliveryResult[]> {
+  const results: ChannelDeliveryResult[] = [];
+  try {
+    if (input.approval.status !== "pending") return results;
+    const settings = await loadSettings();
+    const config = settings.notifications;
+    if (!config?.enabled || !config.telegram?.enabled) return results;
+    const { token, chatId } = telegramCredentials(config);
+    if (!token || !chatId) {
+      const text = t("notify.error.telegramNoCreds");
+      console.error(`[agent-steward] ${text}`);
+      results.push({ channel: "telegram", ok: false, error: text });
+      return results;
+    }
+
+    const telegram = config.telegram;
+    const dashboardUrl = await resolveDashboardUrl(config);
+    const message = formatApprovalMessage(input);
+    const destination = (telegram.apiBase ?? "https://api.telegram.org").trim();
+    const guarded = await runGuardedNetwork(
+      {
+        destination,
+        egress: settings.permissions?.egress ?? null,
+        egressTask: input.approval.taskName,
+        egressSource: "approval",
+      },
+      async () => {
+        await sendTelegramMessage(token, chatId, message, {
+          apiBase: telegram.apiBase,
+          parseMode: telegram.parseMode,
+          disableNotification: false,
+          messageThreadId: telegram.messageThreadId,
+          includeDashboardLink: telegram.includeDashboardLink,
+          dashboardUrl,
+          replyMarkup: buildApprovalKeyboard(input.approval.requestId),
+        });
+        return true;
+      },
+    );
+    if (!guarded.ok) {
+      throw new EgressBlockedError(guarded.reason);
+    }
+    console.log("[agent-steward] Запрос одобрения отправлен в Telegram.");
+    results.push({ channel: "telegram", ok: true, status: "ok" });
+  } catch (err: unknown) {
+    const text = err instanceof Error ? err.message : String(err);
+    console.error(`[agent-steward] Approval Telegram: ${text}`);
+    results.push({
+      channel: "telegram",
+      ok: false,
+      error: text,
+      status: err instanceof EgressBlockedError ? "degraded" : undefined,
+    });
+  }
+  return results;
 }
 
 export async function notifyTaskCompletion(

@@ -75,6 +75,12 @@ Rules of the projection:
   `timeoutSeconds: 3600`, `onTimeout: wait`, `includeDiff: true`. A timeout of
   `0` or more than `604800` seconds (one week) is rejected. `budgets.approvals`
   counts nodes that carry an approval gate.
+- With `channel: telegram`, an enabled Telegram notification channel receives the
+  plan, the optional diff and inline **Approve/Reject** buttons (`reply_markup`).
+  Only the configured `notifications.telegram.chatId` may decide; the decision is
+  written to the audit with source `telegram`, and an approve resumes the saved
+  pending plan through `decideApproval` (or reports manual restart when the plan
+  cannot be replayed).
 - Output is deterministic (YAML step order) and suitable for diffs in PRs.
 
 <a id="methodology"></a>

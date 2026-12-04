@@ -157,9 +157,16 @@ const {
 // ST-65.32: проверка фактически созданных артефактов после успешного прогона.
 const { missingCreatedArtifacts } = await import("../../dist/core/record-history.js");
 // A-6: команды Telegram-бота. Никаких сетевых вызовов — только панель и БД.
-const { parseTelegramCommand, handleTelegramCommand } = await import(
-  "../../dist/core/telegram.js"
-);
+const {
+  parseTelegramCommand,
+  handleTelegramCommand,
+  buildApprovalKeyboard,
+  approvalCallbackData,
+  parseTelegramApprovalCallbackData,
+  handleTelegramApprovalCallback,
+  sendTelegramMessage,
+} = await import("../../dist/core/telegram.js");
+const { formatApprovalMessage } = await import("../../dist/notifications.js");
 const { createRun, getRun: getRunRecord } = await import("../../dist/db/runs-repo.js");
 const { listRunPanel, pauseRunPanel, resumeRunPanel } = await import(
   "../../dist/core/run-panel-api.js"
@@ -5163,6 +5170,190 @@ try {
 } catch (err) {
   console.log("[diag] A-6 section THREW:", err instanceof Error ? err.stack : String(err));
   check("A-6.1/A-6.2: секция не выбросила исключение", false, "section threw");
+}
+
+// ---------------------------------------------------------------------------
+// ST-120.2 — Telegram Approve/Reject: callback_data, авторизация, resume.
+// ---------------------------------------------------------------------------
+try {
+  const fullId = `approval:${"a".repeat(64)}`;
+  const keyboard = buildApprovalKeyboard(fullId);
+  const approveData = keyboard.inline_keyboard[0][0].callback_data;
+  const rejectData = keyboard.inline_keyboard[0][1].callback_data;
+  check(
+    "ST-120.2: клавиатура содержит ровно две кнопки Approve/Reject",
+    keyboard.inline_keyboard.length === 1 &&
+      keyboard.inline_keyboard[0].length === 2 &&
+      /Approve/.test(keyboard.inline_keyboard[0][0].text) &&
+      /Reject/.test(keyboard.inline_keyboard[0][1].text),
+  );
+  check(
+    "ST-120.2: callback_data укладывается в лимит Telegram 64 байта",
+    typeof approveData === "string" &&
+      typeof rejectData === "string" &&
+      Buffer.byteLength(approveData, "utf8") <= 64 &&
+      Buffer.byteLength(rejectData, "utf8") <= 64,
+  );
+  const parsedApprove = parseTelegramApprovalCallbackData(approveData);
+  const parsedReject = parseTelegramApprovalCallbackData(rejectData);
+  check(
+    "ST-120.2: callback_data обратима и однозначно различает решение",
+    parsedApprove.ok &&
+      parsedApprove.decision === "approve" &&
+      parsedApprove.requestIdPrefix.length === 48 &&
+      fullId.startsWith(parsedApprove.requestIdPrefix) &&
+      parsedReject.ok &&
+      parsedReject.decision === "reject",
+  );
+  check(
+    "ST-120.2: мусорная callback_data отвергается без исключения",
+    parseTelegramApprovalCallbackData("").ok === false &&
+      parseTelegramApprovalCallbackData("ap:z:abc").ok === false &&
+      parseTelegramApprovalCallbackData("ap:a:").ok === false &&
+      parseTelegramApprovalCallbackData("x".repeat(80)).ok === false,
+  );
+
+  const tgSettings = { notifications: { telegram: { enabled: true, chatId: "42" } } };
+  const callbackUpdate = (data, chatId = "42", fromId = "777") => ({
+    callback_query: {
+      id: "cb-1",
+      from: { id: fromId },
+      message: { message_id: 10, chat: { id: chatId } },
+      data,
+    },
+  });
+  let decideCalls = 0;
+  let actorSeen = "";
+  let decisionSeen = "";
+  const deps = {
+    resolveRequestId: (prefix) =>
+      typeof prefix === "string" && prefix.length > 0 && fullId.startsWith(prefix) ? fullId : null,
+    decideApproval: async (_requestId, decision, actor) => {
+      decideCalls += 1;
+      actorSeen = actor;
+      decisionSeen = decision;
+      return { success: true, restart: "auto", restartRunId: "run-approved-1" };
+    },
+  };
+
+  const approved = await handleTelegramApprovalCallback(callbackUpdate(approveData), tgSettings, deps);
+  check(
+    "ST-120.2: Approve вызывает decideApproval с actor telegram:<id>",
+    approved.ok === true &&
+      decideCalls === 1 &&
+      decisionSeen === "approve" &&
+      actorSeen === "telegram:777" &&
+      approved.restart === "auto" &&
+      /перезапущен/i.test(approved.text) &&
+      /run-approved-1/.test(approved.text),
+  );
+
+  const rejected = await handleTelegramApprovalCallback(callbackUpdate(rejectData), tgSettings, deps);
+  check(
+    "ST-120.2: Reject вызывает decideApproval и возвращает отказ",
+    rejected.ok === true && decideCalls === 2 && decisionSeen === "reject" && /Отклонено/i.test(rejected.text),
+  );
+
+  const beforeUnauthorized = decideCalls;
+  const unauthorized = await handleTelegramApprovalCallback(callbackUpdate(approveData, "999"), tgSettings, deps);
+  check(
+    "ST-120.2: Approve из чужого чата запрещён без вызова решения",
+    unauthorized.ok === false && decideCalls === beforeUnauthorized && /Нет прав/i.test(unauthorized.text),
+  );
+
+  const disabled = await handleTelegramApprovalCallback(
+    callbackUpdate(approveData),
+    { notifications: { telegram: { enabled: false, chatId: "42" } } },
+    deps,
+  );
+  const noChatId = await handleTelegramApprovalCallback(
+    callbackUpdate(approveData),
+    {
+      notifications: { telegram: { enabled: true } },
+    },
+    deps,
+  );
+  check(
+    "ST-120.2: выключенный telegram и отсутствие chatId не вызывают решение",
+    disabled.ok === false &&
+      /отключен/i.test(disabled.text) &&
+      noChatId.ok === false &&
+      /chatId/i.test(noChatId.text) &&
+      decideCalls === beforeUnauthorized,
+  );
+
+  const notFound = await handleTelegramApprovalCallback(callbackUpdate(approveData), tgSettings, {
+    resolveRequestId: () => null,
+  });
+  check(
+    "ST-120.2: неизвестный/уже решённый запрос не вызывает decideApproval",
+    notFound.ok === false && /не найден/i.test(notFound.text),
+  );
+
+  // reply_markup уходит в Bot API только с последним чанком длинного текста.
+  const bodies = [];
+  const fakeFetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+  await sendTelegramMessage("123:abcdef", "42", "x".repeat(5000), {
+    apiBase: "https://api.telegram.org",
+    fetchImpl: fakeFetch,
+    replyMarkup: keyboard,
+  });
+  check(
+    "ST-120.2: reply_markup отправляется только в последнем чанке",
+    bodies.length === 2 &&
+      bodies[0].reply_markup === undefined &&
+      JSON.stringify(bodies[1].reply_markup) === JSON.stringify(keyboard),
+  );
+
+  const approvalRecord = {
+    requestId: fullId,
+    taskName: "demo-task",
+    riskClass: "R2",
+    runRef: "run-ref-1",
+    reason: "deploy требует подтверждения",
+    status: "pending",
+    decision: null,
+    decidedBy: null,
+    decidedAt: null,
+    requestedBy: "system",
+    createdAt: "2026-12-04T00:00:00.000Z",
+  };
+  const message = formatApprovalMessage({
+    approval: approvalRecord,
+    plan: {
+      context: { taskName: "demo-task", riskClass: "R2" },
+      steps: [{ stepName: "build", taskType: "code" }],
+    },
+    diff: "--- a/file.ts\n+++ b/file.ts\n+ new line",
+  });
+  check(
+    "ST-120.2: сообщение содержит дифф, план и инструкцию",
+    /Требуется одобрение/.test(message) &&
+      /demo-task/.test(message) &&
+      /build/.test(message) &&
+      /\+ new line/.test(message) &&
+      /Approve/.test(message),
+  );
+  const truncated = formatApprovalMessage({
+    approval: approvalRecord,
+    diff: "y".repeat(5000),
+    maxDiffChars: 200,
+  });
+  const hidden = formatApprovalMessage({
+    approval: approvalRecord,
+    diff: "SECRET-DIFF",
+    includeDiff: false,
+  });
+  check(
+    "ST-120.2: дифф обрезается и может быть скрыт",
+    truncated.length < 1200 && /обрезан/i.test(truncated) && hidden.includes("SECRET-DIFF") === false,
+  );
+} catch (err) {
+  console.log("[diag] ST-120.2 section THREW:", err instanceof Error ? err.stack : String(err));
+  check("ST-120.2: секция не выбросила исключение", false, "section threw");
 }
 
 // --- M-5.1..M-8.1: расширенная мульти-агентная оркестрация ---

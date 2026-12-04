@@ -6,6 +6,7 @@
  * выборки, проверяет ввод и возвращает предсказуемые ошибки вместо
  * исключений на границе RPC.
  */
+import fs from "node:fs";
 import {
   decideApproval,
   getApproval,
@@ -15,6 +16,8 @@ import {
   type ApprovalRecord,
 } from "./audit.js";
 import { executeApprovedPlan, type ResumeDurableExecutionOptions } from "./run-panel-api.js";
+import { notifyApprovalRequested } from "../notifications.js";
+import type { ChannelDeliveryResult } from "../notifications.js";
 
 export type ApprovalPanelRecord = ApprovalRecord;
 
@@ -84,7 +87,7 @@ export async function decideApprovalPanel(
     }
     const approval = decideApproval(id, decision, {
       actor: typeof decidedBy === "string" && decidedBy.trim() ? decidedBy.trim() : "gui",
-      source: "approval-panel",
+      source: options.source ?? "approval-panel",
     });
     if (!approval) {
       return { success: false, error: "approval request not found" };
@@ -115,6 +118,79 @@ export async function decideApprovalPanel(
   } catch (err) {
     return {
       success: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/** Результат отправки карточки одобрения в каналы. */
+export interface ApprovalNotificationPanelResult {
+  success: boolean;
+  /** true — хотя бы один канал принял сообщение. */
+  sent: boolean;
+  results: ChannelDeliveryResult[];
+  error?: string;
+}
+
+const MAX_EVIDENCE_BYTES = 64 * 1024;
+
+/** Читает дифф/отчёт из evidencePath, не бросая на недоступном файле. */
+function readEvidenceDiff(evidencePath: string | null): string | null {
+  if (!evidencePath) return null;
+  try {
+    const stat = fs.statSync(evidencePath);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_EVIDENCE_BYTES) return null;
+    return fs.readFileSync(evidencePath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ST-120.2: отправляет карточку одобрения (дифф + кнопки Approve/Reject).
+ *
+ * Читает запрос и сохранённый план из аудита, поэтому не требует, чтобы
+ * вызывающий знал внутренний формат `ApprovalPendingExecution`. Если дифф
+ * не передан явно и есть `evidencePath`, содержимое файла попадает в
+ * сообщение (с ограничением размера в notifications).
+ */
+export async function notifyApprovalPanel(
+  requestId: unknown,
+  options: { diff?: string | null; includeDiff?: boolean; maxDiffChars?: number } = {},
+): Promise<ApprovalNotificationPanelResult> {
+  if (typeof requestId !== "string" || requestId.trim() === "") {
+    return { success: false, sent: false, results: [], error: "requestId is required" };
+  }
+  const id = requestId.trim();
+  try {
+    const approval = getApproval(id);
+    if (!approval) {
+      return { success: false, sent: false, results: [], error: "approval request not found" };
+    }
+    if (approval.status !== "pending") {
+      return { success: false, sent: false, results: [], error: `approval request is ${approval.status}` };
+    }
+    const pending = readApprovalPendingExecution(id);
+    const diff = options.diff ?? readEvidenceDiff(pending?.evidencePath ?? null);
+    const results = await notifyApprovalRequested({
+      approval,
+      plan: pending?.plan ?? null,
+      diff,
+      includeDiff: options.includeDiff,
+      maxDiffChars: options.maxDiffChars,
+    });
+    const sent = results.some((item) => item.ok);
+    return {
+      success: sent,
+      sent,
+      results,
+      ...(sent ? {} : { error: results[0]?.error ?? "нет включённого Telegram-канала" }),
+    };
+  } catch (err) {
+    return {
+      success: false,
+      sent: false,
+      results: [],
       error: err instanceof Error ? err.message : String(err),
     };
   }

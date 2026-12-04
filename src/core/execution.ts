@@ -1343,6 +1343,12 @@ export interface ApprovalGateOptions {
   actor?: string;
   /** Причина запроса. */
   reason?: string;
+  /** ST-120.2: куда отправить запрос; `telegram` добавляет кнопки Approve/Reject. */
+  channel?: "telegram" | "dashboard";
+  /** ST-120.2: текст диффа/патча для сообщения. */
+  diff?: string | null;
+  /** ST-120.2: false — не включать дифф в сообщение. */
+  includeDiff?: boolean;
 }
 
 /** Результат выполнения плана. */
@@ -1824,6 +1830,23 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         actor: options.approval?.actor ?? "system",
         source: "execution-loop",
       });
+      // ST-120.2: для telegram-канала отправляем дифф и кнопки Approve/Reject.
+      // Ленивый import разрывает цикл execution → notifications → telegram →
+      // run-panel-api → execution; ошибка доставки не ломает гейт.
+      if (approval.status === "pending" && options.approval?.channel === "telegram") {
+        const notifyInput = {
+          approval,
+          plan,
+          diff: options.approval.diff ?? null,
+          includeDiff: options.approval.includeDiff !== false,
+        };
+        void import("../notifications.js")
+          .then((mod) => mod.notifyApprovalRequested(notifyInput))
+          .catch((err: unknown) => {
+            const text = err instanceof Error ? err.message : String(err);
+            console.error(`[agent-steward] Не удалось отправить запрос одобрения: ${text}`);
+          });
+      }
       return {
         runId: null,
         status,

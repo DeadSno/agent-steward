@@ -21,6 +21,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export interface TelegramInlineKeyboardButton {
+  text: string;
+  callback_data?: string;
+  url?: string;
+}
+
+/** ST-120.2: inline-клавиатура Bot API (reply_markup). */
+export interface TelegramInlineKeyboardMarkup {
+  inline_keyboard: TelegramInlineKeyboardButton[][];
+}
+
 export interface TelegramSendOptions {
   /** База API; по умолчанию https://api.telegram.org. */
   apiBase?: string;
@@ -30,6 +41,8 @@ export interface TelegramSendOptions {
   disableNotification?: boolean;
   /** ID темы форума, если указан. */
   messageThreadId?: number | null;
+  /** ST-120.2: inline-клавиатура (например, Approve/Reject). */
+  replyMarkup?: TelegramInlineKeyboardMarkup | null;
   /** Добавить ссылку на дашборд. */
   includeDashboardLink?: boolean;
   /** URL дашборда; null/пусто — ссылка не добавляется. */
@@ -332,6 +345,11 @@ export async function sendTelegramMessage(
       ) {
         body.message_thread_id = Math.floor(options.messageThreadId);
       }
+      // ST-120.2: клавиатуру вешаем только на последнюю часть, иначе одна
+      // и та же кнопка появится в каждом чанке длинного сообщения.
+      if (isLastChunk && options.replyMarkup) {
+        body.reply_markup = options.replyMarkup;
+      }
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -618,4 +636,232 @@ export function handleTelegramCommand(
     text:
       parsed.type === "pause" ? `Запуск ${runId} поставлен на паузу.${step}` : `Запуск ${runId} возобновлён.${step}`,
   };
+}
+
+/* ------------------------------------------------------------------------- *
+ * ST-120.2: Approve/Reject в Telegram (inline callback).
+ * ------------------------------------------------------------------------- */
+
+/** Префикс callback_data; короткий, чтобы уложиться в лимит Bot API 64 байта. */
+export const TELEGRAM_APPROVAL_CALLBACK_PREFIX = "ap";
+/** Сколько символов requestId кладём в callback_data (53 байта вместе с префиксом). */
+const APPROVAL_CALLBACK_ID_LENGTH = 48;
+
+/** Результат разбора callback_data кнопки одобрения. */
+export interface TelegramApprovalCallbackParse {
+  ok: boolean;
+  decision: "approve" | "reject" | null;
+  requestIdPrefix: string | null;
+  error: string | null;
+}
+
+/**
+ * Собирает callback_data для кнопки Approve/Reject. Полный requestId
+ * (`approval:<sha256>`, 73 символа) в лимит 64 байта не влезает, поэтому
+ * храним префикс и разрешаем его по списку ожидающих одобрений.
+ */
+export function approvalCallbackData(requestId: string, decision: "approve" | "reject"): string {
+  const prefix = String(requestId ?? "")
+    .trim()
+    .slice(0, APPROVAL_CALLBACK_ID_LENGTH);
+  if (!prefix) {
+    throw new Error("requestId is required");
+  }
+  return `${TELEGRAM_APPROVAL_CALLBACK_PREFIX}:${decision === "approve" ? "a" : "r"}:${prefix}`;
+}
+
+/** ST-120.2: готовая inline-клавиатура Approve/Reject для запроса. */
+export function buildApprovalKeyboard(requestId: string): TelegramInlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [
+        { text: "✅ Approve", callback_data: approvalCallbackData(requestId, "approve") },
+        { text: "❌ Reject", callback_data: approvalCallbackData(requestId, "reject") },
+      ],
+    ],
+  };
+}
+
+/** Разбирает callback_data кнопки; не бросает на мусоре. */
+export function parseTelegramApprovalCallbackData(data: string): TelegramApprovalCallbackParse {
+  const value = String(data ?? "").trim();
+  const match = /^ap:([ar]):([A-Za-z0-9:_-]{1,48})$/.exec(value);
+  if (!match) {
+    return { ok: false, decision: null, requestIdPrefix: null, error: "Неизвестная callback_data" };
+  }
+  return {
+    ok: true,
+    decision: match[1] === "a" ? "approve" : "reject",
+    requestIdPrefix: match[2],
+    error: null,
+  };
+}
+
+/** Минимальный вид Telegram update callback_query (внешние данные). */
+export interface TelegramCallbackQuery {
+  id: string;
+  fromId: string | null;
+  chatId: string | null;
+  messageId: number | null;
+  data: string | null;
+}
+
+/** QA-A2.7: сужаем внешний update, не доверяя форме. */
+export function parseTelegramCallbackQuery(update: unknown): TelegramCallbackQuery | null {
+  if (!isRecord(update)) return null;
+  const raw = update.callback_query;
+  if (!isRecord(raw)) return null;
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (!id) return null;
+  const from = isRecord(raw.from) ? raw.from : null;
+  const message = isRecord(raw.message) ? raw.message : null;
+  const chat = message && isRecord(message.chat) ? message.chat : null;
+  return {
+    id,
+    fromId: from && (typeof from.id === "string" || typeof from.id === "number") ? String(from.id) : null,
+    chatId: chat && (typeof chat.id === "string" || typeof chat.id === "number") ? String(chat.id) : null,
+    messageId:
+      message && typeof message.message_id === "number" && Number.isFinite(message.message_id)
+        ? Math.trunc(message.message_id)
+        : null,
+    data: typeof raw.data === "string" ? raw.data : null,
+  };
+}
+
+/** Настройки, нужные для проверки авторизации callback. */
+export interface TelegramApprovalSettings {
+  notifications?: { telegram?: { enabled?: boolean; chatId?: string | number | null } } | null;
+}
+
+export interface TelegramApprovalDecisionResult {
+  success: boolean;
+  error?: string;
+  restart?: "auto" | "manual" | "failed" | "skipped";
+  restartRunId?: string | null;
+}
+
+/**
+ * Зависимости обработчика. По умолчанию — audit + approval-api (ленивый
+ * import, чтобы не тянуть execution-цикл в модуль форматирования).
+ */
+export interface TelegramApprovalDeps {
+  resolveRequestId: (prefix: string) => string | null;
+  decideApproval: (
+    requestId: string,
+    decision: "approve" | "reject",
+    actor: string,
+  ) => Promise<TelegramApprovalDecisionResult>;
+}
+
+export interface TelegramApprovalResult {
+  ok: boolean;
+  requestId: string | null;
+  decision: "approve" | "reject" | null;
+  text: string;
+  restart?: "auto" | "manual" | "failed" | "skipped";
+}
+
+async function defaultTelegramApprovalDeps(): Promise<TelegramApprovalDeps> {
+  const [{ listApprovals }, { decideApprovalPanel }] = await Promise.all([
+    import("./audit.js"),
+    import("./approval-api.js"),
+  ]);
+  return {
+    resolveRequestId: (prefix) => {
+      const matches = listApprovals(5000).filter(
+        (item) => item.status === "pending" && item.requestId.startsWith(prefix),
+      );
+      return matches.length === 1 ? matches[0].requestId : null;
+    },
+    decideApproval: (requestId, decision, actor) =>
+      decideApprovalPanel(requestId, decision, actor, { source: "telegram" }),
+  };
+}
+
+/**
+ * ST-120.2: обработка нажатия Approve/Reject.
+ *
+ * Порядок проверок: telegram включён → chat совпадает с настроенным →
+ * callback_data корректна → запрос ожидает решения. Только после этого
+ * вызывается `decideApprovalPanel`, который пишет решение в аудит и
+ * автоматически доигрывает сохранённый план.
+ */
+export async function handleTelegramApprovalCallback(
+  update: unknown,
+  settings: TelegramApprovalSettings | null | undefined,
+  overrides: Partial<TelegramApprovalDeps> = {},
+): Promise<TelegramApprovalResult> {
+  const fail = (text: string): TelegramApprovalResult => ({
+    ok: false,
+    requestId: null,
+    decision: null,
+    text,
+  });
+
+  if (!telegramCommandsEnabled(settings)) {
+    return fail("Telegram-команды отключены: включите notifications.telegram.enabled в настройках.");
+  }
+  const configuredChat = String(settings?.notifications?.telegram?.chatId ?? "").trim();
+  if (!configuredChat) {
+    return fail("Не настроен notifications.telegram.chatId — некому доверять решение.");
+  }
+  const query = parseTelegramCallbackQuery(update);
+  if (!query) {
+    return fail("Некорректный callback_query.");
+  }
+  if (query.chatId !== configuredChat) {
+    return fail("Нет прав: решение по одобрению принимается только из настроенного чата.");
+  }
+  const parsed = parseTelegramApprovalCallbackData(query.data ?? "");
+  if (!parsed.ok || !parsed.requestIdPrefix || !parsed.decision) {
+    return fail(parsed.error ?? "Некорректная кнопка одобрения.");
+  }
+
+  const defaults = await defaultTelegramApprovalDeps();
+  const deps: TelegramApprovalDeps = {
+    resolveRequestId: overrides.resolveRequestId ?? defaults.resolveRequestId,
+    decideApproval: overrides.decideApproval ?? defaults.decideApproval,
+  };
+  const requestId = deps.resolveRequestId(parsed.requestIdPrefix);
+  if (!requestId) {
+    return fail("Запрос не найден или уже не ожидает решения.");
+  }
+
+  const decision = parsed.decision;
+  const result = await deps.decideApproval(requestId, decision, `telegram:${query.fromId ?? "unknown"}`);
+  if (!result.success) {
+    return {
+      ok: false,
+      requestId,
+      decision,
+      text: `Не удалось применить решение: ${result.error ?? "неизвестная ошибка"}`,
+    };
+  }
+
+  if (decision === "reject") {
+    return { ok: true, requestId, decision, text: `⛔ Отклонено: ${requestId}` };
+  }
+  if (result.restart === "auto") {
+    const run = result.restartRunId ? `, запуск ${result.restartRunId}` : "";
+    return { ok: true, requestId, decision, restart: "auto", text: `✅ Одобрено${run}. План перезапущен.` };
+  }
+  if (result.restart === "failed") {
+    return {
+      ok: false,
+      requestId,
+      decision,
+      restart: "failed",
+      text: `⚠️ Одобрено, но перезапуск не удался: ${result.error ?? "неизвестная ошибка"}`,
+    };
+  }
+  if (result.restart === "manual") {
+    return {
+      ok: true,
+      requestId,
+      decision,
+      restart: "manual",
+      text: `✅ Одобрено. Автозапуск недоступен — запустите задачу вручную (${requestId}).`,
+    };
+  }
+  return { ok: true, requestId, decision, restart: "skipped", text: `ℹ️ Решение уже было принято ранее: ${requestId}` };
 }

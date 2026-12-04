@@ -296,6 +296,8 @@ export interface ResumeDurableExecutionOptions {
   executors?: StepExecutor[];
   /** Вход OpenCode для дескриптора `{ kind: "opencode" }`. */
   invokeOpenCode?: (input: OpenCodeInvocation) => unknown;
+  /** ST-120.2: источник решения для аудита (`approval-panel`, `telegram`, …). */
+  source?: string;
 }
 
 export interface ResumeExecutionResult extends RunPanelActionResult {
