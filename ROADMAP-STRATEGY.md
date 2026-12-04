@@ -109,6 +109,23 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 
 Дедуп уведомлений (правила + эмбеддинги), саммари логов в 3 строки, GUI-wizard настройки триажа, счётчик «сэкономлено $» с пометкой «оценка», асинхронный триаж, persistent-аудит решений. Закрыто срезами 31.1–31.13.
 
+### 4.x Локальная модель как исполнитель задач (стратегия) — P1
+
+> Локальная модель пока используется только для триажа уведомлений (см. §3 и §4 выше). Для выполнения
+> задач, верификации кода и delegation она нестабильна: сторож убивает GPU-прогоны, ctx не укладывается
+> в системный промпт, 4B/9B вытесняют друг друга из VRAM, tool-call у малых моделей невалиден.
+> Пока группа R6 в ROADMAP.md не закрыта, облачная эскалация остаётся обязательной для любого
+> локального класса. mimo v2.6 — активная рабочая модель, не подлежит изменению.
+
+| Стойка | Что нужно сделать | Приоритет | Ссылка |
+|--------|-------------------|-----------|--------|
+| Инфраструктура | one-command provisioning (`ollama create` с ctx из конфига, HF-fallback, проверка GPU/VRAM) | P2 | ST-129.8 |
+| Контекст | fail-fast `ctx_overflow` до spawn, авто-подъём `num_ctx`, qwen3-light `num_ctx` 2048→4096 | P1 | ST-129.2 |
+| Инференс | сторож прогресса по логу+`/api/ps`+CPU, grace на холодный старт, single-flight очередь, VRAM-арбитр | P1 | ST-129.1, ST-129.3 |
+| Качество | строгая валидация аргументов инструментов + repair-retry, write-scope маска до патча, шаблон промпта | P1 | ST-129.4 |
+| Эскалация | контекст-пак при `nextTaskOnError`, fallback на облачную модель, отказ от повторного делегирования | P1–P2 | ST-129.5, ST-102.2, ST-104.2, ST-105.1 |
+| Измерения | A/B-методика (`scripts/ab-local.mjs`), budget 180 с, dataset export, weekly report, дашборд `/api/local-models` | P2–P3 | ST-129.6…ST-129.9, ST-121.3…ST-121.5 |
+
 ### 5. Pipeline-as-code (P2, 0.0.5 ✅)
 
 `opencode.pipeline.yaml` в репозитории + CLI `opencode pipeline validate\|apply\|export`. DAG, матрицы и Quality Gates описываются файлом, который можно ревьюить в PR. Парсер, валидатор, маппинг, идемпотентный apply, 3 инструмента и 51 тест (`test-pipeline.mjs`) выпущено в 0.0.5 (CHANGELOG: запись о Pipeline-as-code, PI-6/PI-7).
@@ -145,7 +162,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 
 Ручное подтверждение перед деплоем, dev / staging / prod, отчёты и coverage как артефакты запуска, docs-сайт и 4 локали (en/ru/zh/tr).
 
-Статус по факту (DS-3.3): approvals ✅ (A-1, включая RPC/GUI и автоперезапуск PL-103), окружения ✅ (A-2), артефакты ✅ (A-3), docs-сайт ✅ runbook (A-4, сам деплой — внешнее действие), 4-я локаль `tr` ✅ (A-5, 941 ключ). Остаток Этапа 2 — универсальный слой исполнения: `runner*.ts` подключены к execution-пути через `AgentInvoker`, а с EX-1.1 выбор runner декларативен (поле `runner` в схеме задачи, RPC `create_task`/`update_task`/`run_mission`, CLI `agent-steward run --runner local|docker|ssh` (ad-hoc), для зарегистрированных задач — `runner-run.js`); `agents*.ts` остаются совместимым реэкспортом, а EX-1.2 подключает роли worker→reviewer+postmortem+retry к execution-пути. Это честно описано в `docs/ARCHITECTURE.md` и `ARCHITECTURE-DIAGRAMS.md`.
+Статус по факту (DS-3.3): approvals ✅ (A-1, включая RPC/GUI и автоперезапуск PL-103), окружения ✅ (A-2), артефакты ✅ (A-3), docs-сайт ✅ runbook (A-4, сам деплой — внешнее действие), 4-я локаль `tr` ✅ (A-5, 941 ключ). Остаток Этапа 2 — универсальный слой исполнения: `runner*.ts` подключены к execution-пути через `AgentInvoker`, а с EX-1.1 выбор runner декларативен (поле `runner` в схеме задачи, RPC `create_task`/`update_task`/`run_mission`, CLI `agent-steward run --runner local|docker|ssh` (ad-hoc), для зарегистрированных задач — `runner-run.js`); `agents*.ts` остаются совместимым реэкспортом, а EX-1.2 подключает роли worker→reviewer+postmortem+retry к execution-пути. Это честно описано в `docs/ARCHITECTURE.md`.
 
 Это начало Этапа 2 стратегии (CONCEPT §13.2 — мультиагентная оркестрация с ролями и артефактами).
 
