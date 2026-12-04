@@ -1,5 +1,7 @@
 # Reliability scorecard (S-3)
 
+Translations: [English](RELIABILITY.md) · [Русский](RELIABILITY.ru.md) · [中文](RELIABILITY.zh.md) · [Türkçe](RELIABILITY.tr.md).
+
 A public, machine-readable metric built **only from verifiable facts**: outcomes
 of objective gates and the run history (tokens and recorded cost). A model's own
 claim that it succeeded never raises the score.

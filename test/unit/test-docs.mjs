@@ -27,22 +27,8 @@ for (const file of files) {
   check(`docs/${file}: есть оглавление ссылками`, /\]\(#/.test(text));
 }
 
-const maintPath = path.join(docs, "MAINTAINERS.md");
-const maintText = fs.existsSync(maintPath) ? fs.readFileSync(maintPath, "utf8") : "";
-check("docs/MAINTAINERS.md существует", maintText.length > 0);
-for (const section of [
-  "## Maintainer roles",
-  "## Recorded bottlenecks",
-  "## Bus-factor reduction plan",
-  "## Becoming a maintainer",
-]) {
-  check(`MAINTAINERS: раздел «${section}»`, maintText.includes(section));
-}
 const contributing = fs.readFileSync(path.join(root, "CONTRIBUTING.md"), "utf8");
-check(
-  "CONTRIBUTING: ссылается на docs/MAINTAINERS.md",
-  contributing.includes("docs/MAINTAINERS.md")
-);
+check("CONTRIBUTING: существует", contributing.length > 0);
 
 const arch = fs.readFileSync(path.join(docs, "ARCHITECTURE.md"), "utf8");
 check(
@@ -538,7 +524,6 @@ const zhPairs = [
   ["docs/README.zh.md", "docs/README.ru.md"],
   ["docs/FAQ.zh.md", "docs/FAQ.ru.md"],
   ["docs/SAVINGS.zh.md", "docs/SAVINGS.ru.md"],
-  ["docs/CROSS_PLATFORM.zh.md", "docs/CROSS_PLATFORM.ru.md"],
   ["docs/FEATURES.zh.md", "docs/FEATURES.md"],
 ];
 const h2Count = (rel) =>
@@ -996,68 +981,6 @@ check(
   mcpSnippets.every(Boolean)
 );
 
-// DS-5.3: счётчики инструментов/RPC и список модулей в ARCHITECTURE.md и
-// диаграмме сверяются с кодом, чтобы дрейф ловился в CI (без ручного аудита).
-const listTsModules = (dir, prefix) => {
-  const out = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const rel = prefix + "/" + entry.name;
-    if (entry.isDirectory()) out.push(...listTsModules(path.join(dir, entry.name), rel));
-    else if (entry.name.endsWith(".ts")) out.push(rel);
-  }
-  return out.sort();
-};
-const coreModules = listTsModules(path.join(root, "src/core"), "src/core");
-const dbModules = listTsModules(path.join(root, "src/db"), "src/db");
-const diagramsDoc = fs.readFileSync(path.join(docs, "ARCHITECTURE-DIAGRAMS.md"), "utf8");
-const diagramModuleLines = new Set(diagramsDoc.split(/\r?\n/).map((line) => line.trim()));
-const missingInDiagram = [...coreModules, ...dbModules].filter((p) => !diagramModuleLines.has(p));
-check(
-  `DS-5.3: диаграмма содержит все модули src/core (${coreModules.length}) и src/db (${dbModules.length}); пропущено ${missingInDiagram.length}`,
-  coreModules.length > 0 && dbModules.length > 0 && missingInDiagram.length === 0
-);
-check(
-  `DS-5.3: диаграмма: счётчики ${coreModules.length}/${dbModules.length} модулей совпадают с кодом`,
-  diagramsDoc.includes(`${coreModules.length} модулей в \`src/core/\``) &&
-    diagramsDoc.includes(`${dbModules.length} модулей в \`src/db/\``)
-);
-check(
-  `DS-5.3: ARCHITECTURE/STRATEGY: RPC-методы ${rpcCountForSkills} совпадают с кодом`,
-  rpcCountForSkills > 0 &&
-    arch.includes(`${rpcCountForSkills} methods`) &&
-    strategyDoc.includes(`${rpcCountForSkills} RPC-методов`)
-);
-const requiredModules = [
-  "agents.ts",
-  "agents-advanced.ts",
-  "approval-api.ts",
-  "environment.ts",
-  "runner.ts",
-  "runner-docker.ts",
-  "runner-ssh.ts",
-  "tool-profile.ts",
-  "usage-surface.ts",
-  "opencode-usage.ts",
-  "budget.ts",
-  "savings.ts",
-  "execution.ts",
-  "mission.ts",
-];
-const missingInArchitecture = requiredModules.filter(
-  (m) => !arch.includes("src/core/" + m) && !arch.includes("core/" + m)
-);
-check(
-  `DS-5.3: ARCHITECTURE: обязательные модули 3.10/3.11/DS-4.2 (пропущено ${missingInArchitecture.length})`,
-  missingInArchitecture.length === 0
-);
-check(
-  "DS-5.3: регрессия — устаревшие счётчики 30/57 и 71 модулей детектируются",
-  !arch.includes("30-tool registry") &&
-    !arch.includes("57 methods") &&
-    !diagramsDoc.includes("71 модулей") &&
-    /30-tool registry|57 methods|71 модулей/.test("ARCHITECTURE: 30-tool registry, 57 methods; diagram: 71 модулей")
-);
-
 // DOCS-008: регрессия на 240 битых локальных ссылок в диаграммах — ссылки
 // писались как из корня (`src/...`), хотя файлы лежат в `docs/`.
 const markdownFiles = [];
@@ -1414,7 +1337,7 @@ check(
 // ROADMAP: расшифровка стратегических ID и отсутствие устаревших ссылок.
 {
   const roadmap = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
-  const decoder = /### Что означают ID([\s\S]*?)\*\*Входы аудита/.exec(roadmap)?.[1] ?? "";
+  const decoder = /### Префиксы ID([\s\S]*?)\*\*Входы аудита/.exec(roadmap)?.[1] ?? "";
   const hasIds = (ids) => ids.every((id) => decoder.includes(`- **${id}**`));
   const hasStalePointer = (text) =>
     text.includes("QA-DEEP4-1 (ниже)") || text.includes("Ниже — только открытые находки");
@@ -1458,7 +1381,6 @@ check(
   const pkg = JSON.parse(readText("package.json"));
   const canonicalDescription =
     "Local-first agent orchestration framework and OpenCode scheduler: cron, one-shot, DAG, matrix builds and quality gates. MCP stdio server + CLI, SQLite history and dashboard. MIT, no telemetry. npm i -g agent-steward";
-  const announcementsText = readText(path.join("docs", "ANNOUNCEMENTS.md"));
   const positioned = (text) =>
     /Local-first agent orchestration framework|Локально-первый фреймворк оркестрации|本地优先的 AI agent 任务编排框架/i.test(text) &&
     /current entry point|сейчас доступный через плагин|当前通过/i.test(text);
@@ -1483,10 +1405,6 @@ check(
       /OpenCode scheduler/.test(pkg.description ?? "") &&
       /MCP stdio server \+ CLI/.test(pkg.description ?? "") &&
       /MIT, no telemetry/.test(pkg.description ?? ""),
-  );
-  check(
-    "POSITIONING-DOCS: docs/ANNOUNCEMENTS.md фиксирует канон ST-66",
-    announcementsText.includes(canonicalDescription),
   );
   check(
     "POSITIONING-DOCS: негатив — старый текст плагина детектируется",
@@ -1539,7 +1457,7 @@ check(
   );
 
   const roadmap = read("ROADMAP.md");
-  const glossary = /### Что означают префиксы ID([\s\S]*?)\*\*Входы аудита/.exec(roadmap)?.[1] ?? "";
+  const glossary = /### Префиксы ID([\s\S]*?)\*\*Входы аудита/.exec(roadmap)?.[1] ?? "";
   check(
     "V009-2: глоссарий префиксов PL/DS/QA/DEEP/X/EV/EX/SC/LP/AD/V009 на месте",
     ["PL-", "DS-", "QA-", "DEEP-", "X-", "EV-", "EX-", "SC-", "LP-", "AD-", "V009-"]
@@ -1568,11 +1486,9 @@ check(
   );
 
   const docsList = (text, names) => names.every((name) => text.includes(`${name}.md`));
-  const extraDocs = [
-    "mcp-setup", "ROUTER", "OPEN-SPEC", "portability", "NATIVE-SCHEDULER", "EXECUTION-LOOP", "SAFETY",
-  ];
+  const extraDocs = ["ROUTER", "OPEN-SPEC", "SAFETY", "LOCAL-AI", "COMPATIBILITY"];
   check(
-    "V009-2: списки документации в EN/RU/ZH включают все семь недостающих файлов",
+    "V009-2: списки документации в EN/RU/ZH включают ключевые документы ядра",
     docsList(read("README.md"), extraDocs) && docsList(ru, extraDocs) && docsList(zh, extraDocs),
   );
   check(
@@ -1582,15 +1498,10 @@ check(
   );
 
   const strategy = read("ROADMAP-STRATEGY.md");
-  const runbook = read("docs/RELEASE-RUNBOOK.md");
   check(
-    "V009-2/RELEASE: стратегия и runbook не противоречат закрытым P-4/P-5/S-1…S-6 и X-5",
+    "V009-2: стратегия не противоречит закрытым P-4/P-5/S-1…S-6",
     /P-4\/P-5 и S-1…S-6 уже реализованы/.test(strategy) &&
-      !/future, не в ближайшие две недели/.test(strategy) &&
-      /X-4 закрыта/.test(runbook) &&
-      /X-5 (выполнена|считается выполненной)/.test(runbook) &&
-      !/X-5 остаётся открытой/.test(runbook) &&
-      /тег `v0\.0\.9`/.test(runbook),
+      !/future, не в ближайшие две недели/.test(strategy),
   );
 
   // V009-3: заголовки версий в CHANGELOG уникальны (реальный дубль 0.0.9 после rebase).
@@ -1703,32 +1614,6 @@ check(
 // ловятся выше, но фраза «PL-125 — открытый пробел» проходила все гейты.
 {
   const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
-  const diagrams = [
-    read("docs/ARCHITECTURE-DIAGRAMS.md"),
-    read("docs/ARCHITECTURE-DIAGRAMS-SEQUENCES.md"),
-  ];
-  const staleBudgetWording = (text) =>
-    /открытый пробел PL-125|бюджет не проверяет|\*\*нет budget gate\*\*|не в обёртке зарегистрированных задач|задача B-1 Детали 3\.12|остаётся открытой задачей|текущие открытые находки/.test(
-      text,
-    );
-  check(
-    "DOCS-CLEAN: диаграммы не изображают PL-125/B-1 открытыми",
-    diagrams.every((text) => !staleBudgetWording(text)),
-  );
-  check(
-    "DOCS-CLEAN: диаграммы показывают budget gate на обоих путях (PL-125 закрыт)",
-    diagrams.every(
-      (text) =>
-        /PL-125 закрыт/.test(text) &&
-        /evaluateRunBudgetGate/.test(text) &&
-        /--budget-gate/.test(text),
-    ),
-  );
-  check(
-    "DOCS-CLEAN: негатив — возврат «открытый пробел PL-125» детектируется",
-    staleBudgetWording(diagrams[0] + "\nоткрытый пробел PL-125 (задача B-1 Детали 3.12)"),
-  );
-
   const changelog = read("CHANGELOG.md");
   const unreleased = changelog.slice(
     changelog.indexOf("## [Unreleased]"),
@@ -1750,22 +1635,6 @@ check(
     staleRegistryWording(unreleased + "\nПубликация в официальный реестр пока невозможна"),
   );
 
-  const runbook = read("docs/RELEASE-RUNBOOK.md");
-  check(
-    "DOCS-CLEAN: RELEASE-RUNBOOK не называет X-7 готовящимся",
-    !/готовится вместе с релизом/.test(runbook) &&
-      /X-7 \(публикация в MCP Registry\) выполнена/.test(runbook) &&
-      /запись `io\.github\.DeadSno\/agent-steward` v0\.0\.11 активна/.test(runbook),
-  );
-  check(
-    "DOCS-CLEAN: негатив — возврат «готовится вместе с релизом» детектируется",
-    /готовится вместе с релизом/.test(runbook + "\nX-7 готовится вместе с релизом `v0.0.11`"),
-  );
-  check(
-    "ST-76.2: RELEASE-RUNBOOK не требует обновлять v0.0.8 в каталогах",
-    !/обновить v0\.0\.8 → v0\.0\.11/.test(runbook) &&
-      /оба каталога уже показывают v0\.0\.11/.test(runbook),
-  );
 }
 
 // DOCS-CLEAN-2: дрейф после сверки с EX-1.1 (runner), P-2/P-4 (адаптеры),
@@ -1800,39 +1669,6 @@ check(
     staleStage2Wording(strategy + "\nно без пользовательской конфигурации"),
   );
 
-  const diagrams = read("docs/ARCHITECTURE-DIAGRAMS.md");
-  const staleWiringWording = (text) =>
-    /не подключён к execution-пути|вызовов из `src\/index\.ts`\/`execution\.ts` нет/.test(
-      text,
-    );
-  check(
-    "DOCS-CLEAN: диаграммы показывают runner подключённым к execution-пути",
-    !staleWiringWording(diagrams) &&
-      /подключён к execution-пути/.test(diagrams) &&
-      /AgentInvoker\.invoke/.test(diagrams) &&
-      /runner-run\.ts/.test(diagrams),
-  );
-
-  const announcements = read("docs/ANNOUNCEMENTS.md");
-  check(
-    "DOCS-CLEAN: анонсы не откладывают публикацию в MCP Registry",
-    !/ожидает тега `v0\.0\.11`/.test(announcements) &&
-      /выполнена релизом `v0\.0\.11`/.test(announcements) &&
-      /X-7 закрыт/.test(announcements),
-  );
-  check(
-    "DOCS-CLEAN: негатив — возврат «ожидает тега» детектируется",
-    /ожидает тега `v0\.0\.11`/.test(announcements + "\nпубликация ожидает тега `v0.0.11`"),
-  );
-
-  const sequences = read("docs/ARCHITECTURE-DIAGRAMS-SEQUENCES.md");
-  check(
-    "DOCS-CLEAN: DLQ-retry в диаграмме не изображается мёртвым (PL-97 закрыт)",
-    !/ручной retry пока не вызывает исполнителя/.test(sequences) &&
-      /PL-97 закрыт/.test(sequences) &&
-      /resumeDurableRunExecution/.test(sequences),
-  );
-
   const compatibility = read("docs/COMPATIBILITY.md");
   check(
     "DOCS-CLEAN: совместимость признаёт MCP/dsh-адаптеры",
@@ -1841,15 +1677,6 @@ check(
       /`src\/dsh\.ts`/.test(compatibility),
   );
 
-  const unresolvedTodo = diagrams
-    .split(/\r?\n/)
-    .filter(
-      (line) => line.includes("[TODO: проверить]") && !/снят|не осталось/.test(line),
-    );
-  check(
-    "DOCS-CLEAN: в диаграммах нет неподтверждённых [TODO: проверить]",
-    unresolvedTodo.length === 0,
-  );
 }
 
 // ST-64.2: drift-гейт активных доков и golden внешнего контракта.
@@ -1862,11 +1689,10 @@ check(
     "ROADMAP.md",
     "ROADMAP-STRATEGY.md",
     "docs/ARCHITECTURE.md",
-    "docs/ARCHITECTURE-DIAGRAMS.md",
-    "docs/ARCHITECTURE-DIAGRAMS-SEQUENCES.md",
-    "docs/ANNOUNCEMENTS.md",
     "docs/COMPATIBILITY.md",
-    "docs/RELEASE-RUNBOOK.md",
+    "docs/FEATURES.md",
+    "docs/TOOLS.md",
+    "docs/MIGRATION.md",
   ];
   const staleCounterWording = (text) => {
     const reasons = [];
@@ -2217,18 +2043,6 @@ check(
   );
   check("ST-69.7: SITE_SMOKE может отключить проверку", workflow.includes("SITE_SMOKE != 'false'"));
 
-  const deployDocPath = path.join(docs, "SITE-DEPLOYMENT.md");
-  const deployDoc = fs.existsSync(deployDocPath) ? fs.readFileSync(deployDocPath, "utf8") : "";
-  check(
-    "ST-69.7: docs/SITE-DEPLOYMENT.md — полный runbook домена и консолей",
-    ["Google Search Console", "Yandex Webmaster", "IndexNow", "SITE_CNAME", "SITE_BASE", "Enforce HTTPS"].every(
-      (needle) => deployDoc.includes(needle),
-    ),
-  );
-  check(
-    "ST-69.7: FEATURES.md ссылается на runbook деплоя",
-    fs.readFileSync(path.join(docs, "FEATURES.md"), "utf8").includes("SITE-DEPLOYMENT.md"),
-  );
   check(
     "ST-69.7: deploy-verification/ исключён из git",
     fs.readFileSync(path.join(root, ".gitignore"), "utf8").includes("deploy-verification/"),

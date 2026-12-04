@@ -4,7 +4,7 @@
 //
 // Принцип: роль определяет только способ работы с артефактом. Вердикт
 // гейта и Effect Intent остаются прерогативой оркестратора execution loop
-// (см. docs/EXECUTION-LOOP.md), агент не может их подменить.
+// (см. docs/PIPELINE.md), агент не может их подменить.
 
 import type { AgentRole } from "./agents.js";
 
@@ -14,7 +14,7 @@ export const CREW_ROLES_FORMAT = "agent-steward/crew-roles";
 export const CREW_ROLES_VERSION = "1.0.0";
 /** Ссылка на методику ролей и handoff. */
 export const CREW_ROLES_METHODOLOGY_URL =
-  "https://github.com/DeadSno/agent-steward/blob/main/docs/EXECUTION-LOOP.md#crew-roles";
+  "https://github.com/DeadSno/agent-steward/blob/main/docs/PIPELINE.md#crew-roles";
 /** Предел числа ключей артефактов в одном handoff. */
 export const CREW_MAX_ARTIFACTS = 32;
 /** Предел длины сериализованного вывода в одном handoff. */

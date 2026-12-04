@@ -1,11 +1,10 @@
 # Migration guide
 
+Translations: [English](MIGRATION.md) · [Русский](MIGRATION.ru.md) · [中文](MIGRATION.zh.md) · [Türkçe](MIGRATION.tr.md).
+
 How to move existing automation into `agent-steward` (plugin id
 `opencode-windows-scheduler`) from cron, systemd
 timers, launchd, Windows Task Scheduler, or another scheduler plugin.
-
-For a shorter step-by-step walkthrough with verification commands, see
-[Migrate from cron, systemd, launchd or Task Scheduler](migrate-from-cron.md).
 
 - [Before you start](#before-you-start)
 - [From cron / crontab](#from-cron--crontab)
@@ -336,7 +335,6 @@ still published. Note that `agent-steward` is the authoritative state directory 
 migration: copy it back to the legacy path if the old package must read the migrated
 data.
 
-
 ## Local AI / triage migration
 
 If you are migrating from a setup that used cloud AI for lightweight task triage or
@@ -365,7 +363,6 @@ classification, you can move that load to a local model to save tokens:
 | Prompts behave differently at night | interactive shell environment vs scheduler environment | use absolute paths, avoid alias-dependent commands |
 | Local AI (Ollama) unreachable | `manage_local_ai` test fails or triage falls back to rules | run `ollama serve`, `ollama pull <model>`, check `OLLAMA_CONTEXT_LENGTH` |
 | Local AI confidence too low | rules fire instead of LLM, more tokens used than expected | raise `confidenceThreshold` in `manage_local_ai`, review rule reasons in audit |
-
 
 ## Rollback
 

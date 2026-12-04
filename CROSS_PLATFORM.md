@@ -3,8 +3,6 @@
 The plugin is no longer tied to `schtasks`. The scheduler is an abstract layer with
 three implementations, and run wrappers are generated for the target OS.
 
-Translations: [Русский](docs/CROSS_PLATFORM.ru.md) · [中文](docs/CROSS_PLATFORM.zh.md)
-
 ## Architecture
 
 ```

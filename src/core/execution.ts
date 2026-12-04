@@ -436,7 +436,7 @@ export function approvalKeyFor(context: RunContext, options: Pick<ExecutePlanOpt
 }
 
 /**
- * Приводит RunTrigger к trigger_kind из docs/EXECUTION-LOOP.md §3.
+ * Приводит RunTrigger к trigger_kind из docs/PIPELINE.md §3.
  * ad-hoc миссия ≠ зарегистрированная задача даже при том же prompt.
  */
 export function triggerKindFor(context: RunContext): string {

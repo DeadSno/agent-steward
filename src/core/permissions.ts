@@ -108,7 +108,7 @@ export interface RiskBaseline {
 /**
  * Таблица соответствия класс → политика + явные списки инструментов + лимиты.
  * Единственный источник истины для компилятора; без внешних движков политик
- * (OPA/Rego/Cedar отклонены в docs/EXECUTION-LOOP.md §10).
+ * (OPA/Rego/Cedar отклонены в docs/PIPELINE.md §10).
  */
 export const RISK_POLICY_BASELINE: Record<RiskClass, RiskBaseline> = {
   R0: {

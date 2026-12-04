@@ -1,106 +1,108 @@
-# CONCEPT — Верифицируемая локально-первая оркестрация агент-задач
+# CONCEPT — Locally-first, verifiable orchestration of agent tasks
 
-> Статус: north star проекта **agent-steward**. Любое решение по фиче сверяется с ним.
-> Система гибридная: миссии по триггеру **или ad-hoc**, на усмотрение пользователя.
+Translations: [English](CONCEPT.md) · [Русский](CONCEPT.ru.md) · [中文](CONCEPT.zh.md) · [Türkçe](CONCEPT.tr.md).
+
+> Status: the north star of the **agent-steward** project. Any feature decision is checked against it.
+> The system is hybrid: missions by trigger **or ad-hoc**, at the user's discretion.
 
 ## TL;DR
 
-Локальные модели слабы в открытом творчестве, но компетентны в ограниченной,
-проверяемой работе. Объективная проверка дёшева и надёжна. Поэтому: дешёвая
-локальная модель пытается сделать **максимум проверяемой работы**; объективный
-гейт решает, принято или эскалировать в дорогое облако; каждый исход учит
-систему — роутинг точнее, локальные модели способнее именно под твои задачи.
-Со временем локальный сетап становится личной, приватной, дешёвой и всё более
-умной рабочей силой.
+Local models are weak at open-ended creativity, but competent at limited,
+verifiable work. Objective verification is cheap and reliable. Therefore: a cheap
+local model attempts to do **the maximum verifiable work**; an objective gate
+decides whether to accept or escalate to a costly cloud; every outcome teaches the
+system — routing becomes more accurate, and local models become more capable
+specifically for your tasks. Over time, the local setup becomes personal, private,
+cheap, and increasingly intelligent labor.
 
-Это и есть продукт. Всё остальное — обвязка, включая планировщик.
+This is the product. Everything else is peripheral, including the scheduler.
 
 ---
 
-## 1. Проблема
+## 1. The Problem
 
-Разработчику, который хочет автономной agent-работы, сегодня доступны три
-плохих варианта:
+For a developer who wants autonomous agent work, three bad options are available
+today:
 
-1. **Не автоматизировать** — рутина остаётся ручной.
-2. **Автоматизировать в облаке** — токены на каждый прогон, код уходит наружу,
-   нет контроля над тем, что исполняется и куда течёт.
-3. **Автоматизировать локально наивно** — слабая модель молча выдаёт брак,
-   падает, двоится; доверия нет, затею бросают.
+1. **Don't automate** — routine remains manual.
+2. **Automate in the cloud** — tokens for every run, code leaves the premises,
+   there is no control over what is executed and where it flows.
+3. **Automate locally naively** — a weak model silently ships defects, crashes,
+   duplicates; there is no trust, and the idea is abandoned.
 
-Корень всех трёх: **нет слоя, который делает агент-труд одновременно дешёвым,
-приватным и проверяемо надёжным.**
+The root of all three: **there is no layer that makes agent labor simultaneously
+cheap, private, and verifiably reliable.**
 
-- OpenCode даёт агентов, но не даёт супервизии: capability-роутинга, объективных
-  гейтов, честной экономии, learning-loop.
-- Облачные оркестраторы дают масштаб, но не приватность и не локальную экономию.
-- Swarm-фреймворки дают коллаборацию, но не надёжность и не экономию.
-- Планировщики дают расписание, но не верификацию и не контроль ущерба.
+- OpenCode gives agents, but not supervision: capability routing, objective gates,
+  honest savings, a learning loop.
+- Cloud orchestrators give scale, but not privacy and not local savings.
+- Swarm frameworks give collaboration, but not reliability and not savings.
+- Schedulers give scheduling, but not verification and not damage control.
 
-Ниша пуста: **локально-первая, верифицируемая, компаундящаяся оркестрация**.
+The niche is empty: **locally-first, verifiable, compounding orchestration**.
 
-## 2. Ключевой инсайт
+## 2. Key Insight
 
-Слабость локальных моделей — не приговор, а ограничение, обходимое архитектурой:
+The weakness of local models is not a verdict, but a limitation that architecture
+circumvents:
 
-- Локаль тянет **ограниченные, хорошо scaffolding-нутые, объективно проверяемые**
-  задачи. Это и есть масса реальной рутины.
-- **Объективный гейт** (тесты / линт / схема / diff-applies / команда) дёшев и
-  не врёт. Он позволяет натравливать локаль на максимум задач: брак ловится и
-  эскалируется, а не уезжает в прод.
-- Исходы гейта — **бесплатная разметка**: они учат роутинг и копят gate-passed
-  датасет для прокачки весов.
+- The local handles **limited, well-scaffolded, objectively verifiable**
+  tasks. That is the bulk of real routine work.
+- **Objective gate** (tests / lint / schema / diff-applies / command) is cheap and
+  never lies. It lets the local take on the maximum number of tasks: defects are
+  caught and escalated, not shipped to production.
+- The gate's outcomes are **free annotation**: they teach routing and accumulate a
+  gate-passed dataset for weight training.
 
-Проверка — не надзор, а **двигатель экономики и обучения**.
+Verification is not supervision, but an **economic and learning engine**.
 
-## 3. Что это такое
+## 3. What this is
 
-**Фреймворк-супервизор поверх OpenCode**: локальный control plane, который
-принимает миссии — **ad-hoc по желанию пользователя или по триггеру/расписанию** —
-раскладывает их на шаги с ролями, назначает каждый шаг **самому дешёвому способному
-исполнителю** (локаль → облако только при провале гейта), объективно верифицирует
-результат, честно считает экономию и компаундится.
+**Framework-supervisor on top of OpenCode**: a local control plane that accepts
+missions — **ad-hoc at the user's discretion or on a trigger/schedule** — breaks
+them into steps with roles, assigns each step to **the cheapest capable executor**
+(local → cloud only on gate failure), objectively verifies the result, honestly
+accounts for savings, and compounds.
 
-Метафора: бригадир смешанной бригады. Дешёвые локальные подмастерья делают
-ограниченную работу под инспекцией; дорогие облачные специалисты вызываются,
-только когда инспекция завалила подмастерье; каждая инспекция делает
-подмастерьев лучше именно в твоих ремёслах.
+Metaphor: a foreman of a mixed crew. Cheap local apprentices do limited work under
+inspection; expensive cloud specialists are called in only when the inspection
+fails the apprentice; every inspection makes the apprentices better precisely in
+your crafts.
 
-Бригадира можно позвать руками в любой момент — он не живёт внутри календаря.
+You can summon the foreman by hand at any time — he does not live inside the
+calendar.
 
-## 4. Цель и критерии приёмки (north star)
+## 4. Goal and acceptance criteria (north star)
 
-Четыре столпа — **Надёжно, Приватно, Дёшево, Компаундится** (таблица ниже).
-Это независимый список свойств системы, а не формула приоритетов.
+Four pillars — **Reliable, Private, Cheap, Compounds** (table below). This is an
+independent list of system properties, not a priority formula.
 
-Формула приоритетов при конфликте — другая вещь:
-**надёжно > приватно > дёшево > краткосрочные фичи**. Её последний член —
-**не четвёртый столп**: это то, чем жертвуют в первую очередь. Четвёртый
-столп «Компаундится» не противопоставлен «краткосрочным фичам», а накапливается
-за счёт того, что краткосрочные фичи откладываются. `explore` — управляемая
-инвестиция «дёшево-сегодня» в «компаунд-завтра».
+The priority formula in case of conflict is a different thing:
+**reliable > private > cheap > short-term features**. Its last member is
+**not the fourth pillar**: it is what is sacrificed first. The fourth pillar
+"Compounds" is not opposed to "short-term features", but accumulates because
+short-term features are deferred. `explore` is a controlled investment of
+"cheap-today" into "compounding-tomorrow".
 
-| Столп | Что значит | Метрика |
+| Pillar | What it means | Metric |
 |---|---|---|
-| **Надёжно** | ноль тихих отказов / двойных прогонов / fake-done / порчи репо | trust-инциденты = 0; гейт независим и tamper-evident; полнота аудита |
-| **Приватно** | control plane, данные, аудит, triage локальны | % инференса/данных локально; cloud-egress только explicit и залогирован |
-| **Дёшево** | локаль закрывает максимум gate-able задач | net-экономия (минус верификация/эскалации/overhead), local share, escalation rate |
-| **Компаундится** | success rate и экономия растут под пользователя | тренд local success_rate и first_pass_rate ↑, eval-lift адаптеров, рост scaffolding |
+| **Reliable** | zero silent failures / double runs / fake-done / repo corruption \| trust-инциденты = 0; гейт независим и tamper-evident; полнота аудита |
+| **Private** | control plane, data, audit, triage are local | % of inference/data local; cloud-egress only explicit and logged |
+| **Cheap** | local covers the maximum gate-able tasks | net savings (minus verification/escalation/overhead), local share, escalation rate |
+| **Compounds** | success rate and savings grow under the user | local success_rate and first_pass_rate trend ↑, adapter eval-lift, scaffolding growth |
 
-Цель одним предложением: **разработчик оставляет AI-агентам свою рутину —
-дёшево, приватно, надёжно, когда сам захочет или по расписанию — и его локальный
-сетап с каждой неделей работает лучше и дешевле именно под его задачи.**
+One-sentence goal: **the developer hands AI agents their routine — cheaply, privately, reliably, whenever they want or on a schedule — and their local setup works better and cheaper each week, specifically for their tasks.**
 
-## 5. Способности (что он делает)
+## 5. Capabilities (what it does)
 
-- **Миссия** = цель + scope + явный критерий приёмки (гейт). Без критерия —
-  не миссия, а лотерея.
-- **Гибридные входы**: ad-hoc (инструмент/CLI/GUI/RPC), внутренние (цепочка, DAG,
-  retry, эскалация), registered (cron, once, file, git, mcp-event, webhook).
-  Регистрация в планировщике ОС **опциональна**.
-- **Декомпозиция** на шаги/роли (planner → implementer → reviewer …).
-- **Capability-aware роутинг (3 слоя)**:
-  - **Слой 1 — статические правила (0 токенов, мгновенно):**
+- **Mission** = goal + scope + explicit acceptance criterion (gate). Without a criterion —
+  not a mission, but a lottery.
+- **Hybrid inputs**: ad-hoc (tool/CLI/GUI/RPC), internal (chain, DAG,
+  retry, escalation), registered (cron, once, file, git, mcp-event, webhook).
+  Registration in the OS scheduler is **optional**.
+- **Decomposition** into steps/roles (planner → implementer → reviewer …).
+- **Capability-aware routing (3 layers)**:
+  - **Layer 1 — static rules (0 tokens, instant):**
     ```json
     {
       "read_file": { "transport": "direct", "executor": "local" },
@@ -111,60 +113,63 @@
       "jira_update_task": { "transport": "mcp", "executor": "cloud" }
     }
     ```
-  - **Слой 2 — Capability Map (0 токенов):** SQLite `task_type → model /
+  - **Layer 2 — Capability Map (0 tokens):** SQLite `task_type → model /
     success_rate / first_pass_rate / avg_attempts / avg_cost / avg_time /
-    last_10_runs`. Обучается на исходах гейта, с затуханием старых данных.
-    Высокая надёжность → локаль; низкая → облако или ревью.
-  - **Слой 3 — локальная модель (только декомпозиция и неоднозначность):**
-    модель не маршрутизирует каждый шаг.
-  - **Эскалация при провале гейта — по правилу, без участия модели.**
-- **Reliability вместо бинарного исхода**: «прошло с первой попытки» ≠ «с третьей»;
-  first_pass_rate и среднее число попыток участвуют в роутинге.
-- **Объективная верификация** (keystone): провал → эскалация / ретрай / откат;
-  никогда «готово» на слово агента. Гейт **всегда hard**.
-- **Целостность гейта**: gate-файлы и команда вне write-scope агента; snapshot и
-  хэш gate-входов и политики фиксируются на старте и сверяются перед вердиктом.
-  Flake/infra-исходы не обучают карту. Shadow/canary — для маршрутов и адаптеров,
-  не для приёмки артефакта.
-- **Отложенные внешние эффекты**: до гейта агент заявляет намерения
-  (`effect_intents`), а не выполняет irreversible-действия. Применение — только
-  после pass; при провале — отброс или компенсация.
-- **Контракт безопасности миссии**: класс риска компилируется в исполняемую
-  политику (allow/deny, egress, обязательные гейты, бюджет) **до** исполнения.
-- **Честная экономика**: savings ledger (net-контрфактика с учётом эскалаций,
-  верификации и overhead), токены/стоимость по шагам и моделям.
-- **Полный аудит**: кто, каким инструментом, какой файл, когда, почему
-  эскалировали. Ledger — tamper-evident (хеш-цепочка), не граница безопасности.
-- **Learning-loop**: capability-карта → scaffolding/few-shot из успешных решений →
-  eval-harness → shadow → canary → (staged) LoRA на gate-passed датасете.
-- **Автономность по выбору**: ad-hoc или расписание; переживает ребут; не двоится;
-  не зависает; leases/locks/таймауты/бюджеты.
+    last_10_runs`. Trained on gate outcomes, with decay of older data.
+    High reliability → local; low → cloud or review.
+  - **Layer 3 — local model (only decomposition and ambiguity):**
+    the model does not route every step.
+  - **Escalation on gate failure — by rule, without model involvement.**
+- **Reliability instead of a binary outcome**: "passed on the first attempt" ≠ "on the third";
+  first_pass_rate and average attempt count participate in routing.
+- **Objective verification** (keystone): failure → escalation / retry / rollback;
+  never "done" on the agent's word. The gate is **always hard**.
+- **Gate integrity**: gate files and commands are outside the agent's write-scope; the snapshot and
+  hash of gate inputs and policy are recorded at startup and verified before the verdict.
+  Flake/infra outcomes do not train the map. Shadow/canary — for routes and adapters,
+  not for artifact acceptance.
+- **Deferred external effects**: before the gate the agent declares intents
+  (`effect_intents`), rather than performing irreversible actions. Application — only
+  after pass; on failure — discard or compensation.
+- **Mission security contract**: the risk class is compiled into an executable
+  policy (allow/deny, egress, mandatory gates, budget) **before** execution.
+- **Honest economics**: savings ledger (net counterfactual accounting for escalations,
+  verification, and overhead), tokens/cost per step and model.
+- **Full audit**: who, which tool, which file, when, why escalated. Ledger — tamper-evident (hash chain), not a security boundary.
+- **Learning loop**: capability map → scaffolding/few-shot from successful decisions →
+  eval-harness → shadow → canary → (staged) LoRA on a gate-passed dataset.
+- **Autonomy by choice**: ad-hoc or scheduled; survives a reboot; doesn't fork;
+  doesn't hang; leases/locks/timeouts/budgets.
 
-## 6. Исполнительный цикл (его задачи)
+## 6. Execution loop (its tasks)
 
-1. Принять миссию: цель + scope + gate-спека + **контракт безопасности**;
-   скомпилировать политику (класс риска → allow/deny + egress + обязательные
-   гейты + бюджет); approval, если класс риска требует.
-2. Разложить на шаги, назначить роли (локальная модель — только здесь).
-3. **Роутинг шага**: статические правила → capability-карта с учётом reliability
-   (first_pass_rate, попытки, decay), локаль first, explore capped.
-4. **Context compilation**: собрать бандл под окно выбранной модели и бюджет
-   токенов — scaffolding/few-shot из ledger + repo-map. Пересборка при эскалации.
-5. Выполнить шаг: capability issuance на шаг (TTL), least privilege,
-   worktree/sandbox; внешние эффекты — только намерения.
-6. Прогнать **hard, независимый, tamper-evident, flake-aware** гейт.
-   - Pass → применить намерения → ledger (экономия + пример + provenance) → обновить карту.
-   - Fail → эскалация / ретрай / откат в рамках живого бюджета; эскалация возвращает к шагу 3.
-7. Собрать артефакт миссии (diff/PR из worktree, отчёт, аудит-трейл).
-8. Отчитаться честно: net-экономия, success rate, first_pass_rate, escalation rate,
-   overhead.
-9. Обновить роутинг/eval; периодически — дообучить адаптер (staged, opt-in).
+1. Accept the mission: goal + scope + gate spec + **security contract**;
+   compile the policy (risk class → allow/deny + egress + mandatory
+   gates + budget); approval, if the risk class requires it.
+2. Break down into steps, assign roles (local model — only here).
+3. **Step routing**: static rules → capability map accounting for reliability
+   (first_pass_rate, attempts, decay), local-first, explore capped.
+4. **Context compilation**: assemble a bundle for the window of the selected
+   model and token budget — scaffolding/few-shot from ledger + repo-map.
+   Rebuild on escalation.
+5. Execute the step: capability issuance for the step (TTL), least privilege,
+   worktree/sandbox; external effects — intents only.
+6. Run a **hard, independent, tamper-evident, flake-aware** gate.
+   - Pass → apply the intents → ledger (savings + example + provenance) →
+     update the map.
+   - Fail → escalation / retry / rollback within the live budget; escalation
+     returns to step 3.
+7. Assemble the mission artifact (diff/PR from worktree, report, audit trail).
+8. Report honestly: net savings, success rate, first_pass_rate, escalation
+   rate, overhead.
+9. Update routing/eval; periodically — fine-tune the adapter (staged, opt-in).
 
-Шаги 3–6 — внутренний цикл на каждый шаг миссии.
-Сквозные слои: телеметрия (span на шаг), живой бюджет, аудит, durable state.
-Human review / approval — **тип гейта**, доступен на любом шаге; пауза не потребляет compute.
+Steps 3–6 — an internal loop for each step of the mission.
+Cross-cutting layers: telemetry (span per step), live budget, audit, durable state.
+Human review / approval — **a type of gate**, available at any step; a pause
+does not consume compute.
 
-## 7. Архитектура (слои)
+## 7. Architecture (layers)
 
 ```
 [ ВХОДЫ-АДАПТЕРЫ ]
@@ -203,169 +208,154 @@ Human review / approval — **тип гейта**, доступен на люб�
   Task Scheduler / crontab / launchd — только для registered-входа
 ```
 
-Объекты: **миссия** — единица работы; **задача** — миссия-шаблон + триггер
-(опциональна); **запуск** — durable-исполнение миссии.
+Objects: **mission** — a unit of work; **task** — a mission template + trigger (optional); **launch** — a durable execution of a mission.
 
-Локально-первым является **control plane и роутинг**; инференс — гибрид.
-Приватность = данные/аудит/управление локальны, а не «ни одного облачного токена».
+Local-first means **control plane and routing**; inference is a hybrid.
+Privacy = data/audit/management are local, not "no cloud tokens at all."
 
-## 8. Границы (чем НЕ является)
+## 8. Boundaries (what it is NOT)
 
-- Не open-ended AGI-swarm: миссии ограниченные, с явным критерием приёмки.
-- Не замена способной облачной модели на сложном: облако — эскалация.
-- Не отмена человеческого ревью критичного: гейт поднимает пол, не потолок.
-- Не облачный SaaS и не multi-machine: локальный control plane, одна машина.
-- Не «плагин-планировщик»: scheduler/уведомления/аналитика — триггеры и обвязка.
-- **Не «только планировщик»**: ad-hoc миссия без расписания — полноправный вход.
-  Регистрация в планировщике ОС опциональна; его недоступность не блокирует ядро.
+- Not an open-ended AGI-swarm: missions are bounded, with an explicit acceptance criterion.
+- Not a replacement for a capable cloud model on hard problems: the cloud is an escalation.
+- Not a cancellation of human review of critical work: the gate raises the floor, not the ceiling.
+- Not cloud SaaS and not multi-machine: a local control plane, one machine.
+- Not a "planner plugin": scheduler/notifications/analytics are triggers and plumbing.
+- **Not "just a planner"**: an ad-hoc mission without a schedule is a full-fledged entry.
+  Registration in the scheduler OS is optional; its unavailability does not block the core.
 
-## 9. Душа: flywheel
+## 9. Soul: flywheel
 
-Больше задач → больше локальных попыток → больше исходов гейта → точнее
-capability-карта и больше примеров → **примеры инжектятся в контекст** → выше
-local first_pass_rate → больше экономия и сильнее адаптеры → ещё больше задач
-выгодно гнать через локаль.
+More tasks → more local attempts → more gate outcomes → a more accurate
+capability map and more examples → **examples are injected into context** → higher
+local first_pass_rate → more savings and stronger adapters → even more tasks
+worth driving through local.
 
-Ключевое звено: примеры не просто копятся, а **используются** (context compilation).
-Без него flywheel не крутится.
+The key link: examples don't just accumulate, they are **used** (context compilation).
+Without it, the flywheel doesn't turn.
 
-## 10. Реальность железа (ограничение, учтённое в дизайне)
+## 10. Hardware reality (a constraint accounted for in the design)
 
-Целевая стартовая конфигурация — потребительская (пример: RTX 3050 8 ГБ,
-16 ГБ RAM). Отсюда:
-- инференс локально: QLoRA/квант 3–8B;
-- обучение: только QLoRA 3–4B, low-rank, накопленным gate-passed датасетом,
-  пакетами, а не онлайн;
-- прокачка staged: сначала scaffolding/роутинг (дёшево, сразу), веса — когда
-  датасет и железо позволяют;
-- context compilation обязателен: малое окно — не повод отказываться от задачи.
+The target starting configuration is consumer-grade (e.g., RTX 3050 8 GB,
+16 GB RAM). Hence:
+- inference locally: QLoRA/quantized 3–8B;
+- training: only QLoRA 3–4B, low-rank, on an accumulated gate-passed dataset,
+  in batches, not online;
+- staged upgrade: first scaffolding/routing (cheap, immediately), weights — when
+  the dataset and hardware allow;
+- context compilation is mandatory: a small window is not a reason to decline a task.
 
-LP-1.1/1.2 фиксируют критерии датасета и обязательный офлайн-eval: репозиторий
-хранит версионированный снимок и символическую ссылку на веса внешнего пайплайна.
-Онлайн-обучение запрещено на уровне формата; включение адаптера возможно только
-после сравнения метрик с ранее зафиксированным эталоном.
+LP-1.1/1.2 fix the dataset criteria and the mandatory offline-eval: the repository
+stores a versioned snapshot and a symbolic reference to the weights of the external pipeline.
+Online training is forbidden at the format level; adapter inclusion is possible only
+after comparing metrics with a previously fixed baseline.
 
-Дизайн не зависит от конкретного железа: capability-карта и гейты работают и на
-слабой, и на сильной локали; меняется лишь доля задач, которую тянет локаль.
+The design does not depend on specific hardware: the capability map and gates work on
+both weak and strong local machines; only the share of tasks that local handles changes.
 
-## 11. Как поймём, что пришли (definition of done концепции)
+## 11. How we'll know we've arrived (definition of done for concepts)
 
-Вертикальный срез работает end-to-end и измеримо:
+The vertical slice works end-to-end and is measurable:
 
-1. **ad-hoc** миссия с явным гейтом и safety-контрактом принята, политика
-   скомпилирована, миссия разложена — **без регистрации в планировщике ОС**;
-2. шаги смаршрутированы локаль-first по capability-карте с учётом reliability;
-3. гейт объективно верифицировал; провал экалировался/откатился без тихих
-   отказов; irreversible не произошёл до pass;
-4. ledger показал честную net-экономию и escalation rate;
-5. learning-loop обновил capability-карту, положил пример и **переиспользовал** его;
-6. паритет: та же спека через registered-вход даёт тот же маршрут и вердикт;
-7. на фикс-наборе задач за N недель: local success_rate и first_pass_rate ↑,
-   net-экономия ↑ при неизменном качестве (eval не деградировал).
+1. **ad-hoc** mission with an explicit gate and safety contract is accepted, the policy is compiled, and the mission is decomposed — **without registering in the OS scheduler**;
+2. steps are routed locally-first via the capability map, taking reliability into account;
+3. the gate objectively verified; a failure was escalated/rolled back without silent failures; irreversible did not occur before pass;
+4. the ledger showed honest net-economics and escalation rate;
+5. the learning-loop updated the capability map, stored an example, and **reused** it;
+6. parity: the same spec through the registered entry yields the same route and verdict;
+7. over a fixed set of tasks over N weeks: local success_rate and first_pass_rate ↑, net-economics ↑ with unchanged quality (eval did not degrade).
 
-Когда 1–7 воспроизводимо — концепция достигнута; всё дальнейшее = масштаб.
+When 1–7 is reproducible — the concept is achieved; everything further = scale.
 
-## 12. Открытые вопросы / риски (честно)
+## 12. Open questions / risks (honestly)
 
-- Качество локального вердикта на пограничных задачах → правила/пороги и
-  shadow-режим, а не слепая вера модели.
-- Cost of verification → учитывать в net-экономике, кэшировать.
-- Explore может тратить впустую → capped explore-бюджет, bandit по типам задач.
-- Датасет для весов копится медленно → staged-прокачка, не обещать онлайн-LoRA.
-  LP-1.2 добавляет офлайн-кандидата (`buildLoraAdapterCandidate`,
-  `evaluateLoraAdapter`, `promoteLoraAdapter`): падение success_rate или
-  first_pass_rate более чем на 0.02 либо net-экономии более чем на 1 USD
-  блокирует включение. Веса создаёт внешний пайплайн, репозиторий хранит только
-  ссылку и решения гейта.
-- LP-1.3 добавляет теневой режим: включение фиксируется записью с нулевой долей
-  трафика (`LORA_SHADOW_TRAFFIC_SHARE`), выход в канареечный режим с долей 5%
-  требует сравнения метрик с эталоном, откат обнуляет обе доли и возвращает
-  снимок эталона. По измеренному снимку от 25.11.2026 (183 строки, 122 кейса,
-  success_rate 0.2593, first_pass_rate 0.4208, net 2.3389 USD с учётом стоимости
-  проверок $0.244) полный трафик не
-  включался: прокачка остаётся staged, онлайн-обучение запрещено.
-- ST-51 связывает этот rollout с capability-картой: записи адаптеров живут под
-  ключом `adapter:<id>` со ссылкой `offline://adapter/<id>`, а eval-lift влияет
-  на маршрут только через shadow-режим — базовая цель и 0% трафика не меняются.
-  Переход shadow 0% → canary 5% проходит через `gateLoraCanary`, а провал гейта
-  даёт откат и сохранённую команду возврата эталона (CONCEPT §10).
-- Prompt-injection даже при гейте → гейт + аудит + allowedTools как пол;
-  внешний контент недоверенный по умолчанию; критичное — человеку.
-- **Reward hacking**: агент правит тесты/гейт → при создании задачи
-  `src/core/gate-integrity.ts` фиксирует snapshot входов гейта (команда/файл
-  хука, prompt, таймаут) в `PLUGIN_DIR/gate-snapshots/` с SHA-256; обе обёртки
-  проверяют хэш непосредственно перед запуском гейта. Расхождение или отсутствие
-  snapshot → fail-closed: гейт не выполняется, запуск считается ошибкой.
-  Обязательная тест-атака (подмена gate-команды/хука) есть в `npm test` и в CI
-  на Windows, macOS и Linux. Мера защищает **определение гейта**, а не исходники
-  репозитория, которые гейт проверяет. Поэтому ST-119 добавляет второй слой:
-  обе обёртки снимают до старта SHA-256 всех гейт-файлов по маскам (тесты,
-  `*.test.*`, `*.spec.*`, конфиги ESLint/Biome/TS/Vitest/Jest/Playwright) и
-  после успешного гейта сравнивают их ещё раз через
-  `gate-integrity.ts gate-files-verify`. Изменение любого файла из масок даёт
-  вердикт `suspicious-pass`: история остаётся `partial` с явным маркером,
-  ledger `gate_outcomes` получает отдельный verdict (в объективные метрики
-  `pass`/`fail` он не попадает), дашборд и `get_analytics` показывают флаг, а
-  дифф пишется в карантин `PLUGIN_DIR/gate-quarantine/` и никогда не применяется
-  автоматически. Маски переопределяются `AGENT_STEWARD_GATE_FILE_MASKS`;
-  allow-пути `AGENT_STEWARD_GATE_ALLOW_PATHS` на эту проверку не действуют,
-  иначе собственная правка теста снова прошла бы незамеченной. Права вне
-  write-scope остаются планом; `gate_outcomes` с хэш-цепочкой реализованы
-  (ARCH-1.2/1.3: `prev_hash` + `row_hash`, `verifyGateOutcomeChain()`), это
-  tamper-evident аудит, а не граница безопасности. Status: ✅ (снимок гейта,
-  снимок гейт-файлов, `suspicious-pass` + карантин, ledger-цепочка).
-- **Irreversible до вердикта** → отложенные эффекты (intents) и компенсация.
-- **Хеш-цепочка ledger** — tamper-evident аудит, **не** граница безопасности;
-  граница — права и изоляция.
-- **Зависимости под гипотезы** → сначала переиспользуем существующее; новый
-  движок/БД только с доказанной необходимостью.
+- Quality of the local verdict on borderline tasks → rules/thresholds and
+  shadow mode, not blind trust in the model.
+- Cost of verification → take into account in net economics, cache it.
+- Explore can waste effort → capped explore budget, bandit by task type.
+- The dataset for weights accumulates slowly → staged training, don't promise
+  online-LoRA.
+  LP-1.2 adds an offline candidate (`buildLoraAdapterCandidate`,
+  `evaluateLoraAdapter`, `promoteLoraAdapter`): a drop in success_rate or
+  first_pass_rate of more than 0.02 or in net economics of more than 1 USD
+  blocks inclusion. Weights are created by an external pipeline; the repository
+  stores only a reference and the gate decisions.
+- LP-1.3 adds a shadow mode: inclusion is recorded with a zero traffic share
+  (`LORA_SHADOW_TRAFFIC_SHARE`), moving to canary mode with a 5% share requires
+  comparing metrics against the baseline, and a rollback zeroes both shares and
+  restores the baseline snapshot. Based on the measured snapshot from 25.11.2026
+  (183 rows, 122 cases, success_rate 0.2593, first_pass_rate 0.4208, net 2.3389
+  USD including the cost of verifications $0.244) full traffic was not
+  enabled: training remains staged, online learning is prohibited.
+- ST-51 links this rollout to the capability map: adapter records live under the
+  key `adapter:<id>` with a reference `offline://adapter/<id>`, and eval-lift
+  affects the route only through the shadow mode — the base goal and 0% traffic
+  remain unchanged. The transition shadow 0% → canary 5% goes through
+  `gateLoraCanary`, and a gate failure gives a rollback and a saved command to
+  restore the baseline (CONCEPT §10).
+- Prompt-injection even with a gate → gate + audit + allowedTools as the floor;
+  external content is untrusted by default; critical — to a human.
+- **Reward hacking**: the agent edits tests/gate → when creating a task
+  `src/core/gate-integrity.ts` records a snapshot of gate inputs (hook
+  command/file, prompt, timeout) in `PLUGIN_DIR/gate-snapshots/` with SHA-256;
+  both wrappers check the hash immediately before the gate runs. A mismatch or a
+  missing snapshot → fail-closed: the gate is not executed, the launch is
+  considered an error.
+  A mandatory test attack (gate command/hook substitution) is in `npm test` and
+  in CI on Windows, macOS and Linux. The measure protects the **gate
+  definition**, not the repository sources that the gate checks. Therefore ST-119
+  adds a second layer: both wrappers take SHA-256 of all gate files by masks
+  (tests, `*.test.*`, `*.spec.*`, ESLint/Biome/TS/Vitest/Jest/Playwright
+  configs) before the gate starts and compare them again after a successful gate
+  via `gate-integrity.ts gate-files-verify`. Changing any file from the masks
+  gives the verdict `suspicious-pass`: history remains `partial` with an explicit
+  marker, the ledger `gate_outcomes` receives a separate verdict (it does not
+  fall into the objective metrics `pass`/`fail`), the dashboard and
+  `get_analytics` show the flag, and the diff is written to quarantine
+  `PLUGIN_DIR/gate-quarantine/` and is never applied automatically. Masks are
+  overridden by `AGENT_STEWARD_GATE_FILE_MASKS`; allow-paths
+  `AGENT_STEWARD_GATE_ALLOW_PATHS` do not apply to this check, otherwise an
+  own test edit would again pass unnoticed. Rights outside write-scope remain a
+  plan; `gate_outcomes` with a hash chain is implemented
+  (ARCH-1.2/1.3: `prev_hash` + `row_hash`, `verifyGateOutcomeChain()`), this is a
+  tamper-evident audit, not a security boundary. Status: ✅ (gate snapshot,
+  gate-files snapshot, `suspicious-pass` + quarantine, ledger chain).
+- **Irreversible before verdict** → deferred effects (intents) and compensation.
+- **Hash-chain ledger** — tamper-evident audit, **not** a security boundary;
+  the boundary is rights and isolation.
+- **Dependencies under hypotheses** → reuse existing things first; a new
+  engine/DB only with proven necessity.
 
-## 13. Стратегия развития: от плагина к фреймворку
+## 13. Development strategy: from plugin to framework
 
-### 13.1 Локальный интеллект
+### 13.1 Local intelligence
 
-Максимум проверяемой работы на локальных моделях с компандингом. Объективный
-гейт дёшев и не врёт, поэтому локаль направляется на максимум задач: брак
-ловится и эскалируется. Исходы гейта — бесплатная разметка.
+Maximum verifiable work on local models with companionship. The objective gate is cheap and does not lie, so local is directed to the maximum number of tasks: defects are caught and escalated. Gate outcomes — free labeling.
 
-### 13.2 Мультиагентная оркестрация
+### 13.2 Multi-agent orchestration
 
-Ролевая декомпозиция миссий на шаги. Каждый шаг — самому дешёвому способному
-исполнителю; облако только при провале гейта.
+Role-based decomposition of missions into steps. Each step goes to the cheapest capable executor; the cloud only when the gate fails.
 
-### 13.3 Непрерывное улучшение Control Plane
+### 13.3 Continuous improvement of the Control Plane
 
-Существующий функционал (планировщик, DAG, матрицы, Quality Gates, GUI, аудит) —
-фундамент доверия, а не отдельный продукт. Дорабатывается наравне с ядром.
+Existing functionality (scheduler, DAG, matrices, Quality Gates, GUI, audit) — a foundation of trust, not a separate product. It is developed alongside the core.
 
-### 13.4 Путь к универсальности
+### 13.4 Path to universality
 
-- **Этап 1 (текущий):** глубокая интеграция с OpenCode V1 и V2 — один пакет,
-  dual export, общее ядро.
-- **Этап 2:** выделение mission runtime, независимого от планировщика ОС, и
-  абстракция слоя исполнения (Agent Executor Interface).
-- **Этап 3:** универсальный фреймворк оркестрации, совместимый с любым агентом
-  через MCP или стандартные API; интероперабельность — через стабильные форматы
-  (pipeline YAML, SQLite ledger) и MCP, а не через соответствие чужим схемам слоёв.
+- **Stage 1 (current):** deep integration with OpenCode V1 and V2 — one package, dual export, shared core.
+- **Stage 2:** extraction of the mission runtime, independent of the OS scheduler, and an execution layer abstraction (Agent Executor Interface).
+- **Stage 3:** a universal orchestration framework, compatible with any agent via MCP or standard APIs; interoperability — through stable formats (pipeline YAML, SQLite ledger) and MCP, not through conformance to others' layer schemas.
 
-## 14. Продукт для людей (не на продажу)
+## 14. Product for people (not for sale)
 
-- **Суверенитет пользователя.** Данные локальны и экспортируемы; роутинг
-  переопределяем; обучение отключаемо; без аккаунтов, SaaS и телеметрии.
-- **Свобода сценария.** Можно жить без расписаний, можно на расписаниях, можно
-  смешивать. Одноразовая работа не требует регистрации задачи.
-- **Честность.** «Сэкономлено $» — консервативная оценка с методикой рядом;
-  метрики воспроизводимы из ledger. Термин — tamper-evident, не tamper-proof.
-- **Низкий порог.** Работает на скромном железе, безопасно по умолчанию,
-  понятные дефолты, документация на нескольких языках.
-- **Долговечность.** Скучные технологии, мало зависимостей, стабильные форматы,
-  дисциплина миграций: через годы оно всё ещё запускается.
-- **Открытость.** Открытые форматы pipeline и ledger, библиотека рецептов,
-  skill-экосистема — сообщество расширяет без maintainer'а.
-- **Пол, не потолок.** Гейт и approval поднимают минимальную планку качества и
-  безопасности; критичные решения остаются за человеком.
+- **User sovereignty.** Data is local and exportable; routing is overridable; training is disableable; no accounts, SaaS, or telemetry.
+- **Scenario freedom.** You can live without schedules, you can live with schedules, you can mix. One-off work does not require task registration.
+- **Honesty.** "Saved $X" — a conservative estimate with methodology alongside; metrics are reproducible from the ledger. The term is tamper-evident, not tamper-proof.
+- **Low barrier.** Runs on modest hardware, safe by default, understandable defaults, documentation in several languages.
+- **Durability.** Boring technologies, few dependencies, stable formats, migration discipline: after years it still runs.
+- **Openness.** Open pipeline and ledger formats, a recipe library, a skill ecosystem — the community expands without a maintainer.
+- **A floor, not a ceiling.** The gate and approval raise the minimum bar of quality and security; critical decisions remain with a human.
 
 ---
 
-*Любое изменение в репозитории, которое не двигает хотя бы один столп из §4 и
-не согласуется с §8, — не цель, а шум.*
+*Any change in the repository that does not move at least one pillar of §4 and
+does not align with §8 — is not a goal, but noise.*

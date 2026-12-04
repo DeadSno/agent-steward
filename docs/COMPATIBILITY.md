@@ -1,5 +1,7 @@
 # Совместимость версий OpenCode
 
+Translations: [English](COMPATIBILITY.md) · [Русский](COMPATIBILITY.ru.md) · [中文](COMPATIBILITY.zh.md) · [Türkçe](COMPATIBILITY.tr.md).
+
 Единый контракт по версиям OpenCode, на которые рассчитан пакет. Источник истины
 для README, CI и тестов: если числа здесь и в коде расходятся — правим здесь и
 синхронизируем остальное.
@@ -280,8 +282,9 @@ OpenCode управляет prompt-cache на стороне провайдер�
    остаются данными инструментов, а не схемой.
 2. **Единый реестр для адаптеров.** V1- и V2-адаптеры используют общий
    `createToolSpecs()`. P-2 и P-4 добавили MCP-адаптер (`src/mcp.ts`) и
-   dsh-адаптер (`src/dsh.ts`): оба переиспользуют тот же статический реестр,
-   а не собирают схемы заново на каждый вызов.
+   dsh-адаптер (`src/dsh.ts`, версия `dsh-developer-preview-2026-11`): оба
+   переиспользуют тот же статический реестр, а не собирают схемы заново на
+   каждый вызов.
 3. **Измерение эффекта.** `collectOpenCodeUsage()` из
    `src/core/opencode-usage.ts` агрегирует `cacheReadTokens` и
    `cacheWriteTokens` из БД OpenCode (родная форма `tokens.cache.{read,write}`

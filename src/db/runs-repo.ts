@@ -580,7 +580,7 @@ export function isTerminalStepStatus(status: StepStatus): boolean {
 /** Хэш «начала цепочки» — у первой записи нет предыдущей. */
 export const GATE_OUTCOME_GENESIS_HASH = "0".repeat(64);
 
-/** Вердикты гейта по docs/EXECUTION-LOOP.md §3. ST-119: suspicious-pass — гейт прошёл, но его файлы менялись. */
+/** Вердикты гейта по docs/PIPELINE.md §3. ST-119: suspicious-pass — гейт прошёл, но его файлы менялись. */
 export type GateVerdictValue = "pass" | "fail" | "flake" | "infra_fail" | "suspicious-pass";
 
 /**

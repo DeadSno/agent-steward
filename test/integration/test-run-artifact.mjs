@@ -54,7 +54,7 @@ check("ST-40.1: формат, версия и методика зафиксир�
   assert.equal(artifact.kind, "run-artifact");
   assert.equal(artifact.version, RUN_ARTIFACT_VERSION);
   assert.equal(artifact.format, RUN_ARTIFACT_FORMAT);
-  assert.match(RUN_ARTIFACT_METHODOLOGY_URL, /CONTEXT-ARTIFACTS\.md#methodology/);
+  assert.match(RUN_ARTIFACT_METHODOLOGY_URL, /OPEN-SPEC\.md/);
 });
 
 check("ST-40.1: вход представлен хешем и длиной, сырой промпт не хранится", () => {
@@ -306,7 +306,7 @@ check("ST-40.3: верификация различает частичное и 
 
 check("ST-40.3: метрика честно помечает синтетическую выборку", () => {
   assert.equal(sc.RELIABILITY_SCORECARD_VERSION, "1.0");
-  assert.ok(RUN_ARTIFACT_METHODOLOGY_URL.includes("CONTEXT-ARTIFACTS.md"));
+  assert.ok(RUN_ARTIFACT_METHODOLOGY_URL.includes("OPEN-SPEC.md"));
 });
 
 // --- ST-59: «последняя миля» --------------------------------------------------

@@ -1,5 +1,7 @@
 # Agent tools
 
+Translations: [English](TOOLS.md) · [Русский](TOOLS.ru.md) · [中文](TOOLS.zh.md) · [Türkçe](TOOLS.tr.md).
+
 The agent gets the full feature set — 34 tools covering scheduling, pipelines, operations, observability and administration. The table below is the complete public contract; the same names are registered in the OpenCode plugin, the MCP server and the CLI bridge.
 
 | Tool | Arguments | What it does |
@@ -41,6 +43,6 @@ The agent gets the full feature set — 34 tools covering scheduling, pipelines,
 
 `schedule_task` also accepts the full matrix configuration (`workspaceIds`, `strategy`, `failureMode`, `aggregation`, `concurrency`, `overrides`, `createAggregator`).
 
-The MCP server exposes the same 34 tools plus the `batch_call` transport helper. See [mcp-setup.md](mcp-setup.md) for client configuration and the resource/prompt contract.
+The MCP server exposes the same 34 tools plus the `batch_call` transport helper. See [README.md](../README.md) for client setup and the resource/prompt contract.
 
 Tool descriptions and JSON schemas stay English by design, even when the interface locale is Russian, Chinese or Turkish.

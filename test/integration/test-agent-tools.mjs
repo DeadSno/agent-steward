@@ -2478,7 +2478,7 @@ check(
     "FINDING 1: BASE=https://deadsno.github.io/agent-steward/",
     "FINDING 2: CNAME=docs.example.test",
     "VERDICT: PASS",
-    "READ: README.md, docs/SITE-DEPLOYMENT.md",
+    "READ: README.md, docs/COMPATIBILITY.md",
     "BASE: https://deadsno.github.io/agent-steward/",
     "CNAME: docs.example.test",
   ].join("\n");

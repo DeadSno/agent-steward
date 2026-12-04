@@ -53,7 +53,7 @@ const {
 check("ST-41.1: формат, версия и методика зафиксированы", () => {
   assert.equal(CREW_ROLES_FORMAT, "agent-steward/crew-roles");
   assert.equal(CREW_ROLES_VERSION, "1.0.0");
-  assert.match(CREW_ROLES_METHODOLOGY_URL, /EXECUTION-LOOP\.md#crew-roles/);
+  assert.match(CREW_ROLES_METHODOLOGY_URL, /PIPELINE\.md#crew-roles/);
 });
 
 check("ST-41.1: роли ограничены работой с артефактом", () => {

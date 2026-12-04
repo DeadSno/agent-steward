@@ -1,6 +1,6 @@
 ---
 name: Docs Sync (agent-steward)
-description: Синхронизация документации плагина agent-steward — ARCHITECTURE, CONCEPT, FEATURES, PIPELINE, EXECUTION-LOOP, README, CHANGELOG, ROADMAP, локали и счётчики tools/RPC. Проверять после изменений API/поведения.
+description: Синхронизация документации плагина agent-steward — ARCHITECTURE, CONCEPT, FEATURES, PIPELINE, SAFETY, README, CHANGELOG, ROADMAP, локали и счётчики tools/RPC. Проверять после изменений API/поведения.
 project: agent-steward
 ---
 
@@ -15,9 +15,9 @@ project: agent-steward
 |---|---|
 | Новый/удалённый tool или RPC метод | `README.md`, `docs/ARCHITECTURE.md`, `docs/FEATURES.md`, `TEST-PLAN.md` — счётчики сверяет `node test/unit/test-docs.mjs` |
 | Схема БД / `SCHEMA_VERSION` | `docs/ARCHITECTURE.md` (текст версии обязателен для `test-docs`) |
-| Поведение scheduler / gate / guard / worktree | `docs/PIPELINE.md`, `docs/EXECUTION-LOOP.md`, `docs/SAFETY.md` |
+| Поведение scheduler / gate / guard / worktree | `docs/PIPELINE.md`, `docs/SAFETY.md` |
 | Совместимость V1/V2 | `docs/COMPATIBILITY.md` (разделы «Двойной экспорт» и «Связанные документы») |
-| Локали | `locales/{ru,en,zh}.json` — новый ключ во всех трёх; `README.ru.md`, `README.zh.md` |
+| Локали | `locales/{ru,en,zh,tr}.json` — новый ключ во всех четырёх; `README.ru.md`, `README.zh.md`, `README.tr.md` |
 | Релиз | `CHANGELOG.md`, `package.json` version, `ROADMAP*.md` |
 
 ## Правила

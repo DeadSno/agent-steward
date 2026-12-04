@@ -1,5 +1,7 @@
 # agent-steward
 
+Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
+
 > Local-first agent orchestration framework with an OpenCode V1 (≥ 1.18.29)/V2 plugin as its current entry point — cron, one-shot runs, DAG pipelines, matrix builds, quality gates, SQLite history and a local web dashboard. The same core is also available via MCP, CLI and standalone mode. Runs on Windows, macOS and Linux. Free and open source (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
@@ -11,11 +13,7 @@
 
 > Published version: **0.0.12** (npm `latest` and Official MCP Registry `isLatest`, published 02.12.2026 by tag `v0.0.12`). The badge is a static label, not a live registry query; its version is updated by the release checklist.
 
-Translations: [Russian](docs/README.ru.md) · [中文](docs/README.zh.md).
-
 ---
-
-![60-second tour of the local dashboard: KPI cards, DAG graph, matrix builds, run history and analytics](docs/dashboard-demo.gif)
 
 ## 60-second quickstart
 
@@ -28,8 +26,6 @@ Restart OpenCode on V1, or reload the config on V2. Then ask the agent to schedu
 > Schedule a task "morning-report" that runs every day at 09:00 with the prompt: "Summarize yesterday's git commits and write the report to ~/reports/".
 
 Open the dashboard to watch it run: the agent prints the URL when the task is created (default `http://localhost:3782`), or ask for it later with `get_dashboard_info`. Want a preview without installing OpenCode? `node scripts/demo-dashboard.mjs` starts the dashboard with demo data at the same address.
-
-![Local web dashboard: matrix builds, DAG graph, metrics and run history](docs/dashboard.png)
 
 ## What you get
 
@@ -51,7 +47,7 @@ Everything runs on your machine. No SaaS, no telemetry, no accounts.
 
 The interface ships in Russian, English, Simplified Chinese and Turkish. By default the language selector is **Auto** and follows the OpenCode interface language; the resolved locale is used by notifications, digests and the dashboard. The switch applies without a restart. Russian and English are fully localized in the dashboard; Chinese and Turkish currently fall back to English for dashboard chrome. Agent tool descriptions and schemas stay English by design.
 
-Catalogs live in `locales/ru.json`, `locales/en.json`, `locales/zh.json` and `locales/tr.json`; every key must exist in all four, otherwise CI fails. Documentation is separate from the interface locale: English docs are the primary source, with Russian (`docs/README.ru.md`) and Simplified Chinese (`docs/README.zh.md`) translations that may lag behind.
+Catalogs live in `locales/ru.json`, `locales/en.json`, `locales/zh.json` and `locales/tr.json`; every key must exist in all four, otherwise CI fails. Documentation is separate from the interface locale: English docs are the primary source, with Russian (`docs/README.ru.md`), Simplified Chinese (`docs/README.zh.md`) and Turkish (`docs/README.tr.md`) translations. Every product document ships in all four languages.
 
 ## Install
 
@@ -131,7 +127,7 @@ The same core is a standard MCP server over stdio: `agent-steward mcp` exposes a
 }
 ```
 
-See [docs/mcp-setup.md](docs/mcp-setup.md) for VS Code, JetBrains and the resource/prompt contract.
+Any MCP client can use the server; OpenCode is not required.
 
 ### CLI and standalone
 
@@ -143,7 +139,7 @@ agent-steward pipeline apply opencode.pipeline.yaml --dry-run
 agent-steward serve
 ```
 
-See [docs/PIPELINE.md](docs/PIPELINE.md), [docs/portability.md](docs/portability.md) and [docs/NATIVE-SCHEDULER.md](docs/NATIVE-SCHEDULER.md) for the full contracts.
+See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for the full contracts.
 
 ## Documentation
 
@@ -154,31 +150,24 @@ See [docs/PIPELINE.md](docs/PIPELINE.md), [docs/portability.md](docs/portability
 - [docs/PERMISSIONS.md](docs/PERMISSIONS.md) — baseline policies, per-task overrides and scope.
 - [docs/FAQ.md](docs/FAQ.md) — closed-OpenCode behavior, logon mode, secrets, notifications and recovery.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — process model, modules, backends, data model.
-- [docs/CONCEPT.md](docs/CONCEPT.md) — north-star concept: verifiable local-first orchestration (in Russian).
+- [docs/CONCEPT.md](docs/CONCEPT.md) — north-star concept: verifiable local-first orchestration.
 
 **Operations**
 
 - [docs/PIPELINE.md](docs/PIPELINE.md) — pipeline-as-code: file format, CLI, idempotent apply.
-- [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/migrate-from-cron.md](docs/migrate-from-cron.md) — moving from cron, systemd, launchd or Task Scheduler.
-- [docs/opencode-scheduler.md](docs/opencode-scheduler.md) — built-in OpenCode scheduler vs native OS scheduling.
-- [CROSS_PLATFORM.md](CROSS_PLATFORM.md), [docs/NATIVE-SCHEDULER.md](docs/NATIVE-SCHEDULER.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — platform and backend differences.
+- [docs/MIGRATION.md](docs/MIGRATION.md) — moving from cron, systemd, launchd or Task Scheduler.
+- [CROSS_PLATFORM.md](CROSS_PLATFORM.md) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — platform and backend differences.
 - [docs/SAFETY.md](docs/SAFETY.md) — safety policies and diagnostics channels.
-- [docs/RELIABILITY.md](docs/RELIABILITY.md) and [docs/BASELINE-METRICS.md](docs/BASELINE-METRICS.md) — public scorecard and dated measurement baseline.
+- [docs/RELIABILITY.md](docs/RELIABILITY.md) — public scorecard and quality bars.
 - [docs/SAVINGS.md](docs/SAVINGS.md) — how the “Saved $” estimate is calculated.
+- [docs/LOCAL-AI.md](docs/LOCAL-AI.md) — local models, routing and the day-gate workflow.
 
 **Execution and evidence**
 
-- [docs/EXECUTION-LOOP.md](docs/EXECUTION-LOOP.md) — execution loop internals.
 - [docs/OPEN-SPEC.md](docs/OPEN-SPEC.md) — open specification of the execution contract.
 - [docs/ROUTER.md](docs/ROUTER.md) — routing, escalation and capability map.
 - [docs/RECIPES.md](docs/RECIPES.md), [docs/VERIFIED-CHAT.md](docs/VERIFIED-CHAT.md), [docs/SCAFFOLD.md](docs/SCAFFOLD.md) — gate-passed recipes, verified answers and one-command scaffolding.
 - [docs/CROSS-RUN-MEMORY.md](docs/CROSS-RUN-MEMORY.md) — durable structured memory with TTL, decay and prompt-injection guards.
-
-**Comparisons and releases**
-
-- [docs/agent-steward-vs-dagu.md](docs/agent-steward-vs-dagu.md) — honest comparison with Dagu, with sources.
-- [docs/ANNOUNCEMENTS.md](docs/ANNOUNCEMENTS.md) — release announcement drafts.
-- [Documentation site (GitHub Pages runbook)](docs/FEATURES.md#documentation-site-github-pages) — how the docs are built and published.
 
 ## Agent tools
 
@@ -207,7 +196,6 @@ The full list — Windows “Access is denied”, Telegram, desktop notification
 - [npm package](https://www.npmjs.com/package/agent-steward) — releases and install instructions.
 - [OpenDock catalog](https://www.opendock.net/plugins/agent-steward/) and [opencode.im listing](https://opencode.im/plugin/agent-steward) — third-party plugin directories.
 - [GitHub Issues](https://github.com/DeadSno/agent-steward/issues) — bug reports and feature requests. When talking about the project, use `DeadSno/agent-steward` and the npm link: an unrelated PyPI package shares the name.
-- [docs/ANNOUNCEMENTS.md](docs/ANNOUNCEMENTS.md) — release announcement checklist and ready-to-post drafts.
 
 ## Development
 

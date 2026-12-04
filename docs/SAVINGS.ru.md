@@ -1,10 +1,10 @@
 # Счётчик «сэкономлено $»
 
+Translations: [English](SAVINGS.md) · [Русский](SAVINGS.ru.md) · [中文](SAVINGS.zh.md) · [Türkçe](SAVINGS.tr.md).
+
 Дашборд и `get_analytics` показывают KPI **«Сэкономлено»**. Это **оценка**, а не
 бухгалтерский факт: рядом с суммой стоит пометка «оценка» и ссылка на эту
 страницу.
-
-Translations: [English](SAVINGS.md) · [中文](SAVINGS.zh.md)
 
 ## Methodology
 

@@ -63,7 +63,7 @@ check("P-4.2: копия SKILL.md идентична исходнику", () => 
 
 check("P-4.3: версия dsh зафиксирована и читается адаптером", () => {
   assert.match(DSH_ADAPTER_VERSION, /^dsh-developer-preview-\d{4}-\d{2}$/);
-  assert.ok(fs.readFileSync(path.join(root, "docs/portability.md"), "utf8").includes(DSH_ADAPTER_VERSION));
+  assert.ok(fs.readFileSync(path.join(root, "docs/COMPATIBILITY.md"), "utf8").includes(DSH_ADAPTER_VERSION));
 });
 
 const text = await readDshSkill();

@@ -1,9 +1,9 @@
 # Features
 
+Translations: [English](FEATURES.md) · [Русский](FEATURES.ru.md) · [中文](FEATURES.zh.md) · [Türkçe](FEATURES.tr.md).
+
 A complete catalog of what the scheduler can do, with examples and the caveats that
 matter in practice.
-
-Translations: [中文](FEATURES.zh.md).
 
 - [Scheduling](#scheduling)
 - [Execution policy](#execution-policy)
@@ -1218,9 +1218,7 @@ published only when a localized sibling exists, so the site never duplicates con
 a custom domain). `SITE_CNAME` writes the custom domain to `site/CNAME`, and files from
 the gitignored `deploy-verification/` directory are copied to the site root for
 Google Search Console, Yandex Webmaster and IndexNow verification. `site/` is generated
-output and is not committed. See
-[Site deployment: GitHub Pages and custom domain](./SITE-DEPLOYMENT.md) for the full
-runbook.
+output and is not committed.
 
 Runbook:
 
@@ -1250,5 +1248,4 @@ Runbook:
 5. Put GSC/Yandex/IndexNow verification files into `deploy-verification/`
    (gitignored) — the generator copies them into the site root. Then submit
    `sitemap.xml` in Google Search Console and Yandex Webmaster and request
-   reindexing. Full step-by-step instructions are in
-   [SITE-DEPLOYMENT.md](./SITE-DEPLOYMENT.md).
+   reindexing.

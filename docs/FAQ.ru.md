@@ -1,9 +1,9 @@
 # FAQ
 
+Translations: [English](FAQ.md) · [Русский](FAQ.ru.md) · [中文](FAQ.zh.md) · [Türkçe](FAQ.tr.md).
+
 Частые вопросы и восстановительные сценарии. Английская версия этого раздела —
 в [FEATURES.md](FEATURES.md#recovering-a-quarantined-secrets-store).
-
-Translations: [English](FAQ.md) · [中文](FAQ.zh.md)
 
 ## Содержание
 

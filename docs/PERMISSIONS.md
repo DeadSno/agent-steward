@@ -1,5 +1,7 @@
 # Permissions
 
+Translations: [English](PERMISSIONS.md) · [Русский](PERMISSIONS.ru.md) · [中文](PERMISSIONS.zh.md) · [Türkçe](PERMISSIONS.tr.md).
+
 Scheduled agent runs execute with `opencode run --auto`, so their tool policy must be explicit. This page describes the defaults, how per-task overrides interact with them, and what is outside the policy's scope.
 
 ## Baseline policy

@@ -90,7 +90,7 @@ check("P-1.3: npm pack --dry-run включает все точки входа �
   });
   assert.equal(packed.status, 0, packed.stderr || "npm pack --dry-run завершился ошибкой");
   const files = Object.values(JSON.parse(packed.stdout))[0].files.map((entry) => entry.path);
-  const required = ["docs/portability.md", "docs/mcp-setup.md", "skills/scheduled-job-best-practices/SKILL.md"];
+  const required = ["docs/COMPATIBILITY.md", "docs/PIPELINE.md", "skills/scheduled-job-best-practices/SKILL.md"];
   // QA-PORT-9: npm не упаковывает junction dist/ (свежий worktree W-1).
   // В CI dist/ — реальная папка после npm run build, поэтому там проверяем и его.
   const distLink = path.join(root, "dist");

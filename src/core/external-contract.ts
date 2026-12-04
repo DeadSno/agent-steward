@@ -28,7 +28,7 @@ export const EXTERNAL_CONTRACT_FORMAT = "agent-steward.external-contract" as con
 /** Семантическая версия контракта (underlying pipeline/SQL), отделена от схемы БД. */
 export const EXTERNAL_CONTRACT_VERSION = "1.0" as const;
 export const EXTERNAL_CONTRACT_METHODOLOGY_URL =
-  "https://github.com/DeadSno/agent-steward/blob/main/docs/EXTERNAL-CONTRACT.md" as const;
+  "https://github.com/DeadSno/agent-steward/blob/main/docs/COMPATIBILITY.md" as const;
 /** Формат файла pipeline — уже существующий, без нового парсера. */
 export const EXTERNAL_CONTRACT_PIPELINE_FORMAT = "opencode.pipeline.yaml" as const;
 /** И SQLite-ledger — уже существующий файл, без нового хранилища. */

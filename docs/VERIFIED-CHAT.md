@@ -1,15 +1,17 @@
-# Верифицированный чат (S-5, Деталь 3.19)
+# Verified chat (S-5, Detail 3.19)
 
-Ответ чата выдаётся пользователю **только** если к нему приложено проверяемое
-доказательство. Без доказательства — вежливый отказ, и текст ответа не попадает
-ни в результат, ни в CLI-вывод. Это политика «respond only with proof», а не
-попытка заставить модель быть честной по обещанию.
+Translations: [English](VERIFIED-CHAT.md) · [Русский](VERIFIED-CHAT.ru.md) · [中文](VERIFIED-CHAT.zh.md) · [Türkçe](VERIFIED-CHAT.tr.md).
 
-Публичный API: `verifyChatAnswer(input, options?)` из `agent-steward/core`
-(исходник — `src/core/verified-chat.ts`). Модуль чистый: не читает БД, диск,
-сеть, не запускает команды и не импортирует `@opencode-*`.
+A chat answer is delivered to the user **only** if it comes with verifiable
+evidence. Without evidence — a polite refusal, and the answer text does not go
+into the result or the CLI output. This is a "respond only with proof" policy, not
+an attempt to make the model be honest by promise.
 
-## Формат решения
+Public API: `verifyChatAnswer(input, options?)` from `agent-steward/core`
+(source — `src/core/verified-chat.ts`). The module is pure: it does not read a DB, disk,
+network, does not run commands and does not import `@opencode-*`.
+
+## Decision format
 
 ```json
 {
@@ -18,7 +20,7 @@
   "format": "agent-steward.verified-chat",
   "methodologyUrl": "https://github.com/DeadSno/agent-steward/blob/main/docs/VERIFIED-CHAT.md#methodology",
   "delivered": true,
-  "answer": "Ответ, который можно показать",
+  "answer": "The answer that can be shown",
   "refusal": null,
   "accepted": { "gates": 1, "sources": 0, "recipes": 0 },
   "evidenceCount": 1,
@@ -26,20 +28,20 @@
 }
 ```
 
-| Поле | Смысл |
+| Field | Meaning |
 | --- | --- |
-| `delivered` | `true` только при выдаче ответа |
-| `answer` | Текст ответа или `null` при отказе |
-| `refusal` | Причина отказа или `null` |
-| `accepted.gates` | Принятые объективные гейты |
-| `accepted.sources` | Принятые ссылки на источники |
-| `accepted.recipes` | Принятые gate-passed рецепты (S-4) |
-| `evidenceCount` | Сколько доказательств было предъявлено |
-| `reasons` | Почему доказательства приняты/отвергнуты; пусто при успехе |
+| `delivered` | `true` only when the answer is delivered |
+| `answer` | The answer text or `null` on refusal |
+| `refusal` | The refusal reason or `null` |
+| `accepted.gates` | Accepted objective gates |
+| `accepted.sources` | Accepted source references |
+| `accepted.recipes` | Accepted gate-passed recipes (S-4) |
+| `evidenceCount` | How much evidence was presented |
+| `reasons` | Why evidence was accepted/rejected; empty on success |
 
-## Виды доказательств
+## Evidence kinds
 
-### `gate` — объективный гейт
+### `gate` — objective gate
 
 ```json
 {
@@ -53,66 +55,66 @@
 }
 ```
 
-Принимается только `passed: true` **и** `objective: true`, с непустыми
-`source`/`command`, корректной ISO-датой и (если указан) hex-коммитом от 7
-символов. Это самый сильный вид доказательства: решение вынесено кодом.
+Only `passed: true` **and** `objective: true` are accepted, with non-empty
+`source`/`command`, a valid ISO date and (if provided) a hex commit of at least 7
+characters. This is the strongest evidence kind: the decision was made by code.
 
-### `source` — ссылка на источник
+### `source` — source reference
 
 ```json
 {
   "kind": "source",
   "source": "docs/OPEN-SPEC.md",
   "locator": "#methodology",
-  "quote": "Дословная цитата, на которой основан ответ.",
+  "quote": "The verbatim quote the answer is based on.",
   "checkedAt": "2026-11-24T10:05:00.000Z"
 }
 ```
 
-Требует путь/URL, якорь или номер строки, дословную цитату и ISO-дату проверки.
+Requires a path/URL, an anchor or line number, a verbatim quote and an ISO check date.
 
-### `recipeId` — gate-passed рецепт
+### `recipeId` — gate-passed recipe
 
-Если указан `recipeId`, вызывается `verifyRecipe()` из библиотеки S-4. Рецепт
-считается доказательством только когда его YAML валиден, а объявленные гейты
-имеют объективные подтверждения. Пример: `recipeId: "open-spec"`.
+If `recipeId` is provided, `verifyRecipe()` from the S-4 library is called. A recipe
+counts as evidence only when its YAML is valid and the declared gates
+have objective confirmations. Example: `recipeId: "open-spec"`.
 
-## Политика отказа
+## Refusal policy
 
-- нет ни одного принятого доказательства — отказ;
-- **любое** предъявленное доказательство невалидно — отказ целиком (частичной
-  веры непроверенному нет);
-- `objective: false` (самооценка модели) доказательством не считается;
-- неизвестный вид доказательства, пустой рецепт, битой даты или неверный
-  коммит — отказ;
-- `options.minEvidence` (по умолчанию `1`) задаёт порог числа принятых
-  доказательств; некорректное значение — ошибка валидации.
+- no accepted evidence at all — refusal;
+- **any** presented evidence is invalid — a full refusal (no partial
+  trust in unverified input);
+- `objective: false` (the model's self-assessment) is not counted as evidence;
+- an unknown evidence kind, an empty recipe, a broken date or an incorrect
+  commit — refusal;
+- `options.minEvidence` (default `1`) sets the threshold for the number of accepted
+  evidence items; an invalid value is a validation error.
 
-При отказе `answer` равно `null`, а причина comes из первого `reasons`. В CLI
-причина печатается в `stderr`, а текст ответа не печатается вообще.
+On refusal `answer` is `null`, and the reason comes from the first `reasons`. In the CLI
+the reason is printed to `stderr`, and the answer text is not printed at all.
 
 <a id="methodology"></a>
 
-## Methodology / методика
+## Methodology
 
-1. Формулируется ответ и перечисляются доказательства, на которых он основан.
-2. Каждое доказательство проверяется по форме и по объективности (гейт),
-   либо по наличию пути/якоря/цитаты (источник), либо через `verifyRecipe()`.
-3. Если все доказательства приняты и их число не меньше порога — ответ
-   отдаётся; иначе — мотивированный отказ без текста ответа.
+1. The answer is formulated and the evidence it is based on is listed.
+2. Each evidence item is checked by form and by objectivity (gate),
+   or by the presence of a path/anchor/quote (source), or via `verifyRecipe()`.
+3. If all evidence is accepted and their number is not below the threshold — the answer
+   is delivered; otherwise — a reasoned refusal without the answer text.
 
-### Честные ограничения
+### Honest limitations
 
-- Верификатор **не перечитывает источник** и не доказывает, что цитата
-  действительно есть в файле по указанному якорю. Он проверяет структуру
-  доказательства. Это ответственность вызывающей стороны; для жёсткой проверки
-  используйте объективный гейт с командой.
-- Доказательство — снимок на дату `recordedAt`/`checkedAt`, а не гарантия, что
-  код с того коммита всё ещё актуален.
-- Рецепт из S-4 проверяется по зафиксированным доказательствам, а не
-  повторным прогоном его гейт-команды.
-- Модуль не вызывает модель и не знает, правдив ли текст ответа по существу:
-  он проверяет наличие и качество **обоснований**, а не семантику.
+- The verifier **does not re-read the source** and does not prove that the quote
+  actually exists in the file at the specified anchor. It checks the structure of
+  the evidence. That is the caller's responsibility; for a hard check
+  use an objective gate with a command.
+- Evidence is a snapshot as of the `recordedAt`/`checkedAt` date, not a guarantee that
+  the code from that commit is still current.
+- A recipe from S-4 is verified against the recorded evidence, not by
+  re-running its gate command.
+- The module does not call the model and does not know whether the answer text is substantively true:
+  it checks the presence and quality of **justifications**, not the semantics.
 
 ## CLI
 
@@ -121,6 +123,6 @@ agent-steward chat verify answer.json --json
 agent-steward chat verify answer.json
 ```
 
-Exit-коды: `0` — ответ выдан, `1` — отказ/битые данные, `2` — неверные
-аргументы. Файл — JSON-объект с полями `answer`, `evidence` и необязательным
+Exit codes: `0` — the answer is delivered, `1` — refusal/broken data, `2` — invalid
+arguments. The file is a JSON object with the fields `answer`, `evidence` and an optional
 `recipeId`.

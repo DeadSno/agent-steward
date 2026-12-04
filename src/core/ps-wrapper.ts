@@ -2485,7 +2485,19 @@ try {
         $reasonLines = @()
         if ($LogFile -and (Test-Path -LiteralPath $LogFile)) {
             try {
-                $reasonLines = @(Get-Content -LiteralPath $LogFile -Tail 80 -Encoding UTF8 -ErrorAction Stop |
+                # PL-130: лог дописывается между прогонами, поэтому причину ищем
+                # только в текущем прогоне — иначе короткий упавший запуск
+                # подхватывает строку «ошибка» предыдущего (QA: 16:25-прогон
+                # показывал причину от 16:01).
+                $tailLines = @(Get-Content -LiteralPath $LogFile -Tail 400 -Encoding UTF8 -ErrorAction Stop)
+                $runStart = -1
+                for ($i = $tailLines.Count - 1; $i -ge 0; $i--) {
+                    if ($tailLines[$i] -match '^\\[agent-steward\\] === Run started ') { $runStart = $i; break }
+                }
+                if ($runStart -ge 0) {
+                    $tailLines = @($tailLines[$runStart..($tailLines.Count - 1)])
+                }
+                $reasonLines = @($tailLines |
                     Where-Object { $_ -match 'error|ERROR|Error|ошибка|OOM|limit|quota|ENOTFOUND|ECONNRESET' } |
                     Select-Object -Last 1)
             } catch {}

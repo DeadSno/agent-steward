@@ -1,5 +1,7 @@
 # Pipeline as code
 
+Translations: [English](PIPELINE.md) · [Русский](PIPELINE.ru.md) · [中文](PIPELINE.zh.md) · [Türkçe](PIPELINE.tr.md).
+
 `opencode.pipeline.yaml` describes a whole workflow — triggers, DAG dependencies,
 defaults and matrix fan-out — as one reviewable file. The scheduler validates it,
 turns every step into a task, and applies it idempotently.

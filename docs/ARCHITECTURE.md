@@ -1,5 +1,7 @@
 # Architecture
 
+Translations: [English](ARCHITECTURE.md) · [Русский](ARCHITECTURE.ru.md) · [中文](ARCHITECTURE.zh.md) · [Türkçe](ARCHITECTURE.tr.md).
+
 This document explains how `agent-steward` (plugin id
 `opencode-windows-scheduler`) is put together: the process
 model, the modules, the data model and the extension points.
@@ -23,7 +25,7 @@ model, the modules, the data model and the extension points.
 - [Extension points](#extension-points)
 
 The target execution loop — registration, OS trigger, run wrapper, Quality Gate and
-ledger — is described in [docs/EXECUTION-LOOP.md](./EXECUTION-LOOP.md).
+ledger — is described in [docs/PIPELINE.md](./PIPELINE.md).
 
 ## Design principles
 

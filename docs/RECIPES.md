@@ -1,5 +1,7 @@
 # Gate-passed recipes (S-4)
 
+Translations: [English](RECIPES.md) · [Русский](RECIPES.ru.md) · [中文](RECIPES.zh.md) · [Türkçe](RECIPES.tr.md).
+
 A recipe is not a snippet "because examples are nice". It is a pipeline YAML
 plus the **objective evidence that its gate actually passed**. The library only
 contains recipes that survived `verifyRecipe()`: valid YAML, a declared

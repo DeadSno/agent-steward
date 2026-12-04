@@ -1,5 +1,7 @@
 # agent-steward
 
+Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
+
 > 本地优先的 AI agent 任务编排框架，当前通过 OpenCode V1（≥ 1.18.29）/V2 插件提供入口 —— cron、一次性运行、DAG 流水线、矩阵构建、质量门禁、SQLite 历史记录和本地 Web 仪表盘。同一内核也可通过 MCP、CLI 和 standalone 模式使用。支持 Windows、macOS 和 Linux。免费开源（MIT）。
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
@@ -10,8 +12,6 @@
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
 > 已发布版本：**0.0.12**（npm `latest` 与官方 MCP Registry `isLatest`，02.12.2026 通过标签 `v0.0.12` 发布）。徽章为静态标签，并非实时查询注册表；版本号由发布清单更新。
-
-Translations: [English](../README.md) · [Русский](README.ru.md).
 
 ---
 
@@ -36,8 +36,6 @@ Translations: [English](../README.md) · [Русский](README.ru.md).
 
 一切都运行在你的机器上。没有 SaaS、没有遥测、没有账号。
 
-![本地 Web 仪表盘：矩阵构建、DAG 图、指标与运行历史](dashboard.png)
-
 不想安装 OpenCode 也想看看效果？`node scripts/demo-dashboard.mjs` 会用演示数据在 http://localhost:3782 启动仪表盘。
 
 ## 功能
@@ -61,8 +59,7 @@ Translations: [English](../README.md) · [Русский](README.ru.md).
 也可通过 `manage_settings` 工具切换（`action: "update"`，`locale: "zh"` 等）。
 `locale: "auto"`（「自动」，默认）跟随 OpenCode 界面语言：面板会立即响应语言切换，
 并将解析后的语言发送到服务器，使通知、摘要和仪表盘保持一致。切换无需重启。
-仪表盘跟随解析后的语言：俄语和英语已完整本地化（`docs/dashboard.png` 中的截图为英文版）；
-中文目前回退到英文界面文案。按设计，agent 工具描述与 schema 保持英语，
+仪表盘跟随解析后的语言：俄语和英语已完整本地化；中文和土耳其语目前回退到英文界面文案。按设计，agent 工具描述与 schema 保持英语，
 输出到控制台的诊断信息保持俄语。
 
 字符串目录位于 `locales/ru.json`、`locales/en.json`、`locales/zh.json` 和 `locales/tr.json`；
@@ -154,7 +151,7 @@ npm run build && npm run build:gui
 }
 ```
 
-VS Code、JetBrains 配置及资源/提示契约见 [docs/mcp-setup.md](mcp-setup.md)。
+任何 MCP 客户端都可使用该服务器；不要求 OpenCode。
 
 ## Agent 工具
 
@@ -331,33 +328,30 @@ npm run test:en      # same suites with the English locale
 
 ## 文档
 
-- [docs/ARCHITECTURE.md](ARCHITECTURE.md) —— 进程模型、模块、后端、数据模型。
-- [docs/CONCEPT.md](CONCEPT.md) —— north star：可验证的本地优先编排（俄文）。
-- [docs/FEATURES.md](FEATURES.md) —— 带示例的完整功能目录。
-- [docs/FAQ.md](FAQ.md) —— 恢复场景与运维问答。
-- [docs/MIGRATION.md](MIGRATION.md) —— 从 cron、systemd、launchd 或任务计划程序迁移。
-- [docs/PIPELINE.md](PIPELINE.md) —— 流水线即代码：文件格式、CLI、幂等 apply。
-- [docs/SAVINGS.md](SAVINGS.md) —— "Saved $" 估算如何计算。
-- [RELIABILITY.md](RELIABILITY.md) —— 客观门禁与节省 token 的公开指标（S-3，English）。
-- [RECIPES.md](RECIPES.md) —— 带可验证证据的门禁通过配方库（S-4，English）。
-- [VERIFIED-CHAT.md](VERIFIED-CHAT.md) —— 仅在客观门禁/来源验证后才输出回答（S-5，English）。
-- [SCAFFOLD.md](SCAFFOLD.md) —— 从 gate-passed 配方一键生成项目（S-6，English）。
-- [CROSS_PLATFORM.md](../CROSS_PLATFORM.md) —— Windows / macOS / Linux 的差异与后端。
-- [mcp-setup.md](mcp-setup.md) —— stdio 上的 MCP 适配器：34 个工具加 `batch_call`。
+- [ARCHITECTURE.md](ARCHITECTURE.md) —— 进程模型、模块、后端、数据模型。
+- [CONCEPT.md](CONCEPT.md) —— north star：可验证的本地优先编排。
+- [FEATURES.md](FEATURES.md) —— 带示例的完整功能目录。
+- [FAQ.md](FAQ.md) —— 恢复场景与运维问答。
+- [MIGRATION.md](MIGRATION.md) —— 从 cron、systemd、launchd 或任务计划程序迁移。
+- [PIPELINE.md](PIPELINE.md) —— 流水线即代码：文件格式、CLI、幂等 apply。
+- [SAVINGS.md](SAVINGS.md) —— "Saved $" 估算如何计算。
+- [RELIABILITY.md](RELIABILITY.md) —— 客观门禁与节省 token 的公开指标。
+- [RECIPES.md](RECIPES.md) —— 带可验证证据的门禁通过配方库。
+- [VERIFIED-CHAT.md](VERIFIED-CHAT.md) —— 仅在客观门禁/来源验证后才输出回答。
+- [SCAFFOLD.md](SCAFFOLD.md) —— 从 gate-passed 配方一键生成项目。
+- [CROSS-RUN-MEMORY.md](CROSS-RUN-MEMORY.md) —— 跨运行的持久结构化记忆：TTL、衰减与注入防护。
 - [ROUTER.md](ROUTER.md) —— 路由、升级与 capability map。
 - [OPEN-SPEC.md](OPEN-SPEC.md) —— 执行契约的开放规范。
-- [portability.md](portability.md) —— 可移植构建与跨平台检查。
-- [NATIVE-SCHEDULER.md](NATIVE-SCHEDULER.md) —— 与原生调度器的集成模式。
-- [EXECUTION-LOOP.md](EXECUTION-LOOP.md) —— 执行循环的内部结构。
 - [SAFETY.md](SAFETY.md) —— 安全策略与诊断通道。
-- [文档站点（GitHub Pages 操作手册）](FEATURES.md#documentation-site-github-pages) —— 文档如何构建与发布。
+- [LOCAL-AI.md](LOCAL-AI.md) —— 本地模型、路由与 day-gate。
+- [COMPATIBILITY.md](COMPATIBILITY.md) —— 支持的 OpenCode 版本与 V1/V2 接口面。
+- [CROSS_PLATFORM.md](../CROSS_PLATFORM.md) —— Windows / macOS / Linux 的差异与后端。
 
 ## 社区与发现
 
 - [npm 包](https://www.npmjs.com/package/agent-steward) —— 版本发布与安装说明。
 - [OpenDock 目录](https://www.opendock.net/plugins/agent-steward/) 和 [opencode.im 页面](https://opencode.im/plugin/agent-steward) —— 第三方插件目录。
 - [GitHub Issues](https://github.com/DeadSno/agent-steward/issues) —— 缺陷报告与功能请求。提及时请使用 `DeadSno/agent-steward` 和 npm 链接：PyPI 上有一个同名的无关包。
-- [docs/ANNOUNCEMENTS.md](ANNOUNCEMENTS.md) —— 发布公告清单与各社区平台的现成文案。
 
 ## FAQ
 

@@ -615,7 +615,7 @@ export function createMissionWrapperExecutor(
 /**
  * AB-8: единая точка входа ad-hoc миссии для CLI, RPC и GUI.
  *
- * Инварианты EXECUTION-LOOP §2.1: нет записи в планировщике ОС, работают
+ * Инварианты PIPELINE §2.1: нет записи в планировщике ОС, работают
  * GATE, политика прав, ledger (`runs`/`run_steps`) и аудит; параллельные
  * обычные миссии в одном workspace не допускаются.
  *

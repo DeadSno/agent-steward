@@ -1,5 +1,7 @@
 # Local assistant (triage)
 
+Translations: [English](LOCAL-AI.md) · [Русский](LOCAL-AI.ru.md) · [中文](LOCAL-AI.zh.md) · [Türkçe](LOCAL-AI.tr.md).
+
 The local assistant is an optional, fully offline classifier for run outcomes.
 After a run finishes, the scheduler can ask a local model to classify the
 outcome (quality, timeout, permission, network, unknown) and write the verdict

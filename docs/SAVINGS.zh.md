@@ -1,9 +1,9 @@
 # 「节省 $」计数器
 
+Translations: [English](SAVINGS.md) · [Русский](SAVINGS.ru.md) · [中文](SAVINGS.zh.md) · [Türkçe](SAVINGS.tr.md).
+
 仪表盘和 `get_analytics` 会显示 **「节省」** KPI。它是**估算**，不是账务事实：
 金额会标注为估算并链接到本页。
-
-Translations: [English](SAVINGS.md) · [Русский](SAVINGS.ru.md)
 
 ## 方法
 

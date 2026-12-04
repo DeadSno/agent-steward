@@ -1,5 +1,7 @@
 # Capability Router (`agent-steward/router`, Деталь 3.19 / S-2)
 
+Translations: [English](ROUTER.md) · [Русский](ROUTER.ru.md) · [中文](ROUTER.zh.md) · [Türkçe](ROUTER.tr.md).
+
 Публичный сабпат с маршрутизацией шагов и flywheel-обучением. Само решение
 **не вызывает модель и не открывает БД**: это чистые функции над accumulated
 gate-исходами, поэтому cost роутинга равен 0 токенов.

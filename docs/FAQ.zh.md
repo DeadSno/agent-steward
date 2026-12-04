@@ -1,8 +1,8 @@
 # 常见问题
 
-常见问题与恢复场景。
+Translations: [English](FAQ.md) · [Русский](FAQ.ru.md) · [中文](FAQ.zh.md) · [Türkçe](FAQ.tr.md).
 
-Translations: [English](FAQ.md) · [Русский](FAQ.ru.md)
+常见问题与恢复场景。
 
 ## 目录
 

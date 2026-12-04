@@ -1,5 +1,7 @@
 # Open pipeline spec (S-1)
 
+Translations: [English](OPEN-SPEC.md) · [Русский](OPEN-SPEC.ru.md) · [中文](OPEN-SPEC.zh.md) · [Türkçe](OPEN-SPEC.tr.md).
+
 `opencode.pipeline.yaml` is the authoring format. The **open spec** is the
 vendor-neutral projection of that file: a description of the DAG, the objective
 gates and the budgets, readable without knowing the scheduler internals.

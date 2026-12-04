@@ -179,7 +179,7 @@ export const ACCEPTANCE_FORMAT = "agent-steward.acceptance";
 /** Горизонт наблюдаемого окна: 4 недели (CONCEPT §11.7). */
 export const ACCEPTANCE_HORIZON_DAYS = 28;
 
-/** Владелец метрик приёмки — фиксируется в EXECUTION-LOOP §9. */
+/** Владелец метрик приёмки — фиксируется в PIPELINE §9. */
 export const ACCEPTANCE_OWNER = "мейнтейнер agent-steward (цикл приёмки §11)";
 
 /** Пороги приёмки и допустимой деградации eval. */

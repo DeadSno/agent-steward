@@ -1,5 +1,7 @@
 # agent-steward
 
+Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
+
 > Локально-первый фреймворк оркестрации задач AI-агентов, сейчас доступный через плагин OpenCode V1 (≥ 1.18.29)/V2: cron, одноразовые запуски, DAG-пайплайны, матричные сборки, Quality Gates, SQLite-история и локальный веб-дашборд. То же ядро работает через MCP, CLI и в standalone-режиме. Бесплатно, с открытым кодом (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
@@ -9,8 +11,6 @@
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
 > Опубликованная версия: **0.0.12** (npm `latest` и официальный MCP Registry `isLatest`, опубликована 02.12.2026 по тегу `v0.0.12`). Бейдж — статическая подпись, а не живой запрос к реестру; версию обновляет чек-лист релиза.
-
-Translations: [English](../README.md) · [中文](README.zh.md).
 
 ---
 
@@ -22,8 +22,6 @@ Translations: [English](../README.md) · [中文](README.zh.md).
    > Поставь задачу «утренний-отчёт»: каждый день в 09:00 с промптом «Просуммаризируй вчерашние git-коммиты и запиши отчёт в ~/reports/».
 
 3. Откройте дашборд: агент печатает ссылку при создании задачи (по умолчанию `http://localhost:3782`), позже её можно получить инструментом `get_dashboard_info`. Посмотреть демо без установки: `node scripts/demo-dashboard.mjs` — дашборд с демо-данными на `http://localhost:3782`.
-
-![Локальный веб-дашборд: матричные сборки, граф DAG, метрики и история запусков](dashboard.png)
 
 ## Зачем
 
@@ -53,7 +51,7 @@ Translations: [English](../README.md) · [中文](README.zh.md).
 
 ### Язык интерфейса
 
-Интерфейс доступен на русском, английском, китайском (упрощённом) и турецком. По умолчанию выбран режим **«Авто»** — как в OpenCode, язык интерфейса следует за языком OpenCode; русский, английский, китайский и турецкий можно выбрать явно. Переключатель языка находится в шапке панели планировщика (🌐 Авто / Русский / English / 中文 / Türkçe), а также доступен через инструмент `manage_settings` (`action: "update"`, `locale: "zh"`). Значение `locale: "auto"` («Авто», используется по умолчанию) следует за языком интерфейса OpenCode: панель реагирует на смену языка сразу, а разрешённая локаль отправляется на сервер, чтобы уведомления, дайджест и дашборд использовали тот же язык. Переключение применяется без перезапуска. Дашборд следует за выбранной локалью: русский и английский локализованы полностью (скриншот в `docs/dashboard.png` — английская версия); для китайского сейчас используется английский fallback. Описания и схемы инструментов агента остаются английскими, диагностика в консоли — русской.
+Интерфейс доступен на русском, английском, китайском (упрощённом) и турецком. По умолчанию выбран режим **«Авто»** — как в OpenCode, язык интерфейса следует за языком OpenCode; русский, английский, китайский и турецкий можно выбрать явно. Переключатель языка находится в шапке панели планировщика (🌐 Авто / Русский / English / 中文 / Türkçe), а также доступен через инструмент `manage_settings` (`action: "update"`, `locale: "zh"`). Значение `locale: "auto"` («Авто», используется по умолчанию) следует за языком интерфейса OpenCode: панель реагирует на смену языка сразу, а разрешённая локаль отправляется на сервер, чтобы уведомления, дайджест и дашборд использовали тот же язык. Переключение применяется без перезапуска. Дашборд следует за выбранной локалью: русский и английский локализованы полностью; для китайского и турецкого сейчас используется английский fallback. Описания и схемы инструментов агента остаются английскими, диагностика в консоли — русской.
 
 Каталоги лежат в `locales/ru.json`, `locales/en.json`, `locales/zh.json` и `locales/tr.json`; набор ключей в них должен совпадать во всех четырёх, иначе CI падает.
 
@@ -145,7 +143,7 @@ npm run build && npm run build:gui
 }
 ```
 
-Для VS Code, JetBrains и контракта ресурса/промпта см. [docs/mcp-setup.md](mcp-setup.md).
+Сервером может пользоваться любой MCP-клиент; OpenCode не обязателен.
 
 ## Инструменты для агента
 
@@ -326,31 +324,27 @@ npm run test:en      # те же сюиты с английской локаль
 - [ARCHITECTURE.md](ARCHITECTURE.md) — модель процессов, модули, бэкенды, модель данных.
 - [CONCEPT.md](CONCEPT.md) — north star: верифицируемая локально-первая оркестрация.
 - [FEATURES.md](FEATURES.md) — полный каталог возможностей с примерами.
-- [FAQ.md](FAQ.md) — сценарии восстановления и ответы по эксплуатации (English).
+- [FAQ.md](FAQ.md) — сценарии восстановления и ответы по эксплуатации.
 - [MIGRATION.md](MIGRATION.md) — переезд с cron, systemd, launchd или Планировщика Windows.
 - [PIPELINE.md](PIPELINE.md) — конвейер как код: формат, CLI, идемпотентный apply.
-- [SAVINGS.md](SAVINGS.md) — как считается оценка «Сэкономлено $» (English).
-- [RELIABILITY.md](RELIABILITY.md) — публичная метрика объективных гейтов и сэкономленных токенов (S-3, English).
-- [RECIPES.md](RECIPES.md) — библиотека рецептов с подтверждёнными гейтами и доказательствами (S-4, English).
-- [VERIFIED-CHAT.md](VERIFIED-CHAT.md) — ответ чата только с объективным гейтом/источником (S-5, English).
-- [SCAFFOLD.md](SCAFFOLD.md) — разворачивание проекта из gate-passed рецепта одной командой (S-6, English).
-- [CROSS-RUN-MEMORY.md](CROSS-RUN-MEMORY.md) — структурированная память между прогонами: TTL, затухание и защита от инъекций (ST-46).
-- [../CROSS_PLATFORM.md](../CROSS_PLATFORM.md) — различия и бэкенды Windows / macOS / Linux.
-- [mcp-setup.md](mcp-setup.md) — MCP-адаптер на stdio: 34 инструмента плюс `batch_call`.
+- [SAVINGS.md](SAVINGS.md) — как считается оценка «Сэкономлено $».
+- [RELIABILITY.md](RELIABILITY.md) — публичная метрика объективных гейтов и сэкономленных токенов.
+- [RECIPES.md](RECIPES.md) — библиотека рецептов с подтверждёнными гейтами и доказательствами.
+- [VERIFIED-CHAT.md](VERIFIED-CHAT.md) — ответ чата только с объективным гейтом или источником.
+- [SCAFFOLD.md](SCAFFOLD.md) — разворачивание проекта из gate-passed рецепта одной командой.
+- [CROSS-RUN-MEMORY.md](CROSS-RUN-MEMORY.md) — структурированная память между прогонами: TTL, затухание и защита от инъекций.
 - [ROUTER.md](ROUTER.md) — маршрутизация, эскалация и capability map.
 - [OPEN-SPEC.md](OPEN-SPEC.md) — открытая спецификация контракта исполнения.
-- [portability.md](portability.md) — портативные сборки и кросс-платформенные проверки.
-- [NATIVE-SCHEDULER.md](NATIVE-SCHEDULER.md) — режим интеграции с нативным планировщиком.
-- [EXECUTION-LOOP.md](EXECUTION-LOOP.md) — устройство цикла исполнения.
 - [SAFETY.md](SAFETY.md) — политики безопасности и каналы диагностики.
-- [Сайт документации (runbook GitHub Pages)](FEATURES.md#documentation-site-github-pages) — как собирается и публикуется документация.
+- [LOCAL-AI.md](LOCAL-AI.md) — локальные модели, маршрутизация и day-gate.
+- [COMPATIBILITY.md](COMPATIBILITY.md) — поддерживаемые версии OpenCode и V1/V2-поверхность.
+- [../CROSS_PLATFORM.md](../CROSS_PLATFORM.md) — различия и бэкенды Windows / macOS / Linux.
 
 ## Сообщество и поиск
 
 - [Пакет на npm](https://www.npmjs.com/package/agent-steward) — релизы и инструкции по установке.
 - [Каталог OpenDock](https://www.opendock.net/plugins/agent-steward/) и [страница на opencode.im](https://opencode.im/plugin/agent-steward) — сторонние каталоги плагинов.
 - [GitHub Issues](https://github.com/DeadSno/agent-steward/issues) — баг-репорты и запросы возможностей. При упоминании проекта указывайте `DeadSno/agent-steward` и ссылку на npm: в PyPI есть ничем не связанный пакет с таким же именем.
-- [docs/ANNOUNCEMENTS.md](ANNOUNCEMENTS.md) — чек-лист анонсов релиза и готовые тексты для площадок сообщества.
 
 ## FAQ
 

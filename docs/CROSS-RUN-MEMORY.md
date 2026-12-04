@@ -1,7 +1,9 @@
 # Cross-run memory (ST-46)
 
+Translations: [English](CROSS-RUN-MEMORY.md) · [Русский](CROSS-RUN-MEMORY.ru.md) · [中文](CROSS-RUN-MEMORY.zh.md) · [Türkçe](CROSS-RUN-MEMORY.tr.md).
+
 Минимальный структурированный снимок вывода предыдущих прогонов, который
-переживает границу запуска. В отличие от [контекста артефактов](./CONTEXT-ARTIFACTS.md)
+переживает границу запуска. В отличие от контекста артефактов
 (сырые выход/ошибки с redaction) и `rememberRun()` из `src/core/agents-advanced.ts`
 (числовые метрики в процессе), здесь хранится только whitelist коротких полей.
 

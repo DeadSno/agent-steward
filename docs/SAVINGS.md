@@ -1,10 +1,10 @@
 # The "Saved $" counter
 
+Translations: [English](SAVINGS.md) · [Русский](SAVINGS.ru.md) · [中文](SAVINGS.zh.md) · [Türkçe](SAVINGS.tr.md).
+
 The dashboard and `get_analytics` show a **"Saved"** KPI. It is an **estimate**,
 not an accounting fact: the amount is labelled as an estimate and links to this
 page.
-
-Translations: [Русский](SAVINGS.ru.md) · [中文](SAVINGS.zh.md)
 
 ## Methodology
 

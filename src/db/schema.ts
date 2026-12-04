@@ -15,7 +15,7 @@ import { createMigrationBackup } from "./migration-backup.js";
  *
  * prev_hash + row_hash дают tamper-evident цепочку: подмена любой записи
  * (включая последнюю, у которой нет «following» записи) ломает проверку.
- * Это «доказуемость» аудита, а НЕ граница безопасности (см. EXECUTION-LOOP §10).
+ * Это «доказуемость» аудита, а НЕ граница безопасности (см. PIPELINE §10).
  */
 const GATE_OUTCOMES_DDL = `
 CREATE TABLE IF NOT EXISTS gate_outcomes (

@@ -11,9 +11,9 @@ Thanks for taking the time to contribute! This project is MIT-licensed and free 
 
 ## Maintainers
 
-Ownership, current bus-factor bottlenecks and the plan to distribute them are
-documented in [docs/MAINTAINERS.md](docs/MAINTAINERS.md). If you want to become
-a co-maintainer for a specific area, start with a `Maintainer: <area>` issue.
+Ownership and bus-factor bottlenecks are tracked through `Maintainer: <area>`
+issues. If you want to become a co-maintainer for a specific area, start with
+one of those issues.
 
 ## Development setup
 

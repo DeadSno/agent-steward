@@ -1,5 +1,7 @@
 # Scaffolding из gate-passed рецептов (Деталь 3.19 / S-6)
 
+Translations: [English](SCAFFOLD.md) · [Русский](SCAFFOLD.ru.md) · [中文](SCAFFOLD.zh.md) · [Türkçe](SCAFFOLD.tr.md).
+
 Одна команда создаёт минимальный проект из рецепта, который уже прошёл
 объективный гейт. Рецепт берётся из библиотеки [RECIPES.md](RECIPES.md);
 до записи он повторно проверяется `verifyRecipe()`, поэтому «пример ради

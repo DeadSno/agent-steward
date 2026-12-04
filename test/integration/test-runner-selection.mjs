@@ -316,7 +316,7 @@ check("EX-1.1: docs больше не обещают «только програ
   const arch = read("docs/ARCHITECTURE.md");
   assert.ok(arch.includes("runner is selectable declaratively"));
   assert.equal(/только программно/.test(arch), false);
-  assert.ok(read("docs/ARCHITECTURE-DIAGRAMS.md").includes("src/core/runner-run.ts"));
+  assert.ok(read("docs/ARCHITECTURE.md").includes("src/core/runner-run.ts"));
 });
 
 check("ST-82.2: явный runner без модели отклоняется с actionable-ошибкой", () => {

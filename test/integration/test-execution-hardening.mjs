@@ -287,8 +287,9 @@ const bashQuotaScript = buildBashWrapperScript({
   logFile: path.join(tempRoot, "quota-probe.log"),
   recorderFile: path.join(tempRoot, "record-history.js"),
 });
-// QW-7: PL-130 всё ещё читает хвост лога через Get-Content -Tail 80 для причины
-// ошибки — это legitimo. Отрицание относится только к блоку детекции квоты.
+// QW-7: PL-130 читает хвост лога для причины ошибки, но ограничивает его
+// текущим прогоном по маркеру Run started. Отрицание относится только к блоку
+// детекции квоты.
 const psQuotaBlock = psWrapperScript.slice(
   psWrapperScript.indexOf("$quotaDetected = $false"),
   psWrapperScript.indexOf("if ($quotaLine.Count"),
@@ -2317,8 +2318,9 @@ try {
 // детерминирован и не зависит от OC-планировщика.
 try {
   check(
-    "PL-130: причина извлекается из хвоста лога агента (-Tail 80 -Encoding UTF8 + фильтр)",
-    psWrapperScript.includes("Get-Content -LiteralPath $LogFile -Tail 80 -Encoding UTF8") &&
+    "PL-130: причина извлекается из хвоста лога текущего прогона (граница Run started + фильтр)",
+    psWrapperScript.includes("Get-Content -LiteralPath $LogFile -Tail 400 -Encoding UTF8") &&
+      psWrapperScript.includes("-match '^\\[agent-steward\\] === Run started '") &&
       psWrapperScript.includes(
         "error|ERROR|Error|ошибка|OOM|limit|quota|ENOTFOUND|ECONNRESET"
       ) &&
