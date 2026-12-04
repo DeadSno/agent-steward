@@ -1061,7 +1061,10 @@ export function roadmapDuplicateIds(text: string | null | undefined): string[] {
  * дублях ID в переданном тексте ROADMAP (если он доступен). PL-122: предупреждение
  * о SCOPE выдаётся, только если afterScript отсутствует (старые фикстуры) либо его
  * манифест `-Files` реально пишет эти файлы; read-only зондам с afterScript без
- * docs эти файлы в SCOPE не нужны. Дубли ID сообщаются независимо от afterScript.
+ * docs эти файлы в SCOPE не нужны. ST-115.1: для read-only задач (`isReadOnlyTaskDefinition`)
+ * требование docs в SCOPE снимается полностью — у `schedule_task` нет отдельного поля
+ * SCOPE, это лишь строка в промпте, и гейт не проверяет документы, которые агент
+ * не меняет. Дубли ID сообщаются независимо от afterScript и read-only.
  * Fail-open: гейт без `test-docs.mjs` — тишина; само предупреждение не делает
  * симуляцию провальной.
  */
@@ -1070,16 +1073,18 @@ export function qualityGateDocsScopeWarning(
   scopeText: string | null | undefined,
   roadmapText?: string | null,
   afterScript?: string | null,
+  options?: { readOnly?: boolean },
 ): string | null {
   if (!TEST_DOCS_GATE_RE.test(qualityGate ?? "")) return null;
   const duplicates = roadmapDuplicateIds(roadmapText);
-  const missing = qualityGateScopeStatus(scopeText, qualityGate, afterScript).missing;
+  const missing = options?.readOnly === true ? [] : qualityGateScopeStatus(scopeText, qualityGate, afterScript).missing;
   if (missing.length === 0 && duplicates.length === 0) return null;
 
   const parts: string[] = [];
   if (missing.length > 0) {
     parts.push(
-      `SCOPE не содержит ${missing.join(", ")} — добавьте их в SCOPE задачи, ` +
+      `в SCOPE промпта не перечислены ${missing.join(", ")} — укажите проверяемые файлы ` +
+        "в строке SCOPE промпта или в afterScript (отдельного поля SCOPE у schedule_task нет), " +
         "иначе гейт упадёт на чужих правках, которые агент не видел",
     );
   }
@@ -1777,7 +1782,9 @@ export async function simulatePipeline(
           roadmapText = null;
         }
       }
-      const docsScopeWarning = qualityGateDocsScopeWarning(def.qualityGate, scopeText, roadmapText, def.afterScript);
+      const docsScopeWarning = qualityGateDocsScopeWarning(def.qualityGate, scopeText, roadmapText, def.afterScript, {
+        readOnly: isReadOnlyTaskDefinition(def),
+      });
       if (docsScopeWarning) taskWarnings.push(docsScopeWarning);
     }
 

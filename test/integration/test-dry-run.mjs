@@ -511,6 +511,28 @@ try {
   check("PL-122: дубли ID сообщаются независимо от afterScript",
     (qualityGateDocsScopeWarning("node test-docs.mjs", "SCOPE: ROADMAP.md; CHANGELOG.md", dupText, afterScriptNoDocs) ?? "").includes("дубли ID"));
 
+  // ST-115.1: read-only задача не обязана держать ROADMAP.md/CHANGELOG.md в
+  // SCOPE — отдельного поля SCOPE у schedule_task нет, а гейт не проверяет
+  // документы, которые агент не меняет. Дубли ID по-прежнему сообщаются.
+  const readOnlyWarnOptions = { readOnly: true };
+  check("ST-115.1: read-only задача без docs в SCOPE — предупреждения нет",
+    qualityGateDocsScopeWarning("node test-docs.mjs", "SCOPE: src/core/dry-run.ts", null, null, readOnlyWarnOptions) === null &&
+    qualityGateDocsScopeWarning("npm run test:docs", "SCOPE: src/core/dry-run.ts", null, afterScriptDocs, readOnlyWarnOptions) === null);
+  check("ST-115.1: read-only задача с дублями ID всё ещё предупреждает о дублях",
+    (() => {
+      const warning = qualityGateDocsScopeWarning("node test-docs.mjs", "SCOPE: src/core/dry-run.ts", dupText, null, readOnlyWarnOptions);
+      return typeof warning === "string" && warning.includes("дубли ID") && !warning.includes("ROADMAP.md, CHANGELOG.md");
+    })());
+  check("ST-115.1: предупреждение объясняет, что SCOPE — строка промпта, а не поле schedule_task",
+    (() => {
+      const warning = qualityGateDocsScopeWarning("node test-docs.mjs", "SCOPE: src/core/dry-run.ts") ?? "";
+      return warning.includes("отдельного поля SCOPE у schedule_task нет") &&
+        warning.includes("строке SCOPE промпта") && !warning.includes("добавьте их в SCOPE задачи");
+    })());
+  check("ST-115.1: isReadOnlyTaskDefinition распознаёт read-only политики",
+    isReadOnlyTaskDefinition({ prompt: "x", allowedTools: ["read", "glob"], deniedTools: [] }) === true &&
+    isReadOnlyTaskDefinition({ prompt: "x", allowedTools: ["read", "edit"], deniedTools: [] }) === false);
+
   // ST-104.1: qualityGate ↔ SCOPE не только предупреждение, но и
   // автоматическое расширение SCOPE известными целями test-docs.
   check("ST-104.1: test-docs gate требует ROADMAP.md и CHANGELOG.md",
@@ -603,6 +625,18 @@ try {
   const readOnlyProbe = await simulatePipeline("DocsReadOnlyProbe");
   check("PL-122: read-only зонд с afterScript без docs — PL-117 в dry_run не выдаётся",
     !hasDocsGateWarning(readOnlyProbe.warnings) && readOnlyProbe.success === true);
+
+  // ST-115.1: read-only задача (политика инструментов без write) с gated
+  // test-docs.mjs и без docs в SCOPE не должна получать PL-117 в dry_run.
+  await saveTask({
+    name: "DocsReadOnlyPolicy", schedule: "0 9 * * *",
+    prompt: "SCOPE: src/core/dry-run.ts; test-dry-run.mjs",
+    qualityGate: "node test-docs.mjs", allowedTools: ["read", "glob", "grep"],
+    workingDirectory: docsScopeDir,
+  });
+  const readOnlyPolicy = await simulatePipeline("DocsReadOnlyPolicy");
+  check("ST-115.1: read-only политика инструментов подавляет PL-117 в dry_run",
+    !hasDocsGateWarning(readOnlyPolicy.warnings) && readOnlyPolicy.success === true);
 
   fs.writeFileSync(path.join(docsScopeDir, "ROADMAP.md"),
     "- [ ] PL-1 - a\n- [ ] PL-1 - b\n- [ ] PL-2 - c\n");
