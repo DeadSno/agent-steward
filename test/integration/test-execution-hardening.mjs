@@ -5897,6 +5897,40 @@ try {
     positive
   );
 
+  // ST-101.5: run 1049 закрылся success с ответом «input ... incomplete or
+  // unclear» без FINDING/VERDICT/READ. Такая фраза — meta-ответ, а не работа.
+  const inputUnclear = fakeSubagent(
+    'The input "@3@" appears to be incomplete or unclear. Could you please provide more context or clarify what you would like me to do with it?'
+  );
+  check(
+    "ST-101.5: meta-ответ input unclear -> partial/off-topic",
+    inputUnclear.verdict.status === "partial" &&
+      inputUnclear.failure?.reason === "off-topic",
+    inputUnclear
+  );
+
+  const inputUnclearRu = fakeSubagent(
+    "Входные данные неполные: уточните, пожалуйста, что нужно сделать."
+  );
+  check(
+    "ST-101.5: русский meta-ответ про неполный ввод -> partial/off-topic",
+    inputUnclearRu.verdict.status === "partial" &&
+      inputUnclearRu.failure?.reason === "off-topic",
+    inputUnclearRu
+  );
+
+  const reportWinsLog = [
+    'The input "@3@" appears to be incomplete or unclear.',
+    ...validReport.split("\n"),
+  ].join("\n");
+  const reportWins = fakeSubagent(reportWinsLog);
+  check(
+    "ST-101.5: полный отчёт FINDING/VERDICT/READ сильнее meta-фразы",
+    detectMetaAnswer(reportWinsLog) === null &&
+      reportWins.verdict.status === "success",
+    reportWins
+  );
+
   const runId = recordRun(
     "ST101-HIST",
     "partial",
@@ -5955,6 +5989,13 @@ try {
   // ST-125.2: контракт объявлен в delegation-contract.ts и цитируется всеми
   // подсказками; старые усечённые «FINDING:/VERDICT:» не должны остаться.
   const psWrapperSource = fs.readFileSync(path.resolve("src/core/ps-wrapper.ts"), "utf8");
+  check(
+    "ST-101.5: PowerShell-обёртка ловит input unclear и уважает полный отчёт",
+    psWrapperSource.includes("(?:input|request|task|prompt|message)") &&
+      psWrapperSource.includes("$hasReport") &&
+      psWrapperSource.includes("неполн") &&
+      psWrapperSource.includes("уточните")
+  );
   const skillSource = fs.readFileSync(path.resolve("src/skill.ts"), "utf8");
   const dryRunSource = fs.readFileSync(path.resolve("src/core/dry-run.ts"), "utf8");
   const contractSource = fs.readFileSync(path.resolve("src/delegation-contract.ts"), "utf8");

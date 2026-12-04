@@ -856,7 +856,15 @@ function Get-MetaAnswer {
     if ($lines.Count -eq 0) { return "empty agent answer (no text in run log)" }
     $answer = $lines -join [char]10
     if ($answer.Length -gt 400) { return "" }
-    $metaRe = "^(?:i['’]?m|i am)\\s+(?:ready|here|available)\\b|^(?:hi|hello)\\b[!,.\\s]*(?:i['’]?m|i am)?\\s*(?:ready|here)?\\s*(?:to\\s+help|to\\s+assist)\\b|^how\\s+can\\s+i\\s+help(?:\\s+you)?\\b|^(?:я\\s+)?готов\\s+помочь\\b|^чем\\s+(?:я\\s+)?могу\\s+помочь\\b|^чем\\s+я\\s+могу\\s+быть\\s+полезен\\b"
+    # ST-101.5: полный структурированный отчёт сильнее meta-фразы. Без ключей
+    # FINDING/VERDICT/READ ответ «input unclear» остаётся meta-ответом.
+    $hasReport = (
+        [regex]::IsMatch($answer, '(?im)^\\s*FINDING\\b\\s*\\d*\\s*[:.)-]\\s*\\S') -and
+        [regex]::IsMatch($answer, '(?im)^\\s*VERDICT\\s*[:\\-]\\s*(PASS|FAIL|PARTIAL)\\b') -and
+        [regex]::IsMatch($answer, '(?im)^\\s*READ\\s*[:\\-]\\s*\\S')
+    )
+    if ($hasReport) { return "" }
+    $metaRe = "^(?:i['’]?m|i am)\\s+(?:ready|here|available)\\b|^(?:hi|hello)\\b[!,.\\s]*(?:i['’]?m|i am)?\\s*(?:ready|here)?\\s*(?:to\\s+help|to\\s+assist)\\b|^how\\s+can\\s+i\\s+help(?:\\s+you)?\\b|^(?:я\\s+)?готов\\s+помочь\\b|^чем\\s+(?:я\\s+)?могу\\s+помочь\\b|^чем\\s+я\\s+могу\\s+быть\\s+полезен\\b|^(?:the\\s+|your\\s+)?(?:provided\\s+|given\\s+|original\\s+)?(?:input|request|task|prompt|message)\\b.{0,100}\\b(?:is|seems|appears|looks|remains)\\b.{0,60}\\b(?:incomplete|unclear|ambiguous|empty|missing|insufficient)\\b|^(?:could|can|would)\\s+you\\s+(?:please\\s+)?(?:clarify|provide|specify|share)\\b|^please\\s+(?:provide|clarify|specify|share)\\b|^i\\s+(?:need|require)\\s+(?:more|additional|clarification)\\b|^i\\s+(?:don't|do\\s+not)\\s+have\\s+enough\\s+(?:information|context|details)\\b|^i(?:'m|\\s+am)\\s+not\\s+sure\\b|^it(?:'s|\\s+is)\\s+(?:not\\s+clear|unclear|ambiguous)\\b|^(?:входн[а-яё]*\\s+данн[а-яё]*|запрос|задача|сообщение)\\s.*(?:неполн|неясн|непонятн|недостаточн)[а-яё]*|^(?:уточните|предоставьте|опишите)(?:\\s|$|[,.!?])|^(?:недостаточно|мало)\\s+(?:информации|данных|контекста|деталей)|^мне\\s+нужн[а-яё]*\\s+(?:больше|дополнительн)"
     foreach ($line in $lines) {
         if ($line -match $metaRe) {
             return $line.Substring(0, [Math]::Min(160, $line.Length))
@@ -3578,6 +3586,11 @@ export function detectSilentDelegationDrop(logText: string): string | null {
  * успешный прогон, когда у задачи нет объективного quality gate и нет
  * answerExpect. Возвращаем сигнатуру из лога (для history/лога), иначе null.
  * Строки служебных стадий обёртки и JSON tool-call не считаются ответом.
+ *
+ * ST-101.5: добавлены формулировки «входные данные неполные/неясные»,
+ * «уточните/предоставьте», «нужно больше информации» — именно так слабая
+ * модель маскировала отсутствие результата (run 1049). Полный отчёт
+ * FINDING/VERDICT/READ сильнее любой meta-фразы: он подтверждает работу.
  */
 const META_ANSWER_PATTERNS: readonly RegExp[] = [
   /^(?:i['’]?m|i am)\s+(?:ready|here|available)\b/i,
@@ -3587,6 +3600,17 @@ const META_ANSWER_PATTERNS: readonly RegExp[] = [
   /^(?:я\s+)?готов\s+помочь\b/i,
   /^чем\s+(?:я\s+)?могу\s+помочь\b/i,
   /^чем\s+я\s+могу\s+быть\s+полезен\b/i,
+  /^(?:the\s+|your\s+)?(?:provided\s+|given\s+|original\s+)?(?:input|request|task|prompt|message)\b.{0,100}\b(?:is|seems|appears|looks|remains)\b.{0,60}\b(?:incomplete|unclear|ambiguous|empty|missing|insufficient)\b/i,
+  /^(?:could|can|would)\s+you\s+(?:please\s+)?(?:clarify|provide|specify|share)\b/i,
+  /^please\s+(?:provide|clarify|specify|share)\b/i,
+  /^i\s+(?:need|require)\s+(?:more|additional|clarification)\b/i,
+  /^i\s+(?:don't|do\s+not)\s+have\s+enough\s+(?:information|context|details)\b/i,
+  /^i(?:'m|\s+am)\s+not\s+sure\b/i,
+  /^it(?:'s|\s+is)\s+(?:not\s+clear|unclear|ambiguous)\b/i,
+  /^(?:входн[а-яё]*\s+данн[а-яё]*|запрос|задача|сообщение)\s.*(?:неполн|неясн|непонятн|недостаточн)[а-яё]*/i,
+  /^(?:уточните|предоставьте|опишите)(?:\s|$|[,.!?])/i,
+  /^(?:недостаточно|мало)\s+(?:информации|данных|контекста|деталей)/i,
+  /^мне\s+нужн[а-яё]*\s+(?:больше|дополнительн)/i,
 ];
 
 export function detectMetaAnswer(logText: string): string | null {
@@ -3608,6 +3632,10 @@ export function detectMetaAnswer(logText: string): string | null {
   if (answer.length === 0) return "empty agent answer (no text in run log)";
   // Длинный ответ с случайной фразой «how can I help» — не meta-ответ.
   if (answer.length > 400) return null;
+  // ST-101.5: полный отчёт с ключами FINDING/VERDICT/READ — это результат,
+  // даже если модель начала ответ фразой «input unclear». Без ключей отчёта
+  // meta-фраза остаётся meta-ответом и не может закрыть прогон как success.
+  if (hasStructuredDelegationReport(answer)) return null;
   const matched = lines.find((line) => META_ANSWER_PATTERNS.some((pattern) => pattern.test(line)));
   return matched ? matched.slice(0, 160) : null;
 }
