@@ -419,6 +419,17 @@ avg_cost / avg_time / last_10_runs`. Обучается на исходах ге
 `first_pass_count = runs_passed` (старые успехи считаются успехами с первой
 попытки). Покрытие — `test-capability-map.mjs`.
 
+ST-121.2: исполнение связывает ledger и обучение напрямую. Штатный путь
+`executeExecutionPlan` после каждой записи `gate_outcomes` вызывает
+`capabilityRouterLearn()` из `src/db/capability-repo.ts`: он строит снимок из
+`capability_map`, применяет публичный `CapabilityRouter.learn(outcome)` и
+сохраняет результат. Ветка эскалации считает то же решение с `persist:false`
+(запись уже делает `recordGateVerdict`), поэтому исход не учитывается дважды.
+Эскалация в `cloud`/`review` разрешена только когда локальная модель
+статистически не тянет (`escalationAllowedByLearning`); при надёжном `local`
+она подавляется, а при отсутствии данных работает capped explore-бюджет.
+`flake`/`infra_fail` обучение не трогает.
+
 EV-2.3: если данных мало и карта выдаёт `explore`, включается **capped
 explore-бюджет** и детерминированный bandit вместо бесконечного research.
 `decideExploreBandit` в `src/core/router/capability-math.ts` — чистая функция:

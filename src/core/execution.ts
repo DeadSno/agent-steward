@@ -28,7 +28,13 @@ import {
 import { runStepStatefullyAsync } from "../db/run-journal.js";
 import { verifyExampleReuse } from "../db/run-context.js";
 import type { CompiledContext, CompileContextOptions } from "../db/run-context.js";
-import { consumeExploreUsage, getExploreUsage, isGateQuarantined, recordGateVerdict } from "../db/capability-repo.js";
+import {
+  capabilityRouterLearn,
+  consumeExploreUsage,
+  getExploreUsage,
+  isGateQuarantined,
+  recordGateVerdict,
+} from "../db/capability-repo.js";
 import type { InflightBudgetDecision } from "./budget.js";
 import {
   MAX_ESCALATION_STEPS,
@@ -59,7 +65,12 @@ import {
   type StepRoute,
 } from "./router/dispatch.js";
 import type { CapabilityThresholds } from "../db/capability-repo.js";
-import { normalizeExploreBudget, type ExploreBudgetConfig } from "./router/capability-math.js";
+import {
+  escalationAllowedByLearning,
+  normalizeExploreBudget,
+  type CapabilityLearningDecision,
+  type ExploreBudgetConfig,
+} from "./router/capability-math.js";
 import {
   classifyRiskClass,
   compilePermissionPolicy,
@@ -1495,15 +1506,31 @@ function gateKeyFor(plan: ExecutionPlan, step: PlannedStep): string {
   return typeof qualityGate === "string" && qualityGate.trim() ? qualityGate.trim() : step.stepName;
 }
 
-/** PL-93: вердикт гейта обучает capability_map и обновляет карантин. */
+/** PL-93 / ST-121.2: вердикт гейта обучает capability_map и обновляет карантин. */
 function recordCapabilityGateVerdict(
   runId: string,
   step: PlannedStep,
   plan: ExecutionPlan,
   outcome: EscalationOutcome,
   attempt: number,
-): void {
+): CapabilityLearningDecision | null {
   const reasons = outcome.reasons.filter((reason) => reason.length > 0).join("; ");
+  const stable = outcome.verdict === "pass" || outcome.verdict === "fail";
+  // ST-121.2: сначала считаем решение CapabilityRouter.learn по ещё
+  // НЕ обновлённой карте; recordGateVerdict ниже запишет тот же исход в ledger
+  // и в capability_map, поэтому persist:false здесь обязателен (нет двойного счёта).
+  const learning = stable
+    ? capabilityRouterLearn(
+        {
+          ...(plan.context.profile.model ? { model: plan.context.profile.model } : {}),
+          taskType: step.route.taskType,
+          passed: outcome.verdict === "pass",
+          attempts: outcome.attemptsToPass,
+          firstPass: outcome.verdict === "pass" && outcome.firstPass,
+        },
+        { persist: false },
+      )
+    : null;
   recordGateVerdict({
     outcomeKey: `esc:${runId}:${step.stepName}:${attempt}`,
     taskType: step.route.taskType,
@@ -1516,6 +1543,7 @@ function recordCapabilityGateVerdict(
     gateType: gateKeyFor(plan, step),
     ...(reasons ? { reason: reasons } : {}),
   });
+  return learning;
 }
 
 interface EscalatedStepExecution {
@@ -1640,12 +1668,20 @@ async function executeStepWithEscalation(
       gateResult = { passed: true, verdict: "pass" };
     }
 
-    recordCapabilityGateVerdict(runId, step, plan, outcome, escalations + 1);
+    const learningDecision = recordCapabilityGateVerdict(runId, step, plan, outcome, escalations + 1);
     onOutcome(outcome);
 
     if (!gateResult.passed) {
       const decision = escalateAfterGate(target, gateResult);
+      // ST-121.2: эскалация только там, где локальная модель статистически не
+      // тянет, либо в explore-режиме с неисчерпанным бюджетом.
+      const learningAllows = escalationAllowedByLearning(
+        learningDecision,
+        getExploreUsage(step.route.taskType),
+        step.route.exploreBudget ?? { enabled: true },
+      );
       const canEscalate =
+        learningAllows &&
         (decision.action === "escalate-cloud" || decision.action === "escalate-review") &&
         escalations < maxEscalations &&
         decision.next !== target;
@@ -2216,6 +2252,22 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         firstPass: escalationState.outcome?.firstPass ?? execution.attempt === 1,
         evidencePath: options.evidencePath ?? null,
       });
+      // ST-121.2: штатный (без эскалации) путь тоже обучает capability-карту
+      // из того же gate_outcome. В эскалации обучение уже сделано выше —
+      // повторная запись давала бы двойной счёт.
+      if (!options.escalation?.enabled) {
+        try {
+          capabilityRouterLearn({
+            ...(plan.context.profile.model ? { model: plan.context.profile.model } : {}),
+            taskType: step.route.taskType,
+            passed: true,
+            attempts: execution.attempt,
+            firstPass: execution.attempt === 1,
+          });
+        } catch {
+          // Обучение не должно ломать уже принятый шаг.
+        }
+      }
       executed.push({
         stepName: step.stepName,
         taskType: step.route.taskType,
@@ -2262,6 +2314,19 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         firstPass: false,
         evidencePath: options.evidencePath ?? null,
       });
+      if (!options.escalation?.enabled) {
+        try {
+          capabilityRouterLearn({
+            ...(plan.context.profile.model ? { model: plan.context.profile.model } : {}),
+            taskType: step.route.taskType,
+            passed: false,
+            attempts: failedAttempt,
+            firstPass: false,
+          });
+        } catch {
+          // Сбой обучения не меняет вердикт уже проваленного шага.
+        }
+      }
       executed.push({
         stepName: step.stepName,
         taskType: step.route.taskType,

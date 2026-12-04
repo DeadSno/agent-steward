@@ -45,7 +45,7 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 151 файлов test-*.mjs (139 npm-скриптов), полный регресс
+npm test               # 153 файлов test-*.mjs (139 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 151 файлов `test-*.mjs` (139 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 153 файлов `test-*.mjs` (139 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -819,6 +819,8 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-metrics.mjs` | D08.3–08.4 |
 | `test/integration/test-budget.mjs` | D08 (бюджеты день/неделя и tokenBudget, E-1/E-2) |
 | `test/integration/test-budget-inflight.mjs` | D08 (ST-121.1: in-flight kill по $/токенам, execution loop, PS/bash watchdog, CLI) |
+| `test/unit/test-router-learning.mjs` | S-2/ST-121.2: durable `CapabilityRouter.learn`, explore-бюджет эскалации |
+| `test/integration/test-execution-capability-learning.mjs` | D08/ST-121.2: обучение из gate_outcomes в execution path, подавление эскалации |
 | `test/unit/test-savings.mjs` | D08 (счётчик «сэкономлено $», 31.6) |
 | `test/integration/test-usage-from-log.mjs` | D08 (парсинг токенов/стоимости из лога, QA-F.1) |
 | `test/integration/test-dashboard.mjs` | D14.2 |

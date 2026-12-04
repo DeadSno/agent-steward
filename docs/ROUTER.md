@@ -52,6 +52,13 @@ const restored = createCapabilityRouter({}, snapshot); // обучение пр�
 расходятся. Разница лишь в хранении: сабпат держит состояние в памяти и
 передаёт его снимком, карта пишет в таблицу `capability_map`.
 
+ST-121.2: `capabilityRouterLearn()` в `src/db/capability-repo.ts` строит снимок
+из durable-карты и вызывает `CapabilityRouter.learn(outcome)` при каждом
+вердикте гейта в `executeExecutionPlan` (в эскалации с `persist:false`, чтобы
+не дублировать запись `recordGateVerdict`). Решение learning-слоя вместе с
+`escalationAllowedByLearning()` ограничивает эскалацию: `local` не эскалируется,
+`cloud`/`review` эскалируются, `explore` — только в рамках бюджета.
+
 ## API
 
 - `createCapabilityRouter(options?, initial?)` — создать роутер; `initial` — снимок.

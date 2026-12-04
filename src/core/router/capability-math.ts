@@ -329,6 +329,26 @@ export function emptyExploreUsage(): ExploreUsage {
   return { runs: 0, tokens: 0, windowStart: "" };
 }
 
+/**
+ * ST-121.2: эскалация допустима только там, где локальная модель статистически
+ * не тянет (`cloud`/`review`), либо где данных ещё нет и explore-бюджет не
+ * исчерпан. Надёжный `local` и статические правила эскалацию не включают.
+ */
+export function escalationAllowedByLearning(
+  decision: CapabilityLearningDecision | null,
+  usage: ExploreUsage,
+  budget: ExploreBudgetConfig = {},
+): boolean {
+  if (decision === null) return true;
+  if (decision.source === "static" || decision.target === "cloud" || decision.target === "review") return true;
+  if (decision.target === "local") return false;
+  const normalized = normalizeExploreBudget(budget);
+  const runs = Math.max(0, Math.floor(Number(usage?.runs) || 0));
+  const tokens = Math.max(0, Math.floor(Number(usage?.tokens) || 0));
+  const limit = Math.max(1, Math.min(normalized.maxRuns, normalized.windowRuns));
+  return tokens < normalized.maxTokens && runs < limit;
+}
+
 /** Детерминированный FNV-1a в [0, 1) — без Math.random, воспроизводим в тестах. */
 export function exploreUnitInterval(seed: string): number {
   let hash = 0x811c9dc5;

@@ -17,6 +17,16 @@ import {
 export type { CapabilityTarget };
 import { getDb, withTransaction } from "./index.js";
 import { getSetting, setSetting } from "./settings-repo.js";
+import {
+  CAPABILITY_ROUTER_SNAPSHOT_VERSION,
+  createCapabilityRouter,
+  type CapabilityRouterSnapshot,
+} from "../router.js";
+import type {
+  CapabilityLearningDecision,
+  CapabilityLearningOutcome,
+  CapabilityLearningRecord,
+} from "../core/router/capability-math.js";
 import { safeStringify } from "../text.js";
 import { recordGateOutcome } from "./runs-repo.js";
 import {
@@ -290,6 +300,59 @@ export function recordCapabilityOutcome(outcome: CapabilityOutcome): CapabilityR
     }
     return record;
   });
+}
+
+/**
+ * ST-121.2: подключает публичный `CapabilityRouter.learn(outcome)` к исходам
+ * гейтов, которые execution path пишет в `gate_outcomes`. Состояние роутера
+ * строится из durable `capability_map`, поэтому обучение переживает рестарт
+ * процесса; `persist: false` используют там, где ledger уже обновил карту
+ * через `recordGateVerdict` (эскалация и registered-рекордер).
+ */
+export function capabilityRouterLearn(
+  outcome: CapabilityLearningOutcome,
+  options: { persist?: boolean } = {},
+): CapabilityLearningDecision {
+  const key = requireTaskType(outcome.taskType);
+  const existing = getCapability(key);
+  const routes: Record<string, CapabilityLearningRecord> = {};
+  if (existing) {
+    const record: CapabilityLearningRecord = {
+      taskType: existing.taskType,
+      model: existing.model,
+      runsTotal: existing.runsTotal,
+      runsPassed: existing.runsPassed,
+      firstPassCount: existing.firstPassCount,
+      firstPassRate: existing.firstPassRate,
+      successRate: existing.successRate,
+      decayedSuccessRate: existing.decayedSuccessRate,
+      effectiveSuccessRate: existing.effectiveSuccessRate,
+      last10Runs: [...existing.last10Runs],
+    };
+    routes[key] = record;
+  }
+  const snapshot: CapabilityRouterSnapshot = {
+    version: CAPABILITY_ROUTER_SNAPSHOT_VERSION,
+    thresholds: {
+      localSuccess: LOCAL_SUCCESS_THRESHOLD,
+      cloudFailure: CLOUD_FAILURE_THRESHOLD,
+      minRuns: MIN_RUNS_FOR_DECISION,
+    },
+    learnedOverridesStatic: false,
+    routes,
+  };
+  const router = createCapabilityRouter({}, snapshot);
+  const decision = router.learn({ ...outcome, taskType: key });
+  if (options.persist !== false) {
+    recordCapabilityOutcome({
+      taskType: key,
+      ...(outcome.model ? { model: outcome.model } : {}),
+      passed: outcome.passed,
+      ...(outcome.attempts === undefined ? {} : { attempts: outcome.attempts }),
+      ...(outcome.firstPass === undefined ? {} : { firstPass: outcome.firstPass }),
+    });
+  }
+  return decision;
 }
 
 /**

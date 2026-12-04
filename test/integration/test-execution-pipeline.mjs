@@ -635,6 +635,7 @@ check(
   !capability.isGateQuarantined("npm test", new Date(Date.now() + 25 * 60 * 60 * 1000)),
 );
 
+const capabilityPassedBefore = capability.getCapability("run_tests")?.runsPassed ?? 0;
 const stableRecorded = capability.recordGateVerdict(
   {
     outcomeKey: "pipeline-stable-1",
@@ -649,7 +650,7 @@ const stableRecorded = capability.recordGateVerdict(
 check("ARCH-3: регрессия — стабильный pass обновляет карту", stableRecorded.capabilityUpdated === true);
 check(
   "ARCH-3: регрессия — statistics в карте корректны",
-  capability.getCapability("run_tests")?.runsPassed === 1,
+  capability.getCapability("run_tests")?.runsPassed === capabilityPassedBefore + 1,
 );
 check("ARCH-3: стабильный pass снимает карантин", !capability.isGateQuarantined("npm test"));
 

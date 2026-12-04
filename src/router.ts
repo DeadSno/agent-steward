@@ -42,6 +42,7 @@ export {
   effectiveReliability,
   emptyExploreUsage,
   emptyLearningRecord,
+  escalationAllowedByLearning,
   exploreUnitInterval,
   normalizeExploreBudget,
   normalizeThresholds,
