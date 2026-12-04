@@ -209,11 +209,11 @@ The full list — Windows “Access is denied”, Telegram, desktop notification
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 143 test suites, 600+ checks
+npm test             # 144 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 
-`npm run test:chaos` runs `test/integration/test-chaos-dag.mjs` separately; `test/integration/test-prod-install.mjs` is likewise invoked through its own script. The **143** in `npm test` counts exactly the suites listed in that script; every `test-*.mjs` file on disk is reachable through at least one npm script.
+`npm run test:chaos` runs `test/integration/test-chaos-dag.mjs` separately; `test/integration/test-prod-install.mjs` is likewise invoked through its own script. The **144** in `npm test` counts exactly the suites listed in that script; every `test-*.mjs` file on disk is reachable through at least one npm script.
 
 `npm run test:en` sets `OPENCODE_SCHEDULER_LOCALE=en` for every suite; the variable is a service hook, not a user setting. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 

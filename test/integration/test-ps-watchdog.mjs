@@ -41,82 +41,65 @@ function check(name, cond) {
 
 check(
   "B8: основной снимок через Get-CimInstance в try/catch",
-  /try\s*{\s*\$all\s*=\s*@\(Get-CimInstance Win32_Process[^)]*-ErrorAction Stop\)/.test(
-    WRAPPER_SCRIPT
-  )
+  /try\s*{\s*\$all\s*=\s*@\(Get-CimInstance Win32_Process[^)]*-ErrorAction Stop\)/.test(WRAPPER_SCRIPT),
 );
 check(
   "B8: фолбэк Get-WmiObject Win32_Process",
-  /Get-WmiObject Win32_Process -Property ProcessId, ParentProcessId/.test(
-    WRAPPER_SCRIPT
-  )
+  /Get-WmiObject Win32_Process -Property ProcessId, ParentProcessId/.test(WRAPPER_SCRIPT),
 );
-check(
-  "B8: фолбэк tasklist",
-  /tasklist\.exe \/FO CSV \/NH/.test(WRAPPER_SCRIPT)
-);
-check(
-  "B8: фолбэк Get-Process",
-  /Get-Process -ErrorAction Stop/.test(WRAPPER_SCRIPT)
-);
+check("B8: фолбэк tasklist", /tasklist\.exe \/FO CSV \/NH/.test(WRAPPER_SCRIPT));
+check("B8: фолбэк Get-Process", /Get-Process -ErrorAction Stop/.test(WRAPPER_SCRIPT));
 check(
   "B8: признак доступности иерархии dataAvailable",
-  /\$dataAvailable\s*=\s*\$all\.Count -gt 0/.test(WRAPPER_SCRIPT)
+  /\$dataAvailable\s*=\s*\$all\.Count -gt 0/.test(WRAPPER_SCRIPT),
 );
-check(
-  "B8: fail-closed ветка при отсутствии данных",
-  /elseif \(-not \$dataAvailable\)/.test(WRAPPER_SCRIPT)
-);
+check("B8: fail-closed ветка при отсутствии данных", /elseif \(-not \$dataAvailable\)/.test(WRAPPER_SCRIPT));
 check(
   "B8: fail-closed убивает дерево по корневому PID",
-  /taskkill\.exe" -ArgumentList @\("\/F", "\/T", "\/PID", \[string\]\$RootId\)/.test(
-    WRAPPER_SCRIPT
-  )
+  /taskkill\.exe" -ArgumentList @\("\/F", "\/T", "\/PID", \[string\]\$RootId\)/.test(WRAPPER_SCRIPT),
 );
 check(
   "B8: маркер таймаута ставится до kill",
   WRAPPER_SCRIPT.indexOf('Set-Content -Path $Marker -Value "timeout"') <
-    WRAPPER_SCRIPT.indexOf('"taskkill.exe" -ArgumentList')
+    WRAPPER_SCRIPT.indexOf('"taskkill.exe" -ArgumentList'),
 );
 
 // PL-51: health-check лога против зависших моделей (бесконечный retry).
 check(
   "PL-51: health-check включается для задач с LogFile и отключается env",
-  /AGENT_STEWARD_HEALTH_CHECK -ne "0" -and \$LogFile/.test(WRAPPER_SCRIPT)
+  /AGENT_STEWARD_HEALTH_CHECK -ne "0" -and \$LogFile/.test(WRAPPER_SCRIPT),
 );
 check(
   "PL-51: пороги health-check настраиваются env",
-  ["AGENT_STEWARD_HEALTH_INTERVAL_SEC", "AGENT_STEWARD_HEALTH_REPEAT_THRESHOLD", "AGENT_STEWARD_HEALTH_TAIL_LINES"].every(
-    (name) => WRAPPER_SCRIPT.includes(name)
-  )
+  [
+    "AGENT_STEWARD_HEALTH_INTERVAL_SEC",
+    "AGENT_STEWARD_HEALTH_REPEAT_THRESHOLD",
+    "AGENT_STEWARD_HEALTH_TAIL_LINES",
+  ].every((name) => WRAPPER_SCRIPT.includes(name)),
 );
 check(
   "PL-51: сторож ищет известные повторяющиеся ошибки моделей",
-  /ECONNRESET\|Free usage limit reached\|Insufficient Balance\|ECONNREFUSED\|ETIMEDOUT/.test(
-    WRAPPER_SCRIPT
-  )
+  /ECONNRESET\|Free usage limit reached\|Insufficient Balance\|ECONNREFUSED\|ETIMEDOUT/.test(WRAPPER_SCRIPT),
 );
 check(
   "PL-51: старые ошибки не убивают запуск (базовая линия)",
   /\$baseline\s*=\s*-1/.test(WRAPPER_SCRIPT) &&
-    /\$bad\.Count\s*-ge\s*\$baseline\s*\+\s*\$Threshold/.test(WRAPPER_SCRIPT)
+    /\$bad\.Count\s*-ge\s*\$baseline\s*\+\s*\$Threshold/.test(WRAPPER_SCRIPT),
 );
-const healthSection = WRAPPER_SCRIPT.slice(
-  WRAPPER_SCRIPT.indexOf("PL-51: health-check")
-);
+const healthSection = WRAPPER_SCRIPT.slice(WRAPPER_SCRIPT.indexOf("PL-51: health-check"));
 check(
   "PL-51: причина пишется в лог и маркер до kill дерева",
   healthSection.indexOf("Add-Content -LiteralPath $LogPath") >= 0 &&
     healthSection.indexOf("Add-Content -LiteralPath $LogPath") <
       healthSection.indexOf("Set-Content -LiteralPath $Marker") &&
     healthSection.indexOf("Set-Content -LiteralPath $Marker") <
-      healthSection.indexOf("taskkill.exe /F /T /PID $RootId")
+      healthSection.indexOf("taskkill.exe /F /T /PID $RootId"),
 );
 check(
   "PL-51: отдельный код возврата и cleaned-up маркер",
   WRAPPER_SCRIPT.includes("$healthFailure") &&
     WRAPPER_SCRIPT.includes("return 125") &&
-    /Remove-Item -LiteralPath \$healthMarker -Force/.test(WRAPPER_SCRIPT)
+    /Remove-Item -LiteralPath \$healthMarker -Force/.test(WRAPPER_SCRIPT),
 );
 
 // Синтаксис сгенерированного скрипта: powershell.exe должен разобрать его без ошибок.
@@ -150,16 +133,11 @@ if (process.platform === "win32") {
       timeout: 60_000,
       windowsHide: true,
       env: { ...process.env, QA_WATCHDOG_SCRIPT: scriptFile },
-    }
+    },
   );
-  check(
-    "B8: сгенерированный скрипт разбирается PowerShell",
-    parse.status === 0
-  );
+  check("B8: сгенерированный скрипт разбирается PowerShell", parse.status === 0);
   if (parse.status !== 0) {
-    console.error(
-      `B8 parse: status=${parse.status} spawnError=${parse.error?.message ?? "none"}`,
-    );
+    console.error(`B8 parse: status=${parse.status} spawnError=${parse.error?.message ?? "none"}`);
     console.error((parse.stdout || "") + (parse.stderr || ""));
   }
   fs.rmSync(tempRoot, { recursive: true, force: true });
@@ -172,11 +150,7 @@ if (process.platform === "win32") {
   const hookRoot = fs.mkdtempSync(path.join(os.tmpdir(), "qa-d316-4-hooks-"));
   const fakeBin = path.join(hookRoot, "fakebin");
   fs.mkdirSync(fakeBin, { recursive: true });
-  fs.writeFileSync(
-    path.join(fakeBin, "opencode.cmd"),
-    "@echo off\r\nexit /b 0\r\n",
-    "utf8",
-  );
+  fs.writeFileSync(path.join(fakeBin, "opencode.cmd"), "@echo off\r\nexit /b 0\r\n", "utf8");
   const savedPath = process.env.PATH;
   process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
   try {
@@ -210,20 +184,12 @@ if (process.platform === "win32") {
       timeout: 120_000,
       windowsHide: true,
     });
-    check(
-      "QA-D316-4: before-хук с PS-синтаксисом создал маркер",
-      fs.existsSync(beforeMarker),
-      `status=${run.status}`
-    );
-    check(
-      "QA-D316-4: after-хук с оператором & создал маркер",
-      fs.existsSync(afterMarker),
-      `status=${run.status}`
-    );
+    check("QA-D316-4: before-хук с PS-синтаксисом создал маркер", fs.existsSync(beforeMarker), `status=${run.status}`);
+    check("QA-D316-4: after-хук с оператором & создал маркер", fs.existsSync(afterMarker), `status=${run.status}`);
     check(
       "QA-D316-4: обёртка с PS-хуками завершилась exit 0",
       run.status === 0,
-      `status=${run.status}; stderr=${(run.stderr || "").slice(-300)}`
+      `status=${run.status}; stderr=${(run.stderr || "").slice(-300)}`,
     );
   } finally {
     process.env.PATH = savedPath;
@@ -245,10 +211,7 @@ const verdictCases = [
       idleCompleted: true,
       workCompleted: true,
     },
-    expect: (v) =>
-      v.status === "partial" &&
-      v.reason.startsWith("PL-134:") &&
-      v.normalizedExitCode === 0,
+    expect: (v) => v.status === "partial" && v.reason.startsWith("PL-134:") && v.normalizedExitCode === 0,
   },
   {
     name: "idle без артефактов с гейтом → error (PL-160)",
@@ -286,10 +249,7 @@ const verdictCases = [
       idleCompleted: true,
       workCompleted: false,
     },
-    expect: (v) =>
-      v.status === "error" &&
-      v.reason.startsWith("PL-160:") &&
-      v.normalizedExitCode === 1,
+    expect: (v) => v.status === "error" && v.reason.startsWith("PL-160:") && v.normalizedExitCode === 1,
   },
   {
     name: "P1-C: idle без артефактов, тривиальный gate=pass → error (PL-160)",
@@ -307,10 +267,7 @@ const verdictCases = [
   {
     name: "gate=pass после watchdog → success (PL-128)",
     input: { timedOut: false, exitCode: 124, gatePassed: true },
-    expect: (v) =>
-      v.status === "success" &&
-      v.reason.startsWith("PL-128:") &&
-      v.normalizedExitCode === 0,
+    expect: (v) => v.status === "success" && v.reason.startsWith("PL-128:") && v.normalizedExitCode === 0,
   },
   {
     name: "idle + артефакты + gate=pass → success (ST-98.2)",
@@ -322,10 +279,7 @@ const verdictCases = [
       idleCompleted: true,
       workCompleted: true,
     },
-    expect: (v) =>
-      v.status === "success" &&
-      v.reason.startsWith("ST-98.2:") &&
-      v.normalizedExitCode === 0,
+    expect: (v) => v.status === "success" && v.reason.startsWith("ST-98.2:") && v.normalizedExitCode === 0,
   },
   {
     name: "idle + артефакты + gate=fail → partial (PL-134)",
@@ -355,10 +309,7 @@ const verdictCases = [
       workCompleted: true,
       answerMismatch: "PR1063=UPDATED",
     },
-    expect: (v) =>
-      v.status === "success" &&
-      v.reason.startsWith("ST-98.2:") &&
-      v.normalizedExitCode === 0,
+    expect: (v) => v.status === "success" && v.reason.startsWith("ST-98.2:") && v.normalizedExitCode === 0,
   },
 ];
 for (const item of verdictCases) {
@@ -387,42 +338,35 @@ const winNegative = resolveCompletionIdleWindow({
   graceSec: -5,
   artifactsChangedRecently: true,
 });
-check(
-  "QA-D316-5: grace=0 не меняет окно простоя",
-  winPlain.effectiveWindowSec === 60 && winPlain.idleFrozen === false
-);
+check("QA-D316-5: grace=0 не меняет окно простоя", winPlain.effectiveWindowSec === 60 && winPlain.idleFrozen === false);
 check(
   "QA-D316-5: grace>0 увеличивает окно при изменённых артефактах",
-  winGrace.effectiveWindowSec === 90 && winGrace.idleFrozen === true
+  winGrace.effectiveWindowSec === 90 && winGrace.idleFrozen === true,
 );
 check(
   "QA-D316-5: grace не применяется без изменения артефактов",
-  winNoArtifacts.effectiveWindowSec === 60 && winNoArtifacts.idleFrozen === false
+  winNoArtifacts.effectiveWindowSec === 60 && winNoArtifacts.idleFrozen === false,
 );
 check(
   "QA-D316-5: отрицательный grace ограничен минимумом 0",
-  winNegative.effectiveWindowSec === 60 && winNegative.graceSec === 0
+  winNegative.effectiveWindowSec === 60 && winNegative.graceSec === 0,
 );
 
 check(
   "QA-D316-5: переменная AGENT_STEWARD_COMPLETION_IDLE_GRACE_SEC читается с минимумом 0",
   WRAPPER_SCRIPT.includes("AGENT_STEWARD_COMPLETION_IDLE_GRACE_SEC") &&
-    /\[Math\]::Max\(0, \[int\]\$env:AGENT_STEWARD_COMPLETION_IDLE_GRACE_SEC\)/.test(
-      WRAPPER_SCRIPT
-    )
+    /\[Math\]::Max\(0, \[int\]\$env:AGENT_STEWARD_COMPLETION_IDLE_GRACE_SEC\)/.test(WRAPPER_SCRIPT),
 );
 check(
   "QA-D316-5: grace и рабочая папка передаются в idle-watcher",
-  WRAPPER_SCRIPT.includes(
-    "-ArgumentList $PID, $completionMarker, $idlePoll, $idleWindow, $idleGrace, $Workdir"
-  )
+  WRAPPER_SCRIPT.includes("-ArgumentList $PID, $completionMarker, $idlePoll, $idleWindow, $idleGrace, $Workdir"),
 );
 check(
   "QA-D316-5: watcher сравнивает git status/diff и файлы reports",
   WRAPPER_SCRIPT.includes("Get-CompletionArtifactStamp") &&
     WRAPPER_SCRIPT.includes("status --porcelain --untracked-files=all") &&
     WRAPPER_SCRIPT.includes("diff --stat") &&
-    WRAPPER_SCRIPT.includes("Get-ChildItem -LiteralPath $reportDir")
+    WRAPPER_SCRIPT.includes("Get-ChildItem -LiteralPath $reportDir"),
 );
 check(
   "QA-D316-11: после PL-134 обёртка ждёт стабилизации артефактов до гейта/afterScript",
@@ -430,32 +374,24 @@ check(
     WRAPPER_SCRIPT.includes("Wait-FinalizationSettle -Dir $Workdir") &&
     WRAPPER_SCRIPT.includes("AGENT_STEWARD_FINALIZE_SETTLE_SEC") &&
     WRAPPER_SCRIPT.includes("status --porcelain --untracked-files=all") &&
-    WRAPPER_SCRIPT.includes("Get-ChildItem -LiteralPath $reportDir")
+    WRAPPER_SCRIPT.includes("Get-ChildItem -LiteralPath $reportDir"),
 );
 check(
   "QA-D316-5: счётчик простоя замораживается, окно растёт на graceTicks",
   WRAPPER_SCRIPT.includes("if ($recentArtifacts) {") &&
-    WRAPPER_SCRIPT.includes(
-      "$maxIdle = $baseMaxIdle + $(if ($recentArtifacts) { $graceTicks } else { 0 })"
-    )
+    WRAPPER_SCRIPT.includes("$maxIdle = $baseMaxIdle + $(if ($recentArtifacts) { $graceTicks } else { 0 })"),
 );
 check(
   "QA-D316-5: PowerShell-вердикт возвращает partial с причиной PL-134",
   WRAPPER_SCRIPT.includes('Status = "partial"') &&
-    WRAPPER_SCRIPT.includes(
-      "PL-134: артефакты сохранены, финализация прервана сторожем простоя"
-    )
+    WRAPPER_SCRIPT.includes("PL-134: артефакты сохранены, финализация прервана сторожем простоя"),
 );
 check(
   "ST-98.2: idle с артефактами и пройденным гейтом — success, гейт не обнуляется",
-  WRAPPER_SCRIPT.includes(
-    "$idleWithArtifacts = $script:childIdleCompleted -and $agentWorkCompleted"
-  ) &&
+  WRAPPER_SCRIPT.includes("$idleWithArtifacts = $script:childIdleCompleted -and $agentWorkCompleted") &&
     WRAPPER_SCRIPT.includes("(-not $agentInterrupted -or $idleWithArtifacts)") &&
-    WRAPPER_SCRIPT.includes(
-      "ST-98.2: PL-134 прервал финализацию после пройденного гейта"
-    ) &&
-    !WRAPPER_SCRIPT.includes("QA-D316-10: PL-134 прервал финализацию")
+    WRAPPER_SCRIPT.includes("ST-98.2: PL-134 прервал финализацию после пройденного гейта") &&
+    !WRAPPER_SCRIPT.includes("QA-D316-10: PL-134 прервал финализацию"),
 );
 
 // ST-102.3: PowerShell-вердикт обязан проверять watchdog-таймаут раньше
@@ -464,9 +400,7 @@ const psWatchdogIndex = WRAPPER_SCRIPT.indexOf("if ($killedByWatchdog) {");
 const psAnswerMismatchIndex = WRAPPER_SCRIPT.indexOf("if ($AnswerMismatch) {");
 check(
   "ST-102.3: таймаут в Get-RecordVerdict проверяется раньше answerMismatch",
-  psWatchdogIndex >= 0 &&
-    psAnswerMismatchIndex >= 0 &&
-    psWatchdogIndex < psAnswerMismatchIndex
+  psWatchdogIndex >= 0 && psAnswerMismatchIndex >= 0 && psWatchdogIndex < psAnswerMismatchIndex,
 );
 
 // ST-82.1: stall локальной модели — partial с последним выводом, а не error.
@@ -475,8 +409,7 @@ const stallVerdict = resolveWrapperRecordVerdict({
   exitCode: 126,
   gatePassed: true,
   stallDetected: true,
-  stallReason:
-    "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — последний вывод: PARTIAL-82.1",
+  stallReason: "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — последний вывод: PARTIAL-82.1",
 });
 check(
   "ST-82.1: stall -> partial с причиной и последним выводом",
@@ -484,29 +417,50 @@ check(
     stallVerdict.reason.includes("ST-82.1") &&
     stallVerdict.reason.includes("PARTIAL-82.1") &&
     stallVerdict.normalizedExitCode === 0,
-  JSON.stringify(stallVerdict)
+  JSON.stringify(stallVerdict),
 );
 check(
-  "ST-82.1: локальная модель получает порог тишины 90 с, env-оверрайд главнее",
-  WRAPPER_SCRIPT.includes("$progressStall = 90") &&
-    WRAPPER_SCRIPT.includes(
-      "$Model -match '^(ollama|lmstudio|local|llamacpp|vllm)/'"
-    ) &&
-    /if \(\$env:AGENT_STEWARD_PROGRESS_STALL_SEC -match '[^']+'\) \{ \$progressStall = \[Math\]::Max\(30, \[int\]\$env:AGENT_STEWARD_PROGRESS_STALL_SEC\); \$stallOverride = \$true \}/.test(
-      WRAPPER_SCRIPT
-    )
+  "ST-129.1: локальный сторож считает прогресс по /api/ps, CPU и GPU",
+  WRAPPER_SCRIPT.includes("$env:AGENT_STEWARD_PROGRESS_COLD_START_SEC") &&
+    WRAPPER_SCRIPT.includes("$env:AGENT_STEWARD_PROGRESS_FIRST_TOKEN_SEC") &&
+    WRAPPER_SCRIPT.includes("/api/ps") &&
+    WRAPPER_SCRIPT.includes("nvidia-smi.exe --query-gpu=utilization.gpu") &&
+    WRAPPER_SCRIPT.includes("$_.ProcessName -match '^(ollama|llama)'"),
+);
+check(
+  "ST-129.1: grace холодной загрузки и первого токена не дают kill раньше времени",
+  /\$elapsedSec -lt \$ColdStartSec/.test(WRAPPER_SCRIPT) &&
+    /\$sinceLoadSec -lt \$FirstTokenSec/.test(WRAPPER_SCRIPT) &&
+    WRAPPER_SCRIPT.includes("$stallTicks = 0"),
+);
+check(
+  "ST-129.1: причины loading / waiting_first_token / stalled различимы",
+  WRAPPER_SCRIPT.includes('$phase = "loading"') &&
+    WRAPPER_SCRIPT.includes('$phase = "waiting_first_token"') &&
+    WRAPPER_SCRIPT.includes('$phase = "stalled"'),
+);
+check(
+  "ST-129.1: локальная причина пишется в маркер с size_vram и последним выводом",
+  WRAPPER_SCRIPT.includes("ST-129.1: локальная модель $ModelName остановлена сторожем прогресса") &&
+    WRAPPER_SCRIPT.includes("size_vram=$([long]$sizeVram)") &&
+    WRAPPER_SCRIPT.includes("$idleDetail"),
+);
+check(
+  "ST-129.1: env-оверрайд порога тишины по-прежнему главнее",
+  WRAPPER_SCRIPT.includes("$env:AGENT_STEWARD_PROGRESS_STALL_SEC -match '^\\d+$'") &&
+    WRAPPER_SCRIPT.includes("[Math]::Max(30, [int]$env:AGENT_STEWARD_PROGRESS_STALL_SEC)"),
 );
 check(
   "ST-82.1: watchdog сохраняет последний содержательный вывод до kill",
   WRAPPER_SCRIPT.includes("Get-Content -LiteralPath $LogPath -Tail 40") &&
     WRAPPER_SCRIPT.includes("Последний вывод: $lastLine") &&
-    WRAPPER_SCRIPT.includes("Содержательного вывода в логе нет")
+    WRAPPER_SCRIPT.includes("Содержательного вывода в логе нет"),
 );
 check(
   "ST-82.1: PowerShell-вердикт получает StallReason и пишет partial",
   WRAPPER_SCRIPT.includes("-StallReason $script:progressReason") &&
     WRAPPER_SCRIPT.includes('Status = "partial"') &&
-    WRAPPER_SCRIPT.includes("ST-82.1: делегирование не состоялось")
+    WRAPPER_SCRIPT.includes("ST-82.1: делегирование не состоялось"),
 );
 
 console.log(`\n${passed}/${results.length} проверок сторожа пройдено.`);

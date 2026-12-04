@@ -291,6 +291,30 @@ OLLAMA_CONTEXT_LENGTH=2048 ollama serve
 Restart Ollama after changing the variable. If the model still does not fit,
 choose a smaller tier or use `mode: "rules"`.
 
+### Progress watchdog for local models
+
+For local providers (`ollama/`, `lmstudio/`, `local/`, `llamacpp/`, `vllm/`)
+the wrapper does not rely on log mtime alone. Every poll it combines the log
+stamp with `GET /api/ps` (loaded model, `size_vram`, `expires_at`, context
+length), CPU time of `ollama`/`llama` processes and, when available,
+`nvidia-smi` GPU utilization. This keeps a run alive while the model is
+loading or generating on the GPU, even if the log is quiet.
+
+Tuning knobs:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_STEWARD_PROGRESS_POLL_SEC` | `10` | Poll interval (min 2) |
+| `AGENT_STEWARD_PROGRESS_STALL_SEC` | `180` | No-activity budget before kill (min 30) |
+| `AGENT_STEWARD_PROGRESS_COLD_START_SEC` | `180` | Grace while the model is not yet in `/api/ps` |
+| `AGENT_STEWARD_PROGRESS_FIRST_TOKEN_SEC` | `120` | Grace after load before the first token |
+| `AGENT_STEWARD_PROGRESS_CPU_DELTA_SEC` | `0.05` | CPU-time growth treated as activity |
+| `AGENT_STEWARD_PROGRESS_GPU_BUSY_PERCENT` | `5` | `nvidia-smi` utilization treated as activity |
+| `AGENT_STEWARD_OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama base URL for `/api/ps` |
+
+The kill reason distinguishes `loading`, `waiting_first_token`, `generating`,
+`stalled` and `cpu_offload`, and includes `size_vram` plus the log tail.
+
 ## Limits
 
 - Triage only affects notifications. It never rewrites run results.

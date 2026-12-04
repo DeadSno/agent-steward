@@ -1215,27 +1215,107 @@ function Invoke-OpenCodeOnce {
         } -ArgumentList $PID, $healthMarker, $LogFile, $healthInterval, $healthThreshold, $healthTail
     }
 
-    # ST-82.1: для локальных моделей порог тишины вдвое меньше (90 с вместо
-    # 180 с), иначе слабая модель держит слот 3–4 минуты. Env-оверрайд главнее.
+    # ST-82.1 / ST-129.1: для локальных моделей одного mtime лога мало.
+    # GPU-инференс может не писать в лог десятки секунд, пока живая генерация
+    # идёт на 100 % GPU. Прогресс считаем по совокупности: лог (mtime/размер),
+    # GET /api/ps (модель загружена, size_vram, expires_at/context_length),
+    # CPU процессов ollama/llama и загрузка GPU через nvidia-smi. Отдельные
+    # grace-окна: холодная загрузка (модели ещё нет в /api/ps) и первый токен.
+    # Причины различаются: loading / waiting_first_token / generating / stalled.
+    $progressModel = [string]$Model
+    $progressIsLocal = $progressModel -match '^(ollama|lmstudio|local|llamacpp|vllm)/'
     if ($env:AGENT_STEWARD_PROGRESS_WATCH -ne "0" -and $LogFile) {
         $progressPoll = 10
         $progressStall = 180
-        $stallOverride = $false
+        $progressColdStart = 180
+        $progressFirstToken = 120
+        $progressCpuDelta = 0.05
+        $progressGpuBusy = 5
+        $progressOllamaUrl = "http://127.0.0.1:11434"
         try {
-            if ($env:AGENT_STEWARD_PROGRESS_POLL_SEC -match '^\d+$') { $progressPoll = [Math]::Max(2, [int]$env:AGENT_STEWARD_PROGRESS_POLL_SEC) }
-            if ($env:AGENT_STEWARD_PROGRESS_STALL_SEC -match '^\d+$') { $progressStall = [Math]::Max(30, [int]$env:AGENT_STEWARD_PROGRESS_STALL_SEC); $stallOverride = $true }
-            if (-not $stallOverride -and $Model -match '^(ollama|lmstudio|local|llamacpp|vllm)/') { $progressStall = 90 }
+            if ($env:AGENT_STEWARD_PROGRESS_POLL_SEC -match '^\\d+$') { $progressPoll = [Math]::Max(2, [int]$env:AGENT_STEWARD_PROGRESS_POLL_SEC) }
+            if ($env:AGENT_STEWARD_PROGRESS_STALL_SEC -match '^\\d+$') { $progressStall = [Math]::Max(30, [int]$env:AGENT_STEWARD_PROGRESS_STALL_SEC) }
+            if ($env:AGENT_STEWARD_PROGRESS_COLD_START_SEC -match '^\\d+$') { $progressColdStart = [Math]::Max(30, [int]$env:AGENT_STEWARD_PROGRESS_COLD_START_SEC) }
+            if ($env:AGENT_STEWARD_PROGRESS_FIRST_TOKEN_SEC -match '^\\d+$') { $progressFirstToken = [Math]::Max(30, [int]$env:AGENT_STEWARD_PROGRESS_FIRST_TOKEN_SEC) }
+            if ($env:AGENT_STEWARD_PROGRESS_CPU_DELTA_SEC -match '^[0-9.]+$') { $progressCpuDelta = [Math]::Max(0.001, [double]$env:AGENT_STEWARD_PROGRESS_CPU_DELTA_SEC) }
+            if ($env:AGENT_STEWARD_PROGRESS_GPU_BUSY_PERCENT -match '^\\d+$') { $progressGpuBusy = [Math]::Max(1, [int]$env:AGENT_STEWARD_PROGRESS_GPU_BUSY_PERCENT) }
+            if ($env:AGENT_STEWARD_OLLAMA_URL) { $progressOllamaUrl = ([string]$env:AGENT_STEWARD_OLLAMA_URL).TrimEnd('/') }
         } catch {}
         $progressMarker = Join-Path ([System.IO.Path]::GetTempPath()) ("sched-progress-" + [guid]::NewGuid().ToString("N") + ".flag")
         $progressWatch = Start-Job -ScriptBlock {
-            param([int]$RootId, [string]$Marker, [string]$LogPath, [int]$PollSec, [int]$StallSec, [string]$TaskNameW, [string]$RecorderPath)
+            param([int]$RootId, [string]$Marker, [string]$LogPath, [int]$PollSec, [int]$StallSec, [string]$TaskNameW, [string]$RecorderPath, [string]$ModelName, [bool]$IsLocal, [int]$ColdStartSec, [int]$FirstTokenSec, [double]$CpuDeltaSec, [int]$GpuBusyPercent, [string]$OllamaUrl)
             $baselineStamp = ""
             $stallTicks = 0
             $budgetTicks = 0
             $forcedReason = ""
             $maxTicks = [Math]::Ceiling($StallSec / [double]$PollSec)
+            $startedUtc = [DateTime]::UtcNow
+            $lastActivityTicks = [long]0
+            $modelLoadedTicks = [long]0
+            $modelPresent = $false
+            $sizeVram = 0.0
+            $lastServerCpu = -1.0
+            $lastPsStamp = ""
+            # ST-129.1: состояние модели в /api/ps. Ошибка сети/парсинга не
+            # должна ломать сторож — просто возвращаем "не найдено".
+            function Get-OllamaState {
+                param([string]$BaseUrl, [string]$Name)
+                $state = @{ Present = $false; SizeVram = 0.0; Stamp = "" }
+                try {
+                    $payload = Invoke-RestMethod -Uri "$BaseUrl/api/ps" -Method Get -TimeoutSec 2 -ErrorAction Stop
+                    foreach ($entry in @($payload.models)) {
+                        if ($null -eq $entry) { continue }
+                        $entryName = [string]$entry.name
+                        if (-not $entryName) { continue }
+                        $left = (($Name -replace '^[^/]+/', '').ToLower())
+                        $right = $entryName.ToLower()
+                        $hit = ($left -eq $right)
+                        if (-not $hit) {
+                            $hit = (($left -replace ':latest$', '') -eq ($right -replace ':latest$', ''))
+                        }
+                        if (-not $hit) { continue }
+                        $state.Present = $true
+                        if ($null -ne $entry.size_vram) { $state.SizeVram = [double]$entry.size_vram }
+                        $state.Stamp = "$entryName|$($entry.size_vram)|$($entry.expires_at)|$($entry.context_length)"
+                        break
+                    }
+                } catch {}
+                return $state
+            }
+            # ST-129.1: CPU сервера инференса — отдельное дерево процессов, не
+            # потомок агента. На GPU токенизация/сэмплинг всё равно двигают CPU.
+            function Get-InferenceCpu {
+                $total = -1.0
+                try {
+                    $procs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(ollama|llama)' })
+                    if ($procs.Count -gt 0) {
+                        $total = 0.0
+                        foreach ($p in $procs) {
+                            try { $total += [double]$p.TotalProcessorTime.TotalSeconds } catch {}
+                        }
+                    }
+                } catch { $total = -1.0 }
+                return $total
+            }
+            # ST-129.1: GPU-активность. nvidia-smi может отсутствовать — тогда
+            # остаются лог и CPU сервера, а не ложный kill.
+            function Test-GpuBusy {
+                param([int]$Threshold)
+                try {
+                    $lines = @(& nvidia-smi.exe --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null)
+                    foreach ($line in $lines) {
+                        $text = ([string]$line).Trim()
+                        if (-not $text) { continue }
+                        $value = 0
+                        if ([int]::TryParse($text, [ref]$value) -and $value -ge $Threshold) { return $true }
+                    }
+                } catch {}
+                return $false
+            }
             while ($true) {
                 Start-Sleep -Seconds $PollSec
+                $nowUtc = [DateTime]::UtcNow
+                $activity = $false
                 $stamp = ""
                 if ($LogPath -and (Test-Path -LiteralPath $LogPath)) {
                     try {
@@ -1260,8 +1340,45 @@ function Invoke-OpenCodeOnce {
                 if (-not $forcedReason) {
                     if ($stamp -ne $baselineStamp) {
                         $baselineStamp = $stamp
+                        $activity = $true
+                    }
+                    if ($IsLocal) {
+                        $state = Get-OllamaState -BaseUrl $OllamaUrl -Name $ModelName
+                        if ($state.Present) {
+                            if (-not $modelPresent) { $modelLoadedTicks = $nowUtc.Ticks }
+                            $modelPresent = $true
+                            $sizeVram = [double]$state.SizeVram
+                            if ($lastPsStamp -ne "" -and $state.Stamp -ne $lastPsStamp) { $activity = $true }
+                            $lastPsStamp = $state.Stamp
+                        }
+                        $serverCpu = Get-InferenceCpu
+                        if ($serverCpu -ge 0) {
+                            if ($lastServerCpu -ge 0 -and $serverCpu -gt ($lastServerCpu + $CpuDeltaSec)) { $activity = $true }
+                            $lastServerCpu = $serverCpu
+                        }
+                        if ($modelPresent -and (Test-GpuBusy -Threshold $GpuBusyPercent)) { $activity = $true }
+                    }
+                    if ($activity) {
+                        $stallTicks = 0
+                        $lastActivityTicks = $nowUtc.Ticks
+                        continue
+                    }
+                    # ST-129.1: grace холодной загрузки — пока модели нет в
+                    # /api/ps, отсутствие лога не считается зависанием.
+                    $elapsedSec = ($nowUtc - $startedUtc).TotalSeconds
+                    if ($IsLocal -and -not $modelPresent -and $elapsedSec -lt $ColdStartSec) {
                         $stallTicks = 0
                         continue
+                    }
+                    # ST-129.1: grace первого токена — модель уже загружена, но
+                    # ещё не выдала ни одного признака активности.
+                    if ($IsLocal -and $modelPresent -and $lastActivityTicks -eq 0) {
+                        $sinceLoadSec = 0.0
+                        if ($modelLoadedTicks -gt 0) { $sinceLoadSec = ($nowUtc.Ticks - $modelLoadedTicks) / [double][TimeSpan]::TicksPerSecond }
+                        if ($sinceLoadSec -lt $FirstTokenSec) {
+                            $stallTicks = 0
+                            continue
+                        }
                     }
                     $stallTicks++
                     if ($stallTicks -lt $maxTicks) { continue }
@@ -1274,7 +1391,7 @@ function Invoke-OpenCodeOnce {
                     for ($lineIndex = $tailLines.Count - 1; $lineIndex -ge 0; $lineIndex--) {
                         $candidate = ([string]$tailLines[$lineIndex]).Trim()
                         if (-not $candidate) { continue }
-                        if ($candidate -match '^\[agent-steward\]') { continue }
+                        if ($candidate -match '^\\[agent-steward\\]') { continue }
                         if ($candidate -match '^={3,}') { continue }
                         $lastLine = $candidate
                         break
@@ -1282,7 +1399,19 @@ function Invoke-OpenCodeOnce {
                 } catch {}
                 if ($lastLine.Length -gt 240) { $lastLine = $lastLine.Substring(0, 240) + "..." }
                 $lastOutputDetail = if ($lastLine) { " Последний вывод: $lastLine" } else { " Содержательного вывода в логе нет." }
-                $reason = if ($forcedReason) { $forcedReason } else { "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — агент остановлен сторожем прогресса (лог не менялся $StallSec с).$lastOutputDetail" }
+                $phase = "stalled"
+                $idleDetail = ""
+                $vramDetail = ""
+                if ($IsLocal) {
+                    if (-not $modelPresent) { $phase = "loading" }
+                    elseif ($lastActivityTicks -eq 0) { $phase = "waiting_first_token" }
+                    if ($lastActivityTicks -gt 0) {
+                        $idleSec = [int](($nowUtc.Ticks - $lastActivityTicks) / [double][TimeSpan]::TicksPerSecond)
+                        $idleDetail = " Последняя активность $idleSec с назад."
+                    }
+                    if ($modelPresent) { $vramDetail = " size_vram=$([long]$sizeVram)." }
+                }
+                $reason = if ($forcedReason) { $forcedReason } elseif ($IsLocal) { "ST-129.1: локальная модель $ModelName остановлена сторожем прогресса, причина $($phase): лог, CPU сервера и $($OllamaUrl)/api/ps без прогресса $StallSec с.$idleDetail$vramDetail$lastOutputDetail" } else { "ST40-PLUGIN-1 / ST-82.1: делегирование не состоялось — агент остановлен сторожем прогресса (лог не менялся $StallSec с).$lastOutputDetail" }
                 try { Add-Content -LiteralPath $LogPath -Value "[agent-steward] $reason" -Encoding UTF8 } catch {}
                 try { Set-Content -Path $Marker -Value $reason -Encoding UTF8 } catch {}
                 $all = @()
@@ -1312,7 +1441,7 @@ function Invoke-OpenCodeOnce {
                 }
                 break
             }
-        } -ArgumentList $PID, $progressMarker, $LogFile, $progressPoll, $progressStall, $TaskName, $RecorderFile
+        } -ArgumentList $PID, $progressMarker, $LogFile, $progressPoll, $progressStall, $TaskName, $RecorderFile, $progressModel, $progressIsLocal, $progressColdStart, $progressFirstToken, $progressCpuDelta, $progressGpuBusy, $progressOllamaUrl
     }
 
     # PL-124: консервативный сторож простоя. Watchdog (124) и health-check (125)

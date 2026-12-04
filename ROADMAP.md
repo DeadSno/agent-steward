@@ -33,16 +33,15 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 |---|-------|-----|--------|-----------|--------|------------|
 | 6 | B | ST-71.2 | ⏸️ | P1 | Подтвердить заявку в Glama (публичный поиск не показывает запись) | — |
 | 7 | B | ST-71.3 | ⏸️ | P1 | Один PR в `punkpeye/awesome-mcp-servers` после ST-71.2 | ST-71.2 |
-| 8 | B | ST-129.1 | ⬜ | P1 | Сторож прогресса: учёт GPU-времени, cold-start grace, причина `loading`/`generating`/`stalled` | — |
-| 9 | B | ST-129.2 | ⬜ | P1 | Переполнение ctx: fail-fast с `ctx_overflow` до spawn, авто-подъём `num_ctx` | — |
-| 10 | B | ST-129.3 | ⬜ | P1 | Single-flight очередь локальных вызовов, VRAM-арбитр, политика `keep_alive`/unload | ST-129.1 |
-| 11 | B | ST-129.4 | ⬜ | P1 | Строгая валидация аргументов инструментов + repair-retry, write-scope маска до применения патча | — |
-| 12 | B | ST-129.5 | ⬜ | P1 | Контекст-пак эскалации (команда, exit-код, stderr, diff, имена тестов, маскирование секретов) | — |
-| 13 | B | ST-129.10 | ⬜ | P1 | Профиль возможностей модели: `max_ctx`, `safe_prompt_tokens`, надёжность tool-call, классы задач | — |
-| 14 | B | ST-129.11 | ⬜ | P1 | Prompt budgeter: сжатие system+task+tools под `num_ctx`, компакция между шагами, fail-fast `ctx_overflow` | ST-129.2, ST-129.10 |
-| 15 | B | ST-129.12 | ⬜ | P1 | Пресеты безопасности инструментов triage/read-only/patch/full + проверка на уровне tool-call | ST-129.4 |
-| 16 | B | ST-129.15 | ⬜ | P1 | Защищённый пиннинг mimo v2.6: `protectedModels`, запрет unload/eviction, приоритет в single-flight | ST-129.3 |
-| 17 | B | ST-129.16 | ⬜ | P1 | Лестница деградации local-full → readonly → narrow → cloud с триггерами и счётчиком попыток | ST-129.4, ST-129.5, ST-129.12 |
+| 8 | B | ST-129.2 | ⬜ | P1 | Переполнение ctx: fail-fast с `ctx_overflow` до spawn, авто-подъём `num_ctx` | — |
+| 9 | B | ST-129.3 | ⬜ | P1 | Single-flight очередь локальных вызовов, VRAM-арбитр, политика `keep_alive`/unload | — |
+| 10 | B | ST-129.4 | ⬜ | P1 | Строгая валидация аргументов инструментов + repair-retry, write-scope маска до применения патча | — |
+| 11 | B | ST-129.5 | ⬜ | P1 | Контекст-пак эскалации (команда, exit-код, stderr, diff, имена тестов, маскирование секретов) | — |
+| 12 | B | ST-129.10 | ⬜ | P1 | Профиль возможностей модели: `max_ctx`, `safe_prompt_tokens`, надёжность tool-call, классы задач | — |
+| 13 | B | ST-129.11 | ⬜ | P1 | Prompt budgeter: сжатие system+task+tools под `num_ctx`, компакция между шагами, fail-fast `ctx_overflow` | ST-129.2, ST-129.10 |
+| 14 | B | ST-129.12 | ⬜ | P1 | Пресеты безопасности инструментов triage/read-only/patch/full + проверка на уровне tool-call | ST-129.4 |
+| 15 | B | ST-129.15 | ⬜ | P1 | Защищённый пиннинг mimo v2.6: `protectedModels`, запрет unload/eviction, приоритет в single-flight | ST-129.3 |
+| 16 | B | ST-129.16 | ⬜ | P1 | Лестница деградации local-full → readonly → narrow → cloud с триггерами и счётчиком попыток | ST-129.4, ST-129.5, ST-129.12 |
 | 18 | C | ST-114.4 | ⬜ | P3 | `emit_event` с занятым checkout: явное предупреждение вместо `start_failed`/`skipped` | — |
 | 19 | C | ST-114.3 | ⬜ | P3 | Полный async-каскад `spawnSync` в preflight/CLI (8+ файлов) | — |
 | 20 | C | ST-123.1 | ⬜ | P3 | C4-диаграммы и ADR: нативный планировщик, fail-closed гейт, порог Node 26.4 | — |
@@ -101,11 +100,11 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | 73 | C | ST-128.9 | ⬜ | P2 | `update_task` не перегенерирует `.cmd`-обёртку после правки `dist` — старый баг живёт до пересоздания задачи | — |
 | 73a | B | ST-128.10 | ⬜ | P1 | Локальный/событийный прогон умирает после «Ожидание ответа модели»: recovery пишет «Прервано», lock остаётся | — |
 | 72 | C | ST-129.6 | ⬜ | P2 | `scripts/ab-local.mjs`: изолированный worktree, JSONL-результаты, таблица в `docs/LOCAL-AI.md` | ST-129.4, ST-121.2 |
-| 73 | C | ST-129.7 | ⬜ | P2 | Тайнинги gate, бюджет 180 с, `gateDurationMs` в history/`/api/analytics` | ST-129.1 |
+| 73 | C | ST-129.7 | ⬜ | P2 | Тайнинги gate, бюджет 180 с, `gateDurationMs` в history/`/api/analytics` | — |
 | 74 | C | ST-129.8 | ⬜ | P2 | `scripts/local-model-setup.mjs`: проверка Ollama, pull с HF-fallback, `ollama create` с ctx из конфига | ST-129.2 |
 | 75 | C | ST-129.9 | ⬜ | P3 | `/api/local-models`: загруженная модель, VRAM, ctx, tok/s, предупреждение о CPU-offload | ST-129.6 |
 | 76 | C | ST-129.13 | ⬜ | P2 | Diff-first контракт: `PATCH`/`EDIT_OPS`, валидация путей и атомарное применение | ST-129.4 |
-| 77 | C | ST-129.14 | ⬜ | P2 | Канарейка `local-model probe`: `/api/ps`, 100 % GPU, первый токен, причины провала | ST-129.1, ST-129.8 |
+| 77 | C | ST-129.14 | ⬜ | P2 | Канарейка `local-model probe`: `/api/ps`, 100 % GPU, первый токен, причины провала | ST-129.8 |
 | 78 | C | ST-129.17 | ⬜ | P2 | Детерминированный кэш контекста по `contentHash` с TTL и инвалидацией по файлам | ST-129.11 |
 | 79 | C | ST-129.18 | ⬜ | P2 | Schema-first structured output: JSON Schema/grammar для tool-call и отчёта | ST-129.4, ST-129.13 |
 | 80 | C | ST-129.19 | ⬜ | P2 | Дашборд экономики локальных моделей `/api/analytics/local-models` | ST-129.9, ST-129.6 |
@@ -181,7 +180,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | ST-121.3–121.5 | ST-121.2 (закрыт), ST-119.1 (закрыт) | Датасет и маски используют те же gate outcomes |
 | ST-122.2 | ST-69.7, ST-95.1 | Публичные цифры — только после домена и бенчмарков |
 | ST-122.5 | ST-117.3, ST-95.1 | Версия 0.1.0 — после P0/P1 и стабильных метрик |
-| ST-129.3, ST-129.4 | ST-129.1, ST-129.2 | Контракт tool-call и VRAM-арбитр имеют смысл только когда прогон не убит сторожем и ctx не переполнен |
+| ST-129.3, ST-129.4 | ST-129.2 | Контракт tool-call и VRAM-арбитр имеют смысл только когда ctx не переполнен |
 | ST-129.6 | ST-129.4, ST-121.2 (закрыт) | Scoreboard ролей опирается на валидные tool-call и learning loop роутера |
 | ST-129.8 | ST-129.2 | Provisioning проверяет тот же fit ctx/VRAM, что и preflight |
 | ST-129.9 | ST-129.6 | GPU-панель показывает те же метрики, что копит harness |
@@ -189,7 +188,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | ST-129.11 | ST-129.2, ST-129.10 | Бюджет промпта опирается на профиль и диагностику ctx |
 | ST-129.12 | ST-129.4 | Пресеты используют строгую валидацию аргументов |
 | ST-129.13 | ST-129.4 | Diff-first применяет только валидированный патч |
-| ST-129.14 | ST-129.1, ST-129.8 | Канарейка проверяет то же GPU/ctx, что сторож и setup |
+| ST-129.14 | ST-129.8 | Канарейка проверяет то же GPU/ctx, что и setup |
 | ST-129.15 | ST-129.3 | Пиннинг имеет смысл при VRAM-арбитре и single-flight |
 | ST-129.16 | ST-129.4, ST-129.5, ST-129.12 | Лестница использует валидацию, контекст-пак и пресеты |
 | ST-129.17 | ST-129.11 | Кэш строится на бюджетированном контексте |
@@ -304,7 +303,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 ##### R6.2 — Инференс: сторож прогресса, VRAM, single-flight, cold start [P1]
 
-- [ ] ST-129.1 ⬜ **P1** — Сторож прогресса меряет CPU-время, которое на GPU-инференсе простаивает: PL-134 снял 4 прогона A/B через 60–90 с (`partial`, exit 126), хотя `ollama ps` показывал 100 % GPU и живую генерацию; обход `AGENT_STEWARD_COMPLETION_IDLE_SEC=600`/`AGENT_STEWARD_PROGRESS_STALL_SEC=600` требует перезапуска OpenCode. Action: считать прогресс по совокупности «лог (mtime/размер) + `GET /api/ps` (загруженная модель, `size_vram`, прирост eval-счётчика) + CPU процесса», ввести отдельный grace на холодную загрузку (модели ещё нет в `/api/ps`) и на первый токен, различать причины `loading`/`generating`/`stalled`; регрессии `test-ps-watchdog.mjs`. Acceptance: 9B-правка с активной GPU не убивается и за 5+ минут, а реально зависший прогон закрывается; `day-gate` проходит end-to-end без ручных env.
 - [ ] ST-129.3 ⬜ **P1** — Глобальные `model` и `agents.build/plan` + сессионная модель одновременно тянут 4B (6,0 ГБ) и 9B (5,6 ГБ) в 8 ГБ VRAM: Ollama уходит в `Stopping…`, 9B грузится 144 с и тут же вытесняется, A/B-прогоны деградируют. Action: single-flight очередь локальных вызовов в плагине, вспомогательные вызовы (title/compaction/build/plan) — на настроенную лёгкую модель или пропуск при активной локальной сессии, preflight-предупреждение при сумме резидентов > VRAM, политика `keep_alive`/unload. Acceptance: параллельные `day-gate` и triage не вызывают eviction, `ollama ps` всё время 100 % GPU / CPU-offload 0.
 - [ ] ST-129.9 ⬜ **P3** — Нет видимости локального инференса в дашборде: `ollama ps` смотрят вручную. Action: `/api/local-models` из `/api/ps`+`/api/show` и истории — загруженная модель, VRAM, ctx, tok/s, предупреждение о CPU-offload, pass-rate по классам. Acceptance: карточка обновляется без ручных команд, предупреждение о вытеснении видно до запуска.
 - [ ] ST-129.11 ⬜ **P1** — Системный промпт OpenCode (~10 700 токенов) не влезает в `num_ctx` малых моделей, а ручное сокращение ломает harness. Action: prompt budgeter перед spawn — оценивать system+task+tools по профилю ST-129.10; при нехватке сжимать историю, примеры и описания инструментов по приоритетам, сохраняя обязательные секции (SCOPE, файлы, gate), и логировать, сколько токенов срезано; компакция контекста между шагами, а не только в начале; если после сжатия не влезает — fail-fast `ctx_overflow` с рекомендацией модели/`num_ctx`. Acceptance: локальный прогон не падает на 400 из-за контекста; в истории есть `promptTokens`/`promptBudget`/`compactedSections`.

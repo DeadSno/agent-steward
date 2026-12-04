@@ -1,0 +1,290 @@
+/**
+ * ST-129.1: классификация прогресса локального инференса.
+ *
+ * Сторож прогресса PL-134/ST40-PLUGIN-1 исторически смотрел только на mtime и
+ * размер лога. На GPU-инференсе лог может не меняться десятки секунд, пока
+ * модель генерирует токены: PL-134 снял 4 прогона A/B через 60–90 с, хотя
+ * `ollama ps` показывал 100 % GPU.
+ *
+ * Здесь собрана чистая (без I/O) модель состояния, которую зеркалит
+ * PowerShell-джоб в `ps-wrapper.ts`. Модуль экспортируется отдельно, чтобы
+ * правила можно было покрыть юнит-тестами, не запуская реальный wrapper.
+ */
+
+/** Префиксы провайдеров, которые считаются локальным инференсом. */
+const LOCAL_MODEL_PREFIX = /^(ollama|lmstudio|local|llamacpp|vllm)\//i;
+
+/** Значения по умолчанию. Осознанно консервативные: лучше подождать, чем убить. */
+export const LOCAL_PROGRESS_DEFAULTS = {
+  pollSec: 10,
+  /** Тишина после первого токена, после которой прогон считается зависшим. */
+  stallSec: 180,
+  /** Сколько ждём появления модели в `/api/ps` (холодная загрузка). */
+  coldStartSec: 180,
+  /** Сколько ждём первый токен после загрузки модели. */
+  firstTokenSec: 120,
+  /** Прирост CPU сервера инференса (секунды), считающийся активностью. */
+  cpuDeltaSec: 0.05,
+  /** Порог загрузки GPU (%), считающийся активностью. */
+  gpuBusyPercent: 5,
+  ollamaBaseUrl: "http://127.0.0.1:11434",
+} as const;
+
+export type LocalProgressPhase =
+  "not_local" | "loading" | "waiting_first_token" | "generating" | "stalled" | "cpu_offload";
+
+export interface LocalProgressPolicy {
+  local: boolean;
+  pollSec: number;
+  stallSec: number;
+  coldStartSec: number;
+  firstTokenSec: number;
+  cpuDeltaSec: number;
+  gpuBusyPercent: number;
+  ollamaBaseUrl: string;
+}
+
+export interface OllamaRunningModel {
+  name: string;
+  model?: string;
+  size: number;
+  sizeVram: number;
+  expiresAt?: string;
+  contextLength?: number;
+}
+
+export interface LocalProgressSample {
+  /** Момент старта процесса (epoch ms). */
+  startedAtMs: number;
+  /** Момент последней активности (лог, CPU сервера, `/api/ps`), epoch ms. */
+  lastActivityAtMs: number | null;
+  /** Момент, когда модель впервые появилась в `/api/ps`, epoch ms. */
+  modelLoadedAtMs: number | null;
+  /** Сейчас модель присутствует в `/api/ps`. */
+  modelPresent: boolean;
+  /** Размер модели в VRAM по `/api/ps`; 0 — модель на CPU. */
+  sizeVram: number;
+  /** Текущее время (epoch ms). */
+  nowMs: number;
+}
+
+export interface LocalProgressVerdict {
+  phase: LocalProgressPhase;
+  stalled: boolean;
+  /** Человекочитаемая причина для истории/лога. */
+  reason: string;
+  /** Сколько секунд прошло с последней активности (null — активности не было). */
+  idleSec: number | null;
+}
+
+/** Является ли ссылка на модель локальной (ollama/…, lmstudio/… и т.п.). */
+export function isLocalModelRef(model: string | undefined | null): boolean {
+  return typeof model === "string" && LOCAL_MODEL_PREFIX.test(model.trim());
+}
+
+/** Убирает провайдерский префикс: `ollama/mimo-v2.6:9b` → `mimo-v2.6:9b`. */
+export function stripProviderPrefix(model: string): string {
+  return model.trim().replace(/^[^/]+\//, "");
+}
+
+/**
+ * Сравнивает имя модели из конфигурации с именем из `/api/ps`.
+ * Допускает отсутствие тега (`:latest`) с обеих сторон.
+ */
+export function modelNamesMatch(configured: string, running: string): boolean {
+  const left = stripProviderPrefix(configured).toLowerCase();
+  const right = stripProviderPrefix(running).toLowerCase();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const normalize = (value: string) => value.replace(/:latest$/, "");
+  return normalize(left) === normalize(right);
+}
+
+function toPositiveInt(value: unknown, fallback: number, minimum: number): number {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d+$/.test(value.trim())
+        ? Number(value.trim())
+        : NaN;
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(minimum, Math.trunc(parsed));
+}
+
+function toPositiveFloat(value: unknown, fallback: number, minimum: number): number {
+  const parsed =
+    typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value.trim()) : NaN;
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(minimum, parsed);
+}
+
+/**
+ * Резолвит политику сторожа из env. Env-оверрайды главнее дефолтов, как и в
+ * существующем `AGENT_STEWARD_PROGRESS_STALL_SEC`.
+ */
+export function resolveLocalProgressPolicy(
+  env: Record<string, string | undefined>,
+  model?: string,
+): LocalProgressPolicy {
+  return {
+    local: isLocalModelRef(model),
+    pollSec: toPositiveInt(env.AGENT_STEWARD_PROGRESS_POLL_SEC, LOCAL_PROGRESS_DEFAULTS.pollSec, 2),
+    // Для локальных моделей больше не режем порог до 90 с: активность GPU
+    // теперь видна через /api/ps + CPU сервера. 180 с — общий безопасный порог.
+    stallSec: toPositiveInt(env.AGENT_STEWARD_PROGRESS_STALL_SEC, LOCAL_PROGRESS_DEFAULTS.stallSec, 30),
+    coldStartSec: toPositiveInt(env.AGENT_STEWARD_PROGRESS_COLD_START_SEC, LOCAL_PROGRESS_DEFAULTS.coldStartSec, 30),
+    firstTokenSec: toPositiveInt(env.AGENT_STEWARD_PROGRESS_FIRST_TOKEN_SEC, LOCAL_PROGRESS_DEFAULTS.firstTokenSec, 30),
+    cpuDeltaSec: toPositiveFloat(env.AGENT_STEWARD_PROGRESS_CPU_DELTA_SEC, LOCAL_PROGRESS_DEFAULTS.cpuDeltaSec, 0.001),
+    gpuBusyPercent: toPositiveInt(
+      env.AGENT_STEWARD_PROGRESS_GPU_BUSY_PERCENT,
+      LOCAL_PROGRESS_DEFAULTS.gpuBusyPercent,
+      1,
+    ),
+    ollamaBaseUrl: (env.AGENT_STEWARD_OLLAMA_URL || LOCAL_PROGRESS_DEFAULTS.ollamaBaseUrl).replace(/\/+$/, ""),
+  };
+}
+
+/**
+ * Разбирает ответ `GET /api/ps` Ollama. Устойчив к строке JSON, объекту и
+ * мусору: при любой проблеме возвращает пустой список, а не бросает.
+ */
+export function parseOllamaPs(body: unknown): OllamaRunningModel[] {
+  let payload: unknown = body;
+  if (typeof body === "string") {
+    try {
+      payload = JSON.parse(body);
+    } catch {
+      return [];
+    }
+  }
+  if (!payload || typeof payload !== "object") return [];
+  const models = (payload as { models?: unknown }).models;
+  if (!Array.isArray(models)) return [];
+  const result: OllamaRunningModel[] = [];
+  for (const entry of models) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const name = typeof record.name === "string" ? record.name : "";
+    if (!name) continue;
+    result.push({
+      name,
+      model: typeof record.model === "string" ? record.model : undefined,
+      size: typeof record.size === "number" ? record.size : 0,
+      sizeVram: typeof record.size_vram === "number" ? record.size_vram : 0,
+      expiresAt: typeof record.expires_at === "string" ? record.expires_at : undefined,
+      contextLength: typeof record.context_length === "number" ? record.context_length : undefined,
+    });
+  }
+  return result;
+}
+
+/** Ищет загруженную модель по имени из конфигурации. */
+export function findRunningModel(
+  models: OllamaRunningModel[],
+  configuredModel: string,
+): OllamaRunningModel | undefined {
+  return models.find(
+    (entry) =>
+      modelNamesMatch(configuredModel, entry.name) ||
+      (entry.model ? modelNamesMatch(configuredModel, entry.model) : false),
+  );
+}
+
+/**
+ * Классифицирует прогресс. Возвращает `stalled: true` только когда исчерпаны
+ * все grace-окна и нет ни одной активности.
+ */
+export function classifyLocalProgress(
+  model: string | undefined,
+  sample: LocalProgressSample,
+  policy: LocalProgressPolicy,
+): LocalProgressVerdict {
+  if (!isLocalModelRef(model)) {
+    return { phase: "not_local", stalled: false, reason: "", idleSec: null };
+  }
+  const elapsedSec = Math.max(0, (sample.nowMs - sample.startedAtMs) / 1000);
+  const idleSec = sample.lastActivityAtMs == null ? null : Math.max(0, (sample.nowMs - sample.lastActivityAtMs) / 1000);
+
+  // Холодная загрузка: модели ещё нет в /api/ps.
+  if (!sample.modelPresent) {
+    if (elapsedSec < policy.coldStartSec) {
+      return {
+        phase: "loading",
+        stalled: false,
+        idleSec,
+        reason: `модель грузится (${Math.round(elapsedSec)} с из ${policy.coldStartSec} с grace холодного старта)`,
+      };
+    }
+    return {
+      phase: "stalled",
+      stalled: true,
+      idleSec,
+      reason: `модель не появилась в /api/ps за ${policy.coldStartSec} с холодного старта`,
+    };
+  }
+
+  // Модель загружена, но первый токен ещё не пришёл.
+  const loadedAt = sample.modelLoadedAtMs ?? sample.startedAtMs;
+  const sinceLoadSec = Math.max(0, (sample.nowMs - loadedAt) / 1000);
+  if (sample.lastActivityAtMs == null) {
+    if (sinceLoadSec < policy.firstTokenSec) {
+      return {
+        phase: "waiting_first_token",
+        stalled: false,
+        idleSec: null,
+        reason: `модель загружена, ждём первый токен (${Math.round(sinceLoadSec)} с из ${policy.firstTokenSec} с grace)`,
+      };
+    }
+    return {
+      phase: "stalled",
+      stalled: true,
+      idleSec: null,
+      reason: `первый токен не пришёл за ${policy.firstTokenSec} с после загрузки модели`,
+    };
+  }
+
+  if (sample.sizeVram <= 0) {
+    // Модель считается загруженной, но целиком на CPU. Это не повод убивать,
+    // но причина должна быть видна в истории.
+    if ((idleSec ?? 0) >= policy.stallSec) {
+      return {
+        phase: "stalled",
+        stalled: true,
+        idleSec,
+        reason: `нет прогресса ${policy.stallSec} с, модель на CPU (size_vram=0)`,
+      };
+    }
+    return {
+      phase: "cpu_offload",
+      stalled: false,
+      idleSec,
+      reason: `модель на CPU (size_vram=0), прогресс ${idleSec == null ? "неизвестен" : Math.round(idleSec) + " с назад"}`,
+    };
+  }
+
+  if ((idleSec ?? 0) >= policy.stallSec) {
+    return {
+      phase: "stalled",
+      stalled: true,
+      idleSec,
+      reason: `нет прогресса ${policy.stallSec} с (лог, CPU сервера и /api/ps без изменений)`,
+    };
+  }
+
+  return {
+    phase: "generating",
+    stalled: false,
+    idleSec,
+    reason: `генерация идёт, последняя активность ${idleSec == null ? "только что" : Math.round(idleSec) + " с назад"}`,
+  };
+}
+
+/** Причина для маркера/лога в формате ST-129.1. */
+export function formatLocalProgressReason(
+  verdict: LocalProgressVerdict,
+  details: { model?: string; phase?: LocalProgressPhase } = {},
+): string {
+  const model = details.model || "local";
+  const phase = details.phase || verdict.phase;
+  return `ST-129.1: локальная модель ${model}, причина ${phase}: ${verdict.reason}`;
+}
