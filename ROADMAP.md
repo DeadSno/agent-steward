@@ -32,7 +32,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | № | Волна | ID | Статус | Приоритет | Задача | Зависит от |
 |---|-------|-----|--------|-----------|--------|------------|
 | 1 | B | ST-101.5 | ⬜ | P1 | Мета-ответ «input unclear» не должен проходить как `success`; расширить `detectMetaAnswer()` и требовать ключи отчёта | — |
-| 2 | B | ST-125.1 | ⬜ | P1 | Descriptions `schedule_task` перевести на fail-closed | ST-118.x |
 | 3 | B | ST-120.1 | ⬜ | P1 | Узел `approval` в pipeline spec + формат `approval: telegram` | approval-ядро есть |
 | 4 | B | ST-120.2 | ⬜ | P1 | Telegram Approve/Reject кнопки + resume через `decideApproval` | ST-120.1 |
 | 5 | B | ST-122.1 | ⬜ | P1 | Листинги (Smithery, mcp.so, PulseMCP) и питч постинга | — |
@@ -129,7 +128,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | № | ID | Задача | Примечание |
 |---|---|---|---|
 | 6 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
-| 7 | ST-125.1 | Descriptions `schedule_task` перевести на fail-closed | Контракт после ST-118.x |
 | 8 | ST-122.1, ST-71.2, ST-71.3 | Листинги и PR (Glama → awesome-mcp-servers → остальные) | Часть кнопкой человека |
 | 9 | ST-129.1–129.5, ST-129.10–129.12, ST-129.15–129.16 | Локальный инференс как first-class: прогресс по GPU, авто-fit ctx, VRAM-арбитр, контракт tool-call, контекст эскалации, профиль модели, prompt budgeter, пресеты инструментов, защищённый пиннинг, лестница деградации | По итогам A/B 4B/9B 03.12.2026 |
 
@@ -163,7 +161,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Волна | ID |
 |---|---|
 | A (P0) | — (нет открытых P0) |
-| B (P1) | ST-101.5, ST-120.1, ST-120.2, ST-122.1, ST-125.1, ST-71.2, ST-71.3, ST-129.1–129.5, ST-129.10–129.12, ST-129.15–129.16 |
+| B (P1) | ST-101.5, ST-120.1, ST-120.2, ST-122.1, ST-71.2, ST-71.3, ST-129.1–129.5, ST-129.10–129.12, ST-129.15–129.16 |
 | C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-128.4, ST-128.6, ST-128.7, ST-129.6–129.9, ST-129.13–129.14, ST-129.17–129.19, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
 | D (P3) | ST-69.7, ST-77.1, ST-114.3, ST-114.4, ST-123.1–123.2, ST-126.1 |
 
@@ -253,10 +251,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 #### R2 — Событийная доставка [P1]
 
 - [ ] ST-114.4 ⬜ — `emit_event` с занятым checkout даёт `start_failed`/`deferredRuns:1` без явного предупреждения. Изолировать рабочую директорию подписчика или предупреждать. Повтор 03.12.2026 (ST-108.1): оба зонда имели `worktree:true`, но `emit_event` всё равно вернул `skipped` с PL-121 и владельцем «ST1081-OS-PROBE» — запуск в worktree не изолирует checkout-lock основного каталога, подписчики по-прежнему должны сериализоваться.
-
-#### R3 — Строгие контракты инструментов и quality gate [P1]
-
-- [ ] ST-125.1 ⬜ — Descriptions в `src/tools/schemas.ts:157,158,770` обещают «otherwise local / absent/incomplete → local» после ST-118.1. Переписать на fail-closed, обновить golden-хэши.
 
 #### R4 — Контракт делегирования и структурированный отчёт [P2]
 

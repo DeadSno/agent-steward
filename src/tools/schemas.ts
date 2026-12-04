@@ -148,21 +148,37 @@ export function validateTaskInputRanges(input: {
 }
 
 /**
- * EX-1.1: выбор транспорта исполнения. Опущенное/неполное значение означает
- * local (fail-open через resolveRunner), поэтому поле безопасно для старых
- * клиентов и импорта выгрузок предыдущих версий.
+ * EX-1.1: выбор транспорта исполнения.
+ *
+ * ST-118.1: fail-closed для явного docker/ssh. Поле runner не задано,
+ * kind:"local" или optOut:true означают local; явный docker без image и
+ * явный ssh без host отклоняются с RUNNER_UNAVAILABLE (тихого фолбэка
+ * на local больше нет).
  */
 export const runnerTaskSchema = z.object({
   kind: z
     .enum(RUNNER_KINDS)
     .optional()
     .describe(
-      "local (default) | docker | ssh. ST-108.1: an explicit docker/ssh (or optOut:true) requires model or autoSelectModel:true.",
+      "local (default) | docker | ssh. Explicit docker/ssh without required image/host or with a missing binary fails with RUNNER_UNAVAILABLE; only absent config, kind:local or optOut:true runs locally. ST-108.1: an explicit docker/ssh (or optOut:true) requires model or autoSelectModel:true.",
     ),
-  image: z.string().optional().describe("Docker image; required for docker (otherwise local)."),
-  host: z.string().optional().describe("SSH host; required for ssh (otherwise local)."),
+  image: z
+    .string()
+    .optional()
+    .describe(
+      "Docker image; required for an explicit docker runner (RUNNER_UNAVAILABLE otherwise; never falls back to local).",
+    ),
+  host: z
+    .string()
+    .optional()
+    .describe(
+      "SSH host; required for an explicit ssh runner (RUNNER_UNAVAILABLE otherwise; never falls back to local).",
+    ),
   user: z.string().optional().describe("SSH user (optional)."),
-  optOut: z.boolean().optional().describe("Explicit fail-open to local."),
+  optOut: z
+    .boolean()
+    .optional()
+    .describe("Explicit opt-out: run locally instead of the requested docker/ssh transport."),
 });
 
 /** Zod-схема аргументов schedule_task */
@@ -433,7 +449,7 @@ export const scheduleTaskSchema = z
     runner: runnerTaskSchema
       .optional()
       .describe(
-        "EX-1.1: execution transport local|docker|ssh. Omitted or incomplete config falls back to local (fail-open). ST-108.1: if the runner is explicit (docker, ssh or optOut:true), pass model or autoSelectModel:true — otherwise creation/update/run is rejected with RUNNER_MODEL_REQUIRED.",
+        "EX-1.1: execution transport local|docker|ssh. Absent runner config, kind:local or optOut:true runs locally. ST-118.1: explicit docker without image / ssh without host (or a missing binary) fails closed with RUNNER_UNAVAILABLE — no silent local fallback. ST-108.1: explicit docker/ssh/optOut requires model or autoSelectModel:true (RUNNER_MODEL_REQUIRED otherwise).",
       ),
   })
   .superRefine((value, ctx) => {
@@ -688,7 +704,7 @@ export const updateTaskSchema = z
       .nullable()
       .optional()
       .describe(
-        "EX-1.1: new runner config; null clears it and returns to local. ST-108.1: an explicit docker/ssh/optOut runner requires model or autoSelectModel:true (RUNNER_MODEL_REQUIRED otherwise).",
+        "EX-1.1: new runner config; null clears it and returns to local. ST-118.1: explicit docker without image / ssh without host (or a missing binary) fails closed with RUNNER_UNAVAILABLE. ST-108.1: an explicit docker/ssh/optOut runner requires model or autoSelectModel:true (RUNNER_MODEL_REQUIRED otherwise).",
       ),
   })
   .superRefine((value, ctx) => {
@@ -776,7 +792,7 @@ const CORE_FIELD_DESCRIPTIONS: Record<string, string> = {
   tokenBudget: "Maximum tokens per run.",
   harness: "Agent invoker: opencode (default) | dsh-headless | acp | cursor-cli.",
   runner:
-    "Execution transport: {kind: local|docker|ssh, image?, host?, user?, optOut?}; absent/incomplete → local. Explicit docker/ssh/optOut requires model or autoSelectModel:true (ST-108.1).",
+    "Execution transport: {kind: local|docker|ssh, image?, host?, user?, optOut?}; absent config/kind:local/optOut:true = local; explicit docker without image or ssh without host fails with RUNNER_UNAVAILABLE (no local fallback). Explicit docker/ssh/optOut requires model or autoSelectModel:true (ST-108.1).",
   allowedTools: "Tools the agent may use.",
   deniedTools: "Tools the agent must not use.",
   triggerType: "cron | once | file | mcp-event | git (default cron).",
