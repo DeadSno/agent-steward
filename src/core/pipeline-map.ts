@@ -9,6 +9,7 @@
 import type { MatrixConfig, TaskDefinition } from "../task-transfer.js";
 import {
   PIPELINE_VERSION,
+  normalizePipelineApproval,
   pipelineStepTaskName,
   type PipelineMatrix,
   type PipelineSpec,
@@ -55,6 +56,7 @@ export function pipelineSpecToTasks(spec: PipelineSpec, options: PipelineMapOpti
     const schedule = trigger === "cron" ? scheduleValue : "";
 
     const dependsOn = step.needs?.length ? step.needs.map((need) => nameByStep.get(need.toLowerCase())!) : undefined;
+    const approval = normalizePipelineApproval(step.approval ?? defaults.approval);
 
     const task: TaskDefinition = {
       name: nameByStep.get(step.id.toLowerCase())!,
@@ -98,6 +100,7 @@ export function pipelineSpecToTasks(spec: PipelineSpec, options: PipelineMapOpti
       ...(step.notAfter !== undefined ? { notAfter: step.notAfter } : {}),
       ...(step.activeDays !== undefined ? { activeDays: step.activeDays } : {}),
       ...(step.windowPolicy !== undefined ? { windowPolicy: step.windowPolicy } : {}),
+      ...(approval ? { approval } : {}),
       ...(trigger === "once" && step.runAt !== undefined ? { runAt: step.runAt } : {}),
       ...(step.matrix ? { matrix: mapMatrix(step.matrix, options, warnings) } : {}),
       pipelineName: spec.name,
@@ -222,6 +225,7 @@ export function tasksToPipelineSpec(tasks: TaskDefinition[], pipelineName: strin
       ...(task.notAfter !== undefined ? { notAfter: task.notAfter } : {}),
       ...(task.activeDays !== undefined ? { activeDays: task.activeDays } : {}),
       ...(task.windowPolicy !== undefined ? { windowPolicy: task.windowPolicy } : {}),
+      ...(task.approval !== undefined ? { approval: task.approval } : {}),
     };
     return step;
   });

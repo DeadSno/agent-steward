@@ -253,6 +253,16 @@ export interface TaskDefinition {
   /** Спринт 32: стабильный id шага внутри pipeline (для diff/apply). */
   pipelineStepId?: string;
   /**
+   * ST-120.1: декларативное подтверждение перед запуском шага.
+   * Runtime-обработка (Telegram-кнопки, таймаут) — ST-120.2/120.3.
+   */
+  approval?: {
+    channel: "telegram" | "dashboard";
+    timeoutSeconds: number;
+    onTimeout: "wait" | "reject";
+    includeDiff: boolean;
+  };
+  /**
    * Экономика v2 (E-2): лимит токенов на один запуск задачи.
    * 0/undefined — лимит не задан (fail-open, как и глобальные budgets).
    */

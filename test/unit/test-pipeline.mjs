@@ -14,6 +14,7 @@ process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-s
 const {
   validatePipelineSpec,
   pipelineStepTaskName,
+  normalizePipelineApproval,
   PIPELINE_VERSION,
 } = await import("../../dist/core/pipeline-spec.js");
 const { parsePipelineYaml, loadPipelineFile } = await import("../../dist/core/pipeline-io.js");
@@ -182,6 +183,67 @@ function hasError(result, pathFragment, textFragment) {
   const result = validatePipelineSpec(pipeline([step("lint", { timezone: "Mars/Base" })]));
   check("неизвестный timezone — ошибка", !result.ok && hasError(result, "timezone"));
 }
+
+// 18.1 ST-120.1: узел approval — валидация и нормализация.
+{
+  const ok = validatePipelineSpec(pipeline([step("deploy", { approval: "telegram" })]));
+  check("approval: shorthand 'telegram' принимается", ok.ok);
+
+  const defaults = validatePipelineSpec(
+    pipeline([step("deploy")], {
+      defaults: { approval: { channel: "dashboard", timeoutSeconds: 900 } },
+    }),
+  );
+  check("approval: defaults с объектом принимаются", defaults.ok);
+
+  const badChannel = validatePipelineSpec(pipeline([step("deploy", { approval: "sms" })]));
+  check(
+    "approval: неизвестный channel — ошибка",
+    !badChannel.ok && hasError(badChannel, "steps[0].approval"),
+  );
+
+  const badTimeout = validatePipelineSpec(
+    pipeline([step("deploy", { approval: { channel: "telegram", timeoutSeconds: 0 } })]),
+  );
+  check(
+    "approval: timeoutSeconds 0 — ошибка",
+    !badTimeout.ok && hasError(badTimeout, "steps[0].approval"),
+  );
+
+  const tooLong = validatePipelineSpec(
+    pipeline([step("deploy", { approval: { channel: "telegram", timeoutSeconds: 604801 } })]),
+  );
+  check(
+    "approval: timeoutSeconds больше недели — ошибка",
+    !tooLong.ok && hasError(tooLong, "steps[0].approval"),
+  );
+
+  const badAction = validatePipelineSpec(
+    pipeline([step("deploy", { approval: { channel: "telegram", onTimeout: "explode" } })]),
+  );
+  check(
+    "approval: неизвестный onTimeout — ошибка",
+    !badAction.ok && hasError(badAction, "steps[0].approval"),
+  );
+
+  const unknownKey = validatePipelineSpec(
+    pipeline([step("deploy", { approval: { channel: "telegram", retries: 3 } })]),
+  );
+  check(
+    "approval: неизвестный ключ — warning, не ошибка",
+    unknownKey.ok && unknownKey.warnings.some((issue) => issue.path.includes("approval")),
+  );
+
+  const normalized = normalizePipelineApproval("telegram");
+  check(
+    "approval: shorthand нормализуется с дефолтами",
+    normalized?.channel === "telegram" &&
+      normalized.timeoutSeconds === 3600 &&
+      normalized.onTimeout === "wait" &&
+      normalized.includeDiff === true,
+  );
+}
+
 
 // 19. Пустой allowedTools.
 {
@@ -551,6 +613,46 @@ function hasError(result, pathFragment, textFragment) {
     "guards: export round-trip сохраняет guards",
     exported.spec.steps[0]?.guards?.command === "node ./scripts/check.mjs" &&
       exported.spec.steps[0]?.guards?.semantic?.changedSince === "HEAD~2",
+  );
+}
+
+// ST-120.1: approval в defaults/шаге, маппинг и export round-trip.
+{
+  const spec = pipeline([step("deploy")], {
+    defaults: {
+      approval: { channel: "telegram", timeoutSeconds: 900, includeDiff: false },
+    },
+  });
+  const { tasks } = pipelineSpecToTasks(spec);
+  check(
+    "approval: defaults наследуются в TaskDefinition",
+    tasks[0].approval?.channel === "telegram" &&
+      tasks[0].approval.timeoutSeconds === 900 &&
+      tasks[0].approval.includeDiff === false &&
+      tasks[0].approval.onTimeout === "wait",
+  );
+  const exported = tasksToPipelineSpec(tasks, spec.name);
+  check(
+    "approval: export round-trip сохраняет настройки",
+    exported.spec.steps[0]?.approval !== undefined &&
+      JSON.stringify(exported.spec.steps[0].approval) ===
+        JSON.stringify({
+          channel: "telegram",
+          timeoutSeconds: 900,
+          onTimeout: "wait",
+          includeDiff: false,
+        }),
+  );
+}
+
+{
+  const spec = pipeline([step("deploy", { approval: "telegram" })], {
+    defaults: { approval: "dashboard" },
+  });
+  const { tasks } = pipelineSpecToTasks(spec);
+  check(
+    "approval: настройка шага перекрывает defaults",
+    tasks[0].approval?.channel === "telegram",
   );
 }
 

@@ -9,7 +9,13 @@
  * Модуль чистый: только типы и детерминированное преобразование, без БД,
  * планировщика ОС и сетевых вызовов.
  */
-import { pipelineStepTaskName, type PipelineSpec, type PipelineStep } from "./pipeline-spec.js";
+import {
+  normalizePipelineApproval,
+  pipelineStepTaskName,
+  type PipelineApproval,
+  type PipelineSpec,
+  type PipelineStep,
+} from "./pipeline-spec.js";
 
 /** Версия открытого формата (семантическая, отделена от version YAML). */
 export const OPEN_PIPELINE_SPEC_VERSION = "1.0" as const;
@@ -42,6 +48,8 @@ export interface OpenPipelineNode {
   gates: string[];
   budget: OpenPipelineBudget;
   tools: { allowed: string[]; denied: string[] };
+  /** ST-120.1: узел подтверждения или null, если шаг не требует approve. */
+  approval: PipelineApproval | null;
 }
 
 export interface OpenPipelineEdge {
@@ -65,6 +73,7 @@ export interface OpenPipelineSpec {
     totalTimeoutSeconds: number | null;
     maxRetries: number;
     gates: number;
+    approvals: number;
   };
   methodologyUrl: string;
 }
@@ -101,6 +110,7 @@ export function toOpenPipelineSpec(spec: PipelineSpec): OpenPipelineSpec {
       allowed: [...(step.allowedTools ?? spec.defaults?.allowedTools ?? [])],
       denied: [...(step.deniedTools ?? spec.defaults?.deniedTools ?? [])],
     },
+    approval: normalizePipelineApproval(step.approval ?? spec.defaults?.approval),
   }));
 
   const known = new Set(spec.steps.map((step) => step.id.toLowerCase()));
@@ -138,6 +148,7 @@ export function toOpenPipelineSpec(spec: PipelineSpec): OpenPipelineSpec {
       totalTimeoutSeconds: timeouts.length > 0 ? timeouts.reduce((sum, value) => sum + value, 0) : null,
       maxRetries: Math.max(0, ...spec.steps.map((step) => step.retryCount ?? spec.defaults?.retryCount ?? 0)),
       gates: gates.length,
+      approvals: nodes.filter((node) => node.approval !== null).length,
     },
     methodologyUrl: OPEN_PIPELINE_METHODOLOGY_URL,
   };

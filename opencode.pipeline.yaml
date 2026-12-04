@@ -31,6 +31,12 @@ steps:
     needs: [test]
     trigger: dag
     timeoutSeconds: 3600
+    # ST-120.1: перед публикацией результата нужен человек.
+    # Shorthand `approval: telegram` использует таймаут 3600 с и onTimeout: wait.
+    approval:
+      channel: telegram
+      timeoutSeconds: 1800
+      onTimeout: wait
     prompt: >
       Review the build configuration and expected dist/ entry points, then report
       what the build should produce. The quality gate runs `npm run build` itself;

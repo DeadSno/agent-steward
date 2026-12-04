@@ -46,6 +46,10 @@ steps:
     needs: [build, test]
     prompt: Опубликовать артефакт
     deniedTools: [shell]
+    approval:
+      channel: telegram
+      timeoutSeconds: 1800
+      onTimeout: reject
 `;
 
 const { parsePipelineYaml } = await import("../../dist/core/pipeline-io.js");
@@ -69,6 +73,14 @@ assert(open.dag.nodes[2].budget.timeoutSeconds === 120, "таймаут унас
 assert(open.dag.nodes[2].budget.retries === 1, "повторы унаследованы из defaults");
 assert(open.dag.nodes[0].tools.allowed.join(",") === "read,shell", "allowedTools унаследованы");
 assert(open.dag.nodes[2].tools.denied.includes("shell"), "deniedTools шага сохранены");
+assert(
+  open.dag.nodes[2].approval?.channel === "telegram" &&
+    open.dag.nodes[2].approval?.timeoutSeconds === 1800 &&
+    open.dag.nodes[2].approval?.onTimeout === "reject",
+  "approval шага попал в узел открытого spec",
+);
+assert(open.dag.nodes[0].approval === null, "шаг без approval остаётся null");
+assert(open.budgets.approvals === 1, "budgets.approvals считает шаги с approval");
 assert(open.gates.length === 2, "только два шага с qualityGate попали в гейты");
 assert(open.gates[0].stepId === "build" && open.gates[1].stepId === "test", "гейты в порядке шагов");
 assert(open.gates[0].kind === "qualityGate" && open.gates[0].command.includes("process.exit(0)"), "команда гейта сохранена");

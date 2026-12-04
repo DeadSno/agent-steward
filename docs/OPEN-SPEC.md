@@ -38,7 +38,8 @@ if (parsed.ok && parsed.spec) {
         "needs": [],
         "gates": ["node test-docs.mjs"],
         "budget": { "timeoutSeconds": 300, "retries": 1, "priority": 5, "model": null },
-        "tools": { "allowed": ["read", "shell"], "denied": [] }
+        "tools": { "allowed": ["read", "shell"], "denied": [] },
+        "approval": null
       }
     ],
     "edges": [{ "from": "build", "to": "test" }]
@@ -49,7 +50,8 @@ if (parsed.ok && parsed.spec) {
     "maxTimeoutSeconds": 300,
     "totalTimeoutSeconds": 660,
     "maxRetries": 1,
-    "gates": 2
+    "gates": 2,
+    "approvals": 0
   },
   "methodologyUrl": "..."
 }
@@ -66,6 +68,13 @@ Rules of the projection:
   objective verification.
 - `budgets.totalTimeoutSeconds` sums resolved per-step timeouts; it is a budget
   description, not a guarantee that a run stays inside it.
+- `approval` is `null` for ordinary steps and an object for a human-approval
+  gate: `{ channel: "telegram" | "dashboard", timeoutSeconds, onTimeout:
+  "wait" | "reject", includeDiff }`. Step values win over `defaults.approval`;
+  the shorthand `approval: telegram` expands to `channel: telegram`,
+  `timeoutSeconds: 3600`, `onTimeout: wait`, `includeDiff: true`. A timeout of
+  `0` or more than `604800` seconds (one week) is rejected. `budgets.approvals`
+  counts nodes that carry an approval gate.
 - Output is deterministic (YAML step order) and suitable for diffs in PRs.
 
 <a id="methodology"></a>

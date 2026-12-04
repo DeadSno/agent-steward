@@ -3144,7 +3144,9 @@ export async function writeWrapperCmd(
     if (safeAllow) psArgs.push(`-GateAllowPaths "${safeAllow}"`);
     const safeSelfEdit = (selfEditFiles ?? "").replace(/[\r\n"]+/g, "").trim();
     if (safeSelfEdit) psArgs.push(`-GateSelfEditFiles "${safeSelfEdit}"`);
-    if (selfEditFilesExplicit === true) psArgs.push(`-GateSelfEditExplicit $true`);
+    // PL-160 (ST-120): в .cmd флаг уходит как строка, поэтому `$true`
+    // PowerShell не может привести к [bool]. 1 конвертируется в $true.
+    if (selfEditFilesExplicit === true) psArgs.push(`-GateSelfEditExplicit 1`);
   }
 
   if (model?.trim()) {

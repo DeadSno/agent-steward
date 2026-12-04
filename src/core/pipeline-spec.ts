@@ -33,6 +33,39 @@ export type PipelineMatrixFailureMode = "continue" | "stop";
 export type PipelineMatrixAggregation = "summary" | "per-task";
 export type PipelineWindowPolicy = "skip" | "postpone" | "run";
 
+/** Канал, в котором шаг pipeline запрашивает подтверждение перед запуском. */
+export type PipelineApprovalChannel = "telegram" | "dashboard";
+/** Что делать, если подтверждение не пришло за timeoutSeconds. */
+export type PipelineApprovalTimeoutAction = "wait" | "reject";
+
+/**
+ * ST-120.1: узел approval в грамматике pipeline.
+ *
+ * В YAML поддерживаются shorthand `approval: telegram` и объектная форма
+ * `approval: { channel: telegram, timeoutSeconds: 900 }`. Нормализатор
+ * подставляет безопасные значения по умолчанию, чтобы apply и экспорт были
+ * детерминированными.
+ */
+export interface PipelineApproval {
+  channel: PipelineApprovalChannel;
+  timeoutSeconds: number;
+  onTimeout: PipelineApprovalTimeoutAction;
+  includeDiff: boolean;
+}
+
+export type PipelineApprovalInput =
+  | PipelineApprovalChannel
+  | {
+      channel?: PipelineApprovalChannel;
+      timeoutSeconds?: number;
+      onTimeout?: PipelineApprovalTimeoutAction;
+      includeDiff?: boolean;
+    };
+
+export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 3600;
+export const MAX_APPROVAL_TIMEOUT_SECONDS = 7 * 24 * 60 * 60;
+export const DEFAULT_APPROVAL_ON_TIMEOUT: PipelineApprovalTimeoutAction = "wait";
+
 /** Fan-out матрицы в терминах pipeline-файла. */
 export interface PipelineMatrix {
   /** Имена или id workspace, по одному клону на каждый. */
@@ -58,6 +91,8 @@ export interface PipelineDefaults {
   allowedTools?: string[];
   deniedTools?: string[];
   timezone?: string;
+  /** ST-120.1: подтверждение перед запуском шага. */
+  approval?: PipelineApprovalInput;
 }
 
 /** Один шаг pipeline. */
@@ -94,6 +129,8 @@ export interface PipelineStep {
   notAfter?: string;
   activeDays?: number[];
   windowPolicy?: PipelineWindowPolicy;
+  /** ST-120.1: подтверждение перед запуском шага. */
+  approval?: PipelineApprovalInput;
 }
 
 /** Корневой документ `opencode.pipeline.yaml`. */
@@ -124,6 +161,9 @@ const MATRIX_STRATEGIES: ReadonlySet<string> = new Set(["parallel", "sequential"
 const MATRIX_FAILURE_MODES: ReadonlySet<string> = new Set(["continue", "stop"]);
 const MATRIX_AGGREGATIONS: ReadonlySet<string> = new Set(["summary", "per-task"]);
 const WINDOW_POLICIES: ReadonlySet<string> = new Set(["skip", "postpone", "run"]);
+const APPROVAL_CHANNELS: ReadonlySet<string> = new Set(["telegram", "dashboard"]);
+const APPROVAL_TIMEOUT_ACTIONS: ReadonlySet<string> = new Set(["wait", "reject"]);
+const APPROVAL_KEYS = new Set(["channel", "timeoutSeconds", "onTimeout", "includeDiff"]);
 
 const TOP_LEVEL_KEYS = new Set(["version", "name", "description", "defaults", "steps"]);
 const DEFAULTS_KEYS = new Set([
@@ -138,6 +178,7 @@ const DEFAULTS_KEYS = new Set([
   "allowedTools",
   "deniedTools",
   "timezone",
+  "approval",
 ]);
 const STEP_KEYS = new Set([
   "id",
@@ -166,6 +207,7 @@ const STEP_KEYS = new Set([
   "notAfter",
   "activeDays",
   "windowPolicy",
+  "approval",
 ]);
 const MATRIX_KEYS = new Set([
   "workspaces",
@@ -190,6 +232,40 @@ function isNonEmptyString(value: unknown): value is string {
 
 function isInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value);
+}
+
+/**
+ * ST-120.1: приводит shorthand/объект approval к полному виду.
+ *
+ * Возвращает null для заведомо невалидного значения — вызывающий код должен
+ * сначала прогнать `validatePipelineSpec`, а маппинг использует null как
+ * «поле не задано».
+ */
+export function normalizePipelineApproval(value: unknown): PipelineApproval | null {
+  if (typeof value === "string") {
+    if (!APPROVAL_CHANNELS.has(value)) return null;
+    return {
+      channel: value as PipelineApprovalChannel,
+      timeoutSeconds: DEFAULT_APPROVAL_TIMEOUT_SECONDS,
+      onTimeout: DEFAULT_APPROVAL_ON_TIMEOUT,
+      includeDiff: true,
+    };
+  }
+  if (!isPlainObject(value)) return null;
+  const rawChannel = value.channel ?? "telegram";
+  if (typeof rawChannel !== "string" || !APPROVAL_CHANNELS.has(rawChannel)) return null;
+  const rawTimeout = value.timeoutSeconds ?? DEFAULT_APPROVAL_TIMEOUT_SECONDS;
+  if (typeof rawTimeout !== "number" || !Number.isInteger(rawTimeout) || rawTimeout <= 0) return null;
+  const rawOnTimeout = value.onTimeout ?? DEFAULT_APPROVAL_ON_TIMEOUT;
+  if (typeof rawOnTimeout !== "string" || !APPROVAL_TIMEOUT_ACTIONS.has(rawOnTimeout)) return null;
+  const rawIncludeDiff = value.includeDiff ?? true;
+  if (typeof rawIncludeDiff !== "boolean") return null;
+  return {
+    channel: rawChannel as PipelineApprovalChannel,
+    timeoutSeconds: rawTimeout,
+    onTimeout: rawOnTimeout as PipelineApprovalTimeoutAction,
+    includeDiff: rawIncludeDiff,
+  };
 }
 
 /** Имя задачи по умолчанию для шага pipeline. */
@@ -433,6 +509,9 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
     if (raw.windowPolicy !== undefined && !WINDOW_POLICIES.has(safeStringify(raw.windowPolicy))) {
       err(`${path}.windowPolicy`, "windowPolicy: skip | postpone | run.");
     }
+    if (raw.approval !== undefined) {
+      validateApproval(raw.approval, `${path}.approval`, err, warn);
+    }
   });
 
   // Ссылки на несуществующие шаги.
@@ -487,6 +566,45 @@ function validateDefaults(
     if (!isNonEmptyString(defaults.timezone) || !isValidIanaTimeZone(defaults.timezone)) {
       err("defaults.timezone", `Неизвестный IANA-часовой пояс: ${JSON.stringify(defaults.timezone)}.`);
     }
+  }
+  if (defaults.approval !== undefined) {
+    validateApproval(defaults.approval, "defaults.approval", err, warn);
+  }
+}
+
+/**
+ * ST-120.1: валидация shorthand (`telegram`) и объектной формы approval.
+ */
+function validateApproval(
+  value: unknown,
+  path: string,
+  err: (path: string, message: string) => void,
+  warn: (path: string, message: string) => void,
+): void {
+  if (typeof value === "string") {
+    if (!APPROVAL_CHANNELS.has(value)) {
+      err(path, "approval: telegram | dashboard (или объект с полем channel).");
+    }
+    return;
+  }
+  if (!isPlainObject(value)) {
+    err(path, "approval должен быть строкой канала или объектом.");
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (!APPROVAL_KEYS.has(key)) {
+      warn(`${path}.${key}`, "Неизвестное поле approval — будет проигнорировано.");
+    }
+  }
+  if (value.channel !== undefined && !APPROVAL_CHANNELS.has(safeStringify(value.channel))) {
+    err(`${path}.channel`, "channel: telegram | dashboard.");
+  }
+  validateOptionalInteger(value.timeoutSeconds, `${path}.timeoutSeconds`, 1, MAX_APPROVAL_TIMEOUT_SECONDS, err);
+  if (value.onTimeout !== undefined && !APPROVAL_TIMEOUT_ACTIONS.has(safeStringify(value.onTimeout))) {
+    err(`${path}.onTimeout`, "onTimeout: wait | reject.");
+  }
+  if (value.includeDiff !== undefined && typeof value.includeDiff !== "boolean") {
+    err(`${path}.includeDiff`, "includeDiff должен быть boolean.");
   }
 }
 

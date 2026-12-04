@@ -31,8 +31,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | Волна | ID | Статус | Приоритет | Задача | Зависит от |
 |---|-------|-----|--------|-----------|--------|------------|
-| 3 | B | ST-120.1 | ⬜ | P1 | Узел `approval` в pipeline spec + формат `approval: telegram` | approval-ядро есть |
-| 4 | B | ST-120.2 | ⬜ | P1 | Telegram Approve/Reject кнопки + resume через `decideApproval` | ST-120.1 |
+| 3 | B | ST-120.2 | ⬜ | P1 | Telegram Approve/Reject кнопки + resume через `decideApproval` | approval-ядро есть |
 | 5 | B | ST-122.1 | ⬜ | P1 | Листинги (Smithery, mcp.so, PulseMCP) и питч постинга | — |
 | 6 | B | ST-71.2 | ⏸️ | P1 | Подтвердить заявку в Glama (публичный поиск не показывает запись) | — |
 | 7 | B | ST-71.3 | ⏸️ | P1 | Один PR в `punkpeye/awesome-mcp-servers` после ST-71.2 | ST-71.2 |
@@ -100,6 +99,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | 69 | C | ST-128.5 | ⬜ | P2 | `test-docs.mjs` 3 FAIL: синхронизировать структуру zh, пересчитать счётчики TEST-PLAN/D16 | — |
 | 70 | C | ST-128.6 | ⬜ | P2 | `test-run-now.mjs` не герметичен под checkout-lock: изолировать `cwd`/checkout-root | — |
 | 71 | C | ST-128.7 | ⬜ | P2 | Уважать `worktree:false` с проверкой `maxConcurrent`/PL-106, `dry_run` предсказывает `PL-126` | — |
+| 72 | C | ST-128.8 | ⬜ | P2 | `run_task_now` для `once @ 2099` не создаёт force-маркер: запуск deferred, повтор блокирует one-shot claim | — |
+| 73 | C | ST-128.9 | ⬜ | P2 | `update_task` не перегенерирует `.cmd`-обёртку после правки `dist` — старый баг живёт до пересоздания задачи | — |
 | 72 | C | ST-129.6 | ⬜ | P2 | `scripts/ab-local.mjs`: изолированный worktree, JSONL-результаты, таблица в `docs/LOCAL-AI.md` | ST-129.4, ST-121.2 |
 | 73 | C | ST-129.7 | ⬜ | P2 | Тайнинги gate, бюджет 180 с, `gateDurationMs` в history/`/api/analytics` | ST-129.1 |
 | 74 | C | ST-129.8 | ⬜ | P2 | `scripts/local-model-setup.mjs`: проверка Ollama, pull с HF-fallback, `ollama create` с ctx из конфига | ST-129.2 |
@@ -126,7 +127,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | ID | Задача | Примечание |
 |---|---|---|---|
-| 6 | ST-120.1, ST-120.2 | Узел `approval` в pipeline spec + Telegram Approve/Reject и resume | Approval-ядро уже есть |
+| 6 | ST-120.2 | Telegram Approve/Reject и resume для узла `approval` | Approval-ядро уже есть |
 | 8 | ST-122.1, ST-71.2, ST-71.3 | Листинги и PR (Glama → awesome-mcp-servers → остальные) | Часть кнопкой человека |
 | 9 | ST-129.1–129.5, ST-129.10–129.12, ST-129.15–129.16 | Локальный инференс как first-class: прогресс по GPU, авто-fit ctx, VRAM-арбитр, контракт tool-call, контекст эскалации, профиль модели, prompt budgeter, пресеты инструментов, защищённый пиннинг, лестница деградации | По итогам A/B 4B/9B 03.12.2026 |
 
@@ -160,8 +161,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | Волна | ID |
 |---|---|
 | A (P0) | — (нет открытых P0) |
-| B (P1) | ST-120.1, ST-120.2, ST-122.1, ST-71.2, ST-71.3, ST-129.1–129.5, ST-129.10–129.12, ST-129.15–129.16 |
-| C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-128.4, ST-128.6, ST-128.7, ST-129.6–129.9, ST-129.13–129.14, ST-129.17–129.19, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
+| B (P1) | ST-120.2, ST-122.1, ST-71.2, ST-71.3, ST-129.1–129.5, ST-129.10–129.12, ST-129.15–129.16 |
+| C (P2) | ST-89.1–89.3, ST-90.1–90.3, ST-91.1–91.4, ST-92.1–92.2, ST-93.1–93.4, ST-94.1–94.3, ST-95.1, ST-102.2, ST-104.2, ST-104.3, ST-105.1, ST-109.1, ST-112.3, ST-113.3, ST-114.1, ST-114.5, ST-116.1, ST-116.2, ST-117.3, ST-117.4, ST-120.3, ST-121.3–121.5, ST-122.2–122.5, ST-124.1, ST-128.2, ST-128.3, ST-128.4, ST-128.6, ST-128.7, ST-128.8, ST-128.9, ST-129.6–129.9, ST-129.13–129.14, ST-129.17–129.19, ST-72.1–72.3, ST-74.1–74.2, ST-75.1–75.2 |
 | D (P3) | ST-69.7, ST-77.1, ST-114.3, ST-114.4, ST-123.1–123.2, ST-126.1 |
 
 Карта выше — навигация; реестр в §3 — источник правды.
@@ -178,7 +179,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | ST-77.1 | ST-72.3, ST-74.1, ST-75.1, ST-95.1 | Сравнивать нужно после публикаций |
 | ST-69.7, ST-71, ST-72, ST-74, ST-75 | ST-76.3 | Внешние тексты и цифры — из проверенной базы |
 | ST-117.3–117.4 | ST-72.2, ST-76.3 | Витрина и демо — из проверенной базы |
-| ST-120.1–120.3 | approval-ядро уже есть (`audit.ts`, `approval-api.ts`, PL-103) | Не строить с нуля |
+| ST-120.2–120.3 | approval-ядро уже есть (`audit.ts`, `approval-api.ts`, PL-103) | Не строить с нуля |
 | ST-121.3–121.5 | ST-121.2 (закрыт), ST-119.1 (закрыт) | Датасет и маски используют те же gate outcomes |
 | ST-122.2 | ST-69.7, ST-95.1 | Публичные цифры — только после домена и бенчмарков |
 | ST-122.5 | ST-117.3, ST-95.1 | Версия 0.1.0 — после P0/P1 и стабильных метрик |
@@ -279,6 +280,10 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 - [ ] ST-128.6 ⬜ **P2** — `test/integration/test-run-now.mjs` не герметичен под активным checkout-lock: при запуске из `qualityGate` собственного прогона 3 проверки падают (`force-маркер существует во время backend.runTask`, `ошибка планировщика пробрасывается`, `причина пропуска пробрасывается`), потому что `runTaskNow()` до создания force-маркера видит lock текущего прогона того же чек-аута и возвращает `skipped`; ST-113.2-проверки при этом 8/8 OK (live-прогон 1150, gate 35/38). Изолировать `cwd`/checkout-root в тесте (временный каталог или явный параметр), чтобы тест можно было ставить в qualityGate. Найдено live-проверкой ST-113.2.
 - [ ] ST-128.7 ⬜ **P2** — `schedule_task`/`update_task` молча игнорируют явный `worktree:false`: при `maxConcurrent>1` (`planParallelExecution()` в `src/core/scheduler/run-now.ts`, текущая настройка `maxConcurrent=2`) создание возвращает `worktree:false`, но в БД сохраняется `worktree:true` без предупреждения. Живое воспроизведение 03.12.2026: зонды `ST1153-LIVE-OS`, `ST1153-LIVE-EVENT`, `ST1041-LIVE-SCOPE` созданы с `worktree:false`, все три прочитаны из БД с `worktree:true`; ОС- и не-ОС-зонды в не-git каталогах `%TEMP%` получили `PL-126: не удалось создать git worktree` и `skipped`, хотя пользователь явно просил работу без изоляции. Действие: либо уважать `worktree:false` с проверкой `maxConcurrent`/PL-106, либо возвращать предупреждение об автоматическом включении и не запускать задачу в каталоге без git; `dry_run` должен предсказывать `PL-126` для не-git `workingDirectory`. Найдено live-проверкой ST-115.3/ST-104.1. Повтор 04.12.2026: зонд `ST1015-LOCAL-PROBE` создан с `worktree:false`, но `run_task_now` runs 1178/1179 в не-git `%TEMP%` снова получили `PL-126: не удалось создать git worktree`.
 
+- [ ] ST-128.8 ⬜ **P2** — `run_task_now` для задачи `triggerType:"once"` с плейсхолдером `runAt: 2099-12-31T00:00:00Z` возвращает `success:true, deferred:true, runIdDeferred:true` («запись в истории не появилась за 2,5 с»), но не создаёт force-маркер и не запускает обёртку; при этом первый же ручной запуск оставляет `locks/<task>.lock.once.<epoch>` и все последующие попытки молча пропускаются (`ST-128.1: one-shot … уже запущен — повтор пропущен`). В итоге задачу нельзя ни запустить вручную, ни перезапустить без удаления lock-файла. Воспроизведено 04.12.2026 на `ST-120.1 - approval grammar review` и `ST-120.2 - telegram approval review` (обе `once`, model `ollama/mimo-v2.6:9b`): `get_history` пуст, `get_task_logs` содержит только `Task prepared`/`schedule-gate`/`exit code: 1`. Действие: для ручного запуска always-materialize force-маркер (или отдельный флаг `--manual`), не считать плейсхолдерный `once` «уже запущенным» до реального Run started, а deferred-ответ сопровождать ссылкой на лог. Найдено live-проверкой ST-120.1.
+
+- [ ] ST-128.9 ⬜ **P2** — `update_task` не перегенерирует Windows `.cmd`-обёртку: после исправления PL-160 в `dist`/`src/core/ps-wrapper.ts` вызов `update_task({priority:7})` для `ST-120.1 - approval grammar review` оставил в `%APPDATA%\opencode\agent-steward\wrappers\run-st-120-1-approval-grammar-review.cmd` старый литерал `-GateSelfEditExplicit $true`, из-за чего задача продолжала падать с exit 1. Помогает только ручная правка файла или пересоздание задачи. Действие: при `update_task` пересобирать wrapper из актуального `dist` (или хранить hash шаблона и регенерировать при расхождении), а `schedule_task` — сообщать, что обёртка пересоздана. Найдено live-проверкой ST-120.1/PL-160.
+
 #### R6 — Локальная модель: инфраструктура, инференс, качество, эскалация [P1–P3]
 
 > **Структура локальной модели.** Задачи ниже собраны в одну тематическую группу, потому что
@@ -346,7 +351,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 > E-4.1/E-4.2 (лимиты $/день/неделя/токены) и approval-ядро **уже реализованы** — здесь только реальные пробелы.
 
-- [ ] ST-120.1 ⬜ **P1** — Узел `approval` в грамматике `src/core/pipeline-spec.ts` и `docs/OPEN-SPEC.md`, формат `approval: telegram` с таймаутом; пример в `opencode.pipeline.yaml`.
 - [ ] ST-120.2 ⬜ **P1** — В `src/core/approval-api.ts` + `src/notifications.ts` отправить дифф и кнопки Approve/Reject (`reply_markup`), resume через `decideApproval`.
 - [ ] ST-120.3 ⬜ **P2** — E2E: пауза → кнопка → resume; решение в аудите; approve от неавторизованного запрещён.
 
