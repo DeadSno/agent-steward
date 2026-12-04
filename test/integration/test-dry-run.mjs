@@ -575,6 +575,22 @@ try {
   check("ST-104.1: read-only задача не расширяется",
     expandScopeWithGateTargets("SCOPE: src/core/dry-run.ts", "node test-docs.mjs", null, { readOnly: true }).prompt ===
       "SCOPE: src/core/dry-run.ts");
+  check("ST-115.1: read-only статус не показывает missing для docs",
+    (() => {
+      const status = qualityGateScopeStatus("SCOPE: src/core/dry-run.ts", "node test-docs.mjs", null, {
+        readOnly: true,
+      });
+      const expanded = expandScopeWithGateTargets("SCOPE: src/core/dry-run.ts", "node test-docs.mjs", null, {
+        readOnly: true,
+      });
+      return status.applicable === false && status.required.length === 0 && status.missing.length === 0 &&
+        expanded.status.missing.length === 0 && expanded.expanded.length === 0;
+    })());
+  check("ST-115.1: ответы schedule_task/run_task_now/истории передают read-only в статус",
+    (() => {
+      const source = fs.readFileSync(path.resolve(import.meta.dirname, "../../src/index.ts"), "utf8");
+      return (source.match(/readOnly: isReadOnlyTaskDefinition\(definition\)/g) ?? []).length === 2;
+    })());
   check("ST-104.1: read-only политика инструментов распознаётся до расширения",
     isReadOnlyToolPolicy(undefined, ["write", "edit", "patch", "bash", "shell"]) === true &&
     isReadOnlyToolPolicy(undefined, ["write"]) === false &&

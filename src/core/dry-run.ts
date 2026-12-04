@@ -990,9 +990,13 @@ export function qualityGateScopeStatus(
   prompt: string | null | undefined,
   qualityGate: string | null | undefined,
   afterScript?: string | null,
+  options?: { readOnly?: boolean },
 ): QualityGateScopeStatus {
   const required = qualityGateScopeTargets(qualityGate, afterScript);
-  if (required.length === 0) {
+  // ST-115.1: read-only задаче документы в SCOPE не нужны. Возвращаем
+  // неприменимый статус, чтобы schedule_task/run_task_now/история не
+  // показывали missing для несуществующего требования.
+  if (required.length === 0 || options?.readOnly === true) {
     return { applicable: false, required: [], present: [], missing: [] };
   }
   const scopePaths = extractScopePaths(typeof prompt === "string" ? prompt : "").map((item) =>
@@ -1020,7 +1024,7 @@ export function expandScopeWithGateTargets(
   options?: { readOnly?: boolean },
 ): { prompt: string; status: QualityGateScopeStatus; expanded: string[] } {
   const source = typeof prompt === "string" ? prompt : "";
-  const status = qualityGateScopeStatus(source, qualityGate, afterScript);
+  const status = qualityGateScopeStatus(source, qualityGate, afterScript, options);
   if (status.missing.length === 0 || options?.readOnly === true) {
     return { prompt: source, status, expanded: [] };
   }
@@ -1077,7 +1081,7 @@ export function qualityGateDocsScopeWarning(
 ): string | null {
   if (!TEST_DOCS_GATE_RE.test(qualityGate ?? "")) return null;
   const duplicates = roadmapDuplicateIds(roadmapText);
-  const missing = options?.readOnly === true ? [] : qualityGateScopeStatus(scopeText, qualityGate, afterScript).missing;
+  const missing = qualityGateScopeStatus(scopeText, qualityGate, afterScript, options).missing;
   if (missing.length === 0 && duplicates.length === 0) return null;
 
   const parts: string[] = [];

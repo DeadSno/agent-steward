@@ -35,6 +35,7 @@ import {
 import { applyModelRecommendation, type ModelChoiceContext } from "./core/dry-run.js";
 import {
   expandScopeWithGateTargets,
+  isReadOnlyTaskDefinition,
   isReadOnlyToolPolicy,
   qualityGateScopeStatus,
   type QualityGateScopeStatus,
@@ -1304,7 +1305,9 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   const definition = getTask(name);
   // ST-104.1: связь qualityGate ↔ SCOPE видна и в результате ручного запуска.
   const scopeGateStatus = definition
-    ? qualityGateScopeStatus(definition.prompt, definition.qualityGate, definition.afterScript)
+    ? qualityGateScopeStatus(definition.prompt, definition.qualityGate, definition.afterScript, {
+        readOnly: isReadOnlyTaskDefinition(definition),
+      })
     : null;
 
   // DEEP-3.3 + PL-146 + ST-65.11: preflight до runTaskEntry — предупреждение не
@@ -2190,7 +2193,9 @@ const getHistoryExecute = wrapExecute<HistoryArgs>(async (args) => {
     if (!definition) return record;
     return {
       ...record,
-      qualityGateScope: qualityGateScopeStatus(definition.prompt, definition.qualityGate, definition.afterScript),
+      qualityGateScope: qualityGateScopeStatus(definition.prompt, definition.qualityGate, definition.afterScript, {
+        readOnly: isReadOnlyTaskDefinition(definition),
+      }),
     };
   });
   const total = countHistoryFiltered(taskName, args.status, args.skipReason);
