@@ -37,6 +37,7 @@ import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostReason } from "./opencode-models.js";
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
+import { formatCtxOverflowReason, preflightLocalContext } from "./local-ctx.js";
 import { extractScopePaths } from "./scheduler/run-now.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
@@ -1628,6 +1629,16 @@ export async function simulatePipeline(
     const runnerModelIssue = runnerModelRequirementIssue(runner, def.model);
     if (runnerModelIssue) {
       taskWarnings.push(`ST-108.1: ${runnerModelIssue.message} ${runnerModelIssue.hint}`);
+    }
+    // ST-129.2: dry_run показывает расчёт контекста до запуска. Сеть не
+    // обязательна: при недоступной Ollama проверка молча пропускается.
+    const ctxFit = await preflightLocalContext({
+      model: def.model,
+      prompt: def.prompt ?? "",
+      env: process.env,
+    });
+    if (ctxFit.status === "overflow") {
+      taskWarnings.push(formatCtxOverflowReason(ctxFit));
     }
     const bridge = runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true;
     const prefix = bridge

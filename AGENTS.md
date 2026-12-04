@@ -20,7 +20,7 @@
 - `npm run build` — tsc с declaration-файлами; обязателен после правки TypeScript.
 - `npm run lint` — eslint по `src/` + `prettier --check src` (ST-86.1: ESLint за семантикой, Prettier за форматированием); `npm run format` — `prettier --write src`, `npm run format:check` — только проверка.
 - `npm run build:gui` — пересобрать GUI-бандл перед релизом.
-- `npm test` — полный прогон (140 сюит из 150 файлов `test-*.mjs`, 138 npm-скриптов `test*`, тесты идут против `dist/`); `npm run test:parallel` — быстрее; точечно — `npm run test:<name>`.
+- `npm test` — полный прогон (145 сюит из 155 файлов `test-*.mjs`, 141 npm-скриптов `test*`, тесты идут против `dist/`); `npm run test:parallel` — быстрее; точечно — `npm run test:<name>`.
 - `npm run test:en`, `npm run test:zh` — локали; `npm run test:i18n` — паритет ключей ru/en/zh/tr.
 - `node test/unit/test-docs.mjs` — мета-гейт: сверка счётчиков tools/RPC, версии схемы, ключей конфига и доков; `node test/integration/test-workflows.mjs` — структура CI-воркфлоу.
 - `npm run test:chaos` — nightly-проверки crash/kill-9; `npm pack --dry-run`, `node test/integration/test-package-exports.mjs` — целостность тарбола и `exports`.

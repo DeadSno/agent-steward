@@ -315,6 +315,39 @@ Tuning knobs:
 The kill reason distinguishes `loading`, `waiting_first_token`, `generating`,
 `stalled` and `cpu_offload`, and includes `size_vram` plus the log tail.
 
+### Context guard (ctx_overflow)
+
+Before spawning a local agent the wrapper estimates the prompt size and compares
+it with the effective `num_ctx` of the model. It reads `num_ctx` from
+`POST /api/show` (Modelfile `parameters`) and prefers the actual
+`context_length` of the loaded model from `GET /api/ps`. If the prompt plus the
+system reserve does not fit, the run is cancelled **before** the agent starts
+with reason `ST-129.2: ctx_overflow` and the exact numbers. `dry_run` shows the
+same calculation as a warning.
+
+The estimate is deliberately conservative: ASCII costs one unit per character,
+non-ASCII (for example Cyrillic) two units, and four units are one token. The
+default system reserve is 11,000 tokens because the OpenCode system prompt is
+already around 10,700 tokens.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_STEWARD_CTX_GUARD` | `1` | Set to `0`/`false` to disable the preflight |
+| `AGENT_STEWARD_CTX_SYSTEM_TOKENS` | `11000` | Reserve for the system prompt |
+| `AGENT_STEWARD_CTX_SAFETY_TOKENS` | `512` | Extra safety margin |
+| `AGENT_STEWARD_CTX_MIN` | `2048` | Lower bound for a suggested `num_ctx` |
+| `AGENT_STEWARD_CTX_MAX` | `131072` | Upper bound for a suggested `num_ctx` |
+| `AGENT_STEWARD_CTX_AUTORAISE` | `0` | Best-effort preload with a larger `num_ctx` via `/api/generate` |
+| `AGENT_STEWARD_CTX_TIMEOUT_MS` | `1500` | Timeout for `/api/show` and `/api/ps` |
+| `AGENT_STEWARD_OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama base URL |
+| `AGENT_STEWARD_VRAM_BYTES` | `8589934592` | VRAM budget used by the auto-raise estimate |
+
+If Ollama is unreachable the check fails open: the run continues and the
+warning says that the context could not be verified. Auto-raise is also
+best-effort; it only runs when the estimated VRAM after raising fits the
+budget and the reload is confirmed by `/api/ps`. If the model is not loaded,
+there is no `size_vram` sample and the VRAM estimate is unknown.
+
 ## Limits
 
 - Triage only affects notifications. It never rewrites run results.

@@ -1160,6 +1160,37 @@ try {
     !runnerModelOkReport.warnings.some((w) => w.includes("ST-108.1")),
     JSON.stringify(runnerModelOkReport.warnings),
   );
+  // ST-129.2: dry_run показывает расчёт ctx и предупреждает до запуска.
+  await saveTask({
+    name: "ST1292-CtxOverflow",
+    schedule: "0 9 * * *",
+    prompt: "x".repeat(60000),
+    model: "ollama/mimo-v2.6:9b",
+  });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.endsWith("/api/show")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ parameters: "num_ctx 8192", model_info: { "qwen35.context_length": 262144 } }),
+      };
+    }
+    if (target.endsWith("/api/ps")) {
+      return { ok: true, status: 200, json: async () => ({ models: [] }) };
+    }
+    return realFetch(url);
+  };
+  try {
+    const ctxReport = await simulatePipeline("ST1292-CtxOverflow");
+    check(
+      "ST-129.2: dry_run показывает расчёт ctx_overflow",
+      ctxReport.warnings.some((w) => w.includes("ST-129.2: ctx_overflow") && w.includes("num_ctx=8192")),
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 } finally {
   closeDb();
 }

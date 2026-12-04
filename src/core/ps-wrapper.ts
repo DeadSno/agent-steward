@@ -296,6 +296,7 @@ $script:errorMessage = ""
 $script:preFlightStatus = "skipped"
 $script:postFlightStatus = "skipped"
 $script:skipMainTask = $false
+$script:ctxOverflow = $false
 $script:lockAcquired = $false
 $script:timedOut = $false
 $script:attemptExitCode = 0
@@ -1089,6 +1090,155 @@ if (-not ("AgentSteward.TimeoutWatchdog" -as [type])) {
 }
 $agentStewardWatchdogReady = [bool]("AgentSteward.TimeoutWatchdog" -as [type])
 
+# ST-129.2: до запуска проверяем, помещается ли промпт в num_ctx локальной
+# модели. Ollama иначе падает внутри llama-server с «request exceeds the
+# available context size», а обёртка видит только код 1/тишину.
+function Get-LocalCtxFit {
+    param([string]$Model, [string]$PromptText)
+    $result = [pscustomobject]@{
+        Status = "not_local"
+        PromptTokens = 0
+        SystemTokens = 0
+        SafetyTokens = 0
+        RequiredTokens = 0
+        AvailableTokens = 0
+        SuggestedNumCtx = 0
+        EstimatedVramBytes = 0
+        FitsVram = $true
+        Raised = $false
+        Reason = ""
+    }
+    if (-not $Model -or $Model -notmatch '^(ollama|lmstudio|local|llamacpp|vllm)/') { return $result }
+    $enabled = $true
+    if ($env:AGENT_STEWARD_CTX_GUARD -match '^(0|false|no|off)$') { $enabled = $false }
+    if (-not $enabled) {
+        $result.Status = "disabled"
+        $result.Reason = "ST-129.2: проверка контекста отключена (AGENT_STEWARD_CTX_GUARD=0)"
+        return $result
+    }
+    $systemTokens = 11000
+    if ($env:AGENT_STEWARD_CTX_SYSTEM_TOKENS -match '^\\d+$') { $systemTokens = [int]$env:AGENT_STEWARD_CTX_SYSTEM_TOKENS }
+    $safetyTokens = 512
+    if ($env:AGENT_STEWARD_CTX_SAFETY_TOKENS -match '^\\d+$') { $safetyTokens = [int]$env:AGENT_STEWARD_CTX_SAFETY_TOKENS }
+    $minNumCtx = 2048
+    if ($env:AGENT_STEWARD_CTX_MIN -match '^\\d+$') { $minNumCtx = [Math]::Max(512, [int]$env:AGENT_STEWARD_CTX_MIN) }
+    $maxNumCtx = 131072
+    if ($env:AGENT_STEWARD_CTX_MAX -match '^\\d+$') { $maxNumCtx = [Math]::Max(2048, [int]$env:AGENT_STEWARD_CTX_MAX) }
+    $autoRaise = ($env:AGENT_STEWARD_CTX_AUTORAISE -match '^(1|true|yes|on)$')
+    $baseUrl = "http://127.0.0.1:11434"
+    if ($env:AGENT_STEWARD_OLLAMA_URL) { $baseUrl = $env:AGENT_STEWARD_OLLAMA_URL.TrimEnd('/') }
+    $vramBytes = 8589934592
+    if ($env:AGENT_STEWARD_VRAM_BYTES -match '^\\d+$') { $vramBytes = [long]$env:AGENT_STEWARD_VRAM_BYTES }
+    $timeoutMs = 1500
+    if ($env:AGENT_STEWARD_CTX_TIMEOUT_MS -match '^\\d+$') { $timeoutMs = [int]$env:AGENT_STEWARD_CTX_TIMEOUT_MS }
+    $timeoutSec = [Math]::Max(1, [int][Math]::Ceiling($timeoutMs / 1000.0))
+
+    $units = 0
+    foreach ($ch in $PromptText.ToCharArray()) {
+        if ([int][char]$ch -gt 127) { $units += 2 } else { $units += 1 }
+    }
+    $promptTokens = [int][Math]::Ceiling($units / 4.0)
+    $required = $promptTokens + $systemTokens + $safetyTokens
+    $result.PromptTokens = $promptTokens
+    $result.SystemTokens = $systemTokens
+    $result.SafetyTokens = $safetyTokens
+    $result.RequiredTokens = $required
+
+    $name = $Model -replace '^(ollama|lmstudio|local|llamacpp|vllm)/', ''
+    $numCtx = 0
+    try {
+        $showBody = @{ name = $name } | ConvertTo-Json -Compress
+        $show = Invoke-RestMethod -Uri "$baseUrl/api/show" -Method Post -Body $showBody -ContentType 'application/json' -TimeoutSec $timeoutSec -ErrorAction Stop
+        if ($show.parameters -is [string]) {
+            $match = [regex]::Match($show.parameters, '(?im)^\\s*num_ctx\\s+(\\d+)\\s*$')
+            if ($match.Success) { $numCtx = [int]$match.Groups[1].Value }
+        }
+        if ($numCtx -le 0 -and $show.model_info) {
+            # context_length — архитектурный максимум, fallback только когда
+            # Modelfile не задал num_ctx.
+            foreach ($prop in $show.model_info.PSObject.Properties) {
+                if ($prop.Name -like '*.context_length' -or $prop.Name -eq 'context_length') {
+                    $parsed = 0
+                    if ([int]::TryParse([string]$prop.Value, [ref]$parsed) -and $parsed -gt $numCtx) { $numCtx = $parsed }
+                }
+            }
+        }
+    } catch {
+        $result.Status = "unknown"
+        $result.Reason = "ST-129.2: Ollama /api/show недоступен ($($_.Exception.Message)) — проверка контекста пропущена"
+        return $result
+    }
+    $running = $null
+    try {
+        $ps = Invoke-RestMethod -Uri "$baseUrl/api/ps" -Method Get -TimeoutSec $timeoutSec -ErrorAction Stop
+        foreach ($entry in @($ps.models)) {
+            if (-not $entry.name) { continue }
+            $left = ($name -replace ':latest$', '').ToLowerInvariant()
+            $right = ([string]$entry.name -replace ':latest$', '').ToLowerInvariant()
+            if ($left -eq $right) { $running = $entry; break }
+        }
+    } catch {}
+    if ($running -and [int]$running.context_length -gt 0) { $numCtx = [int]$running.context_length }
+    if ($numCtx -le 0) {
+        $result.Status = "unknown"
+        $result.Reason = "ST-129.2: не удалось прочитать num_ctx из /api/show — проверка контекста пропущена"
+        return $result
+    }
+    $result.AvailableTokens = $numCtx
+    $suggested = [int][Math]::Pow(2, [Math]::Ceiling([Math]::Log($required, 2)))
+    if ($suggested -lt $minNumCtx) { $suggested = $minNumCtx }
+    if ($suggested -gt $maxNumCtx) { $suggested = $maxNumCtx }
+    $result.SuggestedNumCtx = $suggested
+    if ($running -and [long]$running.size_vram -gt 0 -and [int]$running.context_length -gt 0) {
+        $result.EstimatedVramBytes = [long][Math]::Ceiling(([double]$running.size_vram * $suggested) / [double]$running.context_length)
+        $result.FitsVram = ($result.EstimatedVramBytes -le $vramBytes)
+    }
+    if ($required -le $numCtx) {
+        $result.Status = "ok"
+        $result.Reason = "ST-129.2: контекст помещается: ~$required из $numCtx токенов"
+        return $result
+    }
+
+    $shortfall = $required - $numCtx
+    $vramNote = ""
+    if ($result.EstimatedVramBytes -gt 0) {
+        $vramNote = "; оценка VRAM после подъёма ~" + ([Math]::Round($result.EstimatedVramBytes / 1GB, 1)) + " ГиБ"
+        if (-not $result.FitsVram) { $vramNote += " (не помещается в бюджет)" }
+    }
+    $result.Status = "overflow"
+    $result.Reason = "ST-129.2: ctx_overflow: промпт ~$promptTokens + системный резерв $systemTokens + запас $safetyTokens = $required токенов, а num_ctx=$numCtx (модель $Model). Не хватает $shortfall токенов. Поднимите num_ctx до $suggested (OLLAMA_CONTEXT_LENGTH/Modelfile) или сократите промпт$vramNote."
+
+    if ($autoRaise -and $result.FitsVram) {
+        try {
+            $raiseBody = @{
+                model = $name
+                prompt = ""
+                stream = $false
+                keep_alive = "5m"
+                options = @{ num_ctx = $suggested }
+            } | ConvertTo-Json -Depth 5 -Compress
+            Invoke-RestMethod -Uri "$baseUrl/api/generate" -Method Post -Body $raiseBody -ContentType 'application/json' -TimeoutSec 30 -ErrorAction Stop | Out-Null
+            $ps2 = Invoke-RestMethod -Uri "$baseUrl/api/ps" -Method Get -TimeoutSec $timeoutSec -ErrorAction Stop
+            $raisedCtx = 0
+            foreach ($entry in @($ps2.models)) {
+                if (-not $entry.name) { continue }
+                $left = ($name -replace ':latest$', '').ToLowerInvariant()
+                $right = ([string]$entry.name -replace ':latest$', '').ToLowerInvariant()
+                if ($left -eq $right) { $raisedCtx = [int]$entry.context_length; break }
+            }
+            if ($raisedCtx -ge $required) {
+                $result.Status = "ok"
+                $result.AvailableTokens = $raisedCtx
+                $result.Raised = $true
+                $result.Reason = "ST-129.2: num_ctx поднят до $raisedCtx до запуска (требовалось $required)"
+            }
+        } catch {
+            $result.Reason = "$($result.Reason) Авто-подъём не удался: $($_.Exception.Message)"
+        }
+    }
+    return $result
+}
+
 function Invoke-OpenCodeOnce {
     param([string]$CommandPath, [string[]]$Arguments)
 
@@ -1461,7 +1611,7 @@ function Invoke-OpenCodeOnce {
         if (-not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return }
         $max = 5
         try {
-            if ($env:AGENT_STEWARD_FINALIZE_SETTLE_SEC -match '^\d+$') {
+            if ($env:AGENT_STEWARD_FINALIZE_SETTLE_SEC -match '^\\d+$') {
                 $max = [Math]::Min(60, [int]$env:AGENT_STEWARD_FINALIZE_SETTLE_SEC)
             }
         } catch {}
@@ -1550,9 +1700,9 @@ function Invoke-OpenCodeOnce {
         $idleWindow = 60
         $idleGrace = 0
         try {
-            if ($env:AGENT_STEWARD_COMPLETION_POLL_SEC -match '^\d+$') { $idlePoll = [Math]::Max(1, [int]$env:AGENT_STEWARD_COMPLETION_POLL_SEC) }
-            if ($env:AGENT_STEWARD_COMPLETION_IDLE_SEC -match '^\d+$') { $idleWindow = [Math]::Max(30, [int]$env:AGENT_STEWARD_COMPLETION_IDLE_SEC) }
-            if ($env:AGENT_STEWARD_COMPLETION_IDLE_GRACE_SEC -match '^\d+$') { $idleGrace = [Math]::Max(0, [int]$env:AGENT_STEWARD_COMPLETION_IDLE_GRACE_SEC) }
+            if ($env:AGENT_STEWARD_COMPLETION_POLL_SEC -match '^\\d+$') { $idlePoll = [Math]::Max(1, [int]$env:AGENT_STEWARD_COMPLETION_POLL_SEC) }
+            if ($env:AGENT_STEWARD_COMPLETION_IDLE_SEC -match '^\\d+$') { $idleWindow = [Math]::Max(30, [int]$env:AGENT_STEWARD_COMPLETION_IDLE_SEC) }
+            if ($env:AGENT_STEWARD_COMPLETION_IDLE_GRACE_SEC -match '^\\d+$') { $idleGrace = [Math]::Max(0, [int]$env:AGENT_STEWARD_COMPLETION_IDLE_GRACE_SEC) }
         } catch {}
         $completionMarker = Join-Path ([System.IO.Path]::GetTempPath()) ("sched-idle-" + [guid]::NewGuid().ToString("N") + ".flag")
         $idleWatch = Start-Job -ScriptBlock {
@@ -2237,6 +2387,22 @@ try {
         $opencodeArgs += @("--", $prompt)
     }
 
+    # ST-129.2: fail-fast до spawn. Для OS/cron-запусков это единственная
+    # проверка (runTaskEntry вызывается только ручным/событийным входом).
+    $ctxFit = Get-LocalCtxFit -Model $Model -PromptText ([string]$prompt)
+    $script:ctxOverflow = ($ctxFit.Status -eq "overflow")
+    if ($script:ctxOverflow) {
+        Write-Log "[agent-steward] $($ctxFit.Reason)"
+        $script:errorMessage = $ctxFit.Reason
+        $script:exitCode = 1
+        $modelStartedAt = Get-Date
+        $modelElapsedSec = 0
+        Write-Stage -Stage "run" -Message "Запуск отменён: ctx_overflow"
+    } else {
+        if ($ctxFit.Status -eq "ok" -and $ctxFit.Raised) {
+            Write-Log "[agent-steward] $($ctxFit.Reason)"
+        }
+
     # Запускаем opencode и НАПРЯМУЮ направляем весь вывод (stdout + stderr) в лог.
     # Out-File -Append -Encoding utf8 пишет по мере поступления строк, поэтому
     # ответ ИИ появляется в GUI ещё до завершения задачи.
@@ -2261,6 +2427,7 @@ try {
     # ещё до финализации истории и не зависит от того, что вернул postmortem().
     $modelElapsedSec = [int](((Get-Date) - $modelStartedAt).TotalSeconds)
     Write-Stage -Stage "run" -Message "Ответ модели получен: код=$script:exitCode, за:\${modelElapsedSec}с, модель=$modelLabel"
+    }
     # PL-81: код выхода процесса запоминаем до всех классификаторов (квота и т.д.),
     # чтобы потом отличить "ошибку агента" от "ошибки верификации".
     $agentExitCode = $script:exitCode
@@ -2660,7 +2827,9 @@ try {
     $script:exitCode = 1
 } finally {
     # Post-flight: выполняется ВСЕГДА, даже если основная задача упала.
-    if ($AfterScript) {
+    # ST-129.2: при ctx_overflow агент не запускался — afterScript не должен
+    # коммитить чужие/старые правки.
+    if ($AfterScript -and -not $script:ctxOverflow) {
         # ST-83.2: afterScript обычно коммитит правки. Если checkout-lock за
         # время задачи перехватили, коммитить чужой diff категорически нельзя.
         if ($script:checkoutLockAcquired -and -not (Test-OurLock -Path $script:checkoutLockFile -ExpectedOwner $TaskName)) {

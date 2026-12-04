@@ -462,6 +462,42 @@ check(
     WRAPPER_SCRIPT.includes('Status = "partial"') &&
     WRAPPER_SCRIPT.includes("ST-82.1: делегирование не состоялось"),
 );
+check(
+  "ST-129.2: обёртка читает num_ctx из /api/show до запуска",
+  WRAPPER_SCRIPT.includes("function Get-LocalCtxFit") &&
+    WRAPPER_SCRIPT.includes("/api/show") &&
+    WRAPPER_SCRIPT.includes("num_ctx") &&
+    WRAPPER_SCRIPT.includes("model_info"),
+);
+check(
+  "ST-129.2: переполнение даёт ctx_overflow с числами",
+  WRAPPER_SCRIPT.includes("ST-129.2: ctx_overflow: промпт") &&
+    WRAPPER_SCRIPT.includes("Не хватает $shortfall токенов") &&
+    WRAPPER_SCRIPT.includes("Поднимите num_ctx до $suggested"),
+);
+check(
+  "ST-129.2: проверка стоит до Invoke-OpenCodeOnce и отменяет запуск",
+  WRAPPER_SCRIPT.indexOf("Get-LocalCtxFit -Model $Model -PromptText") <
+    WRAPPER_SCRIPT.indexOf("Invoke-OpenCodeOnce -CommandPath $opencodeCmd") &&
+    WRAPPER_SCRIPT.includes('$script:ctxOverflow = ($ctxFit.Status -eq "overflow")') &&
+    WRAPPER_SCRIPT.includes('Write-Stage -Stage "run" -Message "Запуск отменён: ctx_overflow"'),
+);
+check(
+  "ST-129.2: runtime-регэкспы не теряют обратный слэш",
+  WRAPPER_SCRIPT.includes("(?im)^\\s*num_ctx\\s+(\\d+)\\s*$") &&
+    WRAPPER_SCRIPT.includes("-match '^\\d+$'") &&
+    !WRAPPER_SCRIPT.includes("(?im)^s*num_ctxs+(d+)s*$"),
+);
+check(
+  "ST-129.2: авто-подъём num_ctx идёт через /api/generate",
+  WRAPPER_SCRIPT.includes("AGENT_STEWARD_CTX_AUTORAISE") &&
+    WRAPPER_SCRIPT.includes("/api/generate") &&
+    WRAPPER_SCRIPT.includes("options = @{ num_ctx = $suggested }"),
+);
+check(
+  "ST-129.2: при ctx_overflow afterScript не коммитит старые правки",
+  WRAPPER_SCRIPT.includes("if ($AfterScript -and -not $script:ctxOverflow)"),
+);
 
 console.log(`\n${passed}/${results.length} проверок сторожа пройдено.`);
 process.exit(failed === 0 ? 0 : 1);

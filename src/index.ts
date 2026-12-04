@@ -190,6 +190,7 @@ import { redactText, reportFeedback } from "./core/feedback.js";
 import { shadowReport, resetShadowDecisions } from "./core/triage-shadow.js";
 import { compareTriage } from "./core/triage-compare.js";
 import { applyLocalAiPatch, localAgentFallback, summarizeLocalAi, type LocalAiPatch } from "./core/local-ai.js";
+import { formatCtxOverflowReason, preflightLocalContext } from "./core/local-ctx.js";
 import { classifyNotification, type TriageInput } from "./core/triage.js";
 import {
   loadTaskDefinitions,
@@ -8529,6 +8530,22 @@ async function runTaskEntry(name: string): Promise<{
         alreadyRunning: false,
         skipped: true,
         reason: `${runnerIssue.code}: ${runnerIssue.message} ${runnerIssue.hint}`,
+      };
+    }
+    // ST-129.2: не запускаем локальную модель, если промпт заведомо больше
+    // num_ctx. Иначе llama-server падает внутри и это выглядит как зависание.
+    // Обёртка проверяет то же самое для OS/cron-запусков, которые не проходят
+    // через runTaskEntry.
+    const ctxFit = await preflightLocalContext({
+      model: definition.model,
+      prompt: definition.prompt ?? "",
+      env: process.env,
+    });
+    if (ctxFit.status === "overflow") {
+      return {
+        alreadyRunning: false,
+        skipped: true,
+        reason: formatCtxOverflowReason(ctxFit),
       };
     }
   }
