@@ -565,7 +565,6 @@ export function isProcessAlive(pid: number): boolean {
 
 export function recoverInterrupted(options: RecoverInterruptedOptions = {}): RecoverInterruptedResult {
   const now = options.now ?? new Date();
-  const nowIso = now.toISOString();
   const maxAge =
     typeof options.maxUnverifiableAgeMs === "number" && Number.isFinite(options.maxUnverifiableAgeMs)
       ? Math.max(0, options.maxUnverifiableAgeMs)
@@ -579,43 +578,14 @@ export function recoverInterrupted(options: RecoverInterruptedOptions = {}): Rec
     owner_pid: number | null;
     owner_host: string | null;
     owner_started_at: string | null;
+    error: string | null;
   }
   const rows = db
     .prepare(
-      `SELECT id, started_at, owner_pid, owner_host, owner_started_at
+      `SELECT id, started_at, owner_pid, owner_host, owner_started_at, error
        FROM history WHERE finished_at IS NULL`,
     )
     .all() as unknown as InterruptedHistoryRow[];
-  const update = db.prepare(
-    `UPDATE history SET
-       status = 'error',
-       error = CASE
-         WHEN error IS NULL OR error = '' THEN 'Прервано (сбой/перезагрузка)'
-         ELSE error
-       END,
-       finished_at = COALESCE(finished_at, ?),
-       duration_ms = COALESCE(
-         duration_ms,
-         CAST((julianday(?) - julianday(started_at)) * 86400000 AS INTEGER)
-       )
-     WHERE id = ? AND finished_at IS NULL`,
-  );
-  // PL-46: «живой» владелец может быть мёртвой записью после schtasks /End —
-  // такой прогон помечается timeout, а не error crash recovery.
-  const staleUpdate = db.prepare(
-    `UPDATE history SET
-       status = 'timeout',
-       error = CASE
-         WHEN error IS NULL OR error = '' THEN 'Запуск прерван: владелец завершён (schtasks /End или аналог)'
-         ELSE error
-       END,
-       finished_at = COALESCE(finished_at, ?),
-       duration_ms = COALESCE(
-         duration_ms,
-         CAST((julianday(?) - julianday(started_at)) * 86400000 AS INTEGER)
-       )
-     WHERE id = ? AND finished_at IS NULL`,
-  );
   const staleAfter =
     typeof options.staleAfterMs === "number" && Number.isFinite(options.staleAfterMs)
       ? Math.max(0, options.staleAfterMs)
@@ -623,42 +593,59 @@ export function recoverInterrupted(options: RecoverInterruptedOptions = {}): Rec
 
   let recovered = 0;
   let keptAlive = 0;
+  // ST-128.10: финализируем найденные строки через штатный finishRun, а не
+  // сырым UPDATE. Иначе recovery не инкрементировал метрики и не писал
+  // run.finished в runs.jsonl — восстановленный прогон выпадал из дашбордов и
+  // журнала. Классификацию делаем в транзакции, а завершение — после неё,
+  // чтобы structured log не попал в журнал при откате.
+  const toFinalize: { id: number; status: TaskStatus; error: string; durationMs: number }[] = [];
   withTransaction(() => {
     for (const row of rows) {
       const ownerPid = row.owner_pid == null ? null : Number(row.owner_pid);
       const ownerHost = row.owner_host == null ? null : String(row.owner_host);
       const verifiable = ownerPid != null && ownerPid > 0 && ownerHost != null && ownerHost === hostname;
+      const since = Date.parse(String(row.started_at ?? ""));
+      const durationMs = Number.isFinite(since) ? Math.max(0, now.getTime() - since) : 0;
+      const existingError = row.error == null ? "" : String(row.error);
 
       if (verifiable && ownerPid != null && isAlive(ownerPid)) {
-        const since = Date.parse(String(row.started_at ?? ""));
         const age = Number.isFinite(since) ? now.getTime() - since : 0;
         if (staleAfter > 0 && age >= staleAfter) {
-          const result = staleUpdate.run(nowIso, nowIso, row.id);
-          if (Number(result.changes) > 0) {
-            recovered += 1;
-            finalizeDurableRunForHistory(row.id, "Запуск прерван: владелец завершён (schtasks /End или аналог)");
-          }
+          toFinalize.push({
+            id: row.id,
+            status: "timeout",
+            error: existingError || "Запуск прерван: владелец завершён (schtasks /End или аналог)",
+            durationMs,
+          });
         } else {
           keptAlive += 1;
         }
         continue;
       }
       if (!verifiable) {
-        const since = Date.parse(String(row.owner_started_at ?? row.started_at ?? ""));
-        const age = Number.isFinite(since) ? now.getTime() - since : Infinity;
+        const ownerSince = Date.parse(String(row.owner_started_at ?? row.started_at ?? ""));
+        const age = Number.isFinite(ownerSince) ? now.getTime() - ownerSince : Infinity;
         if (age < maxAge) {
           keptAlive += 1;
           continue;
         }
       }
 
-      const result = update.run(nowIso, nowIso, row.id);
-      if (Number(result.changes) > 0) {
-        recovered += 1;
-        finalizeDurableRunForHistory(row.id, "Прервано (сбой/перезагрузка)");
-      }
+      toFinalize.push({
+        id: row.id,
+        status: "error",
+        error: existingError || "Прервано (сбой/перезагрузка)",
+        durationMs,
+      });
     }
   });
+
+  for (const item of toFinalize) {
+    // finishRun сам защищает от двойного завершения (finished_at IS NOT NULL).
+    if (!finishRun(item.id, item.status, item.durationMs, item.error)) continue;
+    recovered += 1;
+    finalizeDurableRunForHistory(item.id, item.error);
+  }
   return { recovered, keptAlive };
 }
 

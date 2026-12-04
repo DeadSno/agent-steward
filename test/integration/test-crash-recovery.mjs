@@ -27,6 +27,7 @@ const assert = (cond, msg) => {
 const { initDb, closeDb, getDb } = await import("../../dist/db/index.js");
 const { saveTask, getTask } = await import("../../dist/db/tasks-repo.js");
 const { getHistory, listRunningRecords, recoverInterrupted } = await import("../../dist/db/history-repo.js");
+const { getMetrics } = await import("../../dist/db/metrics-repo.js");
 const { WRAPPER_SCRIPT } = await import("../../dist/core/ps-wrapper.js");
 const { buildBashWrapperScript } = await import("../../dist/core/wrappers/bash.js");
 const { flushStructuredLog } = await import("../../dist/core/structured-log.js");
@@ -151,6 +152,31 @@ assert(record.finishedAt != null, "у восстановленной запис�
 assert(
   typeof record.durationMs === "number" && record.durationMs >= 0,
   "у восстановленной записи рассчитан duration_ms"
+);
+
+// ST-128.10: recovery обязан завершать прогон штатным finishRun, иначе
+// метрики и журнал runs.jsonl не узнают о падении.
+const crashMetrics = getMetrics("Crash Task");
+assert(
+  crashMetrics.error === 1,
+  `ST-128.10: recovery инкрементирует метрику error (${JSON.stringify(crashMetrics)})`
+);
+await flushStructuredLog();
+const recoveryLog = fs.readFileSync(path.join(pluginDir, "logs", "runs.jsonl"), "utf8");
+const finishedEvent = recoveryLog
+  .split(/\r?\n/)
+  .filter(Boolean)
+  .map((line) => {
+    try {
+      return JSON.parse(line);
+    } catch {
+      return null;
+    }
+  })
+  .find((event) => event && event.event === "run.finished" && Number(event.runId) === crashedId);
+assert(
+  Boolean(finishedEvent) && finishedEvent.status === "error",
+  `ST-128.10: recovery пишет run.finished в runs.jsonl (${JSON.stringify(finishedEvent)})`
 );
 
 // --- 3b-2. PL-46: живой PID, но запись просрочена (schtasks /End) --------
