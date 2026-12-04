@@ -169,6 +169,12 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 - [docs/RECIPES.md](docs/RECIPES.md), [docs/VERIFIED-CHAT.md](docs/VERIFIED-CHAT.md), [docs/SCAFFOLD.md](docs/SCAFFOLD.md) — gate-passed recipes, verified answers and one-command scaffolding.
 - [docs/CROSS-RUN-MEMORY.md](docs/CROSS-RUN-MEMORY.md) — durable structured memory with TTL, decay and prompt-injection guards.
 
+**Distribution**
+
+- [docs/LISTINGS.md](docs/LISTINGS.md) — ready-to-paste catalog listings and submission status.
+- [docs/POSTS.md](docs/POSTS.md) — launch post drafts for Show HN, Reddit, dev.to, Habr and Telegram.
+- [docs/GLAMA.md](docs/GLAMA.md) — Glama submission package and verification checklist.
+
 ## Agent tools
 
 The agent gets the full feature set — 34 agent tools covering scheduling, pipelines, operations, observability and administration. The complete table with arguments and effects is in [docs/TOOLS.md](docs/TOOLS.md).
