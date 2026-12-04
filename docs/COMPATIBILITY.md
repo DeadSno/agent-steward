@@ -1,207 +1,159 @@
-# Совместимость версий OpenCode
+# OpenCode Version Compatibility
 
 Translations: [English](COMPATIBILITY.md) · [Русский](COMPATIBILITY.ru.md) · [中文](COMPATIBILITY.zh.md) · [Türkçe](COMPATIBILITY.tr.md).
 
-Единый контракт по версиям OpenCode, на которые рассчитан пакет. Источник истины
-для README, CI и тестов: если числа здесь и в коде расходятся — правим здесь и
-синхронизируем остальное.
+A single contract across OpenCode versions that the package targets. The source of truth
+for README, CI, and tests: if numbers here and in code diverge — fix them here and
+sync the rest.
 
-## Матрица версий
+## Version Matrix
 
-| Линия | Минимум | Проверяем | Статус | Точка входа |
+| Line | Minimum | Verified | Status | Entry point |
 |---|---|---|---|---|
-| **V1** (`1.x`) | `1.18.29` | `1.19.6` (последняя в ветке `1.19.x`; в dev-зависимостях закреплена `1.19.5`) | поддерживается с `1.5.6` | `plugin` в конфиге, SDK `@opencode-ai/plugin` |
-| **V2** (`2.x`) | `2.2.7` | `2.2.7` и `2.3.0` (CI job `compat-v2`) | поддерживается с `1.0.0` | `plugins` в конфиге, SDK `@opencode/plugin` |
+| **V1** (`1.x`) | `1.18.29` | `1.19.6` (latest in the `1.19.x` branch; `1.19.5` is pinned in dev-dependencies) | supported since `1.5.6` | `plugin` in the config, SDK `@opencode-ai/plugin` |
+| **V2** (`2.x`) | `2.2.7` | `2.2.7` and `2.3.0` (CI job `compat-v2`) | supported since `1.0.0` | `plugins` in the config, SDK `@opencode/plugin` |
 
-## Матрица поверхности V1 / V2
+## V1 / V2 Surface Matrix
 
-| Возможность | V1 (`>=1.18.29`) | V2 (`>=2.2.7`) | Комментарий |
+| Capability | V1 (`>=1.18.29`) | V2 (`>=2.2.7`) | Comment |
 |---|---|---|---|
-| 34 инструментов агента | да, `tool()`; без `options.codemode` | да, `ctx.tool.transform`; `options: { codemode: true }` | имена, схемы и обработчики совпадают |
-| Каталог Code Mode раннера | 8 из 34 инструментов | 8 из 34 инструментов | ограничение моста/раннера, а не реестра: остальные 26 вызываются по имени через MCP, CLI и HTTP RPC (QA-D316-19) |
-| Хуки (tool / session / event / config) | да, строковые ключи в `Hooks` | да, типизированные домены `ctx.*` | API есть, но плагин его **не использует** — см. ниже |
-| TUI-панель «Планировщик» | да, `src/tui-v1.tsx`; маршрут `/scheduler` + снимок в сайдбаре | да, `src/tui.tsx`; reactive store | **обе линии**, один модуль `./tui` |
-| GUI-панель | **нет** | да | subpath `@opencode/plugin/gui` в V1 отсутствует |
-| RPC-методы (`get_platform` и др.) | **нет** | да | subpath `@opencode/plugin/rpc` в V1 отсутствует |
-| HTTP-dashboard | да | да | не зависит от plugin API |
-| DAG, matrix, gates, история, уведомления | да | да | общее ядро |
-| SQLite-состояние | да | да | `<PLUGIN_DIR>/scheduler.db` |
-| Ключ конфига | `plugin` | `plugins` | ключ своей линии; см. «Конфигурация по линиям» |
+| 34 agent tools | yes, `tool()`; without `options.codemode` | yes, `ctx.tool.transform`; `options: { codemode: true }` | names, schemas, and handlers match |
+| Runner Code Mode catalog | 8 of 34 tools | 8 of 34 tools | a bridge/runner limitation, not a registry one: the other 26 are called by name via MCP, CLI, and HTTP RPC (QA-D316-19) |
+| Hooks (tool / session / event / config) | yes, string keys in `Hooks` | yes, typed domains `ctx.*` | the API exists, but the plugin does **not** use it — see below |
+| TUI panel "Scheduler" | yes, `src/tui-v1.tsx`; `/scheduler` route + sidebar snapshot | yes, `src/tui.tsx`; reactive store | **both lines**, one module `./tui` |
+| GUI panel | **no** | yes | the `@opencode/plugin/gui` subpath is absent in V1 |
+| RPC methods (`get_platform` and others) | **no** | yes | the `@opencode/plugin/rpc` subpath is absent in V1 |
+| HTTP dashboard | yes | yes | does not depend on the plugin API |
+| DAG, matrix, gates, history, notifications | yes | yes | shared core |
+| SQLite state | yes | yes | `<PLUGIN_DIR>/scheduler.db` |
+| Config key | `plugin` | `plugins` | your line's key; see "Configuration by line" |
 
-**Явно:** GUI и RPC — только V2. TUI — обе линии: `package.json` объявляет
-`exports["./tui"] = "./src/tui.tsx"` (как в документации OpenCode для
-пакетов-плагинов), а сам модуль отдаёт `{ ...v2Tui, tui: tuiV1 }`: V2 читает
-`setup`, V1 — `tui`. Пакет не обещает GUI/RPC в V1 и не подменяет TUI-панель
-заглушкой.
+**Explicitly:** GUI and RPC are V2 only. TUI is both lines: `package.json` declares
+`exports["./tui"] = "./src/tui.tsx"` (as in the OpenCode documentation for
+plugin packages), and the module itself returns `{ ...v2Tui, tui: tuiV1 }`: V2 reads
+`setup`, V1 reads `tui`. The package does not promise GUI/RPC in V1 and does not
+replace the TUI panel with a stub.
 
-**Конфигурация по линиям.** Ключ выбирает загрузчик OpenCode, а не плагин: сам
-пакет не читает ни `plugin`, ни `plugins`, поэтому чужое поле не может уронить
-его код. V1 подключается ключом `plugin` в `opencode.jsonc`, V2 — ключом
-`plugins` или командой `opencode plugin add agent-steward`. Оба
-ключа одновременно не нужны. Примеры для обеих линий — в README (en/ru/zh).
+**Configuration by line.** The key selects the OpenCode loader, not the plugin: the
+package itself reads neither `plugin` nor `plugins`, so an external field cannot break
+its code. V1 connects with the `plugin` key in `opencode.jsonc`, V2 with the `plugins`
+key or the `opencode plugin add agent-steward` command. Both keys are not needed
+simultaneously. Examples for both lines are in the README (en/ru/zh).
 
-**TUI в V1.** `src/tui-v1.tsx` реализует `TuiPluginModule` и живёт на тех же
-данных, что V2: `getJobsView`, `groupJobsForDisplay`, `statusIcon`,
-`formatJobLog`. Возможности V1 TUI:
+**TUI in V1.** `src/tui-v1.tsx` implements `TuiPluginModule` and lives on the same data
+as V2: `getJobsView`, `groupJobsForDisplay`, `statusIcon`,
+`formatJobLog`. V1 TUI capabilities:
 
-- маршрут `/scheduler` — полный список задач, выбор и действия
-  run / pause / resume / log; после каждого обновления маршрут
-  перерегистрируется, поэтому данные свежие;
-- слот `sidebar_content` — снимок списка на момент регистрации: V1 API не
-  возвращает функцию отписки от слота, поэтому перерисовать его нельзя;
-- команды палитры — действия, открытие панели, refresh, переход по списку
-  (`Ctrl+Shift+J`, `Ctrl+Shift+↑/↓`, `Ctrl+Shift+Enter`);
-- выбранная задача хранится в `api.kv` (`opencode-windows-scheduler.selected`);
-- таймер 5 секунд и отписки снимаются в `api.lifecycle.onDispose`.
+- route `/scheduler` — full task list, selection and run / pause / resume / log actions; after each update the route is re-registered, so the data is fresh;
+- slot `sidebar_content` — a snapshot of the list at registration time: the V1 API does not return an unsubscribe function for the slot, so it cannot be re-rendered;
+- palette commands — actions, opening the panel, refresh, navigating the list (`Ctrl+Shift+J`, `Ctrl+Shift+↑/↓`, `Ctrl+Shift+Enter`);
+- the selected task is stored in `api.kv` (`opencode-windows-scheduler.selected`);
+- the 5-second timer and the unsubscribes are removed in `api.lifecycle.onDispose`.
 
-Ограничение слота — не регрессия, а свойство V1 API; в V2 панель обновляется
-через reactive store `ctx.storage`.
+The slot limitation is not a regression, but a property of the V1 API; in V2 the panel is updated through the reactive store `ctx.storage`.
 
-**Хуки не используются осознанно.** Плагин не подписывается ни на
-`ctx.tool.hook`, `ctx.permission.hook` и `ctx.event.subscribe` в V2, ни на
-`Hooks.tool.execute.before/after`, `Hooks.event`, `Hooks.permission.ask` в V1:
+**Hooks are deliberately not used.** The plugin does not subscribe to `ctx.tool.hook`, `ctx.permission.hook`, and `ctx.event.subscribe` in V2, nor to `Hooks.tool.execute.before/after`, `Hooks.event`, `Hooks.permission.ask` in V1:
 
-- аудит — обёртка `withAudit` вокруг каждого инструмента в `createToolSpecs`,
-  поэтому правила журнала одинаковы в обеих линиях и не зависят от hook-API;
-- permissions — `resolvePermissions`/`buildOpencodeConfig` из
-  `src/core/permissions.ts` в env фонового запуска, а не перехват вызовов;
-- события — инструмент `emit_event`, file-watcher и git-trigger, поднятые в
-  `createRuntime`.
+- audit — a `withAudit` wrapper around each tool in `createToolSpecs`, so the logging rules are the same in both lines and do not depend on the hook-API;
+- permissions — `resolvePermissions`/`buildOpencodeConfig` from `src/core/permissions.ts` in the background-run env, rather than intercepting calls;
+- events — the `emit_event` tool, file-watcher, and git-trigger, raised in `createRuntime`.
 
-Следствие для Д3: V1-адаптеру не нужны хуки — достаточно общих handlers и
-`createRuntime`. `test-docs` следит, чтобы общий код не начал ссылаться на
-V2-only домены без обновления этого раздела.
+Implication for D3: the V1 adapter does not need hooks — the common handlers and `createRuntime` suffice. `test-docs` ensures that the shared code does not start referencing V2-only domains without updating this section.
 
-**Единая выгрузка.** Обе линии используют один `createShutdownHandler(runtime,
-registrations)`: `shutdownGate.begin()` → освобождение регистраций →
-`runtime.dispose()` → закрытие dashboard → ожидание активных in-process
-операций → `closeDb()`. V2 отдаёт этот cleanup из `setup(ctx)`, V1 — из
-`server()` (З3.1); порядок и таймаут `15_000` мс общие.
+**Unified shutdown.** Both lines use a single `createShutdownHandler(runtime, registrations)`: `shutdownGate.begin()` → releasing the registrations → `runtime.dispose()` → closing the dashboard → waiting for active in-process operations → `closeDb()`. V2 provides this cleanup from `setup(ctx)`, V1 from `server()` (З3.1); the ordering and the `15_000` ms timeout are common.
 
-**Двойной экспорт.** В `src/index.ts`:
+**Dual export.** In `src/index.ts`:
 
-- `const v2Plugin = Plugin.define({ id, setup })` — entrypoint V2;
-- `const v1Plugin: V1PluginModule = { id, server }` — entrypoint V1, `server()`
-  вызывает `createV1Hooks()`;
-- `export default { ...v2Plugin, ...v1Plugin }` — каждая линия читает свои поля
-  (`setup` или `server`) и игнорирует чужие.
+- `const v2Plugin = Plugin.define({ id, setup
 
-`createV1Hooks()` поднимает то же ядро (`createRuntime`), собирает те же
-`createToolSpecs`, навешивает тот же `withAudit`, конвертирует `Tool.Result` в
-V1 `ToolResult` (`{ output, metadata }`) и возвращает `Hooks` с `tool` и
-`dispose`. Дашборд общий — `startSchedulerDashboard()`; GUI, RPC и скиллы в V1
-не регистрируются, потому что их API там нет.
+**Tools in V1.** `createV1Tools(runtime)` returns all 34 specifications.
+`args` is a `z.ZodRawShape` (`z.object(...).shape`), as V1's `tool()` requires;
+the schemas are assembled with the root `zod@4.6.7`, while a copy of `zod@4.1.8`
+from the V1 SDK validates them — major-version compatibility is checked in
+`test-dual-entry.mjs`. V1's `tool()` has no `options` parameter, so
+`codemode: true` is not passed to V1: tools are invoked in the ordinary way, not
+through code mode. This does not affect behavior — handlers, audit, and results
+are shared; the only difference is how the agent invokes them.
 
-**Инструменты в V1.** `createV1Tools(runtime)` отдаёт все 34 спецификации.
-`args` — это `z.ZodRawShape` (`z.object(...).shape`), как требует V1 `tool()`;
-схемы собраны корневым `zod@4.6.7`, а валидирует их копия `zod@4.1.8` из V1
-SDK — совместимость мажора проверяется в `test-dual-entry.mjs`. У V1 `tool()`
-нет параметра `options`, поэтому `codemode: true` в V1 не передаётся:
-инструменты вызываются обычным способом, а не через code mode. На поведение это
-не влияет — обработчики, аудит и результаты общие; отличие только в способе
-вызова агентом.
+## How compatibility is verified
 
-## Как проверяется совместимость
-
-| Проверка | Что покрывает |
+| Check | What it covers |
 |---|---|
-| `test-dual-entry.mjs` | форму default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 инструмента, совпадение имён с V2-реестром `createToolHandlers`, кросс-версию zod |
-| `test-v1-integration.mjs` | реальный V1-путь: `server({ directory })`, изолированные `OPENCODE_SCHEDULER_HOME` и порт дашборда, три read-only инструмента, повторный `dispose` |
-| `test-docs.mjs` | контракт в документации и коде: `exports["./tui"]`, `sidebar_content`, ключи `plugin`/`plugins`, инварианты состояния |
-| `test-surface-contract.mjs` | единый guard поверхности: 34 инструмента и 63 RPC (счётчик + SHA-256 имён), `SCHEMA_VERSION`, внешний контракт и версии Node/OpenCode V1/V2/MCP в `package.json`, этом файле и CI; allowlist subpath-импортов OpenCode/MCP |
-| CI `compat-v1` / `compat-v2` | отдельные jobs: V1 SDK `1.19.x` и V2 SDK `2.3.0` (устанавливается поверх `2.2.7`), не блокируют матрицу трёх ОС |
+| `test-dual-entry.mjs` | shape of the default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 tools, name matching against the V2 registry `createToolHandlers`, cross-version zod |
+| `test-v1-integration.mjs` | the real V1 path: `server({ directory })`, isolated `OPENCODE_SCHEDULER_HOME` and dashboard port, three read-only tools, repeated `dispose` |
+| `test-docs.mjs` | contract in documentation and code: `exports["./tui"]`, `sidebar_content`, `plugin`/`plugins` keys, state invariants |
+| `test-surface-contract.mjs` | single surface guard: 34 tools and 63 RPCs (name counter + SHA-256), `SCHEMA_VERSION`, external contract and Node/OpenCode V1/V2/MCP versions in `package.json`, this file, and CI; allowlist of OpenCode/MCP subpath imports |
+| CI `compat-v1` / `compat-v2` | separate jobs: V1 SDK `1.19.x` and V2 SDK `2.3.0` (installed on top of `2.2.7`); they do not block the three-OS matrix |
 
-Полная загрузка через OpenCode CLI требует модели и рабочих кредов, поэтому в
-CI она не запускается: `run` с боевыми ключами остаётся ручной проверкой.
-Автоматически доказывается уровень entrypoint и реального `server()`, включая
-SQLite, recovery и регистрацию инструментов.
+A full load through the OpenCode CLI requires a model and working credentials,
+so it is not run in CI: `run` with production keys remains a manual check. The
+entrypoint level and the real `server()` are proven automatically, including
+SQLite, recovery, and tool registration.
 
 ## Runner availability
 
-Явный `docker` или `ssh` — это запрос изоляции, а не подсказка. После ST-118.1/ST-118.2
-такой транспорт работает fail-closed: отсутствие `image` (docker), `host` (ssh) или
-бинарника `docker`/`ssh` поднимает `RunnerUnavailableError`
-(`code: "RUNNER_UNAVAILABLE"`), задача завершается ненулевым кодом и **не исполняет
-свою команду**. Тихая деградация до local недопустима. Единственный явный локальный
-выход — `runner.optOut: true`; если поле `runner` не задано, сохраняется прежний
-неявный local. Доступность Docker/SSH зависит от машины и не входит в матрицу
-совместимости пакета — проверяйте её на целевом хосте. Подсказки GUI строятся в
-`src/shared/runner-form.ts` и отражают этот же контракт.
+An explicit `docker` or `ssh` is a request for isolation, not a hint. After
+ST-118.1/ST-118.2 such a transport works fail-closed: a missing `image` (docker),
+`host` (ssh), or the `docker`/`ssh` binary raises `RunnerUnavailableError`
+(`code: "RUNNER_UNAVAILABLE"`), the task exits with a non-zero code and **does
+not execute its command**. Silent degradation to local is not acceptable. The
+only explicit local opt-out is `runner.optOut: true`; if the `runner` field is
+not set, the previous implicit local is preserved. Docker/SSH availability
+depends on the machine and is not part of the package compatibility matrix —
+check it on the target host. GUI hints are built in
+`src/shared/runner-form.ts` and reflect the same contract.
 
-## Где зафиксированы версии
+## Where versions are pinned
 
-| Что | Где | Значение |
+| What | Where | Value |
 |---|---|---|
-| V2, сборка и runtime | `dependencies["@opencode/plugin"]` | `^2.2.7` |
-| V2, схемы инструментов | `dependencies["@opencode/schema"]` | `^2.2.7` |
-| V1, типы адаптера | `devDependencies["@opencode-ai/plugin"]` | `1.19.5` (pinned) |
+| V2, build and runtime | `dependencies["@opencode/plugin"]` | `^2.2.7` |
+| V2, tool schemas | `dependencies["@opencode/schema"]` | `^2.2.7` |
+| V1, adapter types | `devDependencies["@opencode-ai/plugin"]` | `1.19.5` (pinned) |
 
-`peerDependencies` намеренно не объявляются: plugin API — не runtime-зависимость
-пакета, его предоставляет сам OpenCode. Пин V1 в `devDependencies` нужен, чтобы
-адаптер компилировался против типов реальной V1-версии, а не «примерно похожей».
-Изменение любого из этих трёх значений без правки таблицы роняет `test-docs`.
+`peerDependencies` are intentionally not declared: the plugin API is not a runtime dependency of the package — it is provided by OpenCode itself. The V1 pin in `devDependencies` is needed so that the adapter compiles against the types of the real V1 version, not an "approximately similar" one. Changing any of these three values without updating the table breaks `test-docs`.
 
-## Почему минимум V1 — 1.18.29
+## Why the minimum V1 is 1.18.29
 
-Двойная совместимость в одном пакете включается объектом
-`{ ...Plugin.define({ id, setup }), async server() {...} }`: V2 вызывает
-`setup()`, V1 вызывает `server()`. Этот способ появился в OpenCode `1.18.29`.
-До него V1 умел только `server()`, а V2 — только `setup()`, поэтому один
-default export не мог обслуживать обе линии. Для версий ниже нужен отдельный
-legacy-entrypoint; в `1.5.6` его нет.
+Double compatibility in a single package is enabled by the object `{ ...Plugin.define({ id, setup }), async server() {...} }`: V2 calls `setup()`, V1 calls `server()`. This approach appeared in OpenCode `1.18.29`. Before it, V1 could only do `server()`, and V2 only `setup()`, so a single default export could not serve both lines. Versions below need a separate legacy entry point; `1.5.6` does not have one.
 
-Проверено по реестру npm: версия `1.18.29` опубликована, последняя V1 — `1.19.6` (проверено 24.11.2026 через `npm view @opencode-ai/plugin versions`).
+Verified against the npm registry: version `1.18.29` is published, the latest V1 is `1.19.6` (checked 24.11.2026 via `npm view @opencode-ai/plugin versions`).
 
-## Почему минимум V2 — 2.2.7
+## Why the minimum V2 is 2.2.7
 
-Проверено по опубликованным типам `@opencode/plugin` (47 версий линии `2.x`):
+Verified against the published types of `@opencode/plugin` (47 versions of the `2.x` line):
 
-| API | Появилось | Комментарий |
+| API | Introduced | Comment |
 |---|---|---|
-| `Plugin.define({ id, setup })` | `2.0.0` | ядро плагина |
-| `ctx.tool.transform(editor => ...)` | `2.0.0` | регистрация инструментов |
-| домены `ctx.*` (`location`, `storage`, `event`, `tool`, `session`, `permission`, `agent`, `shell`, `skill`, `command`, `mcp`, `worktree`, `rpc`) | `2.0.0` | набор одинаков с `2.2.7` |
-| subpath `./gui` | `2.2.0` | в `2.1.4` ещё отсутствует (`404`) |
-| subpath `./tui`, `./rpc` (через `./*`) | `2.0.0` | |
+| `Plugin.define({ id, setup })` | `2.0.0` | plugin core |
+| `ctx.tool.transform(editor => ...)` | `2.0.0` | tool registration |
+| `ctx.*` domains (`location`, `storage`, `event`, `tool`, `session`, `permission`, `agent`, `shell`, `skill`, `command`, `mcp`, `worktree`, `rpc`) | `2.0.0` | the set is the same as in `2.2.7` |
+| subpath `./gui` | `2.2.0` | absent in `2.1.4` still (`404`) |
+| subpath `./tui`, `./rpc` (via `./*`) | `2.0.0` | |
 
-Минимум выставлен по **2.2.7**, а не по `2.0.0`, сознательно:
+The minimum is set to **2.2.7**, not `2.0.0`, deliberately:
 
-1. GUI — часть поверхности пакета (`exports` содержит `./gui-experimental`), а
-   subpath `/gui` появился только в `2.2.0`.
-2. Пакет собирается против типов `2.2.7` и объявляет зависимость `^2.2.7`.
-   Версии ниже не проверяются, а значит не поддерживаются — обещать их нельзя.
-3. Между `2.2.7` и `2.3.0` контракт `Plugin.define` и `ctx.tool.transform` не
-   менялся, поэтому `2.3.0` проходит как проверочная версия.
+1. GUI is part of the package surface (`exports` contains `./gui-experimental`), and the subpath `/gui` appeared only in `2.2.0`.
+2. The package is built against the types of `2.2.7` and declares the dependency `^2.2.7`. Versions below are not checked, and therefore not supported — we cannot promise them.
+3. Between `2.2.7` and `2.3.0` the `Plugin.define` and `ctx.tool.transform` contracts did not change, so `2.3.0` passes as a verification version.
 
-Ядро (инструменты, хуки, SQLite, планировщик) технически работает и на `2.0.0`,
-но GUI-часть там не загрузится. Поддержка `2.0.0–2.1.x` — отдельное решение,
-в `1.5.6` его нет.
+The core (tools, hooks, SQLite, scheduler) technically works on `2.0.0` as well, but the GUI part will not load there. Supporting `2.0.0–2.1.x` is a separate decision; `1.5.6` does not have it.
 
-## Минимальная версия Node.js
+## Minimum Node.js version
 
-Поддерживаемый минимум — **Node.js 26.4.0**, зафиксированный в
-`engines.node: ">=26.4.0"`. Это осознанный порог, а не LTS-линия: пакет
-намеренно требует 26.4.0 и не обещает работу на более старых ветках Node.js.
+The supported minimum is **Node.js 26.4.0**, fixed in `engines.node: ">=26.4.0"`. This is a deliberate threshold, not an LTS line: the package intentionally requires 26.4.0 and does not promise operation on older Node.js branches.
 
-Жёсткий блокер — `@opentui/core@0.9.0`, у которого `engines.node >=26.4.0`
-(TUI-стек плагина). Остальные зависимости этого порога не требуют: `chokidar@6`
-требует лишь `>=22.22`, а `node:sqlite` — `>=22.5`. То есть именно TUI, а не
-SQLite или file-watcher, задаёт нижнюю границу.
+The hard blocker is `@opentui/core@0.9.0`, which has `engines.node >=26.4.0` (the plugin's TUI stack). The other dependencies do not require this threshold: `chokidar@6` requires only `>=22.22`, and `node:sqlite` — `>=22.5`. So it is precisely TUI, not SQLite or the file watcher, that sets the lower bound.
 
-Снизить порог до LTS-линии без замены TUI-стека (`@opentui/core`) невозможно,
-поэтому такое снижение **не планируется** — попытка зафиксировать `>=22.22.0`
-уже приводила к `EBADENGINE`. CI проверяет ровно 26.4.0 и ставит зависимости
-через `npm ci --engine-strict`, так что расхождение `engines.node` с реальной
-границей зависимостей сразу ломает сборку.
+Lowering the floor to the LTS line without replacing the TUI stack (`@opentui/core`) is impossible, so such a lowering is **not planned** — an attempt to pin `>=22.22.0` already led to `EBADENGINE`. CI checks exactly 26.4.0 and installs dependencies via `npm ci --engine-strict`, so a mismatch between `engines.node` and the actual dependency boundary immediately breaks the build.
 
-## Контракт V1
+## V1 Contract
 
-Всё ниже — из `@opencode-ai/plugin@1.19.5` (версия, закреплённая в `devDependencies`; последняя опубликованная V1 — `1.19.6`).
+Everything below is from `@opencode-ai/plugin@1.19.5` (the version pinned in `devDependencies`; the last published V1 is `1.19.6`).
 
-**Экспорты пакета:** `.`, `./tool`, `./tui`, `./v2/*`. Subpath `/gui` и `/rpc`
-отсутствуют — GUI-панель и RPC-методы в V1 недоступны.
+**Package exports:** `.`, `./tool`, `./tui`, `./v2/*`. Subpaths `/gui` and `/rpc` are absent — the GUI panel and RPC methods are unavailable in V1.
 
-**Тип модуля:**
+**Module type:**
 
 ```ts
 type PluginInput = {
@@ -212,93 +164,92 @@ type Plugin = (input: PluginInput, options?: Record<string, unknown>) => Promise
 type PluginModule = { id?: string; server: Plugin; tui?: never }
 ```
 
-**Хуки (`Hooks`):** `dispose`, `event`, `config`, `tool` (карта инструментов),
+**Hooks (`Hooks`):** `dispose`, `event`, `config`, `tool` (tool map),
 `tool.execute.before`, `tool.execute.after`, `permission.ask`, `chat.message`,
 `chat.params`, `chat.headers`, `command.execute.before`, `shell.env`, `auth`,
-`provider`, а также группа `experimental.*`.
+`provider`, plus the `experimental.*` group.
 
-**Инструменты:** `tool({ description, args, execute })`, где `args` — raw shape
-Zod-объекта. `@opencode-ai/plugin@1.19.5` зависит от `zod@4.1.8`, а пакет — от
-`zod@^4.6.7`: мажор совпадает, отдельная копия zod для V1 не нужна. `execute`
-получает `(args, context)` и возвращает `string` либо `{ title, output, metadata, attachments }`.
+**Tools:** `tool({ description, args, execute })`, where `args` is the raw shape
+of a Zod object. `@opencode-ai/plugin@1.19.5` depends on `zod@4.1.8`, while the
+package depends on `zod@^4.6.7`: the major version matches, so a separate copy of
+zod for V1 is not needed. `execute` receives `(args, context)` and returns either
+`string` or `{ title, output, metadata, attachments }`.
 
-**TUI:** отдельный subpath `@opencode-ai/plugin/tui`; модуль TUI регистрируется
-не через `setup(ctx)`, а через TUI-API V1 (`api.slots`, `api.route`, `api.kv`,
-`api.command`). В `1.5.6` это `src/tui-v1.tsx`, который отдаётся из того же
-`exports["./tui"]`, что и V2-модуль.
+**TUI:** a separate subpath `@opencode-ai/plugin/tui`; the TUI module is registered
+not via `setup(ctx)`, but through the TUI-API V1 (`api.slots`, `api.route`,
+`api.kv`, `api.command`). In `1.5.6` this is `src/tui-v1.tsx`, served from the
+same `exports["./tui"]` as the V2 module.
 
-## Чего в V1 нет
+## What V1 lacks
 
-| Возможность | Причина |
+| Capability | Reason |
 |---|---|
-| GUI-панель | нет subpath `@opencode-ai/plugin/gui` |
-| RPC-методы | нет subpath `@opencode-ai/plugin/rpc` |
-| `ctx.storage` | контекст V1 не предоставляет storage; состояние — SQLite пакета |
-| Типизированные домены (`ctx.tool.hook`, `ctx.event.subscribe`) | в V1 хуки — строковые ключи в объекте `Hooks`; плагин не использует ни те, ни другие |
+| GUI panel | no subpath `@opencode-ai/plugin/gui` |
+| RPC methods | no subpath `@opencode-ai/plugin/rpc` |
+| `ctx.storage` | the V1 context does not provide storage; state lives in the package's SQLite |
+| Typed domains (`ctx.tool.hook`, `ctx.event.subscribe`) | in V1, hooks are string keys in the `Hooks` object; the plugin uses neither |
 
-## Инварианты состояния
+## State invariants
 
-Эти значения не меняются ни при переходе на dual-support в `1.5.6`, ни при
-rename в `agent-steward` (Д7): иначе пользователи теряют историю, задачи,
-настройки и уже созданные записи в планировщике ОС. Значения проверяются
-`test-docs` по исходникам.
+These values do not change when transitioning to dual-support in `1.5.6`, nor on
+the rename to `agent-steward` (Д7): otherwise users lose their history, tasks,
+settings, and records already created in the OS scheduler. The values are verified
+by `test-docs` against the sources.
 
-| Что | Значение | Где |
+| What | Value | Where |
 |---|---|---|
 | `plugin id` | `opencode-windows-scheduler` | `src/index.ts`, `Plugin.define({ id })` |
-| Каталог состояния (default) | Windows: `%APPDATA%\opencode\agent-steward`; macOS/Linux: `$XDG_CONFIG_HOME/opencode/agent-steward` или `~/.config/opencode/agent-steward` | `src/profiles.ts` |
-| Каталог нестандартного профиля | `<каталог состояния>/profiles/<profile>` | `src/profiles.ts` |
-| SQLite | `<PLUGIN_DIR>/scheduler.db`; `OPENCODE_SCHEDULER_DB` — только для тестов | `src/db/index.ts` |
-| Логи, обёртки, locks | `<PLUGIN_DIR>/logs`, `<PLUGIN_DIR>/wrappers`, `<PLUGIN_DIR>/locks` | `src/types.ts` |
-| Промпты и env-файлы задач | `<PLUGIN_DIR>/prompts`, `<PLUGIN_DIR>/env` | `src/index.ts` |
-| Секреты | `<PLUGIN_DIR>/secrets.json`, `<PLUGIN_DIR>/secrets.key` | `src/core/secrets.ts` |
-| Префикс задач Windows | `\OpenCode\agent-steward\` (новый, профиль: `\OpenCode\agent-steward-<profile>\`); legacy `\OpenCode\windows-scheduler\` по-прежнему распознаётся (алиасинг) | `src/core/scheduler/windows.ts` |
-| Блок crontab | `# >>> opencode-scheduler:<folder> >>>` … `# <<< opencode-scheduler:<folder> <<<` (legacy-блок без суффикса читается) | `src/core/scheduler/linux.ts` |
+| State catalog (default) | Windows: `%APPDATA%\opencode\agent-steward`; macOS/Linux: `$XDG_CONFIG_HOME/opencode/agent-steward` or `~/.config/opencode/agent-steward` | `src/profiles.ts` |
+| Non-default profile catalog | `<state catalog>/profiles/<profile>` | `src/profiles.ts` |
+| SQLite | `<PLUGIN_DIR>/scheduler.db`; `OPENCODE_SCHEDULER_DB` — for tests only | `src/db/index.ts` |
+| Logs, wrappers, locks | `<PLUGIN_DIR>/logs`, `<PLUGIN_DIR>/wrappers`, `<PLUGIN_DIR>/locks` | `src/types.ts` |
+| Task prompts and env files | `<PLUGIN_DIR>/prompts`, `<PLUGIN_DIR>/env` | `src/index.ts` |
+| Secrets | `<PLUGIN_DIR>/secrets.json`, `<PLUGIN_DIR>/secrets.key` | `src/core/secrets.ts` |
+| Windows task prefix | `\OpenCode\agent-steward\` (new, profile: `\OpenCode\agent-steward-<profile>\`); the legacy `\OpenCode\windows-scheduler\` is still recognized (aliasing) | `src/core/scheduler/windows.ts` |
+| Crontab block | `# >>> opencode-scheduler:<folder> >>>` … `# <<< opencode-scheduler:<folder> <<<` (the legacy block without the suffix is read) | `src/core/scheduler/linux.ts` |
 | launchd label | `com.opencode.scheduler.<name>` | `src/core/scheduler/mac.ts` |
 
-Rename (Д7) меняет npm-имя пакета (`agent-steward@0.0.2`), каталог данных
-(`opencode/agent-steward`; legacy `opencode/windows-scheduler` копируется при первом
-запуске) и папку задач Windows (`\OpenCode\agent-steward\`; legacy-папка читается и
-удаляется по требованию). `plugin id`, имена файлов SQLite/логов и
-crontab/launchd-маркеры остаются прежними (П7.2); ключи TUI-хранилища вида
-`opencode-windows-scheduler.*` тоже не меняются.
+Rename (Д7) changes the npm package name (`agent-steward@0.0.2`), the data catalog
+(`opencode/agent-steward`; the legacy `opencode/windows-scheduler` is copied on first
+launch) and the Windows tasks folder (`\OpenCode\agent-steward\`; the legacy folder is
+read and removed on demand). `plugin id`, SQLite/log file names and crontab/launchd
+markers remain unchanged (П7.2); TUI storage keys of the form `opencode-windows-scheduler.*`
+are also unchanged.
 
-## Prompt caching и статические схемы инструментов (T-4)
+## Prompt caching and static tool schemas (T-4)
 
-OpenCode управляет prompt-cache на стороне провайдера: на маршрутах, где это
-поддерживается (например, Anthropic), breakpoint'ы автоматически ставятся на
-**последнее определение инструмента, системный промпт и последнее сообщение**.
-Плагин не должен вставлять `cache_control` в описания инструментов вручную —
-это дублирует поведение OpenCode и ломает совместимость с провайдерами, которые
-кэшируют автоматически (Gemini) или не поддерживают кэш вовсе.
+OpenCode manages prompt-cache on the provider side: on routes where this is supported
+(for example, Anthropic), breakpoints are automatically set on the **last tool definition,
+system prompt and last message**. The plugin should not manually insert `cache_control`
+into tool descriptions — this duplicates OpenCode's behavior and breaks compatibility with
+providers that cache automatically (Gemini) or that don't support caching at all.
 
-Что близко к кэшу со стороны плагина:
+What is close to caching on the plugin side:
 
-1. **Статичность схемы.** `createToolSpecs()` в `src/index.ts` формирует один и
-   тот же набор определений на все запуски; профиль выбирается один раз через
-   `AGENT_STEWARD_TOOL_PROFILE` на этапе регистрации. Отсюда следует, что
-   description/input инструментов стабильны между вызовами и попадают в cache,
-   а не инвалидируют его. Динамические части (списки задач, метрики, отчёты)
-   остаются данными инструментов, а не схемой.
-2. **Единый реестр для адаптеров.** V1- и V2-адаптеры используют общий
-   `createToolSpecs()`. P-2 и P-4 добавили MCP-адаптер (`src/mcp.ts`) и
-   dsh-адаптер (`src/dsh.ts`, версия `dsh-developer-preview-2026-11`): оба
-   переиспользуют тот же статический реестр, а не собирают схемы заново на
-   каждый вызов.
-3. **Измерение эффекта.** `collectOpenCodeUsage()` из
-   `src/core/opencode-usage.ts` агрегирует `cacheReadTokens` и
-   `cacheWriteTokens` из БД OpenCode (родная форма `tokens.cache.{read,write}`
-   и нормализованная `usage.cacheReadInputTokens/cacheWriteInputTokens`).
-   Отношение read к write показывает, окупается ли кэш, не меняя сами запросы.
+1. **Static schema.** `createToolSpecs()` in `src/index.ts` produces the same set of
+   definitions on every launch; the profile is selected once via `AGENT_STEWARD_TOOL_PROFILE`
+   at the registration stage. It follows that tool descriptions/inputs are stable between
+   calls and land in the cache rather than invalidating it. Dynamic parts (task lists,
+   metrics, reports) remain tool data, not schema.
+2. **A single registry for adapters.** V1 and V2 adapters use the common
+   `createToolSpecs()`. P-2 and P-4 added the MCP adapter (`src/mcp.ts`) and the dsh
+   adapter (`src/dsh.ts`, version `dsh-developer-preview-2026-11`): both reuse the same
+   static registry instead of rebuilding schemas on each call.
+3. **Measuring the effect.** `collectOpenCodeUsage()` from
+   `src/core/opencode-usage.ts` aggregates `cacheReadTokens` and `cacheWriteTokens` from the
+   OpenCode DB (native form `tokens.cache.{read,write}` and normalized
+   `usage.cacheReadInputTokens/cacheWriteInputTokens`). The read-to-write ratio shows
+   whether the cache pays off, without changing the requests themselves.
 
-Настройка lifetimes делается в конфигурации OpenCode, а не в плагине:
-`settings.cache.ttl` у провайдера или модели (например, `1h` для Anthropic), а
-для Claude за OpenAI-совместимым прокси — `compatibility.cacheFormat:
-"anthropic"`. Подробности: <https://opencode.ai/docs/models.md#prompt-caching>.
+Lifetime configuration is done in OpenCode's configuration, not in the plugin:
+`settings.cache.ttl` at the provider or model level (for example, `1h` for Anthropic), and
+for Claude behind an OpenAI-compatible proxy — `compatibility.cacheFormat:
+"anthropic"`. Details: <https://opencode.ai/docs/models.md#prompt-caching>.
 
-## Связанные документы
+## Related documents
 
-- Итоговое состояние совместимости V1/V2: раздел «Двойной экспорт» этого документа
-  (исторический план работ удалён как устаревший: в нём указаны версия `1.5.6` и 26 инструментов)
-- Переносимость ОС и путей: `CROSS_PLATFORM.md`
-- Миграция пользователей OpenCode V1 → V2: <https://opencode.ai/docs/migrate-v1>
+- Final state of V1/V2 compatibility: the "Dual export" section of this document
+  (the historical work plan was removed as outdated: it specifies version `1.5.6` and 26
+  tools)
+- OS and path portability: `CROSS_PLATFORM.md`
+- Migrating OpenCode V1 → V2 users: <https://opencode.ai/docs/migrate-v1>

@@ -2,9 +2,9 @@
 
 Translations: [English](ROUTER.md) · [Русский](ROUTER.ru.md) · [中文](ROUTER.zh.md) · [Türkçe](ROUTER.tr.md).
 
-Публичный сабпат с маршрутизацией шагов и flywheel-обучением. Само решение
-**не вызывает модель и не открывает БД**: это чистые функции над accumulated
-gate-исходами, поэтому cost роутинга равен 0 токенов.
+Public subpath with step routing and flywheel learning. The solution itself
+**does not call a model and does not open a database**: it is pure functions over
+accumulated gate outcomes, so the routing cost is 0 tokens.
 
 ```js
 import { createCapabilityRouter } from "agent-steward/router";
@@ -17,71 +17,55 @@ const snapshot = router.snapshot();
 const restored = createCapabilityRouter({}, snapshot); // обучение продолжается
 ```
 
-## Слои
+## Layers
 
-| Слой | Что делает | Где |
+| Layer | What it does | Where |
 | --- | --- | --- |
-| 1. Статические правила | Known task type → транспорт + исполнитель, без данных и без модели | [`src/core/router/rules.ts`](../src/core/router/rules.ts) |
-| 2. Обучение | `first_pass_rate`, затухающий success rate, пороги local/cloud/review | [`src/core/router/capability-math.ts`](../src/core/router/capability-math.ts) |
-| 3. Модель | Разбивает миссию на шаги с типами; маршрут уже выбран слоями 1/2 | `src/core/router/planner.ts` |
+| 1. Static rules | Known task type → transport + executor, without data and without a model | [`src/core/router/rules.ts`](../src/core/router/rules.ts) |
+| 2. Learning | `first_pass_rate`, decaying success rate, `local`/`cloud`/`review` thresholds | [`src/core/router/capability-math.ts`](../src/core/router/capability-math.ts) |
+| 3. Model | Breaks the mission into steps with types; the route has already been chosen by layers 1/2 | `src/core/router/planner.ts` |
 
-Статические правила выигрывают по умолчанию (`reason: "static-rule"`,
-`source: "static"`, поле `transport`). Чтобы обученная метрика могла их
-перекрыть, конструктору передаётся `{ learnedOverridesStatic: true }` — тогда
-после `minRuns` исходов решение приходит из слоя 2 (`source: "learned"`).
+Static rules win by default (`reason: "static-rule"`,
+`source: "static"`, `transport` field). To let a learned metric override them, the constructor is passed `{ learnedOverridesStatic: true }` — then after `minRuns` outcomes the decision comes from layer 2 (`source: "learned"`).
 
-## Метрики и пороги
+## Metrics and thresholds
 
-- `successRate = runsPassed / runsTotal` — кумулятивный успех.
-- `firstPassRate = firstPassCount / runsTotal` — доля успехов с первой попытки.
-  По умолчанию `firstPass = passed && (attempts === undefined || attempts === 1)`;
-  явный `firstPass: true` разрешён только для `passed: true`.
-- `decayedSuccessRate` — экспоненциально взвешенный success rate последних
-  `RECENT_RUNS_LIMIT = 10` исходов, `half-life = SUCCESS_HALF_LIFE_RUNS = 8`.
+- `successRate = runsPassed / runsTotal` — cumulative success.
+- `firstPassRate = firstPassCount / runsTotal` — share of successes on the first attempt.
+  By default `firstPass = passed && (attempts === undefined || attempts === 1)`;
+  an explicit `firstPass: true` is allowed only for `passed: true`.
+- `decayedSuccessRate` — exponentially weighted success rate of the last
+  `RECENT_RUNS_LIMIT = 10` outcomes, `half-life = SUCCESS_HALF_LIFE_RUNS = 8`.
 - `effectiveSuccessRate = 0.7 × decayedSuccessRate + 0.3 × firstPassRate`
-  (`DECAY_WEIGHT` / `FIRST_PASS_WEIGHT`) — именно он сравнивается с порогами.
+  (`DECAY_WEIGHT` / `FIRST_PASS_WEIGHT`) — this is what is compared against thresholds.
 
-| Порог | Значение по умолчанию | Смысл |
+| Threshold | Default value | Meaning |
 | --- | --- | --- |
-| `LOCAL_SUCCESS_THRESHOLD` | 0.85 | выше — надёжно, `local` |
-| `CLOUD_FAILURE_THRESHOLD` | 0.30 | ниже — безнадёжно, `cloud` |
-| `MIN_RUNS_FOR_DECISION` | 3 | меньше исходов — `explore` |
-| между порогами | — | нестабильно, `review` |
+| `LOCAL_SUCCESS_THRESHOLD` | 0.85 | higher — reliable, `local` |
+| `CLOUD_FAILURE_THRESHOLD` | 0.30 | lower — hopeless, `cloud` |
+| `MIN_RUNS_FOR_DECISION` | 3 | fewer outcomes — `explore` |
+| between thresholds | — | unstable, `review` |
 
-Все константы и формулы экспортируются; SQLite-карта
-[`src/db/capability-repo.ts`](../src/db/capability-repo.ts) использует **те же**
-функции из `capability-math`, поэтому офлайн-роутер и durable-карта не
-расходятся. Разница лишь в хранении: сабпат держит состояние в памяти и
-передаёт его снимком, карта пишет в таблицу `capability_map`.
+All constants and formulas are exported; the SQLite map
+[`src/db/capability-repo.ts`](../src/db/capability-repo.ts) uses **the same**
+functions from `capability-math`, so the offline router and the durable map do not diverge. The only difference is storage: the subpath keeps state in memory and passes it as a snapshot, while the map writes to the `capability_map` table.
 
-ST-121.2: `capabilityRouterLearn()` в `src/db/capability-repo.ts` строит снимок
-из durable-карты и вызывает `CapabilityRouter.learn(outcome)` при каждом
-вердикте гейта в `executeExecutionPlan` (в эскалации с `persist:false`, чтобы
-не дублировать запись `recordGateVerdict`). Решение learning-слоя вместе с
-`escalationAllowedByLearning()` ограничивает эскалацию: `local` не эскалируется,
-`cloud`/`review` эскалируются, `explore` — только в рамках бюджета.
+ST-121.2: `capabilityRouterLearn()` in `src/db/capability-repo.ts` builds a snapshot from the durable map and calls `CapabilityRouter.learn(outcome)` on every gate verdict in `executeExecutionPlan` (with escalation `persist:false`, so as not to duplicate the `recordGateVerdict` record). The learning-layer decision together with `escalationAllowedByLearning()` limits escalation: `local` is not escalated, `cloud`/`review` are escalated, `explore` — only within the budget.
 
 ## API
 
-- `createCapabilityRouter(options?, initial?)` — создать роутер; `initial` — снимок.
-- `route(taskType)` — решение без мутации состояния.
-- `learn(outcome)` — записать исход гейта (`passed`, `attempts?`, `firstPass?`) и
-  вернуть свежее решение. Предыдущая запись не мутируется.
-- `get(taskType)` — копия накопленной записи или `null`.
-- `snapshot()` / `restore(snapshot)` — детерминированный снимок (ключи
-  отсортированы) с проверкой версии и порогов.
-- `reset()` — очистить обученную статистику.
+- `createCapabilityRouter(options?, initial?)` — create a router; `initial` — snapshot.
+- `route(taskType)` — decision without state mutation.
+- `learn(outcome)` — record the gate outcome (`passed`, `attempts?`, `firstPass?`) and return a fresh decision. The previous record is not mutated.
+- `get(taskType)` — a copy of the accumulated record or `null`.
+- `snapshot()` / `restore(snapshot)` — deterministic snapshot (keys sorted) with version and threshold checks.
+- `reset()` — clear the learned statistics.
 
-Снимок имеет `version: 1` (`CAPABILITY_ROUTER_SNAPSHOT_VERSION`); чужая версия
-или несовпадение порогов отклоняется явной ошибкой.
+Snapshot has `version: 1` (`CAPABILITY_ROUTER_SNAPSHOT_VERSION`); a foreign version or threshold mismatch is rejected with an explicit error.
 
-## Адаптеры в capability map (ST-51)
+## Adapters in capability map (ST-51)
 
-LoRA-адаптер хранится в той же таблице `capability_map` под ключом
-`adapter:<adapterId>`, а его веса адресуются символической ссылкой
-`offline://adapter/<adapterId>`. Метрики eval раскладываются в существующие
-колонки карты: `runs_total = cases`, `runs_passed = round(successRate × cases)`,
-`first_pass_count = round(firstPassRate × cases)`, поэтому схема БД не меняется.
+A LoRA adapter is stored in the same `capability_map` table under the key `adapter:<adapterId>`, and its weights are addressed via a symbolic link `offline://adapter/<adapterId>`. Eval metrics are spread into the existing map columns: `runs_total = cases`, `runs_passed = round(successRate × cases)`, `first_pass_count = round(firstPassRate × cases)`, so the DB schema does not change.
 
 ```js
 import {
@@ -103,19 +87,20 @@ route.adapter.shadow;     // true только при положительном
 route.adapter.trafficShare; // всегда 0 в shadow
 ```
 
-`eval-lift` (`computeLoraEvalLift`) считает прирост success rate, first-pass rate
-и net-экономии относительно эталона. Адаптер подключается к маршрутизации
-**только в shadow**: базовая цель (`local`/`cloud`/`review`/`explore`) остаётся
-прежней, доля трафика — 0. Причины отказа видны в `route.adapter.reason`:
-`no-adapter`, `eval-missing`, `eval-failed`, `adapter-mismatch`, `no-lift`.
+`eval-lift` (`computeLoraEvalLift`) computes the lift in success rate, first-pass rate
+and net savings relative to the baseline. The adapter is connected to routing
+**only in shadow**: the base target (`local`/`cloud`/`review`/`explore`) remains
+unchanged, and the traffic share is 0. Reasons for rejection are visible in
+`route.adapter.reason`: `no-adapter`, `eval-missing`, `eval-failed`,
+`adapter-mismatch`, `no-lift`.
 
-Выход из shadow в canary проходит через `gateLoraCanary` и
-`advanceLoraRollout`: нужен проваленный в ноль shadow-трафик, положительное
-решение, сравнение с `next: "canary"` и `canaryShare: 0.05`. Любая проваленная
-проверка не пропускает 5% трафика, а `advanceLoraRollout` возвращает откат —
-доли обнуляются, команда возврата эталона сохраняется.
+Exiting shadow into canary goes through `gateLoraCanary` and
+`advanceLoraRollout`: shadow traffic must be failed to zero, the decision must be
+positive, comparison with `next: "canary"` and `canaryShare: 0.05` is required. Any
+failed check does not let 5% of traffic through, and `advanceLoraRollout` returns a
+rollback — shares are zeroed, and the baseline-return command is preserved.
 
-## Проверка
+## Check
 
 ```bash
 npm run build
@@ -125,6 +110,4 @@ npm run test:lora-capability  # ST-51: адаптеры, shadow-only и canary-�
 npm run test:docs
 ```
 
-Контракт сабпата проверяет `test-router.mjs`: в том числе отсутствие
-`@opencode-*` и `src/db` в графе импортов, паритет формул с `capability-repo`
-и приоритет статического правила.
+The subpath contract checks `test-router.mjs`: including the absence of `@opencode-*` and `src/db` in the import graph, parity of formulas with `capability-repo` and priority of the static rule.

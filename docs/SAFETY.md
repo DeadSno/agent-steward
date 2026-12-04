@@ -1,25 +1,25 @@
-# SAFETY — контракт безопасности миссии
+# SAFETY — mission security contract
 
 Translations: [English](SAFETY.md) · [Русский](SAFETY.ru.md) · [中文](SAFETY.zh.md) · [Türkçe](SAFETY.tr.md).
 
-> Шаг 1 цикла v2.1. Принцип: **продукт для людей** — не сломать репо, не слить
-> данные, не разорить. Порядок столпов: надёжно > приватно > дёшево > фичи.
-> Контракт одинаков для **ad-hoc**, внутренних и registered запусков.
+> Step 1 of the v2.1 cycle. Principle: **product for humans** — don't break the repo, don't merge
+> data, don't ruin it. Pillar order: reliable > private > cheap > features.
+> The contract is the same for **ad-hoc**, internal, and registered launches.
 
-## 1. Классы риска
+## 1. Risk classes
 
-| Класс | Что делает | Примеры | Default |
+| Class | What it does | Examples | Default |
 |-------|-----------|---------|---------|
-| **R0** read-only | Только чтение, без сети и записи | анализ, отчёт, обзор | разрешён |
-| **R1** network-read | Чтение плюс `webfetch`/`websearch`; Quality Gate поднимает R0 до R1 | поиск документов, проверка API на чтение | разрешён |
-| **R2** edit / subagent | Запись файлов и запуск subagent; shell запрещён | правка кода, бойлерплейт, делегирование | **approval + отложенные амбивалентные эффекты** |
-| **R3** shell / legacy | Произвольные команды оболочки (в т.ч. деструктивные и egress) | reset --hard, деплой, отправка наружу | **approval + явный opt-in** |
+| **R0** read-only | Read-only, no network and no writes | analysis, report, review | allowed |
+| **R1** network-read | Reading plus `webfetch`/`websearch`; Quality Gate promotes R0 to R1 | document search, read-only API checks | allowed |
+| **R2** edit / subagent | File writes and launching subagents; shell is forbidden | code editing, boilerplate, delegation | **approval + deferred ambiguous effects** |
+| **R3** shell / legacy | Arbitrary shell commands (including destructive and egress) | `reset --hard`, deploy, sending outwards | **approval + explicit opt-in** |
 
-Класс определяется по **фактически доступным инструментам** (`classifyRiskClass`
-в `src/core/permissions.ts`), а не по описанию миссии. Внешние эффекты, egress и
-blast-radius — дополнительный слой поверх tool-scope (разделы 2 и 5).
+The class is determined by the **actually available tools** (`classifyRiskClass`
+in `src/core/permissions.ts`), not by the mission description. External effects, egress, and
+blast-radius are an additional layer on top of tool-scope (sections 2 and 5).
 
-## 2. Компиляция политики (принуждение, не декларация)
+## 2. Policy compilation (coercion, not declaration)
 
 ```
 risk R2 → allowedTools:  [read, edit, glob, grep, webfetch, websearch, write, subagent]
@@ -30,59 +30,46 @@ risk R2 → allowedTools:  [read, edit, glob, grep, webfetch, websearch, write, 
           budget:        из контракта
 ```
 
-- Enforcement — существующие `permissions` / `OPENCODE_CONFIG_CONTENT` для прав
-  инструментов; `egress` не является полем схемы OpenCode и применяется только
-  на уровне исполнения (`runEgressGuarded`) и в аудите.
-- `policy_hash` пишется в ledger; изменение политики посреди миссии → `fail` +
-  аудит-инцидент.
-- Внешние policy-движки (OPA/Cedar) на этом этапе не используем: локальная одна
-  машина, мало зависимостей.
+- Enforcement — existing `permissions` / `OPENCODE_CONFIG_CONTENT` for tool rights; `egress` is not an OpenCode schema field and applies only at the execution level (`runEgressGuarded`) and in auditing.
+- `policy_hash` is written to the ledger; changing the policy mid-mission → `fail` + audit incident.
+- External policy engines (OPA/Cedar) are not used at this stage: single local machine, few dependencies.
 
-## 3. Capability issuance на шаг
+## 3. Capability issuance per step
 
-- Агент получает **scoped-конфиг ровно на шаг**, не на миссию.
-- Секреты — короткоживущая инъекция только используемых (`collectSecretNames`),
-  очистка после шага.
-- Никаких долгоживущих токенов в окружении задачи.
+- The agent receives **scoped config for exactly one step**, not for the mission.
+- Secrets — short-lived injection of only those used (`collectSecretNames`), cleanup after the step.
+- No long-lived tokens in the task environment.
 
-## 4. Уровни изоляции
+## 4. Isolation levels
 
-| Уровень | Механизм | Когда |
+| Level | Mechanism | When |
 |---------|----------|-------|
-| 1 (opt-in: `worktree: true`) | git worktree | R0/R1, когда включено у задачи |
-| 2 | OS-jail: ограничение ФС/процессов | R1 с недоверенным контентом |
-| 3 | Docker runner (opt-in, спринт 46) | R2/R3, недоверенные зависимости |
+| 1 (opt-in: `worktree: true`) | git worktree | R0/R1, when enabled for the task |
+| 2 | OS-jail: filesystem/process limits | R1 with untrusted content |
+| 3 | Docker runner (opt-in, sprint 46) | R2/R3, untrusted dependencies |
 
-**Worktree не защищает от сети/API/БД** — поэтому обязателен следующий раздел.
+**Worktree does not protect against network/API/database** — therefore the next section is mandatory.
 
-## 5. Отложенные внешние эффекты
+## 5. Deferred external effects
 
-1. До гейта агент **не выполняет** irreversible-действие, а пишет `effect_intents`.
-2. Гейт проверяет артефакт и валидность intents (политика, egress, blast-radius).
-3. `pass` → применение, отметка `effects_applied_at`.
-4. `fail` → discard; частично применённые — компенсация (saga).
+1. Before the gate, the agent does **not perform** an irreversible action, but writes `effect_intents`.
+2. The gate checks the artifact and the validity of intents (policy, egress, blast-radius).
+3. `pass` → application, marking `effects_applied_at`.
+4. `fail` → discard; partially applied — compensation (saga).
 
-Так «локальность» действительно ограничивает ущерб, а не только конфликты файлов.
+So "locality" really limits damage, not just file conflicts.
 
-## 6. Blast-radius
+## 6. Blast radius
 
-- Работа в worktree; основное дерево не трогается до принятия.
-- Одноразовый worktree удаляется после прогона; остатки старше суток выметаются,
-  sidecar без рабочей копии очищается, чужие каталоги и свежие запуски не трогаются.
-- Запрет push в защищённые ветки; лимит числа файлов и объёма diff.
-- Opt-in guards (W-3): shell-`command` и/или `semantic`-условия (`filesExist`/
-  `filesMissing`, `branch` glob, `changedPaths` в `changedSince..HEAD`); любая
-  ошибка или невыполненное условие — запуск пропущен (fail-closed), видимый
-  статус `skipped` — в W-4.
-- Причина пропуска (например, `PL-121: в чек-ауте уже идёт другая задача`)
-  сохраняется в истории как `skipReason` и доступна через `get_history`
-  (фильтр `skipReason`), дашборд `/api/history?skipReason=PL-121` и бейдж
-  в таблице запусков. Fail-open-lock при этом не меняется: пропуск остаётся
-  пропуском, а не ошибкой блокировки.
-- Egress только по явному allowlist; всё в аудит.
-- Destructive-команды запрещены без явного разрешения в контракте.
+- Work in a worktree; the main tree is not touched until acceptance.
+- A one-off worktree is deleted after the run; leftovers older than a day are purged, the sidecar without a working copy is cleaned, other people's directories and fresh runs are not touched.
+- Push to protected branches is forbidden; limits on the number of files and diff size.
+- Opt-in guards (W-3): shell `command` and/or `semantic` conditions (`filesExist`/`filesMissing`, `branch` glob, `changedPaths` in `changedSince..HEAD`); any error or unmet condition — the run is skipped (fail-closed), visible status `skipped` — in W-4.
+- The reason for the skip (e.g., `PL-121: another task is already running in the checkout`) is preserved in history as `skipReason` and available via `get_history` (filter `skipReason`), the dashboard `/api/history?skipReason=PL-121` and a badge in the runs table. Fail-open-lock remains unchanged: a skip remains a skip, not a lock error.
+- Egress only via an explicit allowlist; everything goes to the audit log.
+- Destructive commands are forbidden without explicit permission in the contract.
 
-## 7. Бюджет миссии (живой)
+## 7. Mission budget (live)
 
 ```yaml
 budget:
@@ -92,104 +79,87 @@ budget:
   maxEscalations: 2
 ```
 
-Счётчик ведётся в durable-run и учитывает **верификацию и эскалации**. При
-подходе к границе роутинг предлагает более дешёвую модель или `review`;
-превышение → circuit-breaker, статус `review`, уведомление.
+The counter is maintained in durable-run and accounts for **verification and escalations**. When approaching the limit, routing offers a cheaper model or `review`;
+exceedance → circuit-breaker, status `review`, notification.
 
-## 8. Approval-матрица
+## 8. Approval matrix
 
-| Условие | Требуется |
-|---------|-----------|
-| R0 / R1 в worktree | нет |
-| R2 (внешний эффект) | approval + отложенные эффекты |
-| R3 (destructive / egress) | approval + явный opt-in |
-| Превышен бюджет | остановка + review |
-| Capability-карта даёт `review` | очередь человеку с evidence |
+| Condition | Required |
+|-----------|----------|
+| R0 / R1 in worktree | none |
+| R2 (external effect) | approval + deferred effects |
+| R3 (destructive / egress) | approval + explicit opt-in |
+| Budget exceeded | stop + review |
+| Capability map yields `review` | queue to a human with evidence |
 
-`approval` — **тип гейта**. Исполнение — на существующей паузе с инъекциями:
-paused-миссия **не потребляет compute**, комментарий человека доставляется шагу
-при resume.
+`approval` is a **gate type**. Execution — on an existing pause with injections:
+a paused mission **does not consume compute**, the human's comment is delivered to the step on resume.
 
-## 9. Least privilege и недоверенный контент
+## 9. Least privilege and untrusted content
 
-- Политика прав задачи (`hybrid` по умолчанию) — пол, не потолок.
-- Gate-файлы и gate-команда вне write-scope агента.
-- Внешний контент (web, issues, PR) — недоверенный по умолчанию: prompt-injection
-  учитывается как угроза.
-- Секреты маскируются в логах, истории и аудите.
+- Task permission policy (`hybrid` by default) is a floor, not a ceiling.
+- Gate files and gate command are outside the agent's write-scope.
+- External content (web, issues, PR) is untrusted by default: prompt-injection is treated as a threat.
+- Secrets are masked in logs, history, and audit.
 
 ## 10. Kill switch
 
-- Остановка миссии в любой момент; откат worktree чистый, intents отбрасываются.
-- Глобальная пауза планировщика останавливает новые **registered** запуски;
-  ad-hoc миссии можно запускать и на паузе планировщика (это разные подсистемы).
+- Mission stop at any time; the worktree rollback is clean, intents are discarded.
+- A global scheduler pause stops new **registered** launches;
+  ad-hoc missions can be launched even during a scheduler pause (these are different subsystems).
 
-## 11. Ad-hoc миссии (AB-8)
+## 11. Ad-hoc missions (AB-8)
 
-Ad-hoc запуск (`run_mission`, CLI `agent-steward run`, GUI, RPC) строит тот же
-`RunContext`, что и registered-задача: политика `hybrid` по умолчанию,
-`allowedTools` / `deniedTools`, Quality Gate и таймаут передаются в обёртку,
-а результат пишется в `runs` / `run_steps` с `metadata.adHoc = true`. Записи в
-Task Scheduler, launchd или crontab не создаются. Один workspace — одна
-активная миссия: параллельный запуск в том же каталоге отклоняется. `dryRun`
-показывает план и маршрут, не создавая run.
+An ad-hoc launch (`run_mission`, CLI `agent-steward run`, GUI, RPC) builds the same `RunContext` as a registered task: the `hybrid` policy by default,
+`allowedTools` / `deniedTools`, Quality Gate, and timeout are passed to the wrapper,
+and the result is written to `runs` / `run_steps` with `metadata.adHoc = true`. No entries are created in Task Scheduler, launchd, or crontab. One workspace — one active mission: a parallel launch in the same directory is rejected. `dryRun` shows the plan and route without creating a run.
 
 ## 12. Write-scope guard (SC-1.2)
 
-Edit/write-действия допускаются только внутри **write-scope** задачи — по
-умолчанию это рабочий каталог задачи/worktree (`process.cwd()` либо явный
-`baseDir`). Guard в `src/core/permissions.ts` (`checkWriteScope`) резолвит путь
-до проверки и отклоняет любые родительские сегменты `..`: `path.resolve` мог бы
-склеить их обратно в допустимый путь и скрыть попытку выхода.
+Edit/write actions are allowed only within a **write-scope** task — by default this is the task's working directory/worktree (`process.cwd()` or an explicit `baseDir`). The guard in `src/core/permissions.ts` (`checkWriteScope`) resolves the path before checking and rejects any parent segments `..`: `path.resolve` could stitch them back into an allowed path and hide an attempt to escape.
 
-- **Deny по умолчанию.** Абсолютный путь вне `allowedRoot` и вне явных
-  `extraRoots` запрещён (`reason: outside-denied`), даже если политика
-  `hybrid`/`legacy` разрешает инструмент `edit`.
-- **Явный opt-in.** Выход разрешается только если в scoped-конфиге задано
-  `allowOutside: true` (`reason: outside-allowed`) либо корень добавлен в
-  `extraRoots`. Политика нормализуется один раз и попадает в
-  `compilePermissionPolicy` и `resolvePermissions`; в
-  `OPENCODE_CONFIG_CONTENT` она **не** пишется (там только `$schema` и
-  `permissions` по QW-4), потому что `writeScope` — не ключ конфига OpenCode.
-- **Аудит каждого решения.** `src/core/audit.ts` (`recordWriteScopeDecision`,
-  `runWriteScopeGuarded`) пишет в `audit_log` действия `write_scope.denied`
-  (отказ, обход `..`, невалидный путь), `write_scope.allowed_outside` (явный
-  выход), `write_scope.allowed` (обычное попадание в scope) и
-  `write_scope.conflict` (конкурирующие заявки). Детали проходят через
-  `redactAuditDetails`, поэтому секреты в путях и параметрах не попадают
-  в журнал. При отказе действие не выполняется (`status: "denied"`).
-- **Параллельные worktree (DEEP-2).** Write-заявка — это тройка
-  `worktree/session/id`. `detectCompetingWriteClaims` в `src/core/worktree.ts`
-  нормализует путь worktree, дедуплицирует заявки и детерминированно выбирает
-  первую пару разных заявок на один worktree; порядок передачи на результат не
-  влияет. `checkWriteScope` проверяет конфликт **до** анализа пути и возвращает
-  `reason: conflicting-claims` с обеими заявками. Конфликт — deny по умолчанию:
-  `allowOutside`/`extraRoots` его не снимают. Повтор той же заявки
-  идемпотентен. Событие `write_scope.conflict` содержит `conflict.first`,
-  `conflict.second`, `conflict.worktree`, `conflict.reason` и `claimIds` — по
-  идентификатору каждой стороны.
-- Gate-файлы и gate-команда остаются вне write-scope задачи (§9): guard не
-  заменяет изоляцию процесса, но делает попытку записи наружу видимой.
+- **Deny by default.** An absolute path outside `allowedRoot` and outside explicit
+  `extraRoots` is forbidden (`reason: outside-denied`), even if the `hybrid`/`legacy`
+  policy allows the `edit` tool.
+- **Explicit opt-in.** Exit is allowed only if `allowOutside: true` is set in the
+  scoped config (`reason: outside-allowed`) or the root is added to `extraRoots`. The
+  policy is normalized once and flows into `compilePermissionPolicy` and
+  `resolvePermissions`; it is **not** written to `OPENCODE_CONFIG_CONTENT` (there is
+  only `$schema` and `permissions` per QW-4), because `writeScope` is not an OpenCode
+  config key.
+- **Audit of every decision.** `src/core/audit.ts` (`recordWriteScopeDecision`,
+  `runWriteScopeGuarded`) writes to `audit_log` the actions `write_scope.denied`
+  (refusal, `..` bypass, invalid path), `write_scope.allowed_outside` (explicit exit),
+  `write_scope.allowed` (normal hit inside the scope) and
+  `write_scope.conflict` (competing claims). Details pass through
+  `redactAuditDetails`, so secrets in paths and parameters do not reach the log. On
+  refusal the action is not executed (`status: "denied"`).
+- **Parallel worktrees (DEEP-2).** A write claim is a triple
+  `worktree/session/id`. `detectCompetingWriteClaims` in `src/core/worktree.ts`
+  normalizes the worktree path, deduplicates claims and deterministically selects the
+  first pair of distinct claims for one worktree; the order of delivery does not affect
+  the result. `checkWriteScope` checks the conflict **before** path analysis and returns
+  `reason: conflicting-claims` with both claims. A conflict is deny by default:
+  `allowOutside`/`extraRoots` do not clear it. A repeat of the same claim is idempotent.
+  The `write_scope.conflict` event contains `conflict.first`, `conflict.second`,
+  `conflict.worktree`, `conflict.reason` and `claimIds` — by identifier of each side.
+- Gate files and the gate command remain outside the write-scope task (§9): the guard
+  does not replace process isolation, but makes an attempt to write outward visible.
 
-Регрессии: `test-permissions-policy.mjs` (deny по умолчанию, явный allow,
-отклонение `..`, событие аудита, конфликт заявок и его аудит).
+Regression tests: `test-permissions-policy.mjs` (deny by default, explicit allow,
+rejection of `..`, audit event, claim conflict and its audit).
 
-## 13. Инварианты (проверяются тестами)
+## 13. Invariants (checked by tests)
 
-1. Миссия без gate-спеки не принимается.
-2. Миссия без safety-контракта получает safe-default (R1, worktree, бюджет).
-3. R2/R3 без approval не стартует.
-4. Агент не получает инструмент, запрещённый скомпилированной политикой.
-5. Подмена gate-файла/команды детектируется: обёртка сверяет snapshot и хэш
-   входов гейта перед запуском и падает fail-closed (`gate-integrity.ts`).
-   Это обнаружение до вердикта, а не абсолютная изоляция прав: каталог гейта
-   находится вне write-scope задачи, но файлы не были бы защищены от процесса
-   с привилегиями пользователя.
-6. Irreversible-действие невозможно до `pass`.
-7. Превышение бюджета останавливает миссию.
-8. Каждый вердикт, эскалация и применение эффектов попадают в аудит.
-9. **Ad-hoc миссия проходит ту же политику, бюджет и gate, что и registered.**
-10. **Ad-hoc миссия не создаёт записей в планировщике ОС.**
-11. **Запись вне write-scope запрещена по умолчанию; каждый выход — в аудите.**
-12. **Конкурирующие write-заявки на один worktree запрещены по умолчанию;
-    обе стороны конфликта попадают в `write_scope.conflict`.**
+1. A mission without a gate spec is not accepted.
+2. A mission without a safety contract receives a safe-default (R1, worktree, budget).
+3. R2/R3 do not start without approval.
+4. The agent does not receive an instrument forbidden by the compiled policy.
+5. Gate file/command substitution is detected: the wrapper verifies the snapshot and input hash of the gate before launch and fails closed (`gate-integrity.ts`). This is detection before the verdict, not absolute rights isolation: the gate catalog lies outside the task's write-scope, but files would not be protected from a user-privileged process.
+6. An irreversible action is impossible before `pass`.
+7. Exceeding the budget stops the mission.
+8. Every verdict, escalation, and application of effects is recorded in the audit.
+9. **An ad-hoc mission goes through the same policy, budget, and gate as a registered one.**
+10. **An ad-hoc mission does not create records in the OS scheduler.**
+11. **A write outside write-scope is forbidden by default; every exit is audited.**
+12. **Competing write requests for the same worktree are forbidden by default; both sides of the conflict are recorded in `write_scope.conflict`.**

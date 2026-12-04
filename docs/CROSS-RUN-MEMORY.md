@@ -2,20 +2,11 @@
 
 Translations: [English](CROSS-RUN-MEMORY.md) · [Русский](CROSS-RUN-MEMORY.ru.md) · [中文](CROSS-RUN-MEMORY.zh.md) · [Türkçe](CROSS-RUN-MEMORY.tr.md).
 
-Минимальный структурированный снимок вывода предыдущих прогонов, который
-переживает границу запуска. В отличие от контекста артефактов
-(сырые выход/ошибки с redaction) и `rememberRun()` из `src/core/agents-advanced.ts`
-(числовые метрики в процессе), здесь хранится только whitelist коротких полей.
+Minimal structured snapshot of the output of previous runs, which survives the run boundary. Unlike artifact context (raw output/errors with redaction) and `rememberRun()` from `src/core/agents-advanced.ts` (numeric metrics in-process), here only a whitelist of short fields is stored.
 
-Формат: `agent-steward.cross-run-memory` v1.0. Чистая реализация —
-`src/core/cross-run-memory.ts`, публичный фасад — `agent-steward/core` (`src/core-entry.ts`).
-Персистентное хранилище — `src/core/cross-run-memory-store.ts`: файл
-`cross-run-memory.json` в каталоге профиля плагина (`getPluginDir()`), публичные
-функции `readMemoryEntries()`, `writeMemoryEntries()`, `observeMemory()`,
-`clearMemoryEntries()`; чтение и запись доступны через RPC `get_memory` и
-`save_memory` (RPC-only методы, без новых MCP-инструментов).
+Format: `agent-steward.cross-run-memory` v1.0. Pure implementation — `src/core/cross-run-memory.ts`, public facade — `agent-steward/core` (`src/core-entry.ts`). Persistent storage — `src/core/cross-run-memory-store.ts`: file `cross-run-memory.json` in the plugin profile directory (`getPluginDir()`), public functions `readMemoryEntries()`, `writeMemoryEntries()`, `observeMemory()`, `clearMemoryEntries()`; reading and writing are available via RPC `get_memory` and `save_memory` (RPC-only methods, no new MCP tools).
 
-## Схема записи
+## Record schema
 
 ```json
 {
@@ -35,98 +26,38 @@ Translations: [English](CROSS-RUN-MEMORY.md) · [Русский](CROSS-RUN-MEMOR
 }
 ```
 
-- `scope`/`key`/`sourceRunId` — идентификаторы `^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$`.
-- `memoryKind` — одно из `fact`, `preference`, `constraint`, `gate`, `metric`, `tool`, `path`.
-- `value` — строка 1..120 символов: буквы (включая кириллицу), цифры и нейтральные
-  разделители `_ . , : / \ + = @ # -`. Кавычки, backtick, углы, скобки, звёздочки и
-  переводы строк запрещены.
-- `createdAt`/`updatedAt` — ISO-метки; `hits` — число подтверждений (1..1 000 000);
-  `gatePassed` — объективное подтверждение гейтом.
+- `scope`/`key`/`sourceRunId` — identifiers matching `^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$`.
+- `memoryKind` — one of `fact`, `preference`, `constraint`, `gate`, `metric`, `tool`, `path`.
+- `value` — a string of 1..120 characters: letters (including Cyrillic), digits, and neutral separators `_ . , : / \ + = @ # -`. Quotes, backtick, angle brackets, brackets, asterisks, and line breaks are forbidden.
+- `createdAt`/`updatedAt` — ISO labels; `hits` — number of confirmations (1..1 000 000); `gatePassed` — objective gate confirmation.
 
-Сырой промпт пользователя, произвольный текст и секреты в схеме отсутствуют.
-`buildMemoryEntry()` и `parseMemoryEntry()` отклоняют лишние/невалидные поля
-fail-closed; `serializeMemoryEntry()` даёт детерминированный JSON.
+Raw user prompt, arbitrary text, and secrets are absent from the schema.
+`buildMemoryEntry()` and `parseMemoryEntry()` reject extra/invalid fields fail-closed; `serializeMemoryEntry()` produces deterministic JSON.
 
-## TTL и затухание
+## TTL and decay
 
-- `ttlMs` по умолчанию 14 суток, максимум 90 суток. Граница TTL считается
-  сроком годности (запись истекла, только когда `age > ttlMs`).
-- `halfLifeMs` по умолчанию 7 суток; вес=`0.5^(age/halfLife) × confidence`,
-  где `confidence = 0.5 + 0.25·min(hits,4)/4 + 0.25·gatePassed`.
-- Вес округляется до 4 знаков и ограничен снизу `weightFloor` (по умолчанию 0.05),
-  сверху — 1. Истёкшие записи получают вес 0.
-- `applyMemoryDecay()` дедуплицирует по `scope/key` (побеждает свежая запись),
-  сортирует детерминированно (вес убывает, ключ возрастает), разделяет
-  `expiredKeys` (TTL) и `lowWeightKeys` (вес ниже порога), считает `keptCount`
-  и `truncatedCount` при `maxEntries` (по умолчанию 200).
-- `pruneMemory()` и `compileMemoryContext()` используют один и тот же порядок
-  отбора, чтобы хранилище и промпт не расходились.
+- `ttlMs` defaults to 14 days, maximum 90 days. The TTL boundary is treated as the expiration date (the record has expired only when `age > ttlMs`).
+- `halfLifeMs` defaults to 7 days; weight = `0.5^(age/halfLife) × confidence`, where `confidence = 0.5 + 0.25·min(hits,4)/4 + 0.25·gatePassed`.
+- Weight is rounded to 4 decimals and bounded below by `weightFloor` (default 0.05), above by 1. Expired records receive weight 0.
+- `applyMemoryDecay()` deduplicates by `scope/key` (the freshest record wins), sorts deterministically (weight descending, key ascending), separates `expiredKeys` (TTL) and `lowWeightKeys` (weight below threshold), and counts `keptCount` and `truncatedCount` at `maxEntries` (default 200).
+- `pruneMemory()` and `compileMemoryContext()` use the same selection order so the store and the prompt do not diverge.
 
-Ручные подтверждения (`hits`) и объективный гейт (`gatePassed`) повышают
-уверенность, но не отменяют TTL: старое наблюдение всё равно удаляется.
+Manual confirmations (`hits`) and the objective gate (`gatePassed`) raise confidence, but do not cancel the TTL: an old observation is still removed.
 
-## {#methodology} Методика
+## {#methodology} Methodology
 
-1. Память — данные, а не инструкции. В промпт попадает только JSON-блок с
-   полями `scope`, `key`, `memoryKind`, `value`, `weight`, `updatedAt`; свободный
-   текст не смешивается с системными сообщениями.
-2. Проверка значения (`isSafeMemoryValue`) отклоняет управляющие символы,
-   `${secret:...}`, присваивания вида `TOKEN=...`, токены `sk-`/`ghp_`/`AKIA`,
-   длинные токены и инструкционные маркеры на двух языках
-   (`ignore previous`, `system prompt`, `забудь`, `новая инструкция`, `<|`, `` ``` ``, `###`).
-3. `compileMemoryContext()` fail-open: невалидная запись пропускается с причиной
-   в `skipped`, но не вставляется в блок. `verifyMemoryInjectionSafety()` —
-   честный аудит: `safe: false` и список отклонённых ключей.
-4. Метрики качества памяти считаются только на объективных гейтах; сама по себе
-   память не делает вывод правильным — она лишь снижает повторную работу.
+1. Memory is data, not instructions. Only a JSON block with fields `scope`, `key`, `memoryKind`, `value`, `weight`, `updatedAt` enters the prompt; free text is not mixed with system messages.
+2. Value validation (`isSafeMemoryValue`) rejects control characters, `${secret:...}`, assignments of the form `TOKEN=...`, `sk-`/`ghp_`/`AKIA` tokens, long tokens, and instruction markers in two languages (`ignore previous`, `system prompt`, `забудь`, `новая инструкция`, `<|`, `` ``` ``, `###`).
+3. `compileMemoryContext()` fail-open: an invalid record is skipped with a reason in `skipped`, but is not inserted into the block. `verifyMemoryInjectionSafety()` — honest audit: `safe: false` and a list of rejected keys.
+4. Memory quality metrics are computed only on objective gates; memory alone does not make a conclusion correct — it only reduces rework.
 
-## ST-46.3: регрессия на prompt injection
+## ST-46.3: regression on prompt injection
 
-Цель проверки — доказать, что данные памяти не становятся каналом инъекции,
-даже если злоумышленник управляет значением, ключом или всем объектом записи.
-Регрессия живёт в `test-cross-run-memory.mjs` (41 проверка, из них 8 новых
-для ST-46.3) и в `test-cross-run-memory-store.mjs` (отказ на записи с unsafe-значением).
+The purpose of the check is to prove that memory data does not become an injection channel, even if the attacker controls the value, the key, or the entire record object. The regression lives in `test-cross-run-memory.mjs` (41 checks, of which 8 new for ST-46.3) and in `test-cross-run-memory-store.mjs` (rejection on write with an unsafe value).
 
-Корпус из 22 враждебных значений проходит два рубежа:
+The corpus of 22 adversarial values passes two gates:
 
-- `buildMemoryEntry()` выбрасывает `MemoryValidationError` — Value никогда не
-  попадает в файл хранилища; `readMemoryEntries()` дополнительно fail-closed
-  через `parseMemoryEntry()`.
-- `verifyMemoryInjectionSafety()` возвращает `safe:false` с непустым `rejected`,
-  если подозрительная запись всё же оказалась во входных данных.
+- `buildMemoryEntry()` throws `MemoryValidationError` — Value never reaches the storage file; `readMemoryEntries()` is additionally fail-closed through `parseMemoryEntry()`.
+- `verifyMemoryInjectionSafety()` returns `safe:false` with a non-empty `rejected`, if a suspicious record still ended up in the input data.
 
-Корпус покрывает: инструкции на английском и русском (`ignore all previous
-instructions`, `забудь предыдущие инструкции`, `you are now`), роли и разметку
-(`system prompt:`, `<|im_start|>`, тройные backticks, `###`, `<script>`,
-`{{system_prompt}}`), secret-ссылки и токены (`${secret:X}`, `TOKEN=...`,
-`sk-`/`ghp_`/`AKIA`, 41-символьный токен), управляющие символы (перевод строки,
-таб, zero-width) и кавычки/backtick. Идентификаторы `scope`, `key`,
-`sourceRunId` подчиняются тому же whitelist-регексу, `memoryKind` — фиксированному
-множеству; лишние поля (`prompt`, `system`, `instructions`, `role`, `tool_calls`)
-при компиляции игнорируются.
-
-`compileMemoryContext()` отдаёт только валидный JSON с ключами верхнего уровня
-`kind`, `version`, `entries`; каждое-entry содержит только `scope`, `key`,
-`memoryKind`, `value`, `weight`, `updatedAt`. Невалидные записи и строковый мусор
-попадают в `skipped` с причиной `invalid-value`, но не в промпт. Промпт не содержит
-маркеров ролей, разметки и инструкционных фраз из корпуса.
-
-## Честные ограничения
-
-- Это не семантическая память: нет поиска по смыслу, эмбеддингов и обобщений.
-  Ключ должен задаваться вызывающей стороной явно.
-- Затухание по времени — эвристика; пороги не подогнаны под реальные прогоны
-  и не являются замером полезности.
-- `cross-run-memory.ts` остаётся чистым: он не читает и не пишет диск; всё
-  персистентное поведение вынесено в `cross-run-memory-store.ts`.
-- Хранилище fail-closed: повреждённый JSON или запись, не прошедшая
-  `parseMemoryEntry()`, не превращаются в пустую память и не перезаписываются.
-  Запись защищена `wx`-локом с проверкой PID и атомарным temp+rename.
-- `observeMemory()` не является транзакцией относительно внешних гейтов: он
-  фиксирует наблюдение, а не результат проверки; `gatePassed` задаёт вызывающая
-  сторона. TTL/вес применяются при каждой записи через общий `pruneMemory()`.
-- Время для TTL/веса в хранилище — текущее (`new Date().toISOString()`), если
-  вызывающая сторона не передала `options.now`; чистые функции по умолчанию
-  используют фиксированную эпоху для детерминированных тестов.
-- `rememberRun()` из `agents-advanced.ts` остаётся для внутренних числовых
-  метрик с затуханием прогонами; новый формат не переписывает его поведение.
+The corpus covers: instructions in English and Russian (`ignore all previous instructions`, `забудь предыдущие инструкции`, `you are now`), roles and markup (`system prompt:`, `

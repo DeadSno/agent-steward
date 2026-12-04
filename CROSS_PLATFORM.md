@@ -1,5 +1,7 @@
 # Cross-platform: Windows → macOS → Linux
 
+Translations: [English](CROSS_PLATFORM.md) · [Русский](CROSS_PLATFORM.ru.md) · [中文](CROSS_PLATFORM.zh.md) · [Türkçe](CROSS_PLATFORM.tr.md).
+
 The plugin is no longer tied to `schtasks`. The scheduler is an abstract layer with
 three implementations, and run wrappers are generated for the target OS.
 

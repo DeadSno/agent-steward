@@ -1,6 +1,6 @@
 # agent-steward
 
-Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
+Translations: [English](README.md) · [Русский](docs/README.ru.md) · [中文](docs/README.zh.md) · [Türkçe](docs/README.tr.md).
 
 > Local-first agent orchestration framework with an OpenCode V1 (≥ 1.18.29)/V2 plugin as its current entry point — cron, one-shot runs, DAG pipelines, matrix builds, quality gates, SQLite history and a local web dashboard. The same core is also available via MCP, CLI and standalone mode. Runs on Windows, macOS and Linux. Free and open source (MIT).
 

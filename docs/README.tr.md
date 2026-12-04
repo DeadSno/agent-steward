@@ -1,0 +1,221 @@
+# agent-steward
+
+Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
+
+> Yerel öncelikli ajan orkestrasyon çerçevesi; güncel giriş noktası olarak OpenCode V1 (≥ 1.18.29)/V2 eklentisi — cron, tek seferlik çalıştırmalar, DAG boru hatları, matris derlemeleri, kalite kapıları, SQLite geçmişi ve yerel web paneli. Aynı çekirdek ayrıca MCP, CLI ve bağımsız modda da kullanılabilir. Windows, macOS ve Linux üzerinde çalışır. Ücretsiz ve açık kaynak (MIT).
+
+[![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
+[![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
+[![license](https://img.shields.io/npm/l/agent-steward.svg)](../LICENSE)
+[![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+
+> Yayınlanan sürüm: **0.0.12** (npm `latest` ve Resmi MCP Kaydı `isLatest`, `v0.0.12` etiketiyle 02.12.2026 tarihinde yayınlandı). Rozet canlı bir kayıt sorgusu değil, statik bir etikettir; sürümü yayın kontrol listesi tarafından güncellenir.
+
+---
+
+## 60 saniyelik hızlı başlangıç
+
+```bash
+npx -y agent-steward@latest install
+```
+
+OpenCode'yi V1'de yeniden başlatın veya V2'de yapılandırmayı yeniden yükleyin. Ardından ajanı ilk işinizi planlamaya davet edin — tek bir çağrı yeterlidir:
+
+> "morning-report" adlı bir görev planlayın; her gün 09:00'da çalışsın ve şu promptla çalışsın: "Dünki git commit'lerini özetle ve raporu ~/reports/ adresine yaz."
+
+Paneli açarak çalışmasını izleyin: görev oluşturulduğunda ajan URL'yi yazdırır (varsayılan `http://localhost:3782`), ya da daha sonra `get_dashboard_info` ile isteyin. OpenCode'yi kurmadan önizleme mı istiyorsunuz? `node scripts/demo-dashboard.mjs`, aynı adreste demo verisiyle paneli başlatır.
+
+## Ne elde edersiniz
+
+| Alan | Ne elde edersiniz |
+|---|---|
+| Planlama | cron ifadeleri, `runAt` / `delaySeconds` ile tek seferlik çalıştırma, yerel OS planlayıcı (Windows / macOS / Linux), IANA saat dilimleri, duraklat/kaldır, oturum sürekliliği (`new` / `reuse` / `last` ve `sessionMaxRuns` temizliği) |
+| Güvenilirlik | kilid dosyası ile üst üste binme koruması, sert sonlandırma ile zaman aşımı, gecikmeli yeniden denemeler, çökme kurtarma |
+| Kalite | Quality Gate komutu, önce/sonra hook'ları, görev başına izinli/engelli araç listeleri |
+| Orkestrasyon | `dependsOn` DAG'ı, `nextTaskOnSuccess` / `nextTaskOnError` zincirleri, matris yayılımı (paralel/sıralı, `continue`/`stop`, eşzamanlılık, çalışma alanı başına üst ayarlar, toplayıcı görev) |
+| Tetikleyiciler | cron, tek seferlik, git commit'leri, dosya değişiklikleri, MCP olayları, gelen webhook'lar (`POST /api/hooks/:task` ile HMAC) |
+| Çoklu depo | yol doğrulaması olan çalışma alanları, çalışma alanı başına çalıştırma, tek ebeveyn görev üzerinde matris |
+| Gözlemlenebilirlik | SQLite geçmişi, metrikler (süre, token, maliyet), JSONL çalışma günlüğü, Prometheus `/metrics`, OTLP dışa aktarımı, 14 günlük analitik ve CSV/JSON dışa aktarımı olan yerel panel |
+| İşletme | kuru çalıştırma önizlemesi, dışa aktarma/içe aktarma, şablonlar, bildirimler (webhook, Telegram, yerel OS bildirimleri), sessiz saatler, şifreli sırlar, denetim günlüğü |
+| Arayüzler | OpenCode GUI paneli, web paneli, 34 ajan aracı, yerleşik ajan becerisi |
+
+Her şey kendi makinenizde çalışır. SaaS yok, telemetri yok, hesap yok.
+
+### Dil
+
+Arayüz Rusça, İngilizce, Basitleştirilmiş Çince ve Türkçe'de gelir. Varsayılan olarak dil seçici **Auto**'dur ve OpenCode arayüz dilini takip eder; çözülen yerel dil bildirimler, özetler ve panel tarafından kullanılır. Anahtar yeniden başlatmadan uygulanır. Rusça ve İngilizce panelde tamamen yerelleştirilmiştir; Çince ve Türkçe panelde şu anda İngilizceye düşer. Ajan araç açıklamaları ve şemaları tasarım gereği İngilizce kalır.
+
+Kataloglar `locales/ru.json`, `locales/en.json`, `locales/zh.json` ve `locales/tr.json` dosyalarında bulunur; her anahtarın dört dosyada da olması gerekir, yoksa CI başarısız olur. Belgeleme arayüz yerelleştirmesinden ayrıdır: İngilizce belgeler birincil kaynaktır, Rusça (`docs/README.ru.md`), Basitleştirilmiş Çince (`docs/README.zh.md`) ve Türkçe (`docs/README.tr.md`) çevirileriyle birlikte gelir. Her ürün belgesi dört dilde de yayınlanır.
+
+## Kurulum
+
+OpenCode V1 ≥ 1.18.29 veya V2 ve Node.js 26.4+ gerektirir (`@opentui/core` 0.9.0 geliştirme bağımlılığı Node.js 26.4+ gerektirir; `node:sqlite` ve chokidar 6 için 22.22+ gerekir). Sürüm desteği ve V1/V2 kapsamı için []() bakın (arayüz ve RPC yalnızca V2'de; TUI ikisinde de çalışır).
+
+### Tek komut (önerilen)
+
+```bash
+npx -y agent-steward@latest install
+```
+
+Bu, Node.js'nin 26.4+ sürümünde olduğunu doğrular, paketi `npm install --engine-strict agent-steward` komutuyla (ve `npm_config_engine_strict=true` ile, böylece bir kullanıcı `.npmrc` motor kontrolünü zayıflataamaz) kurar ve `"agent-steward"` değerini `opencode.jsonc` dosyasındaki doğru anahtarına ekler — V2'de `plugins`, V1'de `plugin`. Yorumlar korunur ve tekrarlanan çalıştırmalar girişin çoğaltılmasını önler. Satır, yapılandırmadan otomatik algılanır veya varsayılan olarak V2 kullanılır; `--line 1` / `--line 2` ile değiştirilebilir veya başka bir dosyaya `--config <path>` ile işaret edilebilir.
+
+Ağ çağrısı veya yazma yapmadan planı önizleyin:
+
+```bash
+npx -y agent-steward@latest install --dry-run --json
+```
+
+Çıkış kodları: `0` — başarı, `1` — Node.js 26.4 altında, npm hatası veya yapılandırma hatası, `2` — geçersiz argümanlar. V2'de yapılandırma otomatik yeniden yüklenir (`/reload` gerekirse); V1'de OpenCode'yi yeniden başlatın.
+
+### Satıra göre yapılandırma anahtarı
+
+| OpenCode satırı | `opencode.jsonc` içindeki anahtar |
+|---|---|
+| V1 (`1.18.29`–`1.19.x`) | `"plugin": ["agent-steward"]` |
+| V2 (`≥ 2.2.7`) | `"plugins": ["agent-steward"]` |
+
+Satırınızın anahtarını kullanın; ikisini de eklemenize gerek yoktur. V2'de CLI bunu sizin için de yapabilir: `opencode plugin add agent-steward`.
+
+V1 — elle yapılandırma:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": ["agent-steward"]
+}
+```
+
+V2 — eşdeğer manuel yapılandırma:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["agent-steward"],
+  "experimental": {
+    "schedules": false
+  }
+}
+```
+
+`experimental.schedules: false` yerleşik OpenCode planlayıcısını devre dışı bırakır; böylece ajan bu eklentinin araçlarını yerleşik görev araçlarıyla karıştırmaz. OpenCode 2.x'te yapılandırma değişiklikleri otomatik yeniden yüklenir; değişiklik algılanmazsa `/reload` kullanın. 1.x'te yapılandırma düzenledikten sonra OpenCode'ı yeniden başlatın. TUI paneli aynı paketten bir parçadır (`exports["./tui"]`), bu yüzden iki satırda da aynı girişle etkinleşir.
+
+### Kaynaktan
+
+```bash
+git clone https://github.com/DeadSno/agent-steward.git
+cd agent-steward
+npm install
+npm run build && npm run build:gui
+```
+
+## Diğer giriş noktaları
+
+### MCP sunucusu
+
+Aynı çekirdek, stdio üzerinden standart bir MCP sunucusudur: `agent-steward mcp` tüm 34 agent aracını ve `batch_call` taşıma yardımcısını, bir planlama en iyi uygulamaları kaynağını ve istemcisini açar. OpenCode gerekli değildir — herhangi bir MCP istemcisi bunu kullanabilir.
+
+```json
+{
+  "mcpServers": {
+    "agent-steward": {
+      "command": "npx",
+      "args": ["-y", "agent-steward", "mcp"]
+    }
+  }
+}
+```
+
+Herhangi bir MCP istemcisi sunucuyu kullanabilir; OpenCode gerekli değildir.
+
+### CLI ve bağımsız
+
+CLI, boru hatlarını doğrular ve uygular, profilleri yönetir, panel sunucusunu çalıştırır ve taşınabilir derlemeleri dışa aktarır. Eklentiyle aynı SQLite deposunu ve görev modelini kullandığı için arayüzler arasında geçiş yapabilir, taşınma için göç yapmanıza gerek yoktur.
+
+```bash
+agent-steward pipeline validate opencode.pipeline.yaml
+agent-steward pipeline apply opencode.pipeline.yaml --dry-run
+agent-steward serve
+```
+
+[]() ve []() dosyalarını tam sözleşmeler için inceleyin.
+
+## Dokümantasyon
+
+**Buradan başlayın**
+
+- []() — örneklerle tam özellik kataloğu.
+- []() — 34 agent aracının, argümanlarının ve etkilerinin eksiksiz tablosu.
+- []() — temel politikalar, görev başına üst ayarlar ve kapsam.
+- []() — kapalı-OpenCode davranışı, oturum açma modu, sırlar, bildirimler ve kurtarma.
+- []() — süreç modeli, modüller, arka uçlar, veri modeli.
+- []() — kuzey yıldızı kavram: doğrulanabilir yerel öncelikli orkestrasyon.
+
+**Operasyonlar**
+
+- []() — pipeline-as-code: dosya biçimi, CLI, idempotent uygulama.
+- []() — cron, systemd, launchd veya Task Scheduler'dan geçiş.
+- [CROSS_PLATFORM.md](../CROSS_PLATFORM.md) ve []() — platform ve arka uç farkları.
+- []() — güvenlik politikaları ve tanı kanalları.
+- []() — kamuya açık skor kartı ve kalite barları.
+- []() — “Saved $” tahmininin nasıl hesaplandığı.
+- []() — yerel modeller, yönlendirme ve gün kapısı iş akışı.
+
+**Çalıştırma ve kanıt**
+
+- []() — çalışma sözleşmesinin açık spesifikasyonu.
+- []() — yönlendirme, tırmanma ve yetenek haritası.
+- [](), [](), []() — kapıyı geçen tarifler, doğrulanmış yanıtlar ve tek komutlu iskelet.
+- []() — TTL, çöküş ve prompt-injection korumalarıyla dayanıklı yapılandırılmış bellek.
+
+## Agent araçları
+
+Agent, tam özellik setini alır — planlama, pipeline'lar, operasyonlar, gözlem ve yönetim alanını kapsayan 34 agent aracı. Argümanları ve etkileriyle eksiksiz tablo []() dosyasındadır.
+
+Aynı kayıt, OpenCode eklentisini, MCP sunucusunu ve CLI köprüsünü besler. Araç açıklamaları ve şemaları tasarımı gereği İngilizce kalır; arayüz yerelleştirmesi araç sözleşmesini değiştirmez.
+
+## Yetkiler
+
+Planlanan agent çalıştırmaları `opencode run --auto` ile çalışır, bu yüzden araç politikaları açık olmalıdır. Küresel `permissions.defaultPolicy` ayarı temel politikayı seçer (`hybrid` varsayılan, ayrıca `secure` ve `legacy`); `deniedTools` her zaman kazanır ve boş olmayan `allowedTools`, yalnızca okuma dışı olmayan işlemler için izin listesidir.
+
+Politika yalnızca **planlanan agent çalıştırmasını** yönetir. Eklentinin kendi araçları ve `qualityGate` / `beforeScript` / `afterScript` kabuk komutları dışında tutulur — bunları OpenCode araç yetkileriyle sınırlandırın. Tam tablo, kapsam ve önerilen desen için []() dosyasına bakın.
+
+## SSS
+
+Eklentinin uygun olup olmadığını belirleyen soruların kısa yanıtları:
+
+- **OpenCode kapalıyken çalışır mı?** Evet, `cron` ve `once` için (yerel işletim sistemi planlayıcısı); `file`, `git`, `mcp-event` ve webhook tetikleyicileri eklenti sürecinin çalışmasını gerektirir.
+- **Kimse oturum açmadığında görevler çalışır mı?** Sadece Windows'ta `runWhenLoggedOff: true` ile; Linux crontab oturum açmadan her zaman çalışır.
+- **Verilerim nereye gider?** Hiçbir yere: SQLite, loglar ve ayarlar makinenizde kalır. Hiçbir telemetri yok.
+
+Tam liste — Windows "Erişim reddedildi", Telegram, masaüstü bildirimleri, sessiz saatler, sırlar, denetim, `experimental.schedules`, diğer depolar — []() dosyasındadır.
+
+## Topluluk ve keşif
+
+- [npm paketi](https://www.npmjs.com/package/agent-steward) — sürümler ve kurulum talimatları.
+- [OpenDock kataloğu](https://www.opendock.net/plugins/agent-steward/) ve [opencode.im listesi](https://opencode.im/plugin/agent-steward) — üçüncü taraf eklenti dizinleri.
+- [GitHub Issues](https://github.com/DeadSno/agent-steward/issues) — hata bildirimleri ve özellik talepleri. Projeden bahsederken `DeadSno/agent-steward` ve npm bağlantısını kullanın: alakasız bir PyPI paketi aynı adla paylaşır.
+
+## Geliştirme
+
+```bash
+npm install
+npm run build        # tsc
+npm run build:gui    # vite
+npm test             # 143 test suites, 600+ checks
+npm run test:en      # same suites with the English locale
+```
+
+`npm run test:chaos` `test/integration/test-chaos-dag.mjs` dosyasını ayrı ayrı çalıştırır; `test/integration/test-prod-install.mjs` de kendi script'i üzerinden çağrılır. `npm test` içindeki **143** sayısı, o scriptte listelenen test paketleriyle birebir eşleşir; diskteki her `test-*.mjs` dosyası en az bir npm script'i üzerinden erişilebilir.
+
+`npm run test:en` tüm paketler için `OPENCODE_SCHEDULER_LOCALE=en` değerini ayarlar; değişken bir kullanıcı ayarı değil, servis kancasıdır. Detaylar için [CONTRIBUTING.md](../CONTRIBUTING.md) dosyasına bakın.
+
+## Yol Haritası
+
+- [ROADMAP.md](../ROADMAP.md) — sprint geçmişi ve yaklaşan sprintler.
+- [ROADMAP-STRATEGY.md](../ROADMAP-STRATEGY.md) — konumlandırma ve 6 aylık plan.
+
+## Lisans
+
+[MIT](../LICENSE).

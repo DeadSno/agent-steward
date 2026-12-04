@@ -365,12 +365,11 @@ from their clones instead of their own last run.
 The router decides *how* each task step executes — direct local call, MCP transport, or
 cloud model — without involving a model for known step types.
 
-### Слой 1 — статические правила (0 токенов, мгновенно)
+### Layer 1 — static rules (0 tokens, instant)
 
-Таблица соответствий тип задачи → транспорт + исполнитель. Большинство операций
-известны заранее, модель не нужна.
+The task-type → transport + executor mapping table. Most operations are known in advance; no model is needed.
 
-| Тип задачи | Транспорт | Исполнитель |
+| Task type | Transport | Executor |
 | --- | --- | --- |
 | `read_file` | direct | local |
 | `write_file` | direct | local |
@@ -379,101 +378,47 @@ cloud model — without involving a model for known step types.
 | `github_create_pr` | mcp | local |
 | `jira_update_task` | mcp | cloud |
 
-Агент хочет прочитать файл → роутер смотрит в таблицу → видит `direct + local` →
-выполняет напрямую, без MCP, без модели.
+Agent wants to read a file → the router looks at the table → sees `direct + local` → executes directly, without MCP, without a model.
 
-Реализация (Спринт 36.5.a): `src/core/router/rules.ts` — замороженная таблица
-`STATIC_ROUTE_RULES`, `routeStaticStep(taskType)` (нормализует `Run Tests` /
-`run-tests` → `run_tests`), `isStaticTaskType`, `listStaticRouteRules`.
-Модуль не импортирует ни БД, ни модель, ни транспорт, поэтому горячий путь
-физически не может стоить токенов; неизвестный тип возвращает `undefined` и
-передаётся слою 2. Покрытие — `test-router-rules.mjs` (22 проверки, включая
-1000 маршрутизаций быстрее 50 мс).
+Implementation (Sprint 36.5.a): `src/core/router/rules.ts` — frozen table `STATIC_ROUTE_RULES`, `routeStaticStep(taskType)` (normalizes `Run Tests` / `run-tests` → `run_tests`), `isStaticTaskType`, `listStaticRouteRules`. The module imports neither a database, nor a model, nor a transport, so the hot path physically cannot cost tokens; an unknown type returns `undefined` and is passed to Layer 2. Coverage — `test-router-rules.mjs` (22 checks, including 1000 routings faster than 50 ms).
 
-### Слой 2 — Capability Map (0 токенов, быстро)
+### Layer 2 — Capability Map (0 tokens, fast)
 
-SQLite-таблица `task_type → model / success_rate / first_pass_rate /
-avg_cost / avg_time / last_10_runs`. Обучается на исходах гейта
-(CONCEPT §9 learning loop).
+SQLite table `task_type → model / success_rate / first_pass_rate / avg_cost / avg_time / last_10_runs`. Trained on gate outcomes (CONCEPT §9 learning loop).
 
-- `effective_success_rate ≥ 0.85` → маршрут локально
-- `effective_success_rate ≤ 0.30` → эскалация в облако или «нужно ревью»
+- `effective_success_rate ≥ 0.85` → route locally
+- `effective_success_rate ≤ 0.30` → escalation to the cloud or "needs review"
 
 `effective_success_rate = 0.7 × decayed_success_rate + 0.3 × first_pass_rate`.
-`decayed_success_rate` считается по `last_10_runs` с half-life 8 исходов
-(свежий исход весит 1, каждый предыдущий — вдвое меньше на каждые 8 шагов),
-поэтому недавние провалы быстро перевешивают старые успехи. `first_pass_rate`
-— доля успехов, достигнутых с первой попытки (`attempts = 1`); явный флаг
-`firstPass` позволяет переопределить это для конкретного исхода.
+`decayed_success_rate` is computed over `last_10_runs` with a half-life of 8 outcomes (a fresh outcome weighs 1, each previous one half as much for every 8 steps), so recent failures quickly outweigh older successes. `first_pass_rate` is the share of successes achieved on the first attempt (`attempts = 1`); an explicit `firstPass` flag allows overriding this for a specific outcome.
 
-Это и есть learning loop: роутер учится на гейтах и становится точнее без затрат
-токенов на само решение.
+This is the learning loop: the router learns from gates and becomes more accurate without spending tokens on the decision itself.
 
-Реализация (Спринт 36.5.b, B13): `src/db/capability-repo.ts`, таблица
-`capability_map` (`SCHEMA_VERSION = 15`). `recordCapabilityOutcome` обновляет
-счётчики (`runs_total`, `runs_passed`, `first_pass_count`), кумулятивный
-`success_rate` и скользящие средние стоимости/времени, хранит `last_10_runs`
-(JSON, новые справа). `decideCapabilityRoute` решает по правилам:
-меньше `MIN_RUNS_FOR_DECISION = 3` исходов → `explore` (решает слой 3),
-`effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, между порогами →
-`review`. Пороги передаются параметром, поэтому политика меняется без миграции
-данных. При миграции v9 → v10 legacy-записи получают
-`first_pass_count = runs_passed` (старые успехи считаются успехами с первой
-попытки). Покрытие — `test-capability-map.mjs`.
+Implementation (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, table `capability_map` (`SCHEMA_VERSION = 15`). `recordCapabilityOutcome` updates the counters (`runs_total`, `runs_passed`, `first_pass_count`), the cumulative `success_rate`, and sliding cost/time averages, and stores `last_10_runs` (JSON, newest on the right). `decideCapabilityRoute` decides by rules: fewer than `MIN_RUNS_FOR_DECISION = 3` outcomes → `explore` (Layer 3 decides), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, between thresholds → `review`. Thresholds are passed as parameters, so policy can change without a data migration. On the v9 → v10 migration, legacy records get `first_pass_count = runs_passed` (old successes are counted as first-attempt successes). Coverage — `test-capability-map.mjs`.
 
-ST-121.2: исполнение связывает ledger и обучение напрямую. Штатный путь
-`executeExecutionPlan` после каждой записи `gate_outcomes` вызывает
-`capabilityRouterLearn()` из `src/db/capability-repo.ts`: он строит снимок из
-`capability_map`, применяет публичный `CapabilityRouter.learn(outcome)` и
-сохраняет результат. Ветка эскалации считает то же решение с `persist:false`
-(запись уже делает `recordGateVerdict`), поэтому исход не учитывается дважды.
-Эскалация в `cloud`/`review` разрешена только когда локальная модель
-статистически не тянет (`escalationAllowedByLearning`); при надёжном `local`
-она подавляется, а при отсутствии данных работает capped explore-бюджет.
-`flake`/`infra_fail` обучение не трогает.
+ST-121.2: execution links the ledger and learning directly. The standard path calls `capabilityRouterLearn()` from `src/db/capability-repo.ts` after each `gate_outcomes` write: it builds a snapshot from `capability_map`, applies the public `CapabilityRouter.learn(outcome)`, and saves the result. The escalation branch computes the same decision with `persist:false` (the write already does `recordGateVerdict`), so the outcome is not counted twice. Escalation to `cloud`/`review` is allowed only when the local model is not statistically pulling (`escalationAllowedByLearning`); with a reliable `local` it is suppressed, and with no data a capped explore-budget applies. `flake`/`infra_fail` learning does not touch.
 
-EV-2.3: если данных мало и карта выдаёт `explore`, включается **capped
-explore-бюджет** и детерминированный bandit вместо бесконечного research.
-`decideExploreBandit` в `src/core/router/capability-math.ts` — чистая функция:
-ε-greedy с FNV-1a-хэшем `taskType` (без `Math.random`), local-first при равных
-наградах; лимиты по умолчанию `maxRuns=3`, `maxTokens=20000` на UTC-окно.
-Жёсткая граница: при исчерпании токенов или запусков маршрут становится
-`review` с причиной `explore-token-budget-exhausted` /
-`explore-budget-exhausted`, у границы — даунгрейд на `local`
-(`explore-budget-near-limit`). Расход хранится в `settings` под ключом
-`explore_budget_v1` (`getExploreUsage`/`consumeExploreUsage` в
-`src/db/capability-repo.ts`), списывается **до** старта исполнителя, миграции
-схемы не требует. Покрытие — `test-router.mjs`, `test-router-dispatch.mjs`,
-`test-execution-pipeline.mjs`.
+EV-2.3: if there is little data and the map yields `explore`, a **capped explore-budget** and a deterministic bandit are enabled instead of endless research. `decideExploreBandit` in `src/core/router/capability-math.ts` is a pure function: ε-greedy with an FNV-1a hash of `taskType` (no `Math.random`), local-first on equal rewards; default limits `maxRuns=3`, `maxTokens=20000` per UTC window. Hard boundary: when tokens or runs are exhausted, the route becomes `review` with reason `explore-token-budget-exhausted` / `explore-budget-exhausted`; at the boundary, a downgrade to `local` (`explore-budget-near-limit`). Usage is stored in `settings` under key `explore_budget_v1` (`getExploreUsage`/`consumeExploreUsage` in `src/db/capability-repo.ts`), debited **before** the executor starts, no schema migration required. Coverage — `test-router.mjs`, `test-router-dispatch.mjs`, `test-execution-pipeline.mjs`.
 
-Деталь 3.19 / S-2: формулы и пороги вынесены в чистый модуль
-`src/core/router/capability-math.ts` (без БД и `@opencode-*`). Его используют и
-SQLite-карта, и публичный сабпат `agent-steward/router`, который хранит обучение
-в памяти и переносит состояние детерминированным снимком (`version: 1`). Это
-позволяет обучать роутер вне процесса плагина и проверять качество маршрутов
-без durable-слоя. Подробности — [docs/ROUTER.md](ROUTER.md).
+Detail 3.19 / S-2: formulas and thresholds are moved to a pure module `src/core/router/capability-math.ts` (no DB and no `@opencode-*`). Both the SQLite map and the public subpath `agent-steward/router` use it, which stores learning in memory and transfers state via a deterministic snapshot (`version: 1`). This allows training the router outside the plugin process and checking route quality without the durable layer. Details — [docs/ROUTER.md](ROUTER.md).
 
-### Слой 3 — локальная модель (только декомпозиция и неоднозначность)
+### Layer 3 — local model (decomposition and ambiguity only)
 
-Модель не маршрутизирует каждый шаг. Она только:
-1. Разбивает миссию на шаги с типами (планирование);
-2. Разрешает неоднозначность (Explore-режим, когда в Capability Map нет данных).
+The model does not route every step. It only:
+1. Breaks the mission into steps with types (planning);
+2. Resolves ambiguity (Explore mode, when there is no data in the Capability Map).
 
-После этого каждый шаг проходит через Слой 1 и Слой 2. Слой 3 — **декомпозиция
-миссии**, а не маршрутизация шага: он решает, *что* делать, но никогда не
-выбирает, *где* исполнять. `RouteSource` в `src/core/router/dispatch.ts:15`
-принимает только `static` и `capability` — значения `model`/`planner` в нём
-нет, и `routeStep` не импортирует `planner`.
+After that each step goes through Layer 1 and Layer 2. Layer 3 is **mission decomposition**, not step routing: it decides *what* to do, but never chooses *where* to execute. `RouteSource` in `src/core/router/dispatch.ts:15` accepts only `static` and `capability` — there are no `model`/`planner` values there, and `routeStep` does not import `planner`.
 
-**Реализация (Спринт 36.5.c):** `src/core/router/planner.ts`. `planMission(mission, { decomposer, maxSteps })` вызывает декомпозер — локальную модель — один раз на миссию и нормализует типы через `normalizeTaskType`; без декомпозера работает `decomposeHeuristically` по ключевым словам, без сети и модели. `planMissionSync` — вариант для синхронных мест. Шаг плана содержит только `stepName` и `taskType`, маршрут по-прежнему выбирают слои 1–2; типы вне статических правил собираются в `ambiguousTaskTypes` для `decideCapabilityRoute`. Пустая миссия, пустой или битый план модели — ошибка, а не молчаливый план. Покрытие — `test-planner.mjs`.
+**Implementation (Sprint 36.5.c):** `src/core/router/planner.ts`. `planMission(mission, { decomposer, maxSteps })` invokes the decomposer — a local model — once per mission and normalizes types via `normalizeTaskType`; without a decomposer, `decomposeHeuristically` runs by keyword, with no network or model. `planMissionSync` is the variant for synchronous locations. A plan step contains only `stepName` and `taskType`; route selection still lies with layers 1–2; types outside the static rules are collected into `ambiguousTaskTypes` for `decideCapabilityRoute`. An empty mission, an empty or broken model plan — an error, not a silent plan. Coverage — `test-planner.mjs`.
 
-**Реализация (Спринт 36.5.d):** `escalateAfterGate(current, gate)` в `src/core/router/escalation.ts` решает судьбу шага по одному флагу `passed` и таблице переходов `local → cloud → review → blocked`. Модуль не импортирует ни БД, ни модель, ни сеть: это чистые функции (`nextGateTarget`, `isEscalationExhausted`, `escalationChain`), поэтому 1000 решений стоят доли миллисекунды. Переход в `blocked` означает, что автоматических уровней больше нет и нужен человек.
+**Implementation (Sprint 36.5.d):** `escalateAfterGate(current, gate)` in `src/core/router/escalation.ts` decides the fate of a step based on a single `passed` flag and a transition table `local → cloud → review → blocked`. The module imports neither the database, nor the model, nor the network: these are pure functions (`nextGateTarget`, `isEscalationExhausted`, `escalationChain`), so 1000 decisions cost a fraction of a millisecond. Transitioning to `blocked` means there are no more automatic levels and a human is needed.
 
-Слои 1–2 собираются в `routeStep(taskType, thresholds, options?)` из `src/core/router/dispatch.ts`: сначала статическое правило (0 токенов), затем Capability Map. При `options.exploreBudget.enabled` и решении карты `explore` включается bandit из EV-2.3: маршрут `local`/`cloud`/`review` с причиной bandit'а и полем `exploreBandit`; без опций поведение прежнее — `explore` без транспорта и исполнителя. Для `review` маршрут по-прежнему возвращается без транспорта и исполнителя — исполнять пока нечего. Модуль не импортирует `planner`, поэтому известный тип задачи не может случайно дойти до модели; это закреплено тестом `test-router-dispatch.mjs`, который также проверяет, что статика не оставляет записей в `capability_map` и работает ещё до инициализации БД.
+Layers 1–2 are assembled in `routeStep(taskType, thresholds, options?)` from `src/core/router/dispatch.ts`: first the static rule (0 tokens), then the Capability Map. When `options.exploreBudget.enabled` is set and the map decision is `explore`, the bandit from EV-2.3 is enabled: route `local`/`cloud`/`review` with the bandit's reason and an `exploreBandit` field; without options, behavior is as before — `explore` without transport and executor. For `review` the route is still returned without transport and executor — there is nothing to execute yet. The module does not import `planner`, so a known task type cannot accidentally reach the model; this is locked in by the `test-router-dispatch.mjs` test, which also verifies that statics leave no records in `capability_map` and work even before the database is initialized.
 
-### Эскалация
+### Escalation
 
-При провале гейта роутер эскалирует в облако **по правилу**, без участия модели.
+On gate failure the router escalates to the cloud **by rule**, without the model's involvement.
 
 ---
 

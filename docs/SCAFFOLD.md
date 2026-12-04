@@ -1,15 +1,12 @@
-# Scaffolding из gate-passed рецептов (Деталь 3.19 / S-6)
+# Scaffolding from gate-passed recipes (Detail 3.19 / S-6)
 
 Translations: [English](SCAFFOLD.md) · [Русский](SCAFFOLD.ru.md) · [中文](SCAFFOLD.zh.md) · [Türkçe](SCAFFOLD.tr.md).
 
-Одна команда создаёт минимальный проект из рецепта, который уже прошёл
-объективный гейт. Рецепт берётся из библиотеки [RECIPES.md](RECIPES.md);
-до записи он повторно проверяется `verifyRecipe()`, поэтому «пример ради
-примера» в свежий чек-аут не попадёт.
+One team creates a minimal project from a recipe that has already passed the objective gate. The recipe is taken from the [RECIPES.md](RECIPES.md) library; before being recorded it is re-verified with `verifyRecipe()`, so an "example for its own sake" will not make it into a fresh check-out.
 
 <a id="methodology"></a>
 
-## Использование
+## Usage
 
 ```sh
 agent-steward scaffold open-spec --out ./my-project
@@ -17,43 +14,42 @@ agent-steward scaffold capability-router --out ./my-project --json
 agent-steward scaffold reliability-scorecard --out ./my-project --force
 ```
 
-Публичный API из `agent-steward/core`:
+Public API from `agent-steward/core`:
 
 ```js
 import { scaffoldFromRecipe, scaffoldFromRecipeId } from "agent-steward/core";
 const result = scaffoldFromRecipeId("open-spec", "./my-project");
 ```
 
-Exit-коды CLI: `0` — проект создан, `1` — рецепт не найден/не прошёл
-проверку или файлы уже существуют, `2` — неверные аргументы (нет `--out`).
+CLI exit codes: `0` — project created, `1` — recipe not found / did not pass
+validation or files already exist, `2` — invalid arguments (no `--out`).
 
-## Создаваемые файлы
+## Files created
 
-| Файл | Содержание |
+| File | Contents |
 |---|---|
-| `opencode.pipeline.yaml` | Pipeline YAML рецепта без изменений |
-| `README.md` | Описание рецепта, таблица доказательств гейтов, команды проверки, методика |
-| `verify-gates.mjs` | Автономный прогон команд гейтов через `child_process` (без БД и плагина) |
+| `opencode.pipeline.yaml` | Unmodified recipe Pipeline YAML |
+| `README.md` | Recipe description, gate evidence table, verification commands, methodology |
+| `verify-gates.mjs` | Autonomous run of gate commands via `child_process` (without DB and plugin) |
 
-`includeGateScript: false` отключает создание `verify-gates.mjs`.
+`includeGateScript: false` disables creation of `verify-gates.mjs`.
 
-## Правила безопасности
+## Security rules
 
-- До записи рецепт обязан пройти `verifyRecipe()`: все объявленные гейты
-  имеют доказательства `objective/passed`, команды совпадают с `qualityGate`,
-  даты корректны, а шаги pipeline без доказательства отклоняются.
-- Существующие файлы не перезаписываются. Нужна явная опция `overwrite: true`
-  или флаг `--force` — так scaffolding не уничтожит пользовательские правки.
-- Путь назначения создаётся рекурсивно; результат содержит абсолютный путь и
-  отсортированный список записанных файлов.
-- В сгенерированных файлах нет текущего времени: одинаковый рецепт даёт
-  побайтово одинаковый результат (проверяется тестом детерминизма).
+- Before writing, the recipe must pass `verifyRecipe()`: all declared gates have
+  `objective/passed` evidence, commands match `qualityGate`, dates are correct, and
+  pipeline steps without evidence are rejected.
+- Existing files are not overwritten. An explicit `overwrite: true` option or
+  `--force` flag is required — otherwise scaffolding would destroy user edits.
+- The destination path is created recursively; the result contains the absolute path
+  and a sorted list of written files.
+- Generated files contain no current time: the same recipe yields a byte-identical
+  result (verified by the determinism test).
 
-## Честное ограничение
+## Honest limitation
 
-Доказательства гейтов — снимок объективного прогона на момент публикации
-рецепта, а не гарантия работоспособности на текущей машине. `verify-gates.mjs`
-заново запускает команды, но без установленных зависимостей прогон может
-упасть: это отсутствие окружения, а не опровержение рецепта. Scaffolding
-не копирует реальные результаты прогонов и не делает вид, что гейты
-перепроверены.
+Gate evidence is a snapshot of the objective run at the time the recipe was
+published, not a guarantee of functionality on the current machine. `verify-gates.mjs`
+re-runs the commands, but without installed dependencies the run may fail: that is a
+lack of environment, not a refutation of the recipe. Scaffolding does not copy actual
+run results and does not pretend that gates were re-verified.

@@ -68,7 +68,7 @@ export function collectSources() {
       const abs = path.join(dir, entry.name);
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) scan(abs, rel);
-      else if (entry.isFile() && plainMd.test(entry.name)) found.push({ abs, rel });
+      else if (entry.isFile() && plainMd.test(entry.name) && !/\.tr\.md$/i.test(entry.name)) found.push({ abs, rel });
     }
   };
   scan(docsDir, "");

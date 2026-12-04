@@ -178,32 +178,32 @@ check(
 // З1.2: границы поверхности. GUI и RPC — только V2, TUI — обе линии.
 check(
   "COMPATIBILITY: матрица поверхности V1 / V2",
-  compatText.includes("## Матрица поверхности V1 / V2")
+  compatText.includes("## V1 / V2 Surface Matrix")
 );
 check(
   "COMPATIBILITY: GUI и RPC — только V2",
-  compatText.includes("| GUI-панель | **нет** | да |") &&
-    compatText.includes("| RPC-методы") &&
-    compatText.includes("GUI и RPC — только V2")
+  compatText.includes("| GUI panel | **no** | yes |") &&
+    compatText.includes("| RPC methods") &&
+    compatText.includes("GUI and RPC are V2 only")
 );
 check(
   "COMPATIBILITY: TUI — обе линии",
-  compatText.includes("| TUI-панель «Планировщик» | да") &&
-    compatText.includes("**обе линии**")
+  compatText.includes('| TUI panel "Scheduler" | yes') &&
+    compatText.includes("**both lines**")
 );
 // QA-D316-19: лимит каталога Code Mode и альтернативные пути обязаны быть
 // задокументированы — иначе агент делает вывод об отсутствии инструмента.
 check(
   "QA-D316-19: COMPATIBILITY фиксирует 8 из 34 и пути MCP/CLI/RPC",
-  compatText.includes("| Каталог Code Mode раннера | 8 из 34 инструментов |") &&
-    compatText.includes("MCP, CLI и HTTP RPC")
+  compatText.includes("| Runner Code Mode catalog | 8 of 34 tools |") &&
+    compatText.includes("MCP, CLI, and HTTP RPC")
 );
 
 // З1.3: инварианты состояния. Значения в документации обязаны совпадать
 // с исходниками — иначе rename/dual-support незаметно ломает состояние.
 check(
   "COMPATIBILITY: раздел «Инварианты состояния»",
-  compatText.includes("## Инварианты состояния")
+  compatText.includes("## State invariants")
 );
 check(
   "COMPATIBILITY: инварианты перечисляют id, пути, БД и префикс",
@@ -294,7 +294,7 @@ check(
 );
 check(
   "COMPATIBILITY: зафиксирован отказ от hook-доменов",
-  compatText.includes("Хуки не используются осознанно") &&
+  compatText.includes("Hooks are deliberately not used") &&
     compatText.includes("withAudit") &&
     compatText.includes("emit_event")
 );
@@ -552,7 +552,7 @@ const compatibilitySrc = fs.readFileSync(
 );
 check(
   "COMPATIBILITY: раздел о ключах конфигурации по линиям",
-  compatibilitySrc.includes("**Конфигурация по линиям.**") &&
+  compatibilitySrc.includes("**Configuration by line.**") &&
     compatibilitySrc.includes("`plugin`") &&
     compatibilitySrc.includes("`plugins`") &&
     !compatibilitySrc.includes("dual-поддержка полей")
@@ -1228,20 +1228,20 @@ check(
     /Node ≥22\.22/.test(agents.replace("Node ≥26.4", "Node ≥22.22")),
   );
   const compatibility = read("docs/COMPATIBILITY.md");
-  const nodeSection = compatibility.slice(compatibility.indexOf("## Минимальная версия Node.js"));
+  const nodeSection = compatibility.slice(compatibility.indexOf("## Minimum Node.js version"));
   check(
     "ST-84.1: COMPATIBILITY.md фиксирует 26.4.0 как осознанный минимум с блокером @opentui/core",
-    nodeSection.startsWith("## Минимальная версия Node.js") &&
-      /осознанный порог/.test(nodeSection) &&
+    nodeSection.startsWith("## Minimum Node.js version") &&
+      /deliberate threshold/.test(nodeSection) &&
       /26\.4\.0/.test(nodeSection) &&
       /@opentui\/core@0\.9\.0/.test(nodeSection) &&
-      /без замены TUI-стека/.test(nodeSection) &&
+      /without replacing the TUI stack/.test(nodeSection) &&
       /npm ci --engine-strict/.test(nodeSection),
   );
   check(
     "ST-84.1: негатив — удаление раздела о минимуме Node.js детектируется",
-    !/## Минимальная версия Node\.js/.test(
-      compatibility.replace("## Минимальная версия Node.js", "## Удалённый раздел"),
+    !/## Minimum Node\.js version/.test(
+      compatibility.replace("## Minimum Node.js version", "## Removed section"),
     ),
   );
 }
@@ -1337,7 +1337,7 @@ check(
 // ROADMAP: расшифровка стратегических ID и отсутствие устаревших ссылок.
 {
   const roadmap = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
-  const decoder = /### Префиксы ID([\s\S]*?)\*\*Входы аудита/.exec(roadmap)?.[1] ?? "";
+  const decoder = /## 2\. Что означают ID([\s\S]*?)\*\*Входы аудита/.exec(roadmap)?.[1] ?? "";
   const hasIds = (ids) => ids.every((id) => decoder.includes(`- **${id}**`));
   const hasStalePointer = (text) =>
     text.includes("QA-DEEP4-1 (ниже)") || text.includes("Ниже — только открытые находки");
@@ -1934,7 +1934,7 @@ check(
   check("ST-69.3: локализованные главные собраны отдельными URL", Boolean(ruIndex && zhIndex));
   check(
     "ST-69.3: страница без языковой пары не публикуется дважды",
-    pages.filter((page) => page.url.endsWith("/ru/features.html")).length === 0,
+    pages.every((page) => !page.url.endsWith(".tr.html")),
   );
 
   const landing = pages.find((page) => page.url === model.base);
