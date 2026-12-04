@@ -192,6 +192,7 @@ import { compareTriage } from "./core/triage-compare.js";
 import { applyLocalAiPatch, localAgentFallback, summarizeLocalAi, type LocalAiPatch } from "./core/local-ai.js";
 import { formatCtxOverflowReason, preflightLocalContext } from "./core/local-ctx.js";
 import { vramWarningForModel } from "./core/local-vram.js";
+import { appendToolContract, resolveToolClassPreset, toolCallInvalidStats } from "./core/tool-call-guard.js";
 import { classifyNotification, type TriageInput } from "./core/triage.js";
 import {
   loadTaskDefinitions,
@@ -2908,7 +2909,7 @@ const getMetricsExecute = wrapExecute<MetricsArgs>(async () => {
   return {
     content: JSON.stringify({
       success: true,
-      metrics: withTokenEfficiency({ ...metrics, toolBlocked }),
+      metrics: withTokenEfficiency({ ...metrics, toolBlocked, toolCallInvalid: toolCallInvalidStats() }),
       // IM-7 / D08: дневные срезы агрегируются в SQL, а не полным сканом истории.
       daily: buildDailyBuckets(getDailyMetrics(14), 14),
     }),
@@ -7159,15 +7160,16 @@ export async function schedulerCreateTask(
   // PowerShell- и bash-обёртки получили одинаковый OPENCODE_CONFIG_CONTENT.
   const globalPolicy = (await loadSettings()).permissions?.defaultPolicy ?? DEFAULT_PERMISSION_POLICY;
   // SC-1.2: write-scope по умолчанию — рабочая директория задачи/worktree.
-  // Guard живёт в execute-пути (как egress): в OPENCODE_CONFIG_CONTENT попадают
-  // только поля схемы OpenCode, поэтому сюда передаём его отдельно.
+  // Guard живёт в execute-пути (как egress): в OPENCODE_CONFIG_CONTENT только поля схемы OpenCode.
   const taskBaseDir = workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
   const taskWriteScope = workingDirectory?.trim() ? { allowedRoot: workingDirectory.trim() } : undefined;
+  const toolPreset = globalPolicy === "secure" ? "read-only" : "full";
+  const toolPolicy = resolveToolClassPreset(toolPreset, normalizedAllowedTools, normalizedDeniedTools);
   const permissionInput = {
     policy: globalPolicy,
     legacyShell: legacyShell === true,
-    allowedTools: normalizedAllowedTools,
-    deniedTools: normalizedDeniedTools,
+    allowedTools: toolPolicy.allowed,
+    deniedTools: toolPolicy.denied,
     writeScope: taskWriteScope,
     baseDir: taskBaseDir,
   };
@@ -7420,7 +7422,7 @@ export async function schedulerCreateTask(
 
   let promptFile: string;
   try {
-    promptFile = await writePromptFile(sanitized, prompt);
+    promptFile = await writePromptFile(sanitized, appendToolContract(prompt, toolPreset, taskWriteScope?.allowedRoot));
     await fs.mkdir(LOG_DIR, { recursive: true });
     // Не обнуляем лог: при падении до запуска обёртки (или при отказе модели)
     // предыдущий диагностический вывод оставался бы единственным, а новый
@@ -8523,10 +8525,8 @@ async function runTaskEntry(name: string): Promise<{
     throw new Error(budgetGate.message);
   }
 
-  // ST-82.2: существующая задача с явным runner без модели зависнет на
-  // `default` до PL-138. Отказываем сразу с actionable-причиной, чтобы
-  // run_task_now/триггеры не ждали две минуты.
-  // ST-129.3: давление VRAM не блокирует запуск, но попадает в warning.
+  // ST-82.2: задача с явным runner без модели зависнет на `default` до PL-138 —
+  // отказываем сразу, чтобы run_task_now/триггеры не ждали две минуты.
   const vramWarning = definition ? await vramWarningForModel(definition.model) : undefined;
   if (definition) {
     const runnerIssue = runnerModelRequirementIssue(definition.runner, definition.model);

@@ -386,6 +386,25 @@ blocked run. The queue only serializes plugin-side auxiliary calls; it cannot
 control a separate `opencode` process or `agents.build`/`agents.plan` models,
 which must be configured with a light model or disabled by the caller.
 
+### Tool-call guard
+
+Small local models frequently emit malformed tool calls: invalid JSON, missing
+`path`, or an object where a string is expected. The guard is three-layered:
+a class preset narrows the allowed tools before the run, the generated prompt
+contains a hard contract with one valid example and the declared `SCOPE` files,
+and every parsed call is validated before it reaches the file system.
+
+The preset is derived from the permission policy: `secure` maps to `read-only`,
+otherwise `full`. Explicit `allowedTools`/`deniedTools` still win, and an
+explicit deny always beats a preset. The write-scope mask resolves each target
+before a patch, so traversal outside the task directory is rejected early.
+
+An invalid call increments the `toolCallInvalid` metric (total and per tool),
+which is exposed by `get_metrics`, and produces a single repair prompt: the
+model gets one retry at temperature 0 with the exact error, without changing
+`SCOPE`. The contract is appended to the prompt file, so the model sees it on
+the first attempt rather than after a failure.
+
 ## Limits
 
 - Triage only affects notifications. It never rewrites run results.

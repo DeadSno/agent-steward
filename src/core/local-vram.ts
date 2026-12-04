@@ -358,7 +358,5 @@ export async function vramWarningForModel(
 ): Promise<string | undefined> {
   if (!isLocalModelRef(model ?? "")) return undefined;
   const pressure = await preflightVramPressure({ env });
-  return pressure.status === "warning" || pressure.status === "over"
-    ? formatVramPressureWarning(pressure)
-    : undefined;
+  return pressure.status === "warning" || pressure.status === "over" ? formatVramPressureWarning(pressure) : undefined;
 }
