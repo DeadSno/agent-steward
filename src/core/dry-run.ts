@@ -37,8 +37,16 @@ import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostReason } from "./opencode-models.js";
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
-import { formatCtxOverflowReason, preflightLocalContext } from "./local-ctx.js";
-import { formatVramPressureWarning, preflightVramPressure } from "./local-vram.js";
+import { formatCtxBlockReason, inferTaskClassFromTools, preflightLocalContext } from "./local-ctx.js";
+import { applyPromptBudget, promptBudgetFromProfile } from "./prompt-budget.js";
+import { formatToolPolicySummary, resolveTaskToolPolicy, type TaskToolPolicy } from "./tool-call-guard.js";
+import {
+  formatProtectedModelWarning,
+  formatVramPressureWarning,
+  isProtectedModel,
+  preflightVramPressure,
+  resolveLocalVramPolicy,
+} from "./local-vram.js";
 import { isLocalModelRef } from "./local-progress.js";
 import { extractScopePaths } from "./scheduler/run-now.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
@@ -155,6 +163,8 @@ export interface DryRunTaskItem {
   postFlight?: string | null;
   qualityGate?: string | null;
   roleScoped?: DryRunRoleScoped | null;
+  /** ST-129.12: эффективный пресет инструментов и причина сужения. */
+  toolPolicy?: TaskToolPolicy;
   estimatedDurationSec?: number | null;
   estimatedCostUsd?: number | null;
   estimatedTokens?: number | null;
@@ -1634,13 +1644,31 @@ export async function simulatePipeline(
     }
     // ST-129.2: dry_run показывает расчёт контекста до запуска. Сеть не
     // обязательна: при недоступной Ollama проверка молча пропускается.
+    const taskClass = inferTaskClassFromTools(def.allowedTools);
+    const toolPolicy = resolveTaskToolPolicy({
+      taskClass,
+      model: def.model,
+      allowedTools: def.allowedTools,
+      deniedTools: def.deniedTools,
+    });
+    if (toolPolicy.capped) taskWarnings.push(formatToolPolicySummary(toolPolicy));
     const ctxFit = await preflightLocalContext({
       model: def.model,
       prompt: def.prompt ?? "",
       env: process.env,
+      taskClass,
     });
-    if (ctxFit.status === "overflow") {
-      taskWarnings.push(formatCtxOverflowReason(ctxFit));
+    if (ctxFit.status === "overflow" || ctxFit.status === "unsupported") {
+      taskWarnings.push(formatCtxBlockReason(ctxFit));
+    }
+    if (ctxFit.profile) {
+      const budgeted = applyPromptBudget({
+        prompt: def.prompt ?? "",
+        promptBudget: promptBudgetFromProfile(ctxFit.profile),
+        taskClass,
+        model: def.model,
+      });
+      if (budgeted.status !== "ok") taskWarnings.push(budgeted.reason);
     }
     // ST-129.3: предупреждаем, если резиденты Ollama уже занимают VRAM:
     // запуск не блокируем, но честно показываем риск вытеснения модели.
@@ -1648,6 +1676,16 @@ export async function simulatePipeline(
       const vramPressure = await preflightVramPressure({ env: process.env });
       if (vramPressure.status === "warning" || vramPressure.status === "over") {
         taskWarnings.push(formatVramPressureWarning(vramPressure));
+      }
+      const vramPolicy = resolveLocalVramPolicy(process.env);
+      if (vramPolicy.protectedModels.length > 0) {
+        taskWarnings.push(
+          `ST-129.15: защищённые модели (protectedModels): ${vramPolicy.protectedModels.join(", ")}. ` +
+            `unload/eviction/keep_alive:0 для них запрещены; приоритет в single-flight.`,
+        );
+        if (isProtectedModel(def.model, vramPolicy)) {
+          taskWarnings.push(formatProtectedModelWarning(def.model ?? "", vramPolicy));
+        }
       }
     }
     const bridge = runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true;
@@ -1912,6 +1950,7 @@ export async function simulatePipeline(
       postFlight: def.afterScript ?? null,
       qualityGate: def.qualityGate ?? null,
       roleScoped,
+      toolPolicy,
       estimatedDurationSec,
       estimatedCostUsd: estimatedCostUsd != null ? Math.round(estimatedCostUsd * 10000) / 10000 : null,
       estimatedTokens: estimatedTokens != null ? Math.round(estimatedTokens) : null,

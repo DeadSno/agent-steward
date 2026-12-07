@@ -6,7 +6,11 @@ import assert from "node:assert/strict";
 
 const {
   LOCAL_VRAM_DEFAULTS,
+  PROTECTED_MODELS_DEFAULT,
   resolveLocalVramPolicy,
+  parseProtectedModels,
+  isProtectedModel,
+  formatProtectedModelWarning,
   isLocalEndpoint,
   evaluateVramPressure,
   formatVramPressureWarning,
@@ -42,6 +46,8 @@ await check("политика по умолчанию: 8 ГиБ, резерв 1 
   assert.equal(resolved.reserveBytes, 1 * 1024 ** 3);
   assert.equal(resolved.singleFlight, true);
   assert.equal(resolved.keepAlive, "5m");
+  assert.deepEqual(resolved.protectedModels, ["mimo-v2.6:9b"]);
+  assert.deepEqual([...PROTECTED_MODELS_DEFAULT], ["mimo-v2.6:9b"]);
 });
 
 await check("переменные окружения переопределяют политику", () => {
@@ -53,6 +59,7 @@ await check("переменные окружения переопределяю�
     AGENT_STEWARD_LOCAL_KEEP_ALIVE: "30m",
     AGENT_STEWARD_AUX_MODEL: "ollama/qwen3-light:latest",
     AGENT_STEWARD_AUX_KEEP_ALIVE: "0",
+    AGENT_STEWARD_PROTECTED_MODELS: "ollama/mimo-v2.6:9b, qwen3-light",
     AGENT_STEWARD_OLLAMA_URL: "http://127.0.0.1:11434///",
     AGENT_STEWARD_VRAM_TIMEOUT_MS: "250",
   });
@@ -63,6 +70,7 @@ await check("переменные окружения переопределяю�
   assert.equal(resolved.keepAlive, "30m");
   assert.equal(resolved.auxiliaryModel, "ollama/qwen3-light:latest");
   assert.equal(resolved.auxiliaryKeepAlive, "0");
+  assert.deepEqual(resolved.protectedModels, ["ollama/mimo-v2.6:9b", "qwen3-light"]);
   assert.equal(resolved.ollamaBaseUrl, "http://127.0.0.1:11434");
   assert.equal(resolved.timeoutMs, 250);
 });
@@ -207,7 +215,7 @@ await check("preflight fail-open при недоступной Ollama", async ()
 await check("unloadModel отправляет keep_alive 0 и снимает provider-префикс", async () => {
   let captured;
   const result = await unloadModel({
-    model: "ollama/mimo-v2.6:9b",
+    model: "ollama/qwen3-light:latest",
     fetchImpl: async (url, init) => {
       captured = { url: String(url), body: JSON.parse(init.body) };
       return { ok: true, status: 200 };
@@ -215,8 +223,86 @@ await check("unloadModel отправляет keep_alive 0 и снимает pro
   });
   assert.deepEqual(result, { ok: true });
   assert.match(captured.url, /\/api\/generate$/);
-  assert.equal(captured.body.model, "mimo-v2.6:9b");
+  assert.equal(captured.body.model, "qwen3-light:latest");
   assert.equal(captured.body.keep_alive, 0);
+});
+
+await check("ST-129.15: protectedModels по умолчанию и из env", () => {
+  assert.deepEqual(parseProtectedModels(undefined), ["mimo-v2.6:9b"]);
+  assert.deepEqual(parseProtectedModels(" ollama/mimo-v2.6:9b, qwen3-light "), [
+    "ollama/mimo-v2.6:9b",
+    "qwen3-light",
+  ]);
+  assert.deepEqual(parseProtectedModels(""), []);
+  assert.deepEqual(parseProtectedModels("none"), []);
+  assert.deepEqual(resolveLocalVramPolicy({ AGENT_STEWARD_PROTECTED_MODELS: "none" }).protectedModels, []);
+});
+
+await check("ST-129.15: isProtectedModel учитывает префикс и :latest", () => {
+  const p = policy({ protectedModels: ["mimo-v2.6:9b"] });
+  assert.equal(isProtectedModel("ollama/mimo-v2.6:9b", p), true);
+  assert.equal(isProtectedModel("MIMO-V2.6:9B", p), true);
+  assert.equal(isProtectedModel("qwen3-light:latest", p), false);
+  assert.equal(isProtectedModel(undefined, p), false);
+  assert.equal(isProtectedModel("mimo-v2.6:9b", policy({ protectedModels: [] })), false);
+});
+
+await check("ST-129.15: protected-модель не получает keep_alive:0", () => {
+  const p = policy({ keepAlive: "0", auxiliaryKeepAlive: "0", protectedModels: ["mimo-v2.6:9b"] });
+  assert.equal(buildOllamaKeepAlive(p, "primary", "ollama/mimo-v2.6:9b"), "5m");
+  assert.equal(buildOllamaKeepAlive(p, "primary", "qwen3-light:latest"), "0");
+  assert.equal(buildOllamaKeepAlive(policy({ auxiliaryKeepAlive: "0" }), "auxiliary", "mimo-v2.6:9b"), "5m");
+});
+
+await check("ST-129.15: unloadModel блокирует защищённую модель и пишет предупреждение", async () => {
+  let called = false;
+  const result = await unloadModel({
+    model: "ollama/mimo-v2.6:9b",
+    log: false,
+    fetchImpl: async () => {
+      called = true;
+      return { ok: true, status: 200 };
+    },
+  });
+  assert.equal(called, false);
+  assert.equal(result.ok, false);
+  assert.equal(result.blocked, true);
+  assert.match(result.reason, /ST-129\.15/);
+  assert.match(result.reason, /защищена от выгрузки/);
+  assert.match(result.reason, /protectedModels: mimo-v2\.6:9b/);
+});
+
+await check("ST-129.15: формат предупреждения называет модель и список пина", () => {
+  const text = formatProtectedModelWarning("mimo-v2.6:9b", policy({ protectedModels: ["mimo-v2.6:9b"] }));
+  assert.match(text, /ST-129\.15/);
+  assert.match(text, /mimo-v2\.6:9b/);
+  assert.match(text, /Modelfile не меняем/);
+});
+
+await check("ST-129.15: приоритетный вызов обгоняет обычную очередь", async () => {
+  const queue = new LocalSingleFlight();
+  const order = [];
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const first = queue.run(async () => {
+    await gate;
+    order.push("first");
+  });
+  await sleep(5);
+  const normal = queue.run(async () => {
+    order.push("normal");
+  });
+  const priority = queue.run(
+    async () => {
+      order.push("priority");
+    },
+    { priority: true },
+  );
+  release();
+  await Promise.all([first, normal, priority]);
+  assert.deepEqual(order, ["first", "priority", "normal"]);
 });
 
 await check("isLocalCall объединяет модель и endpoint", () => {

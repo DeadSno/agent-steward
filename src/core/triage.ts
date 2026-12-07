@@ -6,6 +6,7 @@ import {
   LocalQueueTimeoutError,
   buildOllamaKeepAlive,
   isLocalCall,
+  isProtectedModel,
   localSingleFlight,
   resolveLocalVramPolicy,
 } from "./local-vram.js";
@@ -293,7 +294,7 @@ async function classifyNotificationDirect(
               model,
               messages,
               stream: false,
-              keep_alive: buildOllamaKeepAlive(resolveLocalVramPolicy(process.env), "primary"),
+              keep_alive: buildOllamaKeepAlive(resolveLocalVramPolicy(process.env), "primary", model),
               format: TRIAGE_SCHEMA,
               options: { temperature: 0 },
             };
@@ -405,6 +406,7 @@ export async function classifyNotification(
     return await localSingleFlight.run(() => classifyNotificationDirect(input, settings, options), {
       timeoutMs: policy.queueTimeoutMs,
       label: "triage",
+      priority: isProtectedModel(model, policy),
     });
   } catch (err) {
     if (err instanceof LocalQueueTimeoutError || err instanceof LocalQueueBusyError) {

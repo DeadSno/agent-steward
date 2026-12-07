@@ -9,6 +9,9 @@ const {
   isWriteTool,
   parseToolCall,
   resolveToolClassPreset,
+  resolveTaskToolPolicy,
+  validateToolCallWithPolicy,
+  formatToolPolicySummary,
   maskWriteScope,
   buildRepairPrompt,
   buildToolContractSection,
@@ -133,6 +136,101 @@ check("ST-129.4: счётчик toolCallInvalid накапливается по 
   assert.deepEqual(toolCallInvalidStats(), { total: 3, byTool: { read: 2, write: 1 } });
   resetToolCallInvalidStats();
   assert.deepEqual(toolCallInvalidStats(), { total: 0, byTool: {} });
+});
+
+check("ST-129.12: triage и summary не получают write/bash", () => {
+  for (const taskClass of ["triage", "summary"]) {
+    const policy = resolveTaskToolPolicy({
+      taskClass,
+      allowedTools: ["read", "write", "bash", "glob"],
+    });
+    assert.equal(policy.preset, "triage");
+    assert.deepEqual(policy.allowed, ["glob", "read"]);
+    assert.ok(policy.denied.includes("write"));
+    assert.ok(policy.denied.includes("bash"));
+  }
+});
+
+check("ST-129.12: профиль qwen3-light сужает patch до triage", () => {
+  const policy = resolveTaskToolPolicy({
+    taskClass: "patch",
+    model: "ollama/qwen3-light:latest",
+    allowedTools: ["read", "write", "edit", "bash"],
+  });
+  assert.equal(policy.requestedTaskClass, "patch");
+  assert.equal(policy.taskClass, "triage");
+  assert.equal(policy.preset, "triage");
+  assert.equal(policy.capped, true);
+  assert.match(policy.reason, /не поддерживает patch/);
+  assert.deepEqual(policy.allowed, ["read"]);
+});
+
+check("ST-129.12: профиль mimo сохраняет patch", () => {
+  const policy = resolveTaskToolPolicy({
+    taskClass: "patch",
+    model: "ollama/mimo-v2.6:9b",
+    allowedTools: ["read", "write", "edit", "bash"],
+  });
+  assert.equal(policy.preset, "patch");
+  assert.equal(policy.capped, false);
+  assert.deepEqual(policy.allowed, ["bash", "edit", "read", "write"]);
+});
+
+check("ST-129.12: облачная модель не ограничивается профилем", () => {
+  const policy = resolveTaskToolPolicy({
+    taskClass: "build",
+    model: "anthropic/claude-sonnet-4",
+    allowedTools: ["read", "write", "bash"],
+  });
+  assert.equal(policy.preset, "full");
+  assert.equal(policy.capped, false);
+});
+
+check("ST-129.12: secure-политика сужает full до read-only", () => {
+  const policy = resolveTaskToolPolicy({
+    taskClass: "build",
+    globalPolicy: "secure",
+    allowedTools: ["read", "write", "bash"],
+  });
+  assert.equal(policy.preset, "read-only");
+  assert.equal(policy.capped, true);
+  assert.deepEqual(policy.allowed, ["read"]);
+  assert.match(policy.reason, /secure-политика/);
+});
+
+check("ST-129.12: инструмент вне пресета отклоняется до выполнения", () => {
+  const policy = resolveTaskToolPolicy({ taskClass: "triage" });
+  const result = validateToolCallWithPolicy({ tool: "write", arguments: { path: "a.txt", content: "x" } }, policy);
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /ST-129\.12/);
+  assert.match(result.reason, /запрещён пресетом triage/);
+  assert.match(result.reason, /glob, grep, read/);
+});
+
+check("ST-129.12: разрешённый инструмент проходит валидацию", () => {
+  const policy = resolveTaskToolPolicy({ taskClass: "triage" });
+  const result = validateToolCallWithPolicy({ tool: "read", arguments: { path: "README.md" } }, policy);
+  assert.equal(result.ok, true);
+});
+
+check("ST-129.12: write вне write-scope отклоняется", () => {
+  const policy = resolveTaskToolPolicy({ taskClass: "patch", allowedTools: ["read", "write"] });
+  const result = validateToolCallWithPolicy(
+    { tool: "write", arguments: { path: "C:\\work\\..\\secret.txt", content: "x" } },
+    policy,
+    { writeScope: { allowedRoot: "C:\\work", baseDir: "C:\\work" } },
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /ST-129\.12/);
+  assert.match(result.reason, /write-scope/);
+});
+
+check("ST-129.12: сводка показывает пресет, класс и разрешённые инструменты", () => {
+  const policy = resolveTaskToolPolicy({ taskClass: "read-only", allowedTools: ["read", "glob", "bash"] });
+  const summary = formatToolPolicySummary(policy);
+  assert.match(summary, /пресет read-only/);
+  assert.match(summary, /класс read-only/);
+  assert.match(summary, /glob, read/);
 });
 
 console.log(`\nTool-call guard: ${passed} проверок пройдено.`);

@@ -23,6 +23,16 @@ import {
   stripProviderPrefix,
   type OllamaRunningModel,
 } from "./local-progress.js";
+import {
+  inferTaskClassFromTools,
+  profileRefusal,
+  resolveModelProfile,
+  type LocalTaskClass,
+  type ModelProfile,
+} from "./model-profile.js";
+
+export { inferTaskClassFromTools };
+export type { LocalTaskClass };
 
 export const LOCAL_CTX_DEFAULTS = {
   /**
@@ -57,7 +67,7 @@ export interface LocalCtxPolicy {
   vramBytes: number;
 }
 
-export type LocalCtxStatus = "ok" | "overflow" | "unknown" | "not_local" | "disabled";
+export type LocalCtxStatus = "ok" | "overflow" | "unknown" | "not_local" | "disabled" | "unsupported";
 
 export interface LocalCtxShowInfo {
   /** Эффективный num_ctx из `parameters` или `model_info.*.context_length`. */
@@ -79,6 +89,10 @@ export interface LocalCtxFitResult {
   fitsVram: boolean | null;
   /** Причина/подсказка для лога и dry_run. */
   hint: string;
+  /** ST-129.10: класс задачи, для которого проверялся профиль. */
+  taskClass?: LocalTaskClass;
+  /** ST-129.10: профиль возможностей модели (null для облачной). */
+  profile: ModelProfile | null;
   /** Контекст был поднят до запуска. */
   raised?: boolean;
   /** Ошибка сети/парсинга, если status=unknown. */
@@ -228,6 +242,8 @@ export function evaluateCtxFit(input: {
   show: unknown;
   ps?: unknown;
   policy: LocalCtxPolicy;
+  /** ST-129.10: если задан, профиль модели проверяется до расчёта ctx. */
+  taskClass?: LocalTaskClass;
 }): LocalCtxFitResult {
   const model = (input.model ?? "").trim();
   const empty: LocalCtxFitResult = {
@@ -242,6 +258,8 @@ export function evaluateCtxFit(input: {
     estimatedVramBytes: null,
     fitsVram: null,
     hint: "",
+    taskClass: input.taskClass,
+    profile: null,
   };
   if (!isLocalModelRef(model)) return empty;
   if (!input.policy.enabled) {
@@ -249,6 +267,7 @@ export function evaluateCtxFit(input: {
   }
 
   const show = parseOllamaShow(input.show);
+  const profile = resolveModelProfile(model, { numCtx: show.numCtx });
   const running = findRunningModel(parseOllamaPs(input.ps), model);
   // Загруженная модель знает фактический context_length точнее, чем Modelfile.
   const available = running?.contextLength && running.contextLength > 0 ? running.contextLength : show.numCtx;
@@ -259,7 +278,15 @@ export function evaluateCtxFit(input: {
     promptTokens,
     requiredTokens: required,
     availableTokens: available,
+    profile,
   };
+
+  // ST-129.10: класс задачи проверяется раньше контекста — отказ не должен
+  // зависеть от того, загружена ли модель и ответила ли Ollama.
+  if (input.taskClass) {
+    const refusal = profileRefusal(profile, input.taskClass);
+    if (refusal) return { ...base, status: "unsupported", hint: refusal };
+  }
 
   if (!available || available <= 0) {
     return {
@@ -320,6 +347,11 @@ export function formatCtxOverflowReason(result: LocalCtxFitResult): string {
   );
 }
 
+/** Причина блокировки запуска: переполнение контекста или неподдержанный класс. */
+export function formatCtxBlockReason(result: LocalCtxFitResult): string {
+  return result.status === "unsupported" ? result.hint : formatCtxOverflowReason(result);
+}
+
 async function fetchJson(
   fetchImpl: CtxFetch,
   url: string,
@@ -369,11 +401,13 @@ export async function preflightLocalContext(input: {
   prompt: string;
   env?: Record<string, string | undefined>;
   fetchImpl?: CtxFetch;
+  /** ST-129.10: класс задачи для проверки профиля модели. */
+  taskClass?: LocalTaskClass;
 }): Promise<LocalCtxFitResult> {
   const policy = resolveLocalCtxPolicy(input.env ?? process.env);
   const model = (input.model ?? "").trim();
   if (!isLocalModelRef(model)) {
-    return evaluateCtxFit({ model, prompt: input.prompt, show: null, policy });
+    return evaluateCtxFit({ model, prompt: input.prompt, show: null, policy, taskClass: input.taskClass });
   }
   const fetchImpl = input.fetchImpl ?? fetch;
   let show: unknown = null;
@@ -386,8 +420,11 @@ export async function preflightLocalContext(input: {
       policy.timeoutMs,
     );
   } catch (err) {
+    const failed = evaluateCtxFit({ model, prompt: input.prompt, show: null, policy, taskClass: input.taskClass });
+    // Класс задачи известен профилю без сети: не маскируем отказ статусом unknown.
+    if (failed.status === "unsupported") return failed;
     return {
-      ...evaluateCtxFit({ model, prompt: input.prompt, show: null, policy }),
+      ...failed,
       status: "unknown",
       error: err instanceof Error ? err.message : String(err),
       hint: `ST-129.2: Ollama /api/show недоступен (${err instanceof Error ? err.message : String(err)}) — проверка контекста пропущена`,
@@ -399,14 +436,14 @@ export async function preflightLocalContext(input: {
     ps = null;
   }
 
-  let result = evaluateCtxFit({ model, prompt: input.prompt, show, ps, policy });
+  let result = evaluateCtxFit({ model, prompt: input.prompt, show, ps, policy, taskClass: input.taskClass });
   if (result.status !== "overflow" || !policy.autoRaise || !result.suggestedNumCtx) return result;
   if (result.fitsVram === false) return result;
 
   try {
     await raiseContext(fetchImpl, policy, model, result.suggestedNumCtx);
     ps = await fetchJson(fetchImpl, `${policy.ollamaBaseUrl}/api/ps`, undefined, policy.timeoutMs);
-    const raised = evaluateCtxFit({ model, prompt: input.prompt, show, ps, policy });
+    const raised = evaluateCtxFit({ model, prompt: input.prompt, show, ps, policy, taskClass: input.taskClass });
     if (raised.status === "ok") return { ...raised, raised: true };
     result = raised;
   } catch (err) {

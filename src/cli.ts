@@ -43,6 +43,15 @@ import {
   renderOneCommandInstall,
   type OpenCodeLine,
 } from "./install-one-command.js";
+import { formatModelProfile, formatModelProfileJson, resolveModelProfile } from "./core/model-profile.js";
+import { parseOllamaShow, resolveLocalCtxPolicy } from "./core/local-ctx.js";
+import { formatSetupReport, parseLocalModelSetupArgs, runLocalModelSetup } from "./core/local-model-setup.js";
+import {
+  formatProbeReport,
+  parseLocalModelProbeArgs,
+  runLocalModelProbe,
+  type LocalModelProbeOptions,
+} from "./core/local-model-probe.js";
 
 const USAGE = `agent-steward — планировщик agent jobs
 
@@ -58,6 +67,10 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward chat verify <file.json> [--json]
   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]
   agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--json]
+  agent-steward local-model profile <model> [--json]
+  agent-steward local-model setup [--model <model>] [--ctx <n>] [--dry-run] [--json]
+  agent-steward local-model probe [--model <model>] [--no-load] [--force] [--json]
+  agent-steward local-model doctor [--model <model>] [--load] [--json]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward mcp
   agent-steward serve [--port <number>]
@@ -72,6 +85,9 @@ const USAGE = `agent-steward — планировщик agent jobs
   chat      верифицированный ответ только с гейтом/источником (S-5)
   scaffold  развернуть проект из gate-passed рецепта одной командой (S-6)
   run       ad-hoc миссия без регистрации в ОС; единственный CLI-путь к --runner (AB-8.2)
+  local-model профиль возможностей локальной модели: ctx, классы, tool-call (ST-129.10)
+             setup: проверка Ollama, pull, ollama create с ctx, GPU/CPU-offload (ST-129.8)
+             probe/doctor: канарейка ответа, GPU и ctx с понятной причиной (ST-129.14)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
   mcp       поднять 34 инструмента как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
@@ -800,6 +816,74 @@ function runInstall(args: string[]): number {
 
 const INSTALL_RESULT_MESSAGE = "плагин установлен одной командой (ST-52).";
 
+/**
+ * ST-129.10: `agent-steward local-model profile <model>`.
+ * Профиль строится из встроенного реестра, а живой `/api/show` только уточняет
+ * фактический `num_ctx`. Недоступная Ollama не блокирует команду.
+ */
+async function runLocalModel(args: string[]): Promise<number> {
+  const [subcommand, ...rest] = args;
+  if (!subcommand || subcommand === "--help" || subcommand === "-h" || subcommand === "help") {
+    console.log(USAGE);
+    return subcommand ? 0 : 2;
+  }
+  if (subcommand === "setup") {
+    const setupOptions = parseLocalModelSetupArgs(rest);
+    const report = await runLocalModelSetup(setupOptions);
+    console.log(setupOptions.json ? JSON.stringify(report, null, 2) : formatSetupReport(report));
+    return report.status === "error" ? 1 : 0;
+  }
+  if (subcommand === "probe" || subcommand === "doctor") {
+    const probeOptions: LocalModelProbeOptions = parseLocalModelProbeArgs(rest);
+    if (subcommand === "doctor" && !rest.includes("--load")) probeOptions.load = false;
+    const report = await runLocalModelProbe(probeOptions);
+    console.log(probeOptions.json ? JSON.stringify(report, null, 2) : formatProbeReport(report));
+    return report.status === "ok" || report.status === "not_loaded" ? 0 : 1;
+  }
+  if (subcommand !== "profile") {
+    console.error(`Неизвестная подкоманда local-model «${subcommand}». Доступно: profile, setup, probe, doctor.\n`);
+    console.error(USAGE);
+    return 2;
+  }
+  const model = rest.find((arg) => !arg.startsWith("-"));
+  if (!model) {
+    console.error("Для local-model profile укажите модель, например ollama/mimo-v2.6:9b.\n");
+    console.error(USAGE);
+    return 2;
+  }
+
+  const policy = resolveLocalCtxPolicy(process.env);
+  const showName = /^(ollama|lmstudio|local|llamacpp|vllm)\//i.test(model) ? model.replace(/^[^/]+\//, "") : model;
+  let numCtx: number | null = null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), policy.timeoutMs);
+  try {
+    const response = await fetch(`${policy.ollamaBaseUrl}/api/show`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: showName }),
+      signal: controller.signal,
+    });
+    if (response.ok) numCtx = parseOllamaShow(await response.json()).numCtx;
+  } catch {
+    // Fail-open: встроенный профиль остаётся доступен без Ollama.
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const profile = resolveModelProfile(model, { numCtx });
+  if (!profile) {
+    console.error(`Не удалось построить профиль для «${model}».`);
+    return 1;
+  }
+  if (rest.includes("--json")) {
+    console.log(JSON.stringify(formatModelProfileJson(profile), null, 2));
+  } else {
+    console.log(formatModelProfile(profile));
+  }
+  return 0;
+}
+
 async function main(rawArgv: string[]): Promise<number> {
   // D16 (IM-15): `--debug` снимается до разбора команд, чтобы флаг можно было
   // передать в любой подкоманде; env дублируется для дочерних процессов.
@@ -866,6 +950,9 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "recipes") {
     return runRecipes([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "local-model") {
+    return runLocalModel([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group !== "pipeline") {
     console.error(`Неизвестная команда «${group}».\n`);

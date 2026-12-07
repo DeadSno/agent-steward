@@ -5,6 +5,10 @@ import {
   stripProviderPrefix,
   type OllamaRunningModel,
 } from "./local-progress.js";
+import { appendStructuredLog } from "./structured-log.js";
+
+/** ST-129.15: рабочая модель, которую автоматические пути не выгружают. */
+export const PROTECTED_MODELS_DEFAULT = ["mimo-v2.6:9b"];
 
 /**
  * ST-129.3: арбитр VRAM и single-flight для локального инференса.
@@ -24,6 +28,7 @@ export const LOCAL_VRAM_DEFAULTS = {
   keepAlive: "5m",
   auxiliaryModel: "",
   auxiliaryKeepAlive: "0",
+  protectedModels: [...PROTECTED_MODELS_DEFAULT],
   ollamaBaseUrl: "http://127.0.0.1:11434",
   timeoutMs: 1_500,
 } as const;
@@ -36,6 +41,8 @@ export interface LocalVramPolicy {
   keepAlive: string;
   auxiliaryModel: string;
   auxiliaryKeepAlive: string;
+  /** ST-129.15: модели, которые нельзя выгружать или переводить в keep_alive:0. */
+  protectedModels: string[];
   ollamaBaseUrl: string;
   timeoutMs: number;
 }
@@ -58,12 +65,41 @@ export interface LocalQueueStats {
   maxConcurrent: number;
 }
 
+/** ST-129.14: доля модели, реально лежащая в VRAM. */
+export interface GpuOffloadResult {
+  size: number;
+  sizeVram: number;
+  gpuPercent: number | null;
+  cpuOffloadBytes: number;
+  fullyOnGpu: boolean;
+}
+
+/** 100% GPU = size_vram покрывает весь size, CPU offload = 0. */
+export function evaluateGpuOffload(
+  model: Pick<OllamaRunningModel, "size" | "sizeVram"> | null,
+): GpuOffloadResult | null {
+  if (!model) return null;
+  const size = Math.max(0, model.size ?? 0);
+  const sizeVram = Math.max(0, model.sizeVram ?? 0);
+  const gpuPercent = size > 0 ? Math.min(100, (sizeVram / size) * 100) : null;
+  const cpuOffloadBytes = Math.max(0, size - sizeVram);
+  return {
+    size,
+    sizeVram,
+    gpuPercent,
+    cpuOffloadBytes,
+    fullyOnGpu: size > 0 && cpuOffloadBytes === 0,
+  };
+}
+
 export interface LocalQueueRunOptions {
   /** Сколько ждать в очереди, а не сколько выполнять сам вызов. */
   timeoutMs?: number;
   /** Не вставать в очередь, если слот занят. */
   skipIfBusy?: boolean;
   label?: string;
+  /** ST-129.15: защищённая модель идёт вне очереди перед обычными вызовами. */
+  priority?: boolean;
 }
 
 export class LocalQueueTimeoutError extends Error {
@@ -86,6 +122,7 @@ interface QueueEntry {
   reject: (reason: unknown) => void;
   timer: ReturnType<typeof setTimeout>;
   label: string;
+  priority: boolean;
 }
 
 function positiveInt(raw: string | undefined, fallback: number, min: number): number {
@@ -103,6 +140,17 @@ function boolValue(raw: string | undefined, fallback: boolean): boolean {
   return fallback;
 }
 
+/** ST-129.15: список защищённых моделей из env; пустое значение отключает пин. */
+export function parseProtectedModels(raw: string | undefined | null): string[] {
+  if (raw === undefined || raw === null) return [...PROTECTED_MODELS_DEFAULT];
+  const trimmed = raw.trim();
+  if (!trimmed || ["0", "false", "off", "none", "-"].includes(trimmed.toLowerCase())) return [];
+  return trimmed
+    .split(/[,;]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export function resolveLocalVramPolicy(env: NodeJS.ProcessEnv = process.env): LocalVramPolicy {
   const baseUrl = (env.AGENT_STEWARD_OLLAMA_URL ?? LOCAL_VRAM_DEFAULTS.ollamaBaseUrl).trim();
   return {
@@ -113,6 +161,7 @@ export function resolveLocalVramPolicy(env: NodeJS.ProcessEnv = process.env): Lo
     keepAlive: (env.AGENT_STEWARD_LOCAL_KEEP_ALIVE ?? LOCAL_VRAM_DEFAULTS.keepAlive).trim(),
     auxiliaryModel: (env.AGENT_STEWARD_AUX_MODEL ?? LOCAL_VRAM_DEFAULTS.auxiliaryModel).trim(),
     auxiliaryKeepAlive: (env.AGENT_STEWARD_AUX_KEEP_ALIVE ?? LOCAL_VRAM_DEFAULTS.auxiliaryKeepAlive).trim(),
+    protectedModels: parseProtectedModels(env.AGENT_STEWARD_PROTECTED_MODELS ?? env.AGENT_STEWARD_PROTECTED_MODEL),
     ollamaBaseUrl: baseUrl.replace(/\/+$/, ""),
     timeoutMs: positiveInt(env.AGENT_STEWARD_VRAM_TIMEOUT_MS, LOCAL_VRAM_DEFAULTS.timeoutMs, 100),
   };
@@ -195,13 +244,19 @@ export class LocalSingleFlight {
         if (index >= 0) this.queue.splice(index, 1);
         reject(new LocalQueueTimeoutError(label, timeoutMs));
       }, timeoutMs);
-      this.queue.push({
+      const entry: QueueEntry = {
         fn,
         resolve: resolve as (value: unknown) => void,
         reject,
         timer,
         label,
-      });
+        priority: options.priority === true,
+      };
+      // Приоритетные вызовы защищённых моделей обгоняют обычные, но сохраняют
+      // FIFO внутри своей группы — иначе голодают вспомогательные задачи.
+      const insertAt = entry.priority ? this.queue.findIndex((queued) => !queued.priority) : -1;
+      if (insertAt >= 0) this.queue.splice(insertAt, 0, entry);
+      else this.queue.push(entry);
     });
   }
 
@@ -238,6 +293,22 @@ export class LocalSingleFlight {
 /** Один общий слот на все вспомогательные локальные вызовы процесса плагина. */
 export const localSingleFlight = new LocalSingleFlight({ maxConcurrent: 1 });
 
+/** ST-129.15: модель защищена пиннингом (учитывает provider-префикс и `:latest`). */
+export function isProtectedModel(model: string | undefined | null, policy: LocalVramPolicy): boolean {
+  const name = (model ?? "").trim();
+  if (!name) return false;
+  return policy.protectedModels.some((protectedModel) => modelNamesMatch(name, protectedModel));
+}
+
+/** ST-129.15: предупреждение о запрещённой попытке вытеснить защищённую модель. */
+export function formatProtectedModelWarning(model: string, policy: LocalVramPolicy, action = "выгрузки"): string {
+  const list = policy.protectedModels.length > 0 ? policy.protectedModels.join(", ") : "нет";
+  return (
+    `ST-129.15: модель ${model} защищена от ${action} (protectedModels: ${list}). ` +
+    `Операция запрещена — саму модель и её Modelfile не меняем; используйте другую модель или уберите её из protectedModels.`
+  );
+}
+
 export function chooseAuxiliaryModel(
   policy: LocalVramPolicy,
   running: OllamaRunningModel[],
@@ -258,8 +329,18 @@ export function chooseAuxiliaryModel(
   return others.length === 0 ? auxiliary : null;
 }
 
-export function buildOllamaKeepAlive(policy: LocalVramPolicy, kind: "primary" | "auxiliary" = "primary"): string {
-  return kind === "auxiliary" ? policy.auxiliaryKeepAlive : policy.keepAlive;
+export function buildOllamaKeepAlive(
+  policy: LocalVramPolicy,
+  kind: "primary" | "auxiliary" = "primary",
+  model?: string,
+): string {
+  const value = kind === "auxiliary" ? policy.auxiliaryKeepAlive : policy.keepAlive;
+  // ST-129.15: защищённую модель нельзя переводить в keep_alive:0 — это
+  // равносильно выгрузке. Возвращаем рабочий keep_alive по умолчанию.
+  if (model && isProtectedModel(model, policy) && ["0", "0s", "0m", "0h"].includes(value.trim().toLowerCase())) {
+    return LOCAL_VRAM_DEFAULTS.keepAlive;
+  }
+  return value;
 }
 
 export function isAuxiliaryCallBlocked(pressure: VramPressure): boolean {
@@ -325,10 +406,24 @@ export async function unloadModel(options: {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
-}): Promise<{ ok: boolean; error?: string }> {
+  /** Отключить структурированный лог в тестах. */
+  log?: boolean;
+}): Promise<{ ok: boolean; error?: string; blocked?: boolean; reason?: string }> {
   const policy = resolveLocalVramPolicy(options.env);
   const baseUrl = (options.baseUrl ?? policy.ollamaBaseUrl).replace(/\/+$/, "");
   const fetchImpl = options.fetchImpl ?? fetch;
+  if (isProtectedModel(options.model, policy)) {
+    const reason = formatProtectedModelWarning(options.model, policy);
+    if (options.log !== false) {
+      appendStructuredLog({
+        event: "local_model.protected_eviction_blocked",
+        status: "blocked",
+        model: options.model,
+        reason,
+      });
+    }
+    return { ok: false, blocked: true, reason };
+  }
   try {
     const response = await fetchWithTimeout(
       fetchImpl,
@@ -358,5 +453,12 @@ export async function vramWarningForModel(
 ): Promise<string | undefined> {
   if (!isLocalModelRef(model ?? "")) return undefined;
   const pressure = await preflightVramPressure({ env });
-  return pressure.status === "warning" || pressure.status === "over" ? formatVramPressureWarning(pressure) : undefined;
+  if (pressure.status !== "warning" && pressure.status !== "over") return undefined;
+  const warning = formatVramPressureWarning(pressure);
+  const policy = resolveLocalVramPolicy(env);
+  if (!isProtectedModel(model, policy)) return warning;
+  return (
+    `${warning} ST-129.15: модель ${model} защищена пиннингом — ` +
+    `автоматические пути не выгружают её, а попытка выгрузки попадёт в лог.`
+  );
 }

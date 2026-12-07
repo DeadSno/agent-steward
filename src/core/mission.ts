@@ -669,7 +669,7 @@ export async function runMission(input: MissionSpec, dependencies: MissionDepend
       // PL-102: реальный mission-путь теперь использует тот же контур
       // retry/эскалации/обучения capability map, что и тесты PL-93/PL-94.
       gate: dependencies.gate ?? agentResultGate,
-      escalation: { enabled: true, ...(dependencies.escalation ?? {}) },
+      escalation: { enabled: true, degradation: { enabled: true }, ...(dependencies.escalation ?? {}) },
       metadata: {
         adHoc: true,
         gate: spec.gate ?? null,

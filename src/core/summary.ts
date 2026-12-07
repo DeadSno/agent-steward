@@ -14,6 +14,7 @@ import {
   LocalQueueTimeoutError,
   buildOllamaKeepAlive,
   isLocalCall,
+  isProtectedModel,
   localSingleFlight,
   preflightVramPressure,
   resolveLocalVramPolicy,
@@ -268,7 +269,7 @@ async function summarizeNotificationDirect(
             model,
             messages,
             stream: false,
-            keep_alive: buildOllamaKeepAlive(resolveLocalVramPolicy(process.env), "primary"),
+            keep_alive: buildOllamaKeepAlive(resolveLocalVramPolicy(process.env), "primary", model),
             format: SUMMARY_SCHEMA,
             options: { temperature: 0 },
           };
@@ -363,6 +364,7 @@ export async function summarizeNotification(
     return await localSingleFlight.run(() => summarizeNotificationDirect(input, settings, provider, options), {
       timeoutMs: policy.queueTimeoutMs,
       label: "summary",
+      priority: isProtectedModel(model, policy),
     });
   } catch (err) {
     if (err instanceof LocalQueueTimeoutError || err instanceof LocalQueueBusyError) {

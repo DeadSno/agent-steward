@@ -23,8 +23,7 @@ export const RUN_ARTIFACT_VERSION = "1.0";
 export const RUN_ARTIFACT_FORMAT = "agent-steward.run-artifact";
 
 /** Методика, которая показывается рядом с метрикой повторного использования. */
-export const RUN_ARTIFACT_METHODOLOGY_URL =
-  "https://github.com/DeadSno/agent-steward/blob/main/docs/OPEN-SPEC.md";
+export const RUN_ARTIFACT_METHODOLOGY_URL = "https://github.com/DeadSno/agent-steward/blob/main/docs/OPEN-SPEC.md";
 
 /** Формат скомпилированного блока артефактов. */
 export const RUN_ARTIFACT_CONTEXT_FORMAT = "agent-steward.run-artifact-context";

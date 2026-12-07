@@ -190,9 +190,10 @@ import { redactText, reportFeedback } from "./core/feedback.js";
 import { shadowReport, resetShadowDecisions } from "./core/triage-shadow.js";
 import { compareTriage } from "./core/triage-compare.js";
 import { applyLocalAiPatch, localAgentFallback, summarizeLocalAi, type LocalAiPatch } from "./core/local-ai.js";
-import { formatCtxOverflowReason, preflightLocalContext } from "./core/local-ctx.js";
+import { prepareBudgetedLocalPrompt } from "./core/prompt-budget-run.js";
 import { vramWarningForModel } from "./core/local-vram.js";
-import { appendToolContract, resolveToolClassPreset, toolCallInvalidStats } from "./core/tool-call-guard.js";
+import { appendTaskToolContract, toolCallInvalidStats } from "./core/tool-call-guard.js";
+import { resolveTaskToolPolicyForTask as resolveTaskPolicy } from "./core/tool-call-guard.js";
 import { classifyNotification, type TriageInput } from "./core/triage.js";
 import {
   loadTaskDefinitions,
@@ -7163,13 +7164,12 @@ export async function schedulerCreateTask(
   // Guard живёт в execute-пути (как egress): в OPENCODE_CONFIG_CONTENT только поля схемы OpenCode.
   const taskBaseDir = workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
   const taskWriteScope = workingDirectory?.trim() ? { allowedRoot: workingDirectory.trim() } : undefined;
-  const toolPreset = globalPolicy === "secure" ? "read-only" : "full";
-  const toolPolicy = resolveToolClassPreset(toolPreset, normalizedAllowedTools, normalizedDeniedTools);
+  const taskToolPolicy = resolveTaskPolicy(globalPolicy, model, normalizedAllowedTools, normalizedDeniedTools);
   const permissionInput = {
     policy: globalPolicy,
     legacyShell: legacyShell === true,
-    allowedTools: toolPolicy.allowed,
-    deniedTools: toolPolicy.denied,
+    allowedTools: taskToolPolicy.allowed,
+    deniedTools: taskToolPolicy.denied,
     writeScope: taskWriteScope,
     baseDir: taskBaseDir,
   };
@@ -7422,7 +7422,10 @@ export async function schedulerCreateTask(
 
   let promptFile: string;
   try {
-    promptFile = await writePromptFile(sanitized, appendToolContract(prompt, toolPreset, taskWriteScope?.allowedRoot));
+    promptFile = await writePromptFile(
+      sanitized,
+      appendTaskToolContract(prompt, taskToolPolicy, taskWriteScope?.allowedRoot),
+    );
     await fs.mkdir(LOG_DIR, { recursive: true });
     // Не обнуляем лог: при падении до запуска обёртки (или при отказе модели)
     // предыдущий диагностический вывод оставался бы единственным, а новый
@@ -8541,20 +8544,17 @@ async function runTaskEntry(name: string): Promise<{
     // num_ctx. Иначе llama-server падает внутри и это выглядит как зависание.
     // Обёртка проверяет то же самое для OS/cron-запусков, которые не проходят
     // через runTaskEntry.
-    const ctxFit = await preflightLocalContext({
-      model: definition.model,
+    const prepared = await prepareBudgetedLocalPrompt({
+      taskName: trimmed,
       prompt: definition.prompt ?? "",
+      model: definition.model,
+      allowedTools: definition.allowedTools,
       env: process.env,
     });
-    if (ctxFit.status === "overflow") {
-      return {
-        alreadyRunning: false,
-        skipped: true,
-        reason: formatCtxOverflowReason(ctxFit),
-      };
+    if (prepared.blocked) {
+      return { alreadyRunning: false, skipped: true, reason: prepared.blocked };
     }
   }
-
   const run = (async () => {
     if (definition?.matrix) {
       await runMatrix(definition);

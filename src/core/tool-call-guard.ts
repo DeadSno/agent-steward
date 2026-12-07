@@ -7,6 +7,14 @@
  *одной repair-попыткой и счётчиком `toolCallInvalid`.
  */
 import { checkWriteScope, type WriteScopeCheckInput } from "./permissions.js";
+import { isLocalModelRef } from "./local-progress.js";
+import {
+  inferTaskClassFromTools,
+  resolveModelProfile,
+  supportsTaskClass,
+  type LocalTaskClass,
+  type ModelProfile,
+} from "./model-profile.js";
 
 export type ToolClassPreset = "full" | "patch" | "read-only" | "triage";
 
@@ -47,6 +55,36 @@ export interface ToolPresetResult {
   allowed: string[];
   denied: string[];
 }
+
+export interface TaskToolPolicy extends ToolPresetResult {
+  preset: ToolClassPreset;
+  /** Класс после применения профиля модели; undefined — ограничения по классу нет. */
+  taskClass: LocalTaskClass | undefined;
+  /** Класс, который следовал из allowedTools до профиля. */
+  requestedTaskClass: LocalTaskClass | undefined;
+  /** Пресет был сужен профилем модели или глобальной политикой. */
+  capped: boolean;
+  reason: string;
+}
+
+export interface TaskToolPolicyInput {
+  globalPolicy?: string;
+  taskClass?: LocalTaskClass;
+  model?: string | null;
+  modelProfile?: ModelProfile | null;
+  allowedTools?: readonly string[];
+  deniedTools?: readonly string[];
+}
+
+const TASK_CLASS_PRESET: Record<LocalTaskClass, ToolClassPreset> = {
+  triage: "triage",
+  summary: "triage",
+  "read-only": "read-only",
+  patch: "patch",
+  build: "full",
+};
+
+const PRESET_ORDER: Record<ToolClassPreset, number> = { triage: 0, "read-only": 1, patch: 2, full: 3 };
 
 const PRESET_ALLOW: Record<ToolClassPreset, readonly string[]> = {
   full: [],
@@ -115,7 +153,121 @@ export function resolveToolClassPreset(
   };
 }
 
-/** Маска write-scope применяется ДО патча: путь вне зоны отклоняется сразу. */
+/** ST-129.12: выбирает пресет по классу задачи и профилю модели. */
+export function resolveTaskToolPolicy(input: TaskToolPolicyInput = {}): TaskToolPolicy {
+  const requested = input.taskClass;
+  let effective = requested;
+  let capped = false;
+  let reason = requested ? `класс задачи ${requested}` : "класс задачи не задан";
+
+  const profile =
+    input.modelProfile ?? (input.model && isLocalModelRef(input.model) ? resolveModelProfile(input.model) : null);
+  if (effective && profile && !supportsTaskClass(profile, effective)) {
+    const supported = profile.supportedClasses;
+    effective = supported.includes("triage") ? "triage" : supported.includes("summary") ? "summary" : "triage";
+    capped = true;
+    reason =
+      `ST-129.12: профиль ${profile.model} не поддерживает ${requested}; ` + `пресет снижен до класса ${effective}`;
+  }
+
+  let preset = effective ? TASK_CLASS_PRESET[effective] : "full";
+  if (input.globalPolicy === "secure" && PRESET_ORDER[preset] > PRESET_ORDER["read-only"]) {
+    preset = "read-only";
+    capped = true;
+    reason += `${reason ? "; " : ""}ST-129.12: secure-политика сужает пресет до read-only`;
+  }
+
+  const resolved = resolveToolClassPreset(preset, input.allowedTools, input.deniedTools);
+  return {
+    preset,
+    taskClass: effective,
+    requestedTaskClass: requested,
+    allowed: resolved.allowed,
+    denied: resolved.denied,
+    capped,
+    reason,
+  };
+}
+
+export function resolveTaskToolPolicyForTask(
+  globalPolicy: string | undefined,
+  model: string | undefined | null,
+  allowedTools?: readonly string[],
+  deniedTools?: readonly string[],
+): TaskToolPolicy {
+  const taskClass = allowedTools && allowedTools.length > 0 ? inferTaskClassFromTools([...allowedTools]) : undefined;
+  return resolveTaskToolPolicy({ globalPolicy, model, taskClass, allowedTools, deniedTools });
+}
+
+/** ST-129.12: контракт в промпте с учётом фактического пресета и белого списка. */
+export function appendTaskToolContract(prompt: string, policy: TaskToolPolicy, scope?: string): string {
+  return appendToolContract(prompt, policy.preset, scope, policy.allowed, policy.denied);
+}
+
+export interface ToolPolicyValidationOptions {
+  /** Корень write-scope; для write/edit/patch путь проверяется до вызова. */
+  writeScope?: {
+    allowedRoot: string;
+    baseDir?: string;
+    allowOutside?: boolean;
+    extraRoots?: readonly string[];
+  };
+}
+
+/** ST-129.12: отклоняет инструмент, которого нет в пресете, до выполнения. */
+export function validateToolCallWithPolicy(
+  raw: unknown,
+  policy: Pick<TaskToolPolicy, "preset" | "allowed" | "denied">,
+  options: ToolPolicyValidationOptions = {},
+): ToolCallValidation {
+  const parsed = parseToolCall(raw);
+  if (!parsed.ok) return parsed;
+  const tool = parsed.tool.toLowerCase();
+  const denied = policy.denied.some((item) => item.toLowerCase() === tool);
+  const allowed = policy.allowed.length === 0 || policy.allowed.some((item) => item.toLowerCase() === tool);
+  if (denied || !allowed) {
+    return {
+      ok: false,
+      tool: parsed.tool,
+      arguments: {},
+      reason:
+        `ST-129.12: инструмент ${parsed.tool} запрещён пресетом ${policy.preset}; ` +
+        `разрешены: ${policy.allowed.length > 0 ? policy.allowed.join(", ") : "все объявленные"}.`,
+    };
+  }
+  const scope = options.writeScope;
+  if (scope && isWriteTool(tool)) {
+    const pathValue = parsed.arguments.path;
+    if (typeof pathValue === "string" && pathValue.trim()) {
+      const decision = checkWriteScope({
+        policy: {
+          allowedRoot: scope.allowedRoot,
+          allowOutside: scope.allowOutside === true,
+          extraRoots: [...(scope.extraRoots ?? [])],
+          configured: true,
+        },
+        baseDir: scope.baseDir ?? scope.allowedRoot,
+        target: pathValue,
+      });
+      if (!decision.allowed) {
+        return {
+          ok: false,
+          tool: parsed.tool,
+          arguments: {},
+          reason: `ST-129.12: ${parsed.tool} вне write-scope: ${decision.reason}`,
+        };
+      }
+    }
+  }
+  return parsed;
+}
+
+export function formatToolPolicySummary(policy: TaskToolPolicy): string {
+  const classes = policy.taskClass ? `, класс ${policy.taskClass}` : "";
+  const allowed = policy.allowed.length > 0 ? policy.allowed.join(", ") : "все объявленные";
+  return `ST-129.12: пресет ${policy.preset}${classes}; разрешены: ${allowed}.`;
+}
+
 export function maskWriteScope(
   paths: readonly string[],
   input: Omit<WriteScopeCheckInput, "target">,
@@ -135,8 +287,14 @@ export function buildRepairPrompt(violation: ToolCallValidation): string {
   return `Исправьте ровно одну repair-попытку (один tool-call) и повторите. ${violation.reason} Температура 0, без изменения SCOPE.`;
 }
 
-export function appendToolContract(prompt: string, preset: string, scope?: string): string {
-  return `${prompt}\n\n${buildToolContractSection({ preset, scope })}`;
+export function appendToolContract(
+  prompt: string,
+  preset: string,
+  scope?: string,
+  allowedTools?: readonly string[],
+  deniedTools?: readonly string[],
+): string {
+  return `${prompt}\n\n${buildToolContractSection({ preset, scope, allowedTools, deniedTools })}`;
 }
 
 export interface ToolContractOptions {
@@ -144,11 +302,13 @@ export interface ToolContractOptions {
   files?: readonly string[];
   scope?: string;
   example?: string;
+  allowedTools?: readonly string[];
+  deniedTools?: readonly string[];
 }
 
 export function buildToolContractSection(options: ToolContractOptions): string {
   const preset = (options.preset ?? "full") as ToolClassPreset;
-  const { allowed } = resolveToolClassPreset(preset);
+  const { allowed } = resolveToolClassPreset(preset, options.allowedTools, options.deniedTools);
   const files = (options.files ?? []).filter(Boolean);
   const lines = [
     "ST-129.4: КОНТРАКТ ИНСТРУМЕНТОВ (строго соблюдать):",

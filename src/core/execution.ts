@@ -88,6 +88,15 @@ import {
 } from "./audit.js";
 import { buildEscalationContextPack, safePackFileName, writeEscalationContextPack } from "./escalation-context.js";
 import {
+  classifyDegradationTrigger,
+  degradationHistoryFields,
+  nextDegradationRung,
+  rungForRouteTarget,
+  type DegradationRung,
+  type DegradationTrigger,
+} from "./degradation-ladder.js";
+import { toolCallInvalidStats } from "./tool-call-guard.js";
+import {
   checkEnvironmentCompatibility,
   registerRunArtifacts,
   resolveEnvironmentName,
@@ -1332,6 +1341,10 @@ export interface ExecutedStep {
   postMortemArtifact?: FormalPostmortem;
   /** ST-41: ключ принятого handoff, если шаг работал как reviewer. */
   handoffKey?: string;
+  /** ST-129.16: ступень деградации и счётчик переходов. */
+  degradationRung?: DegradationRung;
+  degradationAttempts?: number;
+  degradationTrigger?: DegradationTrigger;
 }
 
 /** ARCH-7.2: параметры гейта ручных одобрений. */
@@ -1404,6 +1417,16 @@ export interface ExecutionEscalationOptions {
   enabled?: boolean;
   /** Сколько автоматических переходов допустимо (1..MAX_ESCALATION_STEPS). */
   maxEscalations?: number;
+  /**
+   * ST-129.16: перед облаком пройти локальные ступени
+   * local-full → local-readonly → local-narrow. По умолчанию выключено,
+   * чтобы старые прогоны сохраняли поведение local → cloud.
+   */
+  degradation?: {
+    enabled?: boolean;
+    /** Максимум переходов по лестнице; по умолчанию 3. */
+    maxAttempts?: number;
+  };
 }
 
 /**
@@ -1561,6 +1584,10 @@ interface EscalatedStepExecution {
   escalations: number;
   /** ST-121.1: суммарный расход всех попыток шага. */
   usage: RunUsage;
+  /** ST-129.16: текущая/последняя ступень деградации. */
+  degradationRung?: DegradationRung;
+  degradationAttempts?: number;
+  degradationTrigger?: DegradationTrigger;
 }
 
 /**
@@ -1587,6 +1614,15 @@ async function executeStepWithEscalation(
   let target = gateTargetForRoute(step.route);
   let escalations = 0;
   let compiledContext = step.compiledContext;
+  const degradationEnabled = options.escalation?.enabled === true && options.escalation?.degradation?.enabled === true;
+  const maxDegradationAttempts = Math.max(
+    1,
+    Math.min(10, Math.floor(options.escalation?.degradation?.maxAttempts ?? 3)),
+  );
+  let degradationRung: DegradationRung | null = degradationEnabled ? rungForRouteTarget(step.route.target) : null;
+  let degradationAttempts = 0;
+  let degradationTrigger: DegradationTrigger | undefined;
+  let degradationInstruction = "";
   // ST-121.1: расход копится даже если попытка закончилась исключением —
   // callback вызывается сразу после ответа исполнителя.
   const usage: RunUsage = { tokens: 0, costUsd: 0 };
@@ -1598,7 +1634,7 @@ async function executeStepWithEscalation(
     const route = routeForTarget(step.route, target);
     // PL-94: эскалация меняет модель/окно — контекст пересобирается из ledger,
     // а не переиспользуется. Это тот же путь, что и в router/dispatch.ts.
-    if (escalations > 0 && compiledContext) {
+    if ((escalations > 0 || degradationAttempts > 0) && compiledContext) {
       compiledContext = recompileContextForRouteEscalation(compiledContext, {
         rootDir: plan.context.cwd,
         taskType: route.taskType,
@@ -1607,8 +1643,12 @@ async function executeStepWithEscalation(
     }
     // ST-129.5: на эскалированной ступени промпт дополняется контекст-паком,
     // чтобы облачная модель не начинала с повторной диагностики.
-    const attemptPlan = escalationPackText
-      ? { ...plan, context: { ...plan.context, prompt: `${escalationPackText}\n\n---\n\n${plan.context.prompt}` } }
+    // ST-129.16: ступень local-readonly/local-narrow добавляет свой контракт.
+    const promptPrefix = [degradationInstruction, escalationPackText]
+      .filter((part): part is string => part.length > 0)
+      .join("\n\n---\n\n");
+    const attemptPlan = promptPrefix
+      ? { ...plan, context: { ...plan.context, prompt: `${promptPrefix}\n\n---\n\n${plan.context.prompt}` } }
       : plan;
     const effectiveStep: PlannedStep = { ...step, route, compiledContext };
     const executor = route.executor === null ? undefined : pick(route);
@@ -1622,6 +1662,7 @@ async function executeStepWithEscalation(
       throw new Error(`EV-2.3: explore-бюджет исчерпан (${blocked}) для ${route.taskType}.`);
     }
     consumeExploreBudgetForStep(effectiveStep, compiledContext);
+    const invalidBefore = degradationEnabled ? toolCallInvalidStats().total : 0;
     const result = await executor.execute({
       step: effectiveStep,
       context: attemptPlan.context,
@@ -1687,6 +1728,54 @@ async function executeStepWithEscalation(
     onOutcome(outcome);
 
     if (!gateResult.passed) {
+      // ST-129.16: перед облаком пробуем сузить контракт. Лестница работает
+      // только для стабильного `fail`: flake/infra — шум, смена ступени его
+      // не лечит (ARCH-3.2).
+      if (
+        degradationEnabled &&
+        degradationRung !== null &&
+        gateResult.verdict !== "flake" &&
+        gateResult.verdict !== "infra_fail"
+      ) {
+        const trigger = classifyDegradationTrigger({
+          error: result.error,
+          gateReason: gateResult.reason,
+          toolCallInvalidDelta: toolCallInvalidStats().total - invalidBefore,
+        });
+        const ladder = nextDegradationRung(degradationRung, trigger, {
+          attempts: degradationAttempts,
+          maxAttempts: maxDegradationAttempts,
+        });
+        recordAudit({
+          action:
+            ladder.action === "retry-local"
+              ? "execution.degradation.retry_local"
+              : ladder.action === "escalate-cloud"
+                ? "execution.degradation.escalate_cloud"
+                : "execution.degradation.stop",
+          targetType: "run",
+          target: runId,
+          actor: "execution-loop",
+          source: "executeStepWithEscalation",
+          details: {
+            step: step.stepName,
+            ...degradationHistoryFields(ladder),
+            reason: ladder.reason,
+          },
+        });
+        degradationTrigger = trigger;
+        if (ladder.action === "retry-local" && ladder.next) {
+          degradationRung = ladder.next;
+          degradationAttempts = ladder.attempts;
+          degradationInstruction = ladder.instruction;
+          continue;
+        }
+        if (ladder.action === "escalate-cloud" && ladder.next) {
+          degradationRung = ladder.next;
+          degradationAttempts = ladder.attempts;
+          degradationInstruction = ladder.instruction;
+        }
+      }
       const decision = escalateAfterGate(target, gateResult);
       // ST-121.2: эскалация только там, где локальная модель статистически не
       // тянет, либо в explore-режиме с неисчерпанным бюджетом.
@@ -1772,7 +1861,17 @@ async function executeStepWithEscalation(
       throw new Error(`GATE: ${reason} (${decision.action}/${decision.reason})`);
     }
 
-    return { output: result.output, executorId: executor.id, target, outcome, escalations, usage };
+    return {
+      output: result.output,
+      executorId: executor.id,
+      target,
+      outcome,
+      escalations,
+      usage,
+      ...(degradationRung ? { degradationRung } : {}),
+      ...(degradationAttempts > 0 ? { degradationAttempts } : {}),
+      ...(degradationTrigger ? { degradationTrigger } : {}),
+    };
   }
 }
 
@@ -2094,7 +2193,17 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
       outcome: EscalationOutcome | null;
       executorId: string | null;
       target: GateTarget | null;
-    } = { outcome: null, executorId: null, target: null };
+      degradationRung: DegradationRung | null;
+      degradationAttempts: number;
+      degradationTrigger: DegradationTrigger | null;
+    } = {
+      outcome: null,
+      executorId: null,
+      target: null,
+      degradationRung: null,
+      degradationAttempts: 0,
+      degradationTrigger: null,
+    };
 
     // EX-1.2: роли и post-mortem живут в loop, а не в opt-in реэкспорте.
     const rolesEnabled = options.agentPolicies?.roles !== false;
@@ -2140,6 +2249,9 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
           );
           escalationState.executorId = escalated.executorId;
           escalationState.target = escalated.target;
+          escalationState.degradationRung = escalated.degradationRung ?? null;
+          escalationState.degradationAttempts = escalated.degradationAttempts ?? 0;
+          escalationState.degradationTrigger = escalated.degradationTrigger ?? null;
           return escalated.output;
         }
         // ST-42.3: бюджет перепроверяется перед ПОВТОРОМ. План и шаг уже
@@ -2362,6 +2474,11 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         ...(currentRole ? { role: currentRole } : {}),
         agentAttempts: policyState.agentAttempts,
         ...(handoffForStep ? { handoffKey: handoffForStep.key } : {}),
+        ...(escalationState.degradationRung ? { degradationRung: escalationState.degradationRung } : {}),
+        ...(escalationState.degradationAttempts > 0
+          ? { degradationAttempts: escalationState.degradationAttempts }
+          : {}),
+        ...(escalationState.degradationTrigger ? { degradationTrigger: escalationState.degradationTrigger } : {}),
       });
     } catch (error) {
       const message = errorMessage(error);

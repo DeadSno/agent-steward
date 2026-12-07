@@ -197,6 +197,92 @@ benchmark below prints a tier for the current machine.
 | 15–30 GB | balanced | `qwen3:4b` | Recommended default. |
 | > 30 GB | max | `qwen3:8b` | Better accuracy, more latency. |
 
+## One-command model setup (ST-129.8)
+
+`scripts/local-model-setup.mjs` (also `agent-steward local-model setup`) turns
+manual model provisioning into one checked command. It verifies Ollama, pulls
+the model with an optional Hugging Face fallback, can create a named variant
+with an explicit `num_ctx`, runs a short generation and checks that the model
+is fully on the GPU.
+
+```bash
+node scripts/local-model-setup.mjs --model mimo-v2.6:9b --ctx 16384
+node scripts/local-model-setup.mjs --model qwen3-light --create qwen3-light:4k --from qwen3-light --ctx 4096
+node scripts/local-model-setup.mjs --dry-run --json
+```
+
+The default model is `mimo-v2.6:9b`; the default `num_ctx` comes from the model
+capability profile. Useful flags:
+
+| Flag | Meaning |
+| --- | --- |
+| `--model <name>` | Model to provision (positional form also works). |
+| `--ctx <n>` | `num_ctx` for the check and for `ollama create`. |
+| `--fallback <model>` | HF/GGUF model to pull if the primary pull fails. |
+| `--create <name>` | Create a separate variant; the source model is kept. |
+| `--from <model>` | Base model for `ollama create` (defaults to `--model`). |
+| `--skip-pull` | Do not call `ollama pull`. |
+| `--dry-run` | Print the plan without network or shell actions. |
+| `--base-url <url>` | Ollama endpoint (default `http://127.0.0.1:11434`). |
+
+The setup writes a temporary Modelfile containing `FROM <model>` and
+`PARAMETER num_ctx <n>`; it never runs `ollama rm` or another delete command.
+The summary table covers `/api/version`, `/api/tags` + pull, `ollama create`,
+`/api/show` `num_ctx`, a deterministic short generation, `/api/ps` with
+GPU percentage and CPU-offload bytes, and the ST-129.14 canary probe. A non-zero
+CPU offload is a warning, not an automatic model change.
+
+If the model reports a smaller `num_ctx` than requested, recreate it as a new
+variant instead of modifying the original. This is how `qwen3-light` can be
+revisited at `num_ctx 4096` without losing the existing 2048-token model:
+
+```bash
+agent-steward local-model setup --model qwen3-light --create qwen3-light:4k --ctx 4096
+```
+
+The script also prints server-side environment hints; they belong to the Ollama
+service, not to a Modelfile:
+
+| Variable | Suggested value | Why |
+| --- | --- | --- |
+| `OLLAMA_FLASH_ATTENTION` | `1` | Lower KV-cache pressure. |
+| `OLLAMA_KV_CACHE_TYPE` | `q8_0` | Quantized KV-cache when VRAM is tight. |
+| `OLLAMA_NUM_PARALLEL` | `1` | Avoid concurrent local requests evicting the working model. |
+
+## Canary probe (ST-129.14)
+
+A cold, broken, or CPU-offloaded model should be discovered before a long gate
+run. The canary sends one deterministic no-tool prompt (`Ответь ровно одним
+словом: OK`), checks Ollama tags, `/api/show` `num_ctx`, `/api/ps` GPU residency
+and the time to the first token.
+
+```bash
+agent-steward local-model doctor --model mimo-v2.6:9b
+agent-steward local-model probe --model mimo-v2.6:9b --force
+agent-steward local-model doctor --model mimo-v2.6:9b --json
+```
+
+`doctor` is non-invasive: when the model is installed but not loaded it reports
+`not_loaded` and does not spend a generation. `--load` makes it load the model
+and verify the first token. `probe` loads on demand (use `--no-load` for the
+same check as `doctor`). Both commands cache the result for 10 minutes;
+`--force` bypasses the cache.
+
+| Status | Meaning |
+| --- | --- |
+| `ok` | The model answered, `num_ctx` is sufficient and 100% of the model is in VRAM. |
+| `not_loaded` | The model is installed but not resident; it is ready to load. |
+| `model_missing` | `ollama pull` / `local-model setup` is required. |
+| `cpu_offload` | The model is only partially in VRAM; lower `num_ctx` or free VRAM. |
+| `ctx_too_small` | Actual `num_ctx` is below the profile recommendation; recreate a variant with a larger context. |
+| `no_first_token` | The model is loaded but returned no token; inspect the Ollama log. |
+| `unknown` | Ollama is reachable, but GPU residency could not be confirmed. |
+
+The probe exits with code 0 for `ok` and `not_loaded`, and 1 for the remaining
+states. It is not on the gate path, so a failed canary never blocks a task by
+itself. `local-model setup` reuses its own generation and GPU measurements for
+the same `probe` step instead of generating twice.
+
 ## Benchmarking a machine
 
 `scripts/bench-local.mjs` measures latency, schema validity and throughput
@@ -347,6 +433,156 @@ warning says that the context could not be verified. Auto-raise is also
 best-effort; it only runs when the estimated VRAM after raising fits the
 budget and the reload is confirmed by `/api/ps`. If the model is not loaded,
 there is no `size_vram` sample and the VRAM estimate is unknown.
+
+### Model capability profiles (ST-129.10)
+
+A small local model must not be chosen blindly. `src/core/model-profile.ts`
+keeps one profile per model: effective `num_ctx`, a safe prompt budget after the
+11,000-token OpenCode system reserve, the task classes the model can handle, a
+recommended `num_ctx`/`keep_alive`, and tool-call reliability from the
+`toolCallInvalid` history. Built-in profiles were measured on the real Ollama
+installation on 2026-12-07:
+
+| Model | `num_ctx` | Safe prompt | Classes | `keep_alive` |
+| --- | --- | --- | --- | --- |
+| `mimo-v2.6:9b` | 16384 | 4096 | triage, summary, read-only, patch, build | `5m` |
+| `qwen3-light:latest` | 2048 | 512 | triage, summary | `0` |
+| `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` | 40960 | 12000 | triage, summary, read-only | `5m` |
+| `hf.co/Qwen/Qwen3-1.7B-GGUF:Q8_0` | 40960 | 3000 | triage, summary | `5m` |
+
+Unknown local models get a conservative profile: 4096 `num_ctx`, 1024 safe
+prompt tokens and only `triage`/`summary`, until a `/api/show` measurement and
+tool-call history justify more. When `/api/show` reports a different `num_ctx`,
+it refines the profile; the safe prompt never grows above the built-in value.
+
+The class is inferred from the task's `allowedTools` (`write`/`edit`/`patch` →
+`patch`, `bash` → `build`, read-only tools → `read-only`). If the profile does
+not support the class, preflight refuses the run **before** spawning the agent
+with `ST-129.10: профиль модели … не поддерживает класс задачи …`. This refusal
+also works when Ollama is unreachable, because the profile is local knowledge;
+the old `ctx_overflow` and fail-open behaviour is unchanged for callers that do
+not pass a class.
+
+Inspect a profile from the CLI (works without a running Ollama):
+
+```bash
+agent-steward local-model profile ollama/mimo-v2.6:9b
+agent-steward local-model profile ollama/qwen3-light --json
+```
+
+The output includes `max_ctx`, `safe_prompt_tokens`, `supported_classes`,
+`recommended_num_ctx`, `keep_alive`, `toolCallReliability`, `measured_at`,
+`method` and `source` (`builtin`, `measured` or `estimated`).
+
+### Prompt budgeter (ST-129.11)
+
+`src/core/prompt-budget.ts` fits the assembled prompt into the model's safe
+prompt budget **before** spawning a local agent. `src/core/prompt-budget-run.ts`
+does the file I/O and writes a compacted prompt back to the task's prompt file,
+so compaction also happens between steps, not only once at startup.
+
+Sections are split on `## <name>` headers and compacted by priority:
+
+| Section kind | Priority | Behaviour |
+| --- | --- | --- |
+| `task`, `system`, `scope`, `files`, `gate` | `required` | never removed or shortened |
+| `tools` | `high` | compacted only after lower priorities are gone |
+| history | `medium` | compacted before tool descriptions |
+| examples | `low` | removed first |
+
+Mandatory SCOPE, FILES and GATE sections are preserved verbatim: dropping them
+would silently change the task or bypass its quality gate. Removed/compacted
+sections are recorded in `compactedSections` (plus per-section token counts in
+`compactionDetails`), a `run.prompt_budget` structured log event is written with
+`promptTokens`, `promptBudget` and `compactedSections`, and those fields are
+available for run history. Compaction inserts a visible
+`<!-- ST-129.11: сжата секция … -->` marker instead of silently dropping text.
+
+If even required sections exceed the budget, the run fails fast with a
+`ctx_overflow` reason that names the model and recommends a `num_ctx` value
+(`поднимите num_ctx до N`). The same reason appears in `dry_run` warnings, so an
+operator sees the problem before a live run dies with HTTP 400. Unsupported task
+classes from ST-129.10 are still refused before budgeting.
+
+### Protected model pinning (ST-129.15)
+
+`mimo-v2.6:9b` is the active working model, but a VRAM arbiter, cleanup pass or
+auxiliary call must never evict it. `src/core/local-vram.ts` keeps a
+`protectedModels` list (default `mimo-v2.6:9b`) and enforces it on every
+automatic path:
+
+- `unloadModel` refuses a protected model and returns
+  `{ ok: false, blocked: true, reason }` without calling Ollama. The attempt is
+  written to the structured log as `local_model.protected_eviction_blocked`.
+- `buildOllamaKeepAlive` never returns `keep_alive: 0` for a protected model;
+  it falls back to `5m` even if the primary/auxiliary policy asks for `0`.
+- triage and summary calls for a protected model are inserted before normal
+  queued calls (`priority: true` in the single-flight queue).
+- `dry_run` prints the protected list, warns when the task uses a protected
+  model, and shows the same pin in the VRAM warning.
+- The model and its Modelfile are not modified. To remove the pin, set an empty
+  value or `none`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_STEWARD_PROTECTED_MODELS` | `mimo-v2.6:9b` | Comma-separated models that must not be unloaded; empty/`none` disables pinning |
+
+### Tool safety presets by task class (ST-129.12)
+
+Prompt text alone is not a security boundary: a local model can ignore the tool
+contract and call `write` or `bash` anyway. The scheduler now chooses a tool
+preset from the task class and the ST-129.10 model profile, and the same policy
+is enforced when a tool call is parsed:
+
+| Task class | Preset | Tools |
+| --- | --- | --- |
+| `triage` / `summary` | `triage` | `read`, `glob`, `grep` |
+| `read-only` | `read-only` | `triage` set plus `skill` and read-only `bash` |
+| `patch` | `patch` | `read`, `glob`, `grep`, `edit`, `write`, `patch`, `bash` |
+| `build` | `full` | unrestricted current tool set |
+
+- A local model profile that does not support the requested class is capped to a
+  supported preset (`triage` first, then `summary`) and the cap is reported.
+- `secure` global permissions cap any preset above `read-only` down to
+  `read-only`.
+- `validateToolCallWithPolicy()` rejects a denied/disallowed tool and any
+  `write`/`edit`/`patch` path outside the task write scope before execution.
+- The effective allowed/denied lists are passed to the OpenCode permission
+  config, so the contract is not only in the prompt.
+- `dry_run` includes a structured `toolPolicy` per task and prints a warning
+  when the preset was capped.
+
+### Degradation ladder (ST-129.16)
+
+A failed local step is not sent straight to the cloud. The execution loop walks a
+finite ladder, narrowing the contract before spending cloud tokens:
+
+```text
+local-full → local-readonly → local-narrow → cloud
+```
+
+| Rung | Contract |
+| --- | --- |
+| `local-full` | Normal local step, task tool policy unchanged. |
+| `local-readonly` | Read-only: no edits, no commands; return `FINDING`/`VERDICT` with file and lines. |
+| `local-narrow` | One task, one file; do not expand `SCOPE` or refactor neighbours. |
+| `cloud` | Cloud executor receives the ST-129.5 escalation context pack. |
+
+Triggers are explicit: `ctx_overflow`, `toolCallInvalid`, `stall`, `gate_fail`.
+`ctx_overflow` from `local-full` or `local-readonly` jumps directly to
+`local-narrow`, because removing write rights does not shrink a prompt. Other
+triggers move one rung forward. The attempt counter defaults to three; once the
+limit is reached, or after `cloud` fails, the ladder stops instead of looping.
+Every transition is written to the audit log as
+`execution.degradation.retry_local`, `execution.degradation.escalate_cloud`, or
+`execution.degradation.stop` with the from/to rung, trigger, action, attempt
+number, and reason. The cloud transition still writes the context pack file and
+the `execution.escalation.context_pack` audit event.
+
+The ladder is opt-in per execution call (`escalation.degradation.enabled`).
+`runMission()` enables it by default; direct `executeExecutionPlan()` callers
+keep the legacy `local → cloud` behaviour unless they opt in. `maxAttempts` can
+be lowered or raised (1–10) per call.
 
 ### VRAM arbiter and single-flight queue
 

@@ -3108,6 +3108,11 @@ export async function withFileWriteRetry<T>(operation: () => Promise<T>, attempt
   throw lastError;
 }
 
+/** ST-129.11: путь к файлу промпта задачи (без записи). */
+export function promptFilePath(taskName: string): string {
+  return path.join(PLUGIN_DIR, "prompts", `${sanitizeName(taskName)}.txt`);
+}
+
 export async function writePromptFile(taskName: string, prompt: string): Promise<string> {
   const safety = inspectPromptSafety(prompt);
   if (!safety.safe) {
@@ -3118,9 +3123,8 @@ export async function writePromptFile(taskName: string, prompt: string): Promise
       `[agent-steward] PL-112: suspicious prompt "${sanitizeName(taskName)}" (${safety.reasons.join("; ")}) - task created, check does not block`,
     );
   }
-  const promptDir = path.join(PLUGIN_DIR, "prompts");
-  await fs.mkdir(promptDir, { recursive: true });
-  const promptPath = path.join(promptDir, `${sanitizeName(taskName)}.txt`);
+  const promptPath = promptFilePath(taskName);
+  await fs.mkdir(path.dirname(promptPath), { recursive: true });
   // BOM помогает Windows PowerShell 5.1 правильно прочитать кириллицу.
   // На POSIX BOM попал бы в промпт как мусорный символ — не пишем его.
   const content = process.platform === "win32" ? "\uFEFF" + prompt : prompt;
