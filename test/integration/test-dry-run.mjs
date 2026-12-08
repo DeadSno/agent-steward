@@ -16,7 +16,7 @@ const { initDb, closeDb, getDb } = await import("../../dist/db/index.js");
 const { saveTask } = await import("../../dist/db/tasks-repo.js");
 const { recordRun } = await import("../../dist/db/history-repo.js");
 const {
-  simulatePipeline, workingDirectoryDriftWarning, isFrequentCron, minimumCronIntervalMinutes,
+  simulatePipeline, workingDirectoryDriftWarning, worktreeFeasibilityWarning, isFrequentCron, minimumCronIntervalMinutes,
   scopeModulesFromText, qualityGateCoverageWarning, MODULE_REQUIRED_TEST_SUITES,
   qualityGateLintWarning, REQUIRED_LINT_CHECKS,
   qualityGateDocsScopeWarning, roadmapDuplicateIds,
@@ -172,6 +172,17 @@ try {
     { ...driftDef, createdAt: new Date(headMs - 1_000).toISOString() }, gitRoot);
   check("PL-8.1: createdAt на 1 с раньше HEAD — предупреждение с реальным HEAD",
     typeof beforeHead === "string" && beforeHead.includes(headIso));
+
+  // ST-128.7: dry_run предсказывает PL-126 для не-git каталога с worktree:true.
+  const plainDir = fs.mkdtempSync(path.join(os.tmpdir(), "ws-scheduler-nogit-"));
+  const worktreeDef = { name: "WorktreeProbe", schedule: "* * * * *", prompt: "x", workingDirectory: plainDir, worktree: true };
+  check("ST-128.7: не-git каталог + worktree:true — предупреждение PL-126",
+    typeof (await worktreeFeasibilityWarning(worktreeDef, plainDir)) === "string" &&
+      (await worktreeFeasibilityWarning(worktreeDef, plainDir)).includes("PL-126"));
+  check("ST-128.7: git-чекаут + worktree:true — предупреждения нет",
+    await worktreeFeasibilityWarning({ ...worktreeDef, workingDirectory: gitRoot }, gitRoot) === null);
+  check("ST-128.7: worktree:false — предупреждения нет",
+    await worktreeFeasibilityWarning({ ...worktreeDef, worktree: false }, plainDir) === null);
 
   // 11. QV-9: частый cron + тяжёлый промпт — антипаттерн.
   check("QV-9: '* * * * *' — частый cron", isFrequentCron("* * * * *") === true);

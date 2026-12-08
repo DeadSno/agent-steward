@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { PLUGIN_DIR, LOCK_DIR, WRAPPER_DIR, STALE_LOCK_MAX_AGE_MS, sanitizeName } from "../types.js";
 import type { ScheduleGateSpec } from "./schedule-v2.js";
 import type { TaskGuards } from "./guard.js";
@@ -746,17 +747,25 @@ function Write-HookLogLines {
 # десериализовать; ANSI ESC (0x1B) в этом XML ломает разбор и в лог задачи
 # падает «Не удалось обработать XML ... 0x1B ... недопустимым знаком».
 function Invoke-ChildWithArgs {
-    param([string]$CommandPath, [string[]]$Arguments, [string]$LogFile)
+    param([string]$CommandPath, [string[]]$Arguments, [string]$LogFile, [string]$ChildPidFile = "")
     $argsFile = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "sched-args-" + [guid]::NewGuid().ToString("N") + ".json")
     try {
         ConvertTo-Json -InputObject @($Arguments) -Compress -Depth 32 | Set-Content -LiteralPath $argsFile -Encoding UTF8
+        # ST-128.4: дочерний powershell пишет свой PID до запуска opencode.
+        # Таймаут-сторож убивает именно это дерево через taskkill /T, не перечисляя
+        # все Win32_Process через WMI (тот запрос под нагрузкой добавлял 10+ секунд
+        # к срабатыванию лимита).
+        $pidWrite = ""
+        if ($ChildPidFile) {
+            $pidWrite = 'try { Set-Content -LiteralPath ''' + $ChildPidFile.Replace("'", "''") + ''' -Value $PID -Encoding ASCII } catch {}; '
+        }
         # ST-65.45: дочерний powershell наследует OPENCODE_SESSION_ID
         # интерактивной сессии; без очистки opencode run продолжает её контекст.
         # ST-78.1: раньше здесь был -f с плейсхолдерами {0}/{1}, но блок
         # { $_.Name -match "^OPENCODE_SESSION" } .NET воспринимал как форматный
         # элемент — падало «Error formatting a string» до ответа модели у всех
         # задач с привязкой к ОС. Склеиваем путь конкатенацией, без -f.
-        $childCode = '$st65SessionEnv = @(Get-ChildItem Env: | Where-Object { $_.Name -match "^OPENCODE_SESSION" } | ForEach-Object { $_.Name }); foreach ($n in $st65SessionEnv) { Remove-Item -Path ("Env:" + $n) -ErrorAction SilentlyContinue }; $a = Get-Content -LiteralPath ''' + $argsFile.Replace("'", "''") + ''' -Raw -Encoding UTF8 | ConvertFrom-Json; & ''' + $CommandPath.Replace("'", "''") + ''' @a 2>&1; exit $LASTEXITCODE'
+        $childCode = '$st65SessionEnv = @(Get-ChildItem Env: | Where-Object { $_.Name -match "^OPENCODE_SESSION" } | ForEach-Object { $_.Name }); foreach ($n in $st65SessionEnv) { Remove-Item -Path ("Env:" + $n) -ErrorAction SilentlyContinue }; ' + $pidWrite + '$a = Get-Content -LiteralPath ''' + $argsFile.Replace("'", "''") + ''' -Raw -Encoding UTF8 | ConvertFrom-Json; & ''' + $CommandPath.Replace("'", "''") + ''' @a 2>&1; exit $LASTEXITCODE'
         $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childCode))
         if ($LogFile) {
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encodedCommand *>&1 | ForEach-Object { Format-LogLine $_ } | Out-File -FilePath $LogFile -Append -Encoding utf8
@@ -1033,12 +1042,13 @@ namespace AgentSteward {
         private sealed class State {
             public readonly int RootId;
             public readonly string Marker;
-            public State(int rootId, string marker) { RootId = rootId; Marker = marker; }
+            public readonly string ChildPidFile;
+            public State(int rootId, string marker, string childPidFile) { RootId = rootId; Marker = marker; ChildPidFile = childPidFile; }
         }
         private static Timer _timer;
-        public static void Start(int rootId, int seconds, string marker) {
+        public static void Start(int rootId, int seconds, string marker, string childPidFile) {
             Stop();
-            _timer = new Timer(new TimerCallback(Fire), new State(rootId, marker), seconds * 1000, Timeout.Infinite);
+            _timer = new Timer(new TimerCallback(Fire), new State(rootId, marker, childPidFile), seconds * 1000, Timeout.Infinite);
         }
         public static void Stop() {
             Timer current = _timer;
@@ -1048,6 +1058,31 @@ namespace AgentSteward {
         private static void Fire(object value) {
             State state = (State)value;
             try { System.IO.File.WriteAllText(state.Marker, "timeout"); } catch {}
+            // ST-128.4: быстрый путь — известен PID дочернего powershell.
+            // taskkill /T снимает всё дерево opencode, не убивая саму обёртку:
+            // она успевает записать timeout и освободить lock.
+            int childRoot = 0;
+            try {
+                if (!string.IsNullOrEmpty(state.ChildPidFile) && System.IO.File.Exists(state.ChildPidFile)) {
+                    string raw = System.IO.File.ReadAllText(state.ChildPidFile).Trim();
+                    int.TryParse(raw, out childRoot);
+                }
+            } catch {}
+            if (childRoot > 0 && childRoot != state.RootId) {
+                try {
+                    ProcessStartInfo fast = new ProcessStartInfo("taskkill.exe", "/F /T /PID " + childRoot);
+                    fast.UseShellExecute = false;
+                    fast.CreateNoWindow = true;
+                    fast.RedirectStandardOutput = true;
+                    fast.RedirectStandardError = true;
+                    Process fastKill = Process.Start(fast);
+                    bool fastOk = false;
+                    if (fastKill != null) {
+                        try { fastKill.WaitForExit(1500); fastOk = (fastKill.ExitCode == 0); } catch {}
+                    }
+                    if (fastOk) { return; }
+                } catch {}
+            }
             try {
                 List<int[]> rows = new List<int[]>();
                 using (ManagementObjectSearcher search = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId FROM Win32_Process")) {
@@ -1249,6 +1284,7 @@ function Invoke-OpenCodeOnce {
 
     $watch = $null
     $timeoutMarker = ""
+    $childPidFile = ""
     # PL-51: состояние health-check лога (отдельный сторожевой job).
     $healthWatch = $null
     $healthMarker = ""
@@ -1269,9 +1305,10 @@ function Invoke-OpenCodeOnce {
     $script:idleReason = ""
     if ($TimeoutSeconds -gt 0) {
         $timeoutMarker = Join-Path ([System.IO.Path]::GetTempPath()) ("sched-timeout-" + [guid]::NewGuid().ToString("N") + ".flag")
+        $childPidFile = Join-Path ([System.IO.Path]::GetTempPath()) ("sched-child-" + [guid]::NewGuid().ToString("N") + ".pid")
         if ($agentStewardWatchdogReady) {
             # ST-57.1: основной путь — .NET-таймер без runspace и без child-process.
-            [AgentSteward.TimeoutWatchdog]::Start($PID, $TimeoutSeconds, $timeoutMarker)
+            [AgentSteward.TimeoutWatchdog]::Start($PID, $TimeoutSeconds, $timeoutMarker, $childPidFile)
         } else {
         $watch = Start-Job -ScriptBlock {
             param([int]$RootId, [int]$Seconds, [string]$Marker)
@@ -1827,7 +1864,7 @@ function Invoke-OpenCodeOnce {
         if ($CommandPath -like "*.ps1") {
             # PL-113: больше не вызываем дочерний powershell с -File и массивом
             # аргументов в cmdline - он переразбирал её и ломал кавычки/многоточие.
-            $script:attemptExitCode = Invoke-ChildWithArgs -CommandPath $CommandPath -Arguments $Arguments -LogFile $LogFile
+            $script:attemptExitCode = Invoke-ChildWithArgs -CommandPath $CommandPath -Arguments $Arguments -LogFile $LogFile -ChildPidFile $childPidFile
         } elseif ($LogFile) {
             & $CommandPath @Arguments *>&1 | ForEach-Object { Format-LogLine $_ } | Out-File -FilePath $LogFile -Append -Encoding utf8
             $script:attemptExitCode = $LASTEXITCODE
@@ -1888,6 +1925,9 @@ function Invoke-OpenCodeOnce {
         }
         if ($timeoutMarker) {
             Remove-Item -LiteralPath $timeoutMarker -Force -ErrorAction SilentlyContinue
+        }
+        if ($childPidFile) {
+            Remove-Item -LiteralPath $childPidFile -Force -ErrorAction SilentlyContinue
         }
         if ($healthMarker) {
             Remove-Item -LiteralPath $healthMarker -Force -ErrorAction SilentlyContinue
@@ -3359,6 +3399,26 @@ export function worktreeCreateFailureReason(taskName: string): string {
   return `${WORKTREE_CREATE_FAILURE_REASON} [задача: ${safeTask}]`;
 }
 
+/**
+ * ST-128.9: отпечаток шаблона PowerShell-обёртки. Каждый `.cmd` получает
+ * sidecar с этим ID: по расхождению видно, что задача использует обёртку,
+ * сгенерированную другой версией плагина (типичный случай — stale dist).
+ */
+export const WRAPPER_TEMPLATE_ID = createHash("sha256").update(WRAPPER_SCRIPT).digest("hex").slice(0, 16);
+
+export function wrapperStampPath(sanitizedName: string): string {
+  return path.join(WRAPPER_DIR, `run-${sanitizedName}.cmd.stamp`);
+}
+
+export async function readWrapperTemplateStamp(sanitizedName: string): Promise<string | null> {
+  try {
+    const stamp = (await fs.readFile(wrapperStampPath(sanitizedName), "utf8")).trim();
+    return stamp || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function writeWrapperCmd(
   sanitizedName: string,
   taskName: string,
@@ -3774,6 +3834,9 @@ export async function writeWrapperCmd(
   lines.push(`exit /b %AGENT_STEWARD_EXIT_CODE%`);
 
   await fs.writeFile(cmdPath, lines.join("\r\n"), "utf8");
+  // ST-128.9: пересоздание обёртки при update_task всегда пишет свежий
+  // отпечаток; по расхождению диагностируем stale wrapper без ручного чтения .cmd.
+  await fs.writeFile(wrapperStampPath(sanitizedName), WRAPPER_TEMPLATE_ID, "utf8");
   return cmdPath;
 }
 

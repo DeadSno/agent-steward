@@ -1212,6 +1212,27 @@ function findChainDagOverlap(def: TaskDefinition, allDefs: TaskDefinition[]): st
 }
 
 /**
+ * ST-128.7: dry_run должен честно предсказывать PL-126, если у задачи включён
+ * worktree, а workingDirectory не является git-чекаутом. В живых зондах
+ * не-git %TEMP% получал skipped только после реального запуска.
+ */
+export async function worktreeFeasibilityWarning(def: TaskDefinition, cwd: string): Promise<string | null> {
+  if (def.worktree !== true || !cwd) return null;
+  try {
+    const answer = (
+      await execFileText("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"], { timeout: 3000 })
+    ).trim();
+    if (answer === "true") return null;
+  } catch {
+    // Не git, недоступный git или таймаут — worktree создать не удастся.
+  }
+  return (
+    `PL-126: workingDirectory "${cwd}" не является git worktree — запуск с worktree:true будет пропущен. ` +
+    "Укажите git-чекаут или явно передайте worktree:false."
+  );
+}
+
+/**
  * PL-8.1: рабочая директория могла уйти вперёд с момента постановки задачи —
  * Quality Gate тогда проверяет уже другой код (расхождение счётчиков и т.п.).
  * Сравниваем время HEAD-коммита с createdAt задачи. Fail-open: нет git, нет
@@ -1610,6 +1631,9 @@ export async function simulatePipeline(
     // уже другой код. Предупреждаем и советуем зафиксировать commit.
     const drift = await workingDirectoryDriftWarning(def, cwd);
     if (drift) taskWarnings.push(drift);
+    // ST-128.7: worktree:true в не-git workingDirectory всегда даёт PL-126 при запуске.
+    const worktreeWarn = await worktreeFeasibilityWarning(def, cwd);
+    if (worktreeWarn) taskWarnings.push(worktreeWarn);
 
     // PL-26/PL-30: trigger отражает реальный triggerType задачи и совпадает
     // с triggerDetails.type. Режим входа в симуляцию вынесен в entryMode,

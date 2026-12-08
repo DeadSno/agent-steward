@@ -195,7 +195,11 @@ export function planParallelExecution(input: {
   const parallel = max === 0 || (max !== undefined && max > 1);
   return {
     allowed,
-    worktree: input.worktree === true || parallel,
+    // ST-128.7: явный worktree:false больше не переопределяется набором
+    // maxConcurrent. Параллель допускается только через PL-106 в точке запуска:
+    // planRuntimeIsolation() не пустит два не-изолированных прогона в один
+    // checkout. undefined сохраняет старое поведение (авто-worktree).
+    worktree: input.worktree === false ? false : input.worktree === true || parallel,
     worktreeKey,
     reason: allowed ? null : `maxConcurrent=${max} достигнут: запущено ${running}. Задача пропущена.`,
   };

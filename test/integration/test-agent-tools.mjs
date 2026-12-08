@@ -368,6 +368,10 @@ check(
     dist.includes("runIdDeferred: true")
 );
 check(
+  "ST-128.8: run_task_now отдаёт путь к логу в ответе",
+  dist.includes("logFileForResponse") && dist.includes("logFile: logFileForResponse"),
+);
+check(
   "ST-65.35: findNewRunSince отдаёт startedAt новой записи",
   (() => {
     const found = findNewRunSince(

@@ -133,6 +133,7 @@ const {
   selfEditFilesFromScope,
   gateAllowPathsFromAfterScript,
   WRAPPER_SCRIPT: psWrapperScript,
+  WRAPPER_TEMPLATE_ID,
   HIDDEN_LAUNCHER_SCRIPT,
   ensureHiddenLauncher,
   buildWindowsHiddenTaskCommand,
@@ -946,6 +947,14 @@ function readLog(file) {
   check(
     "ST-57.1: сторож останавливается при нормальном завершении",
     source.includes("[AgentSteward.TimeoutWatchdog]::Stop()")
+  );
+  check(
+    "ST-128.4: дочерний powershell публикует PID для быстрого kill",
+    source.includes("ChildPidFile") && source.includes("sched-child-")
+  );
+  check(
+    "ST-128.4: таймаут-сторож снимает дерево по PID без WMI",
+    source.includes("childRoot") && source.includes('"/F /T /PID " + childRoot')
   );
 
   const spec = {
@@ -2164,6 +2173,22 @@ try {
       planParallelExecution({ maxConcurrent: 4, taskName: "Agent Four" }).worktreeKey,
   );
 
+  // ST-128.7: явный worktree:false не должен переопределяться maxConcurrent.
+  const explicitNoIsolation = planParallelExecution({
+    maxConcurrent: 4,
+    taskName: "Agent Five",
+    worktree: false,
+  });
+  check(
+    "ST-128.7: явный worktree:false уважается при maxConcurrent>1",
+    explicitNoIsolation.allowed === true && explicitNoIsolation.worktree === false,
+    JSON.stringify(explicitNoIsolation),
+  );
+  check(
+    "ST-128.7: worktree:undefined в параллели по-прежнему включает изоляцию",
+    planParallelExecution({ maxConcurrent: 4, taskName: "Agent Six" }).worktree === true,
+  );
+
   // PL-86/87: .cmd передаёт -Workdir, PS-обёртка не падает на Path-ошибке квоты.
   const spacedWorkdir = path.join(tempRoot, "workdir with spaces");
   fs.mkdirSync(spacedWorkdir, { recursive: true });
@@ -2195,6 +2220,15 @@ try {
     "PL-86: сгенерированный .cmd содержит -Workdir с путём задачи",
     pl86Cmd.includes("-Workdir") && pl86Cmd.includes(spacedWorkdir),
     pl86Cmd.slice(0, 400),
+  );
+  // ST-128.9: .cmd получает sidecar-отпечаток шаблона, по которому
+  // update_task/schedule_task диагностируют устаревшую обёртку.
+  const pl128StampPath = `${pl86Wrapper}.stamp`;
+  check(
+    "ST-128.9: wrapper пишет sidecar-отпечаток шаблона",
+    fs.existsSync(pl128StampPath) &&
+      fs.readFileSync(pl128StampPath, "utf8").trim() === WRAPPER_TEMPLATE_ID,
+    `stamp=${fs.existsSync(pl128StampPath) ? fs.readFileSync(pl128StampPath, "utf8") : "<none>"}`,
   );
   check(
     "PL-87: PS-обёртка подставляет Workdir, если старый .cmd его не передал",

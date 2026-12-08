@@ -79,6 +79,7 @@ import {
   gateAllowPathsFromScope,
   selfEditFilesFromScope,
 } from "./core/ps-wrapper.js";
+import { taskCreationWarnings, prepareFilesError } from "./core/task-warnings.js";
 import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
 import { getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
@@ -797,6 +798,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   });
   // ST-65.2: QV-1-заглушка в ОС — не реальное расписание; показываем явно.
   const osStub = describeOsStub(triggerType);
+  const extraWarnings = await taskCreationWarnings(name, worktree);
   return {
     content: JSON.stringify({
       success: true,
@@ -812,6 +814,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
         ...(installationWarning ? [installationWarning.message] : []),
         ...(osStub ? [osStub.note] : []),
         ...(scopeGateWarning ? [scopeGateWarning] : []),
+        ...extraWarnings,
       ],
       // DEEP-3.3: машиночитаемое предупреждение дублируется отдельным полем.
       ...(installationWarning ? { installationWarning } : {}),
@@ -1382,8 +1385,11 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     };
   }
 
+  // ST-128.8: путь к логу для deferred-ответа — force-маркер уже мог быть поглощён.
+  const logFileForResponse = await resolveTaskLogPath(name).catch(() => undefined);
   const tail = {
     ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
+    ...(logFileForResponse ? { logFile: logFileForResponse } : {}),
     ...(warning ? { warning } : {}),
     ...(installationWarning ? { installationWarning } : {}),
     ...(scopeGateStatus ? { qualityGateScope: scopeGateStatus } : {}),
@@ -1738,6 +1744,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
     };
   }
 
+  const staleStampWarnings = (await taskCreationWarnings(name, undefined)).filter((w) => w.includes("ST-128.9"));
   let previousDeleted = false;
   try {
     // Обновление = пересоздание в планировщике с сохранением старых значений.
@@ -1841,21 +1848,20 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
 
     // Спринт 27.5.2: после пересоздания задачи сообщаем ближайший запуск,
     // рассчитанный из нового определения, не дожидаясь ОС.
-    const updated = getTask(name);
-    const paused = wasPaused;
+    const extraWarnings = [...staleStampWarnings, ...(await taskCreationWarnings(name, input.worktree))];
     return {
       success: true,
-      paused,
-      nextRun: computeTaskNextRun(updated, { paused }),
+      paused: wasPaused,
+      nextRun: computeTaskNextRun(getTask(name), { paused: wasPaused }),
       message: t("tool.task.updated", { name }),
       /** V009-PLUGIN-1: определение восстановлено из ОС-планировщика. */
       definitionRecovered: resolved.fromOs,
-      // B-2.1: предупреждение о неявной модели приходит и при обновлении.
       warnings: [
         ...(resolved.fromOs ? [t("tool.warn.osOnlyDefinition", { name })] : []),
         ...(modelChoice.warning ? [modelChoice.warning] : []),
         ...(modelIssue ? [modelIssue.message] : []),
         ...(scopeGateWarning ? [scopeGateWarning] : []),
+        ...extraWarnings,
       ],
       // ST-104.1: связь qualityGate ↔ SCOPE видна сразу после обновления.
       qualityGateScope: scopeGateExpansion.status,
@@ -7048,9 +7054,7 @@ export async function schedulerCreateTask(
   const normalizedRunWhenLoggedOff = runWhenLoggedOff === true ? true : undefined;
   // Спринт 27.5.8: пауза сохраняется при пересоздании задачи.
   const normalizedPaused = paused === true ? true : undefined;
-  // PL-77: при параллельном выполнении агенты не должны делить worktree.
-  // maxConcurrent !== 1 означает, что параллель возможна — включаем
-  // уникальный worktree на задачу принудительно.
+  // PL-77/ST-128.7: параллель без явного worktree требует уникальной изоляции.
   let maxConcurrentSetting: number | undefined;
   try {
     maxConcurrentSetting = (await loadSettings()).maxConcurrent;
@@ -7060,12 +7064,12 @@ export async function schedulerCreateTask(
   const parallelPlan = planParallelExecution({
     maxConcurrent: maxConcurrentSetting,
     taskName: normalizedName,
-    worktree: worktree === true,
+    worktree: worktree === false ? false : worktree === true ? true : undefined, // ST-128.7
   });
   if (!parallelPlan.allowed) {
     throw new Error(parallelPlan.reason ?? "PL-77: превышен maxConcurrent.");
   }
-  const normalizedWorktree = parallelPlan.worktree ? true : undefined;
+  const normalizedWorktree = parallelPlan.worktree === false ? false : parallelPlan.worktree ? true : undefined;
   // W-3: guard-условия. Ошибка нормализации — явная ошибка создания задачи,
   // чтобы опечатка в конфигурации не превратилась в молчаливый пропуск.
   const guardsResult = normalizeTaskGuards(guards);
@@ -7434,11 +7438,7 @@ export async function schedulerCreateTask(
     // который пишется обёрткой только при фактическом запуске; QA #8).
     await withFileWriteRetry(() => fs.appendFile(logFile, formatLogRunMarker("prepare", name), "utf8"));
   } catch (err) {
-    throw new Error(
-      t("tool.error.prepareFiles", {
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    );
+    throw new Error(prepareFilesError(err, logFile, lockFile));
   }
 
   // Обёртка зависит от платформы:
