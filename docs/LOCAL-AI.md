@@ -411,6 +411,18 @@ npm run test:dataset-export
 node dist/cli.js dataset export --days 3650 --strict --json
 ```
 
+## Weekly compounding report (ST-121.4)
+
+`agent-steward report weekly [--weeks <n>] [--out <md>] [--json]` prints a Markdown table with ISO-week time series for local success rate, `first_pass_rate`, escalations, tokens/s, saved/spent/net USD, week-over-week deltas and trend direction. Defaults to 8 weeks; max 52. Data comes from `history` and `gate_outcomes` only — Ollama is not contacted.
+
+`src/core/weekly-compounding.ts` is pure. Following QVER-33-3, `first_pass_rate` is computed only from objective gate outcomes with an explicit `firstPass` signal and is `null` (not 0) when no such signal exists. Escalated runs are excluded from counterfactual savings; the savings reference cost and methodology URL are reported with the table. Warnings cover missing local runs, missing first-pass signals, escalations and weeks below the weekly evaluation floor.
+
+```powershell
+agent-steward report weekly --weeks 8
+agent-steward report weekly --weeks 12 --out reports/weekly-compounding.md --json
+npm run test:weekly-compounding
+```
+
 ## Gate timings and daygate budget (ST-129.7)
 
 `npm run test:daygate` now runs `scripts/daygate.mjs`, which executes the four suites (`validation`, `workflows`, `workspaces`, `guards`) sequentially, prints per-suite duration, total duration, and the 180 s budget. Override the budget with `--budget <ms>` or `ST1297_DAYGATE_BUDGET_MS`; the run exits 1 if any suite fails or the total exceeds the budget. `npm run test:daygate-unit` checks the budget parsing and report logic without spawning the suites.

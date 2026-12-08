@@ -61,7 +61,9 @@ import {
   summarizeAbRecords,
 } from "./core/ab-local.js";
 import { listAllGateOutcomes } from "./db/runs-repo.js";
+import { getHistoryForAnalytics } from "./db/history-repo.js";
 import { buildDatasetExport, formatDatasetExportSummary, toDatasetJsonl } from "./core/dataset-export.js";
+import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
 
 const USAGE = `agent-steward — планировщик agent jobs
 
@@ -83,6 +85,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward local-model doctor [--model <model>] [--load] [--json]
   agent-steward ab report --input <jsonl> [--doc <md>] [--json]
   agent-steward dataset export [--out <jsonl>] [--days <n>] [--task <name>] [--model <model>] [--limit <n>] [--strict] [--json]
+  agent-steward report weekly [--weeks <n>] [--out <md>] [--json]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward mcp
   agent-steward serve [--port <number>]
@@ -102,6 +105,7 @@ const USAGE = `agent-steward — планировщик agent jobs
              probe/doctor: канарейка ответа, GPU и ctx с понятной причиной (ST-129.14)
   ab        A/B-матрица локальных моделей: сводка JSONL и таблица (ST-129.6)
   dataset   JSONL (prompt, diff, verdict gate) из gate-passed прогонов (ST-121.3)
+  report    weekly: временные ряды local success rate, эскалаций и экономии (ST-121.4)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
   mcp       поднять 34 инструмента как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
@@ -118,6 +122,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   --model       фильтр dataset export по модели
   --limit       оставить последние N сэмплов dataset export
   --strict      dataset export: пропускать строки без промпта или diff
+  --weeks       число недель для report weekly (по умолчанию 8)
   --force       перезаписать существующие файлы при scaffold
   --task-type   фильтр рецептов по типу задачи (recipes list)
   --runner      транспорт local|docker|ssh для команды run (ST-65.33)
@@ -1045,6 +1050,60 @@ function runDataset(args: string[]): number {
   return 0;
 }
 
+/** ST-121.4: еженедельный отчёт о компаундинге локальной модели. */
+function runReport(args: string[]): number {
+  const command = args[0];
+  const rest = args.slice(1);
+  if (command === "--help" || command === "-h" || command === "help") {
+    console.log(USAGE);
+    return 0;
+  }
+  if (command !== "weekly") {
+    console.error("report: поддерживается только `agent-steward report weekly ...` (ST-121.4).");
+    console.error(USAGE);
+    return 2;
+  }
+  if (rest.includes("--help") || rest.includes("-h")) {
+    console.log(USAGE);
+    return 0;
+  }
+  const rawWeeks = flagValue(rest, "--weeks");
+  const weeks = rawWeeks === undefined ? undefined : Math.floor(Number(rawWeeks));
+  if (weeks !== undefined && (!Number.isFinite(weeks) || weeks < 1)) {
+    console.error("report weekly: --weeks должен быть положительным числом.");
+    return 2;
+  }
+  const out = flagValue(rest, "--out");
+  let history: ReturnType<typeof getHistoryForAnalytics> = [];
+  let gateOutcomes: ReturnType<typeof listAllGateOutcomes> = [];
+  let opened = false;
+  try {
+    initDb();
+    opened = true;
+    history = getHistoryForAnalytics((weeks ?? 8) * 7 + 7);
+    gateOutcomes = listAllGateOutcomes();
+  } catch (err) {
+    console.error(`report weekly: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    if (opened) closeDb();
+  }
+  const report = buildWeeklyCompounding({ history, gateOutcomes, weeks });
+  const text = formatWeeklyCompounding(report);
+  if (out) {
+    const target = path.resolve(out);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, text, "utf8");
+    if (rest.includes("--json")) console.log(JSON.stringify(report, null, 2));
+    else console.error(`${text}\nфайл: ${target}`);
+  } else if (rest.includes("--json")) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(text);
+  }
+  return 0;
+}
+
 async function main(rawArgv: string[]): Promise<number> {
   // D16 (IM-15): `--debug` снимается до разбора команд, чтобы флаг можно было
   // передать в любой подкоманде; env дублируется для дочерних процессов.
@@ -1120,6 +1179,9 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "dataset") {
     return runDataset([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "report") {
+    return runReport([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group !== "pipeline") {
     console.error(`Неизвестная команда «${group}».\n`);

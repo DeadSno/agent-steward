@@ -942,6 +942,8 @@ function roundAcceptance(value: number): number {
   return Math.round(value * 10_000) / 10_000;
 }
 
+export { acceptanceRate, isObjectiveGateOutcome };
+
 interface AcceptanceGroup {
   sample: AcceptanceGateRow;
   samples: number;

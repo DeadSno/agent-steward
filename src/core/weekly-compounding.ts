@@ -1,0 +1,363 @@
+/**
+ * ST-121.4: еженедельный отчёт о компаундинге локальной модели.
+ *
+ * Временные ряды (по ISO-неделям, UTC): local success rate, first_pass_rate на
+ * объективных гейтах, доля эскалаций и оценка сэкономленных долларов. Модуль
+ * чистый: получает уже загруженные строки истории и gate_outcomes.
+ *
+ * QVER-33-3: first_pass_rate не выводится из отсутствующего признака. В
+ * знаменатель попадают только объективные гейты с явным firstPass; если
+ * таких нет, поле равно null (не 0).
+ */
+import { classifyExecutionPlace } from "./analytics.js";
+import { computeSavings, SAVINGS_METHODOLOGY_URL, type SavingsRecord } from "./savings.js";
+import { WEEKLY_EVAL_FIRST_PASS_FLOOR, acceptanceRate, isObjectiveGateOutcome } from "./self-analysis.js";
+
+export const WEEKLY_COMPOUNDING_FORMAT = "agent-steward.report.weekly-compounding";
+export const WEEKLY_COMPOUNDING_VERSION = "1.0";
+export const WEEKLY_COMPOUNDING_DEFAULT_WEEKS = 8;
+export const WEEKLY_COMPOUNDING_MAX_WEEKS = 52;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Строка истории, нужная отчёту. */
+export interface WeeklyHistoryRow {
+  id?: number | null;
+  taskName: string;
+  status: string;
+  startedAt: string;
+  finishedAt?: string | null;
+  durationMs?: number | null;
+  tokens?: number | null;
+  costUsd?: number | null;
+  model?: string | null;
+  escalated?: boolean | null;
+}
+
+/** Строка ledger-а, нужная отчёту. */
+export interface WeeklyGateRow {
+  outcomeKey: string;
+  runId?: string | null;
+  stepName?: string | null;
+  taskType?: string | null;
+  executor?: string | null;
+  routeSource?: string | null;
+  routeReason?: string | null;
+  verdict: string;
+  gateHash?: string | null;
+  promptHash?: string | null;
+  modelVersion?: string | null;
+  firstPass?: number | boolean | null;
+  attemptsToPass?: number;
+  createdAt: string;
+}
+
+export interface WeeklyCompoundingInput {
+  history: readonly WeeklyHistoryRow[];
+  gateOutcomes: readonly WeeklyGateRow[];
+  /** Сколько недель показать, включая текущую; по умолчанию 8. */
+  weeks?: number;
+  now?: Date;
+  referenceCostPer1kTokensUsd?: number;
+}
+
+/** Одна неделя временного ряда. */
+export interface WeeklyCompoundingPoint {
+  week: string;
+  start: string;
+  end: string;
+  runs: number;
+  localRuns: number;
+  cloudRuns: number;
+  /** Доля успешных локальных прогонов; null, если локальных прогонов нет. */
+  localSuccessRate: number | null;
+  /** first_pass_rate только по объективным гейтам с явным признаком; null если нет данных. */
+  firstPassRate: number | null;
+  firstPassSignals: number;
+  objectiveGates: number;
+  escalations: number;
+  escalationRate: number | null;
+  tokens: number;
+  tokensPerSecond: number | null;
+  savedUsd: number;
+  spentUsd: number;
+  netEconomyUsd: number;
+}
+
+/** Изменение между соседними неделями; null, если база отсутствует. */
+export interface WeeklyCompoundingDelta {
+  week: string;
+  previousWeek: string;
+  localSuccessRateDelta: number | null;
+  firstPassRateDelta: number | null;
+  savedUsdDelta: number | null;
+}
+
+export interface WeeklyCompoundingReport {
+  kind: "weekly-compounding";
+  format: typeof WEEKLY_COMPOUNDING_FORMAT;
+  version: typeof WEEKLY_COMPOUNDING_VERSION;
+  generatedAt: string;
+  timezone: "UTC";
+  source: "history + gate_outcomes.ledger";
+  methodologyUrl: string;
+  referenceCostPer1kTokensUsd: number;
+  weeks: number;
+  points: WeeklyCompoundingPoint[];
+  deltas: WeeklyCompoundingDelta[];
+  totals: {
+    runs: number;
+    localRuns: number;
+    savedUsd: number;
+    spentUsd: number;
+    netEconomyUsd: number;
+    escalations: number;
+    objectiveGates: number;
+    firstPassSignals: number;
+  };
+  /** Направление тренда по неделям с данными. */
+  trend: {
+    localSuccessRate: "up" | "down" | "flat" | "insufficient-data";
+    firstPassRate: "up" | "down" | "flat" | "insufficient-data";
+    savedUsd: "up" | "down" | "flat" | "insufficient-data";
+  };
+  warnings: string[];
+}
+
+function round(value: number, digits: number): number {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function isEscalation(row: WeeklyGateRow): boolean {
+  return row.executor === "cloud" || (typeof row.routeReason === "string" && /escalat/i.test(row.routeReason));
+}
+
+function isLocalRow(row: WeeklyGateRow | WeeklyHistoryRow): boolean {
+  const model = "modelVersion" in row ? row.modelVersion : "model" in row ? (row.model ?? null) : null;
+  const executor = "executor" in row ? row.executor : null;
+  if (typeof executor === "string" && executor.length > 0) return executor === "local";
+  return classifyExecutionPlace({ model: model ?? null } as never) === "local";
+}
+
+function isoWeekInfo(date: Date): { key: string; monday: number } {
+  const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const monday = day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY_MS;
+  const thursday = new Date(monday + 3 * DAY_MS);
+  const year = thursday.getUTCFullYear();
+  const yearStart = Date.UTC(year, 0, 1);
+  const week = Math.ceil(((thursday.getTime() - yearStart) / DAY_MS + 1) / 7);
+  return { key: `${year}-W${String(week).padStart(2, "0")}`, monday };
+}
+
+function slope(pairs: number[]): "up" | "down" | "flat" | "insufficient-data" {
+  const usable = pairs.filter(Number.isFinite);
+  if (usable.length < 2) return "insufficient-data";
+  const last = usable[usable.length - 1];
+  const first = usable[0];
+  if (last > first + 1e-9) return "up";
+  if (last < first - 1e-9) return "down";
+  return "flat";
+}
+
+/** Собирает недельные ряды из истории и ledger-а. */
+export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCompoundingReport {
+  const now = input.now ?? new Date();
+  const weeks = Math.min(
+    WEEKLY_COMPOUNDING_MAX_WEEKS,
+    Math.max(1, Math.floor(input.weeks ?? WEEKLY_COMPOUNDING_DEFAULT_WEEKS)),
+  );
+  const currentMonday = isoWeekInfo(now).monday;
+  const firstMonday = currentMonday - (weeks - 1) * 7 * DAY_MS;
+  const end = currentMonday + 7 * DAY_MS;
+
+  const buckets: WeeklyCompoundingPoint[] = Array.from({ length: weeks }, (_, index) => {
+    const start = firstMonday + index * 7 * DAY_MS;
+    const info = isoWeekInfo(new Date(start));
+    return {
+      week: info.key,
+      start: new Date(start).toISOString(),
+      end: new Date(start + 7 * DAY_MS).toISOString(),
+      runs: 0,
+      localRuns: 0,
+      cloudRuns: 0,
+      localSuccessRate: null,
+      firstPassRate: null,
+      firstPassSignals: 0,
+      objectiveGates: 0,
+      escalations: 0,
+      escalationRate: null,
+      tokens: 0,
+      tokensPerSecond: null,
+      savedUsd: 0,
+      spentUsd: 0,
+      netEconomyUsd: 0,
+    };
+  });
+  const bucketFor = (timestamp: string): number => {
+    const value = Date.parse(timestamp);
+    if (!Number.isFinite(value) || value < firstMonday || value >= end) return -1;
+    return Math.floor((value - firstMonday) / (7 * DAY_MS));
+  };
+
+  const historyByWeek: WeeklyHistoryRow[][] = Array.from({ length: weeks }, () => []);
+  for (const row of input.history) {
+    if (String(row.status ?? "") === "running") continue;
+    const index = bucketFor(row.startedAt);
+    if (index < 0) continue;
+    historyByWeek[index].push(row);
+  }
+  const escalatedRunIds = new Set<number>();
+  for (const row of input.gateOutcomes) {
+    if (!isEscalation(row)) continue;
+    const id = Number(row.runId);
+    if (Number.isFinite(id)) escalatedRunIds.add(id);
+  }
+
+  for (let index = 0; index < weeks; index++) {
+    const point = buckets[index];
+    const rows = historyByWeek[index];
+    point.runs = rows.length;
+    const local = rows.filter((row) => isLocalRow(row));
+    point.localRuns = local.length;
+    point.cloudRuns = rows.length - local.length;
+    const successfulLocal = local.filter((row) => row.status === "success").length;
+    point.localSuccessRate = local.length > 0 ? round(successfulLocal / local.length, 4) : null;
+
+    const timed = local.filter((row) => Number(row.tokens) > 0 && Number(row.durationMs) > 0);
+    const tokens = timed.reduce((sum, row) => sum + Number(row.tokens ?? 0), 0);
+    const durationMs = timed.reduce((sum, row) => sum + Number(row.durationMs ?? 0), 0);
+    point.tokens = rows.reduce((sum, row) => sum + Math.max(0, Number(row.tokens ?? 0)), 0);
+    point.tokensPerSecond = durationMs > 0 ? round(tokens / (durationMs / 1000), 1) : null;
+
+    const savings = computeSavings([...rows] as SavingsRecord[], {
+      topLimit: 1,
+      escalatedRunIds,
+      referenceCostPer1kTokensUsd: input.referenceCostPer1kTokensUsd,
+    });
+    point.savedUsd = savings.savedUsd;
+    point.spentUsd = savings.totalCostUsd;
+    point.netEconomyUsd = savings.netEconomyUsd;
+
+    const gates = input.gateOutcomes.filter((row) => bucketFor(row.createdAt) === index);
+    const objective = gates.filter((row) => isObjectiveGateOutcome(row as never));
+    const withSignal = objective.filter(
+      (row) => typeof row.firstPass === "number" || typeof row.firstPass === "boolean",
+    );
+    const firstPass = withSignal.filter((row) => Number(row.firstPass) === 1).length;
+    point.objectiveGates = objective.length;
+    point.firstPassSignals = withSignal.length;
+    point.firstPassRate = withSignal.length > 0 ? acceptanceRate(firstPass, withSignal.length) : null;
+    point.escalations = gates.filter(isEscalation).length;
+    point.escalationRate = gates.length > 0 ? round(point.escalations / gates.length, 4) : null;
+  }
+
+  const deltas: WeeklyCompoundingDelta[] = [];
+  for (let index = 1; index < buckets.length; index++) {
+    const previous = buckets[index - 1];
+    const current = buckets[index];
+    deltas.push({
+      week: current.week,
+      previousWeek: previous.week,
+      localSuccessRateDelta:
+        previous.localSuccessRate === null || current.localSuccessRate === null
+          ? null
+          : round(current.localSuccessRate - previous.localSuccessRate, 4),
+      firstPassRateDelta:
+        previous.firstPassRate === null || current.firstPassRate === null
+          ? null
+          : round(current.firstPassRate - previous.firstPassRate, 4),
+      savedUsdDelta: round(current.savedUsd - previous.savedUsd, 4),
+    });
+  }
+
+  const totals = buckets.reduce(
+    (acc, point) => ({
+      runs: acc.runs + point.runs,
+      localRuns: acc.localRuns + point.localRuns,
+      savedUsd: round(acc.savedUsd + point.savedUsd, 4),
+      spentUsd: round(acc.spentUsd + point.spentUsd, 4),
+      netEconomyUsd: round(acc.netEconomyUsd + point.netEconomyUsd, 4),
+      escalations: acc.escalations + point.escalations,
+      objectiveGates: acc.objectiveGates + point.objectiveGates,
+      firstPassSignals: acc.firstPassSignals + point.firstPassSignals,
+    }),
+    {
+      runs: 0,
+      localRuns: 0,
+      savedUsd: 0,
+      spentUsd: 0,
+      netEconomyUsd: 0,
+      escalations: 0,
+      objectiveGates: 0,
+      firstPassSignals: 0,
+    },
+  );
+  const warnings: string[] = [];
+  if (totals.localRuns === 0) warnings.push("нет локальных прогонов за выбранные недели.");
+  if (totals.firstPassSignals === 0) {
+    warnings.push("нет объективных гейтов с явным firstPass: first_pass_rate = null, а не 0 (QVER-33-3).");
+  }
+  if (totals.escalations > 0)
+    warnings.push(`зафиксировано ${totals.escalations} эскалаций; экономия считается без них.`);
+  const lowRate = buckets.filter(
+    (point) => point.firstPassRate !== null && point.firstPassRate < WEEKLY_EVAL_FIRST_PASS_FLOOR,
+  );
+  if (lowRate.length > 0) {
+    warnings.push(`${lowRate.length} недель ниже пола first_pass_rate ${WEEKLY_EVAL_FIRST_PASS_FLOOR} из weekly-eval.`);
+  }
+
+  return {
+    kind: "weekly-compounding",
+    format: WEEKLY_COMPOUNDING_FORMAT,
+    version: WEEKLY_COMPOUNDING_VERSION,
+    generatedAt: now.toISOString(),
+    timezone: "UTC",
+    source: "history + gate_outcomes.ledger",
+    methodologyUrl: SAVINGS_METHODOLOGY_URL,
+    referenceCostPer1kTokensUsd:
+      Number(input.referenceCostPer1kTokensUsd) > 0 ? Number(input.referenceCostPer1kTokensUsd) : 0.01,
+    weeks,
+    points: buckets,
+    deltas,
+    totals,
+    trend: {
+      localSuccessRate: slope(
+        buckets.map((point) => point.localSuccessRate).filter((value): value is number => value !== null),
+      ),
+      firstPassRate: slope(
+        buckets.map((point) => point.firstPassRate).filter((value): value is number => value !== null),
+      ),
+      savedUsd: slope(buckets.map((point) => point.savedUsd)),
+    },
+    warnings,
+  };
+}
+
+function pct(value: number | null): string {
+  return value === null ? "—" : `${Math.round(value * 100)}%`;
+}
+
+/** Текстовый/Markdown-отчёт для CLI и логов. */
+export function formatWeeklyCompounding(report: WeeklyCompoundingReport): string {
+  const lines = [
+    `## ST-121.4: еженедельный отчёт о компаундинге (${report.generatedAt.slice(0, 10)}, UTC)`,
+    "",
+    "| Неделя | Прогоны (лок.) | Local success | first_pass_rate | Эскалации | Экономия |",
+    "|---|---:|---:|---:|---:|---:|",
+  ];
+  for (const point of report.points) {
+    lines.push(
+      `| ${point.week} | ${point.runs} (${point.localRuns}) | ${pct(point.localSuccessRate)} | ` +
+        `${pct(point.firstPassRate)} | ${point.escalations} | $${point.savedUsd.toFixed(2)} |`,
+    );
+  }
+  lines.push(
+    "",
+    `Итого: локальных ${report.totals.localRuns}/${report.totals.runs}, экономия $${report.totals.savedUsd.toFixed(2)}, ` +
+      `затраты $${report.totals.spentUsd.toFixed(2)}, net $${report.totals.netEconomyUsd.toFixed(2)}; ` +
+      `тренд success ${report.trend.localSuccessRate}, first_pass ${report.trend.firstPassRate}, экономия ${report.trend.savedUsd}.`,
+    `Методика: ${report.methodologyUrl}`,
+  );
+  for (const warning of report.warnings) lines.push(`⚠ ${warning}`);
+  return lines.join("\n");
+}
