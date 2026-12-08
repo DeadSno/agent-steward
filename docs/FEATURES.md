@@ -255,7 +255,7 @@ instead of an `href="#..."` link: changing the URL hash inside the OpenCode rend
 
 ### Archived runs are hidden from the task list (QA-GHOST-1)
 
-`list_tasks` and the GUI task panel used to add every task name found in run history but
+`list_tasks` and the task registry used to add every task name found in run history but
 missing from both the definitions database and the OS scheduler as an `archived: true`
 entry. After a cleanup this produced dozens of empty cards labelled “No scheduler entry”
 with stale dependency lists. History-only entries are now excluded from the default
@@ -391,7 +391,7 @@ Set `guards` on a task to require conditions before it runs: an optional shell
 inside the worktree or cwd), `branch` (glob), and `changedPaths` (glob, at least
 one path in the diff of `changedSince..HEAD`, default `HEAD~1`). All conditions
 are ANDed: when any check fails or errors, the run is skipped gracefully with a
-visible `skipped` status in history and the GUI (`record-history --skip`, no
+visible `skipped` status in history and the dashboard (`record-history --skip`, no
 notification and no success/error chain). Guards are evaluated after the
 worktree is created, so they run inside the fresh worktree when combined with
 `worktree: true`; the `guard-run.js` helper lives in `src/core/guard-run.ts` and
@@ -649,7 +649,7 @@ cost rule as analytics; unfinished runs are ignored. `get_analytics` (and
 (`spentUsd`, `runs`, `limitUsd`, `remainingUsd`, `ratio`, `exceeded`, `disabled`)
 and a combined `exceeded` flag. When a limit is enabled and reached, new runs
 are paused automatically: `run_task`, `run_mission`, `run_task_now` and the
-RPC/GUI, file-trigger and MCP entry points all refuse to start until the next
+RPC, file-trigger and MCP entry points all refuse to start until the next
 period, with a human-readable reason. An alert is sent to the configured
 notification channels (webhook/Telegram/native) when a run is blocked; repeated
 alerts with the same reason are suppressed for 24 hours. Budgets are fail-open:
@@ -785,7 +785,7 @@ and native OS notifications — configurable in settings and testable with
 - **Telegram:** Bot API `sendMessage` with `chat_id`, `parse_mode` (`HTML`,
   `MarkdownV2`, `Markdown` or plain text), optional silent mode, forum topic
   (`messageThreadId`) and a dashboard link (`includeDashboardLink`). Configured in the
-  GUI or with `manage_settings` → `notifications.telegram`. `botToken` and `chatId`
+  RPC or with `manage_settings` → `notifications.telegram`. `botToken` and `chatId`
   may instead come from `OPENCODE_SCHEDULER_TELEGRAM_BOT_TOKEN` and
   `OPENCODE_SCHEDULER_TELEGRAM_CHAT_ID` so no secret is stored in `settings.json`;
   the token is masked in every error message and log line.
@@ -813,7 +813,7 @@ and native OS notifications — configurable in settings and testable with
 - **Digest:** `digest.enabled` sends a daily (`frequency: "daily"`, at `digest.time`)
   or weekly (Mondays, catch-up afterwards) summary: runs, success rate, cost, tokens
   and top errors through every enabled channel. Also available as the
-  `send_digest` RPC and the GUI's **Send digest now** button (manual sends
+  `send_digest` RPC and the dashboard's `send_digest` RPC (manual sends
   do not move the schedule).
 - **Test button:** sends a test message to `all`, `webhook`, `telegram` or `native`
   and reports per-channel success/failure. Failures in one channel never block the
@@ -837,14 +837,14 @@ When `notifications.telegram.enabled` is on, the bot accepts pause/resume comman
 Encrypted secret storage in `<PLUGIN_DIR>/secrets.json` with AES-256-GCM and a
 32-byte key file `secrets.key` (mode 0600 on POSIX; on Windows an ACL granting only
 the current user, applied via `icacls`). The `manage_secrets` tool (and the **Secrets**
-GUI panel) supports `list`, `set` and `delete`. Secret names match
+dashboard) supports `list`, `set` and `delete`. Secret names match
 `[A-Za-z0-9_.-]` and are up to 64 characters; list shows only name, masked preview
 (`••••` + last 4 chars) and update time — never the value.
 
 In task workspace `env`, reference a secret as `${secret:NAME}`. The value is
 substituted at run time (missing secrets resolve to an empty string with a
 name-only warning). Secret references survive masking — they are shown verbatim in
-the GUI env editor — while literal secret-like values (`TOKEN=`, `PASSWORD=`, …)
+the secrets tool — while literal secret-like values (`TOKEN=`, `PASSWORD=`, …)
 are masked as `***` in logs, structured logs, history and audit.
 
 #### Recovering a quarantined secrets store
@@ -876,7 +876,7 @@ table in SQLite with action, target type/target, actor (`mcp`/`gui`/`http`),
 source, redacted details and remote address. Indexes on `ts` and `action`;
 retention defaults to 90 days / 10 000 records with automatic cleanup.
 
-The `get_audit_log` tool (and the **Audit log** GUI panel) reads the journal
+The `get_audit_log` tool (and the `get_audit_log` tool) reads the journal
 with filters by `action`, `target`, `actor`, `since`/`until` and `limit`. Also
 available as RPC `get_audit` and HTTP `GET /api/audit`. Secret values in details
 are redacted; `${secret:NAME}` references are preserved verbatim.
@@ -889,11 +889,11 @@ the timeline never lies. Orphaned matrix clones are cleaned up at startup as wel
 ### Settings
 
 Global defaults (timeout, concurrency, notifications, history retention) live in
-`settings.json` and are editable from the GUI/RPC layer. History retention keeps the
+`settings.json` and are editable via RPC. History retention keeps the
 raw run log bounded: `history.retentionDays` (default 30) and `history.maxRecords`
 (default 5000); `0` disables the respective limit. Cleanup runs at most once a day on
 plugin start, records `lastCleanupAt` / `lastCleanupDeleted`, and is also available as
-the `cleanup_history` RPC and the GUI's **Clear now** button. Aggregates in
+the `cleanup_history` RPC and the `cleanup_history` tool. Aggregates in
 `metrics.json` are not affected by retention.
 
 ## Agent interface
@@ -934,7 +934,7 @@ checkout with matching versions can still be stale in memory.
 `plugin.reason: "identity-mismatch"` or `plugin.staleInstallation`, the warning is
 surfaced before the next task starts: `self_analysis` returns an `installationWarning`
 field plus a high-priority recommendation, `schedule_task`/`run_task_now` include the
-same warning in `warnings` and `installationWarning` of their response, and the GUI
+same warning in `warnings` and `installationWarning` of their response, and the dashboard
 panel shows it under the backend indicator. The warning is derived from existing
 diagnostics in a shared pure helper (`src/shared/installation-warning.ts`), the
 `get_platform` RPC payload is extended without adding a new RPC method, and a failed
@@ -1018,7 +1018,7 @@ Privacy controls: `feedback.enabled` defaults to **false**; `includeLogs` defaul
 to **false**; the endpoint must be HTTPS (HTTP only for localhost) and is validated
 on save. Use `report_bug` with `dryRun: true` to inspect the exact payload before
 sending — the plugin displays `schemaVersion`, `reportId`, OS, locale, profile,
-description, contact email, logs and metrics (F-3.1). The GUI has a dedicated
+description, contact email, logs and metrics (F-3.1). The RPC has a dedicated
 **Author feedback** settings section. Messages are localized to ru/en/zh.
 
 Delivery is fail-open (F-1.6): if the receiver is unavailable, the report is saved
@@ -1045,7 +1045,7 @@ It never changes run status, retries, Quality Gates, DAG dependencies or history
 - Built-in rules cover errors, status, cost and task name
   (deploy/release/backup/migration); all are notify-only. Examples are in
   [LOCAL-AI.md](LOCAL-AI.md).
-- The GUI shows a colored connection status (not checked / checking /
+- The RPC shows a colored connection status (not checked / checking /
   connected / no connection) and resets it when the mode, URL or model changes.
 - In `llm`/`auto`, triage is asynchronous: the notification is delivered
   immediately and a detached worker writes the verdict to the audit. Only

@@ -356,16 +356,10 @@ check(
   localizeDashboardHtml(dashboardRu, "de") === dashboardEn
 );
 
-// QW-14.4: турецкий каталог должен быть виден в GUI, RPC и утилите прогонов.
-const guiSource = fs.readFileSync(path.join(process.cwd(), "src", "gui.tsx"), "utf8");
+// QW-14.4: турецкий каталог должен быть виден в RPC и утилите прогонов.
+// CUT-1 (0.0.13): проверка вырезанного GUI-рендерера удалена; каталоги остаются.
 const rpcSource = fs.readFileSync(path.join(process.cwd(), "src", "rpc.ts"), "utf8");
 const runTestsSource = fs.readFileSync(path.join(process.cwd(), "scripts", "run-tests.mjs"), "utf8");
-check(
-  "QW-14.4: GUI регистрирует tr и показывает его в селекторе",
-  guiSource.includes('import trCatalog from "../locales/tr.json"') &&
-    guiSource.includes('registerCatalog("tr", trCatalog)') &&
-    guiSource.includes('<option value="tr">')
-);
 check(
   "QW-14.4: RPC locale enum содержит tr во всех трёх схемах",
   (rpcSource.match(/enum: \["auto", "ru", "en", "zh", "tr"\]/g) ?? []).length === 3

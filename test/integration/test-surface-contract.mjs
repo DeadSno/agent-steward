@@ -138,13 +138,12 @@ check("ST-56.3: импорты из OpenCode/MCP идут только чере�
     "@opencode/plugin",
     "@opencode/plugin/tui",
     "@opencode-ai/plugin",
-    "@opencode-ai/plugin/tui",
     "@opencode/schema/skill",
     "@opencode/schema/tool",
     "@modelcontextprotocol/sdk/server/mcp.js",
     "@modelcontextprotocol/sdk/server/stdio.js",
   ]);
-  const files = ["src/index.ts", "src/mcp.ts", "src/tui.tsx", "src/tui-v1.tsx"];
+  const files = ["src/index.ts", "src/mcp.ts"];
   const specifier = /(?:from|import)\s*\(?\s*["'](@(?:opencode|modelcontextprotocol)[^"']*)["']/g;
   const seen = new Set();
   for (const file of files) {
@@ -159,7 +158,7 @@ check("ST-56.3: импорты из OpenCode/MCP идут только чере�
 });
 
 check("ST-56.3: публичные subpath-экспорты на месте", () => {
-  for (const subpath of [".", "./core", "./mcp", "./dsh", "./tui"]) {
+  for (const subpath of [".", "./core", "./mcp", "./dsh"]) {
     assert.ok(pkg.exports?.[subpath], `package.json не экспортирует ${subpath}`);
   }
 });

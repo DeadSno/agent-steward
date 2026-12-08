@@ -35,8 +35,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 // --- 1. Контракт: RPC, обработчики, GUI ------------------------------------
 const rpcSrc = fs.readFileSync(path.join(root, "src", "rpc.ts"), "utf8");
 const indexSrc = fs.readFileSync(path.join(root, "src", "index.ts"), "utf8");
-const guiSrc = fs.readFileSync(path.join(root, "src", "gui.tsx"), "utf8");
 
+// CUT-1 (0.0.13): проверки вырезанного GUI-рендерера удалены; RPC-контракт остаётся.
 for (const method of [
   "list_durable_runs",
   "pause_durable_run",
@@ -46,7 +46,6 @@ for (const method of [
 ]) {
   assert(new RegExp(`\\b${method}:\\s*\\{\\s*input:`).test(rpcSrc), `rpc.ts объявляет ${method}`);
   assert(new RegExp(`\\b${method}:\\s*async`).test(indexSrc), `index.ts обрабатывает ${method}`);
-  assert(guiSrc.includes(`rpc.${method}(`), `gui.tsx вызывает rpc.${method}`);
 }
 
 // QA-P3.8: при ошибке pause/resume поле `paused` отражает реальное состояние,
@@ -64,41 +63,8 @@ assert(
   /import\s*\{[^}]*listRunPanel[^}]*\}\s*from\s*"\.\/core\/run-panel-api\.js"/.test(indexSrc),
   "index.ts использует RPC-фасад run-panel-api",
 );
-assert(guiSrc.includes("gui.runsHeading"), "GUI рисует секцию запусков");
-assert(
-  guiSrc.includes("handlePauseRun") && guiSrc.includes("handleResumeRun"),
-  "GUI имеет обработчики pause/resume",
-);
-assert(guiSrc.includes("gui.runsRunningWarning"), "GUI показывает предупреждение о running-шаге");
-assert(guiSrc.includes("gui.approvalsHeading"), "GUI рисует секцию одобрений");
-assert(
-  guiSrc.includes("handleApprovalDecision") && guiSrc.includes("approvalRecords"),
-  "GUI имеет состояние и обработчик решений по одобрениям",
-);
-
-// QA-C.1: счётчик времени запуска сбрасывается, таймер очищается.
-assert(
-  /const runningTimer = setInterval\(\(\) => setRunningSec/.test(guiSrc),
-  "GUI сохраняет интервал счётчика runningSec в переменную",
-);
-assert(
-  /onCleanup\(\(\) => \{[\s\S]*?clearInterval\(runningTimer\)/.test(guiSrc),
-  "GUI очищает интервал runningSec в onCleanup",
-);
-assert(
-  guiSrc.includes("const previousStatuses = new Map") &&
-    guiSrc.includes('previousStatuses.get(j.name) !== "running"') &&
-    guiSrc.includes("setRunningSec(0)"),
-  "GUI сбрасывает счётчик при переходе задачи в running",
-);
-assert(
-  !guiSrc.includes('href={`#${run.currentStep') &&
-    guiSrc.includes("<button") &&
-    guiSrc.includes("scrollIntoView(") &&
-    guiSrc.includes('behavior: "smooth"') &&
-    guiSrc.includes('block: "center"'),
-  "GUI не меняет hash для текущего шага (нет Unrecognised route)",
-);
+// CUT-1: проверки GUI-рендерера сняты — рендерер вырезан в 0.0.13.
+// Остаются RPC-контракт, паритет локалей и функциональные проверки фасада.
 
 // --- 2. Локали: одинаковый набор ключей gui.runs* ---------------------------
 const localesDir = path.join(root, "locales");
@@ -117,19 +83,10 @@ for (const locale of ["en", "zh"]) {
   assert(extra.length === 0, `${locale}: нет лишних gui.runs* (${extra.join(", ") || "нет"})`);
 }
 
-const usedKeys = new Set(
-  [...guiSrc.matchAll(/gt\("(gui\.runs[^"]*)"/g)].map((match) => match[1]),
-);
-for (const key of usedKeys) {
-  for (const locale of ["ru", "en", "zh"]) {
-    assert(
-      typeof catalogs[locale][key] === "string" && catalogs[locale][key].length > 0,
-      `${locale}: ключ ${key} непустой`,
-    );
-  }
-}
+// CUT-1: перебор ключей, использованных в GUI, снят (рендерер вырезан).
+// Паритет и непустоту ключей gui.runs* проверяют циклы выше.
 
-// PL-95: паритет ключей gui.approvals* и всех ключей, используемых в GUI.
+// PL-95: паритет ключей gui.approvals* (рендерер вырезан в 0.0.13, CUT-1).
 const approvalKeys = new Set(
   Object.keys(catalogs.ru).filter((key) => key.startsWith("gui.approvals")),
 );
@@ -138,17 +95,7 @@ for (const locale of ["en", "zh"]) {
   const missing = [...approvalKeys].filter((key) => !(key in catalogs[locale]));
   assert(missing.length === 0, `${locale}: нет пропущенных gui.approvals* (${missing.join(", ") || "нет"})`);
 }
-const usedApprovalKeys = new Set(
-  [...guiSrc.matchAll(/gt\("(gui\.approvals[^"]*)"/g)].map((match) => match[1]),
-);
-for (const key of usedApprovalKeys) {
-  for (const locale of ["ru", "en", "zh"]) {
-    assert(
-      typeof catalogs[locale][key] === "string" && catalogs[locale][key].length > 0,
-      `${locale}: ключ ${key} непустой`,
-    );
-  }
-}
+// CUT-1: перебор ключей, использованных в GUI, снят (рендерер вырезан).
 
 // --- 3. Функциональные проверки фасада -------------------------------------
 const { initDb, closeDb } = await import("../../dist/db/index.js");
@@ -486,19 +433,7 @@ assert(
   "PL-103: план с эффектами не сохраняется для авто-старта",
 );
 
-// QA-B.4: бюджеты доступны и в дашборде, а не только через RPC.
-const guiSource = fs.readFileSync("./src/gui.tsx", "utf8");
-for (const [needle, label] of [
-  ["interface BudgetSettings", "тип настроек бюджетов"],
-  ["budgetEnabled", "сигнал включения бюджетов"],
-  ["budgetDailyUsd", "сигнал дневного лимита"],
-  ["budgetWeeklyUsd", "сигнал недельного лимита"],
-  ["budgets?: BudgetSettings", "patch save_settings с бюджетами"],
-  ["saveBudgetSettings()", "сохранение бюджетов из GUI"],
-  ['gt("gui.budgetsHeading")', "карточка бюджетов"],
-]) {
-  assert(guiSource.includes(needle), `gui.tsx: ${label} присутствует`);
-}
+// QA-B.4: ключи бюджетов остаются в локалях (дашборд вырезан в 0.0.13, CUT-1).
 for (const locale of ["ru", "en", "zh"]) {
   const dict = JSON.parse(fs.readFileSync(`./locales/${locale}.json`, "utf8"));
   assert(dict["gui.budgetsHeading"], `locales/${locale}.json: ключ gui.budgetsHeading`);

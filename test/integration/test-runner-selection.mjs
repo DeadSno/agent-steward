@@ -254,13 +254,6 @@ check("ST-50.2/118.3: форма сообщает о fail-closed", () => {
 
 check("ST-118.3: подсказки и документация описывают fail-closed", () => {
   assert.ok(!/fail-open/.test(read("src/shared/runner-form.ts")), "runner-form: не должен упоминать fail-open");
-  const gui = read("src/gui.tsx");
-  assert.ok(
-    !/деградирует до local \(fail-open\)|degrade-to-local \(fail-open\)/.test(gui),
-    "gui: старые runner-подсказки про fail-open должны быть удалены"
-  );
-  assert.match(gui, /fail-closed, ST-118\.3/);
-  assert.match(gui, /ST-50\.2\/118\.3/);
 
   for (const file of ["locales/ru.json", "locales/en.json", "locales/zh.json", "locales/tr.json"]) {
     assert.ok(
@@ -281,25 +274,6 @@ check("ST-118.3: подсказки и документация описываю
   assert.match(compat, /## Runner availability/);
   assert.match(compat, /RunnerUnavailableError/);
   assert.match(compat, /runner\.optOut: true/);
-});
-
-check("ST-50.1/50.2: GUI связан с RPC и показывает подсказку", () => {
-  const gui = read("src/gui.tsx");
-  for (const token of [
-    "gui.runnerLabel",
-    "gui.runnerLocal",
-    "gui.runnerDocker",
-    "gui.runnerSsh",
-    "setRunnerKind",
-    "runnerPayload()",
-    "runnerIssueText()",
-    "gui.runnerIssueDockerMissing",
-    "gui.runnerIssueSshMissing",
-  ]) {
-    assert.ok(gui.includes(token), `gui.tsx: нет ${token}`);
-  }
-  assert.equal((gui.match(/runner: runnerPayload\(\)/g) || []).length, 2, "payload в create_task и update_task");
-  assert.ok(gui.includes("job.runner"), "startEditing читает runner из задачи");
 });
 
 check("ST-50.1/50.3: контракт не расширен — runner в задаче и view, RPC-методы те же", () => {

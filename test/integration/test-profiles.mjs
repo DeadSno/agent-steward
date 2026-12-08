@@ -320,14 +320,6 @@ check("IM-10: патч содержит только поддерживаемы�
 let badBundle = false;
 try { profileTransfer.parseProfileBundle('{"version":99}'); } catch { badBundle = true; }
 check("IM-10: чужой формат отклоняется", badBundle);
-const guiSource = fs.readFileSync(new URL("../../src/gui.tsx", import.meta.url), "utf8");
-check(
-  "IM-10: GUI предлагает экспорт/импорт профиля",
-  guiSource.includes('data-profile-export="json"') &&
-    guiSource.includes('data-profile-import="json"') &&
-    guiSource.includes("parseProfileBundle(") &&
-    guiSource.includes("buildProfileBundle(")
-);
 
 // --- Итог ----------------------------------------------------------------
 const failures = results.filter((item) => !item.ok);

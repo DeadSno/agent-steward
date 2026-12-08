@@ -20,19 +20,18 @@ sync the rest.
 | 34 agent tools | yes, `tool()`; without `options.codemode` | yes, `ctx.tool.transform`; `options: { codemode: true }` | names, schemas, and handlers match |
 | Runner Code Mode catalog | 8 of 34 tools | 8 of 34 tools | a bridge/runner limitation, not a registry one: the other 26 are called by name via MCP, CLI, and HTTP RPC (QA-D316-19) |
 | Hooks (tool / session / event / config) | yes, string keys in `Hooks` | yes, typed domains `ctx.*` | the API exists, but the plugin does **not** use it — see below |
-| TUI panel "Scheduler" | yes, `src/tui-v1.tsx`; `/scheduler` route + sidebar snapshot | yes, `src/tui.tsx`; reactive store | **both lines**, one module `./tui` |
-| GUI panel | **no** | yes | the `@opencode/plugin/gui` subpath is absent in V1 |
+| Sidebar TUI/GUI | removed in 0.0.13 (CUT-1) | removed | removed |
+| GUI panel | removed in 0.0.13 (CUT-1) |
 | RPC methods (`get_platform` and others) | **no** | yes | the `@opencode/plugin/rpc` subpath is absent in V1 |
 | HTTP dashboard | yes | yes | does not depend on the plugin API |
 | DAG, matrix, gates, history, notifications | yes | yes | shared core |
 | SQLite state | yes | yes | `<PLUGIN_DIR>/scheduler.db` |
 | Config key | `plugin` | `plugins` | your line's key; see "Configuration by line" |
 
-**Explicitly:** GUI and RPC are V2 only. TUI is both lines: `package.json` declares
+**Explicitly:** RPC is V2 only. The sidebar TUI/GUI was removed in 0.0.13 (CUT-1).
 `exports["./tui"] = "./src/tui.tsx"` (as in the OpenCode documentation for
 plugin packages), and the module itself returns `{ ...v2Tui, tui: tuiV1 }`: V2 reads
 `setup`, V1 reads `tui`. The package does not promise GUI/RPC in V1 and does not
-replace the TUI panel with a stub.
 
 **Configuration by line.** The key selects the OpenCode loader, not the plugin: the
 package itself reads neither `plugin` nor `plugins`, so an external field cannot break
@@ -40,9 +39,7 @@ its code. V1 connects with the `plugin` key in `opencode.jsonc`, V2 with the `pl
 key or the `opencode plugin add agent-steward` command. Both keys are not needed
 simultaneously. Examples for both lines are in the README (en/ru/zh).
 
-**TUI in V1.** `src/tui-v1.tsx` implements `TuiPluginModule` and lives on the same data
 as V2: `getJobsView`, `groupJobsForDisplay`, `statusIcon`,
-`formatJobLog`. V1 TUI capabilities:
 
 - route `/scheduler` — full task list, selection and run / pause / resume / log actions; after each update the route is re-registered, so the data is fresh;
 - slot `sidebar_content` — a snapshot of the list at registration time: the V1 API does not return an unsubscribe function for the slot, so it cannot be re-rendered;
@@ -100,7 +97,7 @@ not execute its command**. Silent degradation to local is not acceptable. The
 only explicit local opt-out is `runner.optOut: true`; if the `runner` field is
 not set, the previous implicit local is preserved. Docker/SSH availability
 depends on the machine and is not part of the package compatibility matrix —
-check it on the target host. GUI hints are built in
+check it on the target host. hints are built in
 `src/shared/runner-form.ts` and reflect the same contract.
 
 ## Where versions are pinned
@@ -133,7 +130,7 @@ Verified against the published types of `@opencode/plugin` (47 versions of the `
 
 The minimum is set to **2.2.7**, not `2.0.0`, deliberately:
 
-1. GUI is part of the package surface (`exports` contains `./gui-experimental`), and the subpath `/gui` appeared only in `2.2.0`.
+1. RPC is part of the package surface (`exports` contains `./rpc`); the `/gui` subpath was removed in 0.0.13 (CUT-1).
 2. The package is built against the types of `2.2.7` and declares the dependency `^2.2.7`. Versions below are not checked, and therefore not supported — we cannot promise them.
 3. Between `2.2.7` and `2.3.0` the `Plugin.define` and `ctx.tool.transform` contracts did not change, so `2.3.0` passes as a verification version.
 
@@ -141,17 +138,17 @@ The core (tools, hooks, SQLite, scheduler) technically works on `2.0.0` as well,
 
 ## Minimum Node.js version
 
-The supported minimum is **Node.js 26.4.0**, fixed in `engines.node: ">=26.4.0"`. This is a deliberate threshold, not an LTS line: the package intentionally requires 26.4.0 and does not promise operation on older Node.js branches.
+The supported minimum is **Node.js 22.22.0**, fixed in `engines.node: ">=22.22.0"`. This is a deliberate threshold chosen for `node:sqlite` (stable since 22.13) and `chokidar@6` (`>=22.22`). After CUT-1 (0.0.13) the TUI/GUI stack (`@opentui/core`, which required 26.4) is no longer part of the package.
 
-The hard blocker is `@opentui/core@0.9.0`, which has `engines.node >=26.4.0` (the plugin's TUI stack). The other dependencies do not require this threshold: `chokidar@6` requires only `>=22.22`, and `node:sqlite` — `>=22.5`. So it is precisely TUI, not SQLite or the file watcher, that sets the lower bound.
+After CUT-1 no dependency requires Node 26.4. The remaining floor is set by `node:sqlite` (`>=22.5`) and `chokidar@6` (`>=22.22`).
 
-Lowering the floor to the LTS line without replacing the TUI stack (`@opentui/core`) is impossible, so such a lowering is **not planned** — an attempt to pin `>=22.22.0` already led to `EBADENGINE`. CI checks exactly 26.4.0 and installs dependencies via `npm ci --engine-strict`, so a mismatch between `engines.node` and the actual dependency boundary immediately breaks the build.
+CI checks the matrix 22.22 / 24 / 26 on Windows, Ubuntu and macOS and installs dependencies via `npm ci --engine-strict`, so a mismatch between `engines.node` and the actual dependency boundary immediately breaks the build.
 
 ## V1 Contract
 
 Everything below is from `@opencode-ai/plugin@1.19.5` (the version pinned in `devDependencies`; the last published V1 is `1.19.6`).
 
-**Package exports:** `.`, `./tool`, `./tui`, `./v2/*`. Subpaths `/gui` and `/rpc` are absent — the GUI panel and RPC methods are unavailable in V1.
+**Package exports:** `.`, `./core`, `./mcp`, `./dsh`, `./rpc`. Subpaths `/gui` and `/tui` were removed in 0.0.13 (CUT-1).
 
 **Module type:**
 
@@ -175,8 +172,6 @@ package depends on `zod@^4.6.7`: the major version matches, so a separate copy o
 zod for V1 is not needed. `execute` receives `(args, context)` and returns either
 `string` or `{ title, output, metadata, attachments }`.
 
-**TUI:** a separate subpath `@opencode-ai/plugin/tui`; the TUI module is registered
-not via `setup(ctx)`, but through the TUI-API V1 (`api.slots`, `api.route`,
 `api.kv`, `api.command`). In `1.5.6` this is `src/tui-v1.tsx`, served from the
 same `exports["./tui"]` as the V2 module.
 
@@ -184,7 +179,7 @@ same `exports["./tui"]` as the V2 module.
 
 | Capability | Reason |
 |---|---|
-| GUI panel | no subpath `@opencode-ai/plugin/gui` |
+| GUI panel | removed in 0.0.13 (CUT-1) |
 | RPC methods | no subpath `@opencode-ai/plugin/rpc` |
 | `ctx.storage` | the V1 context does not provide storage; state lives in the package's SQLite |
 | Typed domains (`ctx.tool.hook`, `ctx.event.subscribe`) | in V1, hooks are string keys in the `Hooks` object; the plugin uses neither |
@@ -213,7 +208,7 @@ Rename (Д7) changes the npm package name (`agent-steward@0.0.2`), the data cata
 (`opencode/agent-steward`; the legacy `opencode/windows-scheduler` is copied on first
 launch) and the Windows tasks folder (`\OpenCode\agent-steward\`; the legacy folder is
 read and removed on demand). `plugin id`, SQLite/log file names and crontab/launchd
-markers remain unchanged (П7.2); TUI storage keys of the form `opencode-windows-scheduler.*`
+markers remain unchanged (П7.2); storage keys of the form `opencode-windows-scheduler.*`
 are also unchanged.
 
 ## Prompt caching and static tool schemas (T-4)

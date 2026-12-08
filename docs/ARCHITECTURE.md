@@ -52,7 +52,7 @@ path, and the OS scheduler is only one of them (CONCEPT §5, §8):
 
 | Entry | Examples | Goes through the OS scheduler? |
 | --- | --- | --- |
-| ad-hoc (no OS registration) | GUI · CLI · TUI · RPC (`run_mission`) | No |
+| ad-hoc (no OS registration) | CLI · RPC (`run_mission`) | No |
 | internal orchestration (core-driven, no OS) | chains · DAG dependents · retries · matrix continuation · escalation · resume after pause/crash | No |
 | registered triggers | `cron` / `once` | Yes — registered with Task Scheduler / launchd / crontab |
 | registered, in-process | `file` / `git` / `mcp-event` / webhook | No — watched inside the plugin process |
@@ -66,7 +66,7 @@ The OS scheduler is responsible only for firing registered `cron`/`once` ticks.
 │ ENTRIES                                                             │
 │                                                                     │
 │  ad-hoc (no OS registration)                                        │
-│    GUI · CLI · TUI · RPC (`run_mission`)                             │
+│    CLI · RPC (`run_mission`)                             │
 │                                                                     │
 │  internal orchestration (core-driven, no OS)                        │
 │    chains · DAG dependents · retries · matrix continuation ·        │
@@ -118,7 +118,7 @@ The OS scheduler is responsible only for firing registered `cron`/`once` ticks.
 
 | Process | Lifetime | Notes |
 | --- | --- | --- |
-| Plugin host | OpenCode session | agent tools and RPC; sidebar GUI and TUI; dashboard HTTP server (UI, `/api/*` with origin guard, `/api/hooks` HMAC, `/metrics`); in-process triggers (chokidar file watcher, git polling, MCP events, webhook ingestion); durable-run executor (resume / pause / DLQ); startup recovery |
+| Plugin host | OpenCode session | agent tools and RPC; dashboard HTTP server (UI, `/api/*` with origin guard, `/api/hooks` HMAC, `/metrics`); in-process triggers (chokidar file watcher, git polling, MCP events, webhook ingestion); durable-run executor (resume / pause / DLQ); startup recovery |
 | OS scheduler | system service | optional lane for `cron`/`once` ticks only: Task Scheduler (Windows), launchd (macOS), crontab + `at` (Linux; detached `sleep` fallback when `at` is unavailable) |
 | Run wrapper | one per run | the single execution unit; direct launches and registered ticks execute the same wrapper, so direct runs get the same gate, lock, timeout, hooks and policy |
 | schedule-gate | seconds, child of the wrapper | separate `node` process; exit 3 = "not now" (skip or postpone), fail-closed on invalid cron |
@@ -170,7 +170,7 @@ review step.
 `src/core/mission.ts` turns a one-off request into a `RunContext` without
 registering anything in the OS scheduler. The same entry point is exposed by
 the RPC method `run_mission` (not registered as an agent tool), the CLI command `agent-steward run`
-and the GUI panel «Ad-hoc миссия».
+.
 
 - **MissionSpec (AB-8.1)** — `prompt` is required; `cwd`, `taskName`,
   `taskType`, `model`, `session` (`new` / `reuse` / `last`), `sessionId`,
@@ -269,7 +269,7 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
   the task schema / RPC `create_task`/`update_task`/`run_mission`; for ad-hoc runs
   via `agent-steward run --runner local|docker|ssh`
   (with `--runner-image/--runner-host/--runner-user/--runner-opt-out`). There is no
-  `add` CLI subcommand — registered tasks receive the runner through the schema/RPC/GUI.
+  `add` CLI subcommand — registered tasks receive the runner through the schema/RPC.
   The choice is baked into the registered OS-scheduler
   wrapper as an encoded `runner-run.js` bridge, so the scheduled run uses the same
   transport as the interactive one. Invalid, missing or unavailable runner config
@@ -356,7 +356,7 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 
 **Read state**
 
-`collectTasksView()` (shared by tools, RPC and GUI) merges definitions, the latest
+`collectTasksView()` (shared by tools and RPC) merges definitions, the latest
 history record and metrics into a `TaskItem`. Matrix parents get an aggregated status
 from their clones instead of their own last run.
 
@@ -429,7 +429,6 @@ On gate failure the router escalates to the cloud **by rule**, without the model
 | `src/index.ts` | Plugin lifecycle, 34 agent tools (filtered by tool profile), 63 RPC handlers, task CRUD, view assembly; `dry_run`, `compact` history and short core-tool schemas |
 | `src/core/tool-profile.ts` | Tool profiles `core` (11 read/control tools incl. `emit_event` and `delete_task` for stale-task cleanup), `admin` (+9 advanced/manage tools), `all` (full 34); `AGENT_STEWARD_TOOL_PROFILE` selects the surface |
 | `src/rpc.ts` | JSON-schema contracts for every RPC method |
-| `src/gui.tsx` | OpenCode sidebar panel (SolidJS, built to `gui-experimental.cjs`) |
 | `src/server.ts` | Local web dashboard HTTP server and HTML rendering |
 | `src/skill.ts` | Loads and registers the bundled agent skill |
 | `src/task-transfer.ts` | Export/import, validation, `MatrixConfig` types |
@@ -480,7 +479,7 @@ On gate failure the router escalates to the cloud **by rule**, without the model
 | `src/core/router/planner.ts` | Router layer 3: mission decomposition (model once per mission) and heuristic fallback, steps carry type only, routing stays in layers 1-2 |
 | `src/core/router/dispatch.ts` | Router assembly: `routeStep` runs layer 1 then layer 2 and returns transport/executor, never imports the planner |
 | `src/core/router/escalation.ts` | Gate failure escalation `local → cloud → review → blocked` by pure transition table, no DB, no model |
-| `src/shared/jobs-view.ts` | Task view shared by the GUI and dashboard |
+| `src/shared/jobs-view.ts` | Task view shared by tools and dashboard |
 
 ## Scheduling backends
 
@@ -899,7 +898,6 @@ with `cannot start a transaction within a transaction`. `test-run-dlq.mjs`
 covers the threshold, idempotent scans, manual retry, discard, cascade delete,
 reconnect and the v4 → v5 migration.
 
-### Dead letter queue in the GUI (Sprint 36.6)
 
 The side panel exposes the queue through `src/core/dlq-api.ts`, a thin facade
 that normalises the filter (`open` by default, plus `all`/`retried`/`discarded`)
@@ -911,7 +909,7 @@ audited as `dlq.retry` and `dlq.discard`. `retry_dlq` only prepares the step
 later resume, so the panel never claims a step has already run. The UI section
 shows the open count, status filter, creation time, run/step, reason, attempts,
 error and status-aware actions; retry and discard ask for confirmation and
-refresh the list through the same facade. `test-dlq-gui.mjs` checks the RPC/GUI
+refresh the list through the same facade. `test-dlq-gui.mjs` checks the RPC
 wiring, locale parity and the facade behaviour on a temporary SQLite database.
 
 ### Pause with context injection (Sprint 36.7)
@@ -951,9 +949,8 @@ validation errors (missing/completed/running target, terminal run, no unfinished
 path, artifact without content, oversized content), async resume and cascade delete on run
 removal.
 
-### Pause and resume in the GUI (Sprint 36.8)
 
-`src/core/run-panel-api.ts` is the GUI-facing facade over durable runs. `listRunPanel({ filter, limit })`
+`src/core/run-panel-api.ts` is the run-panel facade over durable runs. `listRunPanel({ filter, limit })`
 accepts `active` (pending/running/paused/failed), `all`, or a concrete run status, normalizes the
 limit to 1..100 and returns compact `RunPanelRun` entries: status, progress (`doneSteps` /
 `totalSteps`), first unfinished `currentStep` with a stable `anchor`, up to 20 context injections
@@ -961,7 +958,7 @@ limit to 1..100 and returns compact `RunPanelRun` entries: status, progress (`do
 injections. `active` is also reported for the panel badge.
 
 `pauseRunPanel(runId, { comment, author, stepName? })` delegates to `pauseRun`, returning
-`{ success: false, error }` instead of throwing, so the GUI can show the database error next to the
+`{ success: false, error }` instead of throwing, so the caller can show the database error next to the
 button. `resumeRunPanel(runId)` only prepares the run: it accepts `paused` or `failed`, calls
 `reopenRun` (status becomes `running`), and returns the next unfinished step from `findResumeStep`.
 Actual step execution remains with `resumeRun` / the DAG executor; the facade never pretends that a
@@ -969,7 +966,7 @@ step ran.
 
 RPC methods `list_durable_runs`, `pause_durable_run` and `resume_durable_run` are declared in
 `src/rpc.ts`, implemented in `src/index.ts`, and audited as `run.pause` / `run.resume` (target is the
-run id). The GUI section «⏯️ Запуски DAG» in `src/gui.tsx` renders the run list with status filter,
+run id). The run list with status filter is available through RPC and the dashboard,
 progress, current-step anchor link, a comment field, pause/resume buttons with confirmation, a
 blocked pause plus warning while the current step is `running`, and the context history with author
 and consumer. Locales ru/en/zh stay in sync. `test-pause-gui.mjs` verifies the RPC contract, locale
@@ -984,7 +981,7 @@ resume preparation, rejection of a repeated resume, end-to-end comment delivery 
 | Agent tools | AI agent | 34 tools registered via `ctx.tool.transform` |
 | Agent skill | AI agent | `skills/scheduled-job-best-practices` |
 | RPC | Sidebar GUI | `src/rpc.ts` contracts, 63 methods |
-| Sidebar GUI | Human | `gui-experimental.cjs` |
+| Dashboard | Human | `src/server.ts` |
 | Web dashboard | Human | `startDashboardServer` (localhost, random/fixed port) |
 
 ## Localization
@@ -1001,9 +998,9 @@ active locale → `en` → `ru` → the key itself, so a missing translation nev
 an empty string. The `locale` setting (`auto` default, follows the OpenCode interface
 language; `ru`/`en`/`zh`/`tr` are explicit choices) is applied immediately, without restarting
 OpenCode.
-`auto` is resolved in the GUI through `ctx.locale.locale()` with BCP 47 prefix mapping
+`auto` is resolved through `ctx.locale.locale()` with BCP 47 prefix mapping
 (`zh-CN` → `zh`, `en-GB` → `en`); the resolved value is sent to the server as `uiLocale`,
-because the server process cannot see the window. The sidebar GUI embeds the catalogs at
+because the server process cannot see the window. The RPC layer embeds the catalogs at
 build time via `registerCatalog`, because a webview bundle cannot read package files at
 runtime.
 
@@ -1161,7 +1158,7 @@ after the agent with the user's privileges and are not filtered by tool policy.
 
 | Класс | Вход | Регистрация в ОС | Реализация |
 |---|---|---|---|
-| Ad-hoc | `run_mission` / CLI `run` / GUI / RPC | нет | есть: `core/mission.ts` (AB-8) |
+| Ad-hoc | `run_mission` / CLI `run` / RPC | нет | есть: `core/mission.ts` (AB-8) |
 | Внутренний | chain / DAG / retry / escalation | нет | реализовано через runtime: `backend.runTask` + force-маркер для зарегистрированных задач, ad-hoc — `createAdHocRunContext`/`executeExecutionPlan` (ARCH-1.1) |
 | Registered | cron / once / file / git / mcp-event / webhook | да (cron/once) | есть: `core/scheduler/*`, `file-watcher`, `git-trigger`, `integrations` |
 

@@ -158,23 +158,6 @@ check(
   serverSource.includes("'task:' + key") && serverSource.includes("'clone:' + key")
 );
 
-// IM-1 / D01: индикатор состояния ОС-бэкенда в GUI.
-const guiSource = fs.readFileSync(new URL("../../src/gui.tsx", import.meta.url), "utf8");
-check(
-  "IM-1: индикатор бэкенда имеет зелёное/красное состояние",
-  guiSource.includes("data-backend-status={backendOnline() ? \"online\" : \"offline\"}") &&
-    guiSource.includes('"#34c759"') &&
-    guiSource.includes('"#ff3b30"') &&
-    guiSource.includes("setBackendOnline(true)") &&
-    guiSource.includes("setBackendOnline(false)")
-);
-check(
-  "IM-1: подпись индикатора локализована",
-  guiSource.includes('gt("gui.backendStatusOnline")') &&
-    guiSource.includes('gt("gui.backendStatusOffline")') &&
-    guiSource.includes('gt("gui.backendStatusTitle"')
-);
-
 // IM-13 / D14: клиентский фильтр задач без обращения к RPC.
 const filterRows = [
   job("Deploy-Prod", { status: "error" }),
@@ -203,13 +186,8 @@ check(
     JOB_FILTER_STATUSES.includes("running") &&
     JOB_FILTER_STATUSES[0] === "all"
 );
-check(
-  "IM-13: GUI применяет фильтр к загруженному списку и не вызывает RPC",
-  guiSource.includes('data-quick-filter="name"') &&
-    guiSource.includes('data-quick-filter="status"') &&
-    guiSource.includes("filterJobs(inWorkspace") &&
-    guiSource.includes("quickFilterActive() && jobsArr().length > 0")
-);
+// CUT-1: проверка GUI-фильтра снята — рендерер вырезан в 0.0.13.
+// shared/job-filter.ts и IM-13 выше остаются как контракт фильтрации.
 
 if (failed > 0) {
   console.error(`\nПровалено: ${failed}, пройдено: ${passed}`);

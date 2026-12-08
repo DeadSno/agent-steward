@@ -14,10 +14,8 @@
     "tsBuildInfoFile": "./.tsbuildinfo",
     "declaration": true,
     "declarationMap": true,
-    "resolveJsonModule": true,
-    "jsx": "preserve",
-    "jsxImportSource": "@opentui/solid"
+    "resolveJsonModule": true
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "src/tui.tsx", "src/tui-v1.tsx", "src/gui.tsx"]
+  "exclude": ["node_modules", "dist"]
 }

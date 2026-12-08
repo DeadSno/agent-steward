@@ -19,11 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
-        # QA-FULL-01: пин 26.4.0 фиксирует нижнюю границу из engines — она
-        # определена dev-зависимостью @opentui/core 0.9.0 (node >=26.4.0).
-        # Без пина "26" резолвится в последний 26.x — обычно НОВЕЕ минимума,
-        # но версия плавает и нижняя граница остаётся непроверенной.
-        node: ["26.4.0", 26]
+        # CUT-2 (v0.0.13): TUI/GUI вырезан, @opentui/core (node >=26.4.0) ушёл
+        # из devDependencies. Проверяем нижнюю границу engines — 22.22.0 (node:sqlite).
+        # Проверяем три линии LTS/current: 22.22, 24 и 26.
+        node: ["22.22.0", "24", "26"]
 
     steps:
       - name: Checkout
@@ -42,16 +41,13 @@ jobs:
         uses: actions/cache@v6
         with:
           path: node_modules/.cache
-          key: ${{ runner.os }}-node${{ matrix.node }}-build-${{ hashFiles('tsconfig.json', 'vite.config.ts', 'package-lock.json') }}-${{ github.sha }}
+          key: ${{ runner.os }}-node${{ matrix.node }}-build-${{ hashFiles('tsconfig.json', 'package-lock.json') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-node${{ matrix.node }}-build-${{ hashFiles('tsconfig.json', 'vite.config.ts', 'package-lock.json') }}-
+            ${{ runner.os }}-node${{ matrix.node }}-build-${{ hashFiles('tsconfig.json', 'package-lock.json') }}-
             ${{ runner.os }}-node${{ matrix.node }}-build-
 
       - name: Build backend
         run: npm run build
-
-      - name: Build GUI
-        run: npm run build:gui
 
       # P-1.3: упаковка проверяется на всех трёх ОС матрицы — subpath-артефакты
       # и доки обязаны попадать в tarball независимо от платформы.
@@ -154,7 +150,7 @@ jobs:
           node test/integration/test-audit.mjs
 
   compat-v1:
-    name: V1 SDK 1.19.x
+    name: V1 SDK 1.19.x (Node minimum)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -164,7 +160,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.4.0"
+          node-version: "22.22.0"
           cache: npm
 
       - name: Install dependencies

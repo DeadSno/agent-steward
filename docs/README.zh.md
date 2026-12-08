@@ -67,7 +67,7 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 
 ## 安装
 
-需要 OpenCode V1（≥ 1.18.29）或 V2，以及 Node.js 26.4+（`@opentui/core` 的下限）。版本矩阵与界面差异见
+需要 OpenCode V1（≥ 1.18.29）或 V2，以及 Node.js 22.22+（`@opentui/core` 的下限）。版本矩阵与界面差异见
 [COMPATIBILITY.md](COMPATIBILITY.md)（GUI 与 RPC 仅支持 V2，TUI 两条版本线都支持）。
 
 ### 一条命令安装（推荐）
@@ -76,7 +76,7 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 npx -y agent-steward@latest install
 ```
 
-这一条命令会检查 Node.js 26.4+，用 `npm install --engine-strict agent-steward` 安装包
+这一条命令会检查 Node.js 22.22+，用 `npm install --engine-strict agent-steward` 安装包
 （同时设置 `npm_config_engine_strict=true`，防止用户 `.npmrc` 削弱引擎检查），并把
 `"agent-steward"` 加入 `opencode.jsonc` 中正确的键：V2 用 `plugins`，V1 用 `plugin`。
 注释会被保留，重复运行不会重复添加条目。版本线根据配置自动判断，默认 V2；可用
@@ -290,7 +290,7 @@ npm run build:gui   # produces gui-experimental.cjs
 ```
 src/
   index.ts              plugin lifecycle, agent tools, RPC
-  gui.tsx               OpenCode sidebar panel
+  
   server.ts             local web dashboard
   core/
     scheduler/          Windows / Linux / macOS backends
@@ -317,7 +317,7 @@ src/
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 163 test suites, 600+ checks
+npm test             # 162 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

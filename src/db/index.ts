@@ -5,7 +5,7 @@ import { PLUGIN_DIR } from "../types.js";
 import { applySchema, getSchemaVersion, SCHEMA_VERSION } from "./schema.js";
 
 /**
- * Подключение к SQLite через встроенный `node:sqlite` (Node 26.4+, см. engines).
+ * Подключение к SQLite через встроенный `node:sqlite` (Node 22.22+, см. engines).
  *
  * Мы не импортируем модуль статически: в @types/node 20 типов для node:sqlite
  * ещё нет, а `createRequire` позволяет получить модуль без объявления
@@ -52,7 +52,7 @@ function loadSqlite(): DatabaseSyncCtor {
   } catch (err: unknown) {
     throw new Error(
       `node:sqlite недоступен (${err instanceof Error ? err.message : String(err)}). ` +
-        "Планировщику требуется Node.js 26.4+ (см. engines в package.json).",
+        "Планировщику требуется Node.js 22.22+ (node:sqlite; см. engines в package.json).",
     );
   }
 }

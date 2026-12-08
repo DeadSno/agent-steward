@@ -15,7 +15,7 @@
     "entries": 7
   },
   "pins": {
-    "node": "26.4.0",
+    "node": "22.22.0",
     "opencodeV1": "1.19.5",
     "opencodeV1Min": "1.18.29",
     "opencodeV2": "2.2.7",

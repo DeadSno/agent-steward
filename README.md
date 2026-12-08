@@ -39,7 +39,7 @@ Open the dashboard to watch it run: the agent prints the URL when the task is cr
 | Multi-repo | workspaces with path validation, per-workspace runs, matrix over one parent task |
 | Observability | SQLite history, metrics (duration, tokens, cost), JSONL run logs, Prometheus `/metrics`, OTLP export, local dashboard with 14-day analytics and CSV/JSON export |
 | Operations | dry-run preview, export/import, templates, notifications (webhook, Telegram, native OS toasts), quiet hours, encrypted secrets, audit log |
-| Interfaces | OpenCode GUI panel, web dashboard, 34 agent tools, built-in agent skill |
+| Interfaces | web dashboard, 34 agent tools, built-in agent skill |
 
 Everything runs on your machine. No SaaS, no telemetry, no accounts.
 
@@ -51,7 +51,7 @@ Catalogs live in `locales/ru.json`, `locales/en.json`, `locales/zh.json` and `lo
 
 ## Install
 
-Requires OpenCode V1 ≥ 1.18.29 or V2, and Node.js 26.4+ (the `@opentui/core` 0.9.0 dev dependency requires Node.js 26.4+; `node:sqlite` and chokidar 6 need 22.22+). See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for version support and the V1/V2 surface (GUI and RPC are V2-only; TUI works on both).
+Requires OpenCode V1 ≥ 1.18.29 or V2, and Node.js 22.22+ (`node:sqlite` and chokidar 6 need 22.22+). See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for version support and the V1/V2 surface (RPC is V2-only).
 
 ### One command (recommended)
 
@@ -59,7 +59,7 @@ Requires OpenCode V1 ≥ 1.18.29 or V2, and Node.js 26.4+ (the `@opentui/core` 0
 npx -y agent-steward@latest install
 ```
 
-This checks that Node.js is 26.4+, installs the package with `npm install --engine-strict agent-steward` (and `npm_config_engine_strict=true`, so a user `.npmrc` cannot weaken the engine check), and adds `"agent-steward"` to the correct key in `opencode.jsonc` — `plugins` on V2, `plugin` on V1. Comments are preserved and repeated runs do not duplicate the entry. The line is auto-detected from the config or defaults to V2; override it with `--line 1` / `--line 2`, or point to another file with `--config <path>`.
+This checks that Node.js is 22.22+, installs the package with `npm install --engine-strict agent-steward` (and `npm_config_engine_strict=true`, so a user `.npmrc` cannot weaken the engine check), and adds `"agent-steward"` to the correct key in `opencode.jsonc` — `plugins` on V2, `plugin` on V1. Comments are preserved and repeated runs do not duplicate the entry. The line is auto-detected from the config or defaults to V2; override it with `--line 1` / `--line 2`, or point to another file with `--config <path>`.
 
 Preview the plan without network calls or writes:
 
@@ -67,7 +67,7 @@ Preview the plan without network calls or writes:
 npx -y agent-steward@latest install --dry-run --json
 ```
 
-Exit codes: `0` — success, `1` — Node.js below 26.4, npm failure or config error, `2` — invalid arguments. On V2 the config reloads automatically (`/reload` if needed); on V1 restart OpenCode.
+Exit codes: `0` — success, `1` — Node.js below 22.22, npm failure or config error, `2` — invalid arguments. On V2 the config reloads automatically (`/reload` if needed); on V1 restart OpenCode.
 
 ### Config key by line
 
@@ -209,7 +209,7 @@ The full list — Windows “Access is denied”, Telegram, desktop notification
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 163 test suites, 600+ checks
+npm test             # 162 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

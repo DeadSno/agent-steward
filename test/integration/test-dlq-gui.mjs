@@ -36,8 +36,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 // --- 1. Контракт: RPC, обработчики, GUI ------------------------------------
 const rpcSrc = fs.readFileSync(path.join(root, "src", "rpc.ts"), "utf8");
 const indexSrc = fs.readFileSync(path.join(root, "src", "index.ts"), "utf8");
-const guiSrc = fs.readFileSync(path.join(root, "src", "gui.tsx"), "utf8");
 
+// CUT-1 (0.0.13): проверки вырезанного GUI-рендерера удалены; RPC-контракт и локали остаются.
 for (const method of ["list_dlq", "retry_dlq", "discard_dlq"]) {
   assert(new RegExp(`\\b${method}:\\s*\\{\\s*input:`).test(rpcSrc), `rpc.ts объявляет ${method}`);
   assert(new RegExp(`\\b${method}:\\s*async`).test(indexSrc), `index.ts обрабатывает ${method}`);
@@ -51,13 +51,6 @@ assert(
   indexSrc.includes("retryDlqExecution(source.id)"),
   "PL-97: RPC retry_dlq вызывает исполняющий retryDlqExecution",
 );
-
-for (const method of ["list_dlq", "retry_dlq", "discard_dlq"]) {
-  assert(guiSrc.includes(`rpc.${method}(`), `gui.tsx вызывает rpc.${method}`);
-}
-
-assert(guiSrc.includes("gui.dlqHeading"), "GUI рисует секцию DLQ");
-assert(guiSrc.includes("handleRetryDlq") && guiSrc.includes("handleDiscardDlq"), "GUI имеет обработчики retry/discard");
 
 // --- 2. Локали: одинаковый набор ключей gui.dlq* ---------------------------
 const localesDir = path.join(root, "locales");
@@ -74,9 +67,8 @@ for (const locale of ["en", "zh"]) {
   assert(extra.length === 0, `${locale}: нет лишних gui.dlq* (${extra.join(", ") || "нет"})`);
 }
 
-const usedKeys = new Set([...guiSrc.matchAll(/gt\("(gui\.dlq[^"]+)"/g)].map((m) => m[1]));
-const unusedOrMissing = [...usedKeys].filter((key) => !localeKeys.ru.has(key));
-assert(unusedOrMissing.length === 0, `все ключи из GUI есть в локалях (${unusedOrMissing.join(", ") || "нет"})`);
+// CUT-1: проверка «ключи из GUI» снята — рендерер вырезан в 0.0.13.
+// Локальные ключи gui.dlq* выше продолжают проверяться как часть RPC/локалей.
 
 // --- 3. Функциональная проверка фасада -------------------------------------
 const { initDb, closeDb } = await import("../../dist/db/index.js");

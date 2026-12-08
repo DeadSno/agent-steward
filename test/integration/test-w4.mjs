@@ -194,13 +194,9 @@ check(
     !WRAPPER_SCRIPT.includes("AGENT_STEWARD_GUARD_STATUS"),
 );
 
-// --- 4. GUI и локали -------------------------------------------------------
-const guiSource = fs.readFileSync("src/gui.tsx", "utf8");
-check("GUI: JobStatus содержит skipped", guiSource.includes('"skipped" | "idle"'));
-check("GUI: statusColor обрабатывает skipped", guiSource.includes('case "skipped"'));
-check("GUI: метка задачи skipped", guiSource.includes('gt("gui.jobStatus.skipped")'));
-check("GUI: метка истории skipped", guiSource.includes('gt("gui.history.skipped")'));
-
+// --- 4. Локали -------------------------------------------------------------
+// CUT-1 (0.0.13): проверки исходника GUI удалены — рендерер вырезан.
+// Ключи skipped остаются в локалях (RPC/общий слой), поэтому проверяем их.
 for (const locale of ["en", "ru", "zh"]) {
   const data = JSON.parse(fs.readFileSync(`locales/${locale}.json`, "utf8"));
   check(

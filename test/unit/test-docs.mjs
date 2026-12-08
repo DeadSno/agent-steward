@@ -54,7 +54,7 @@ check(
     arch.includes(`\`SCHEMA_VERSION\` (currently \`${schemaVersion}\`)`),
 );
 check("ARCHITECTURE: Linux-бэкенд — crontab (не systemd)", arch.includes("| Linux | `crontab` |"));
-check("ARCHITECTURE: модули index/gui/server/matrix/record-history", ["src/index.ts", "gui.tsx", "server.ts", "core/matrix.ts", "record-history.ts"].every((m) => arch.includes(m)));
+check("ARCHITECTURE: модули index/server/matrix/record-history", ["src/index.ts", "server.ts", "core/matrix.ts", "record-history.ts"].every((m) => arch.includes(m)));
 check("ARCHITECTURE: пути плагина %APPDATA% и XDG", arch.includes("%APPDATA%") && arch.includes("XDG_CONFIG_HOME"));
 check("ARCHITECTURE: security-модель (localhost, metadata, plaintext)", arch.includes("no authentication") && arch.includes("metadata") && arch.includes("plain text"));
 
@@ -158,7 +158,6 @@ const compatDoc = path.join(docs, "COMPATIBILITY.md");
 const compatText = fs.existsSync(compatDoc) ? fs.readFileSync(compatDoc, "utf8") : "";
 check("docs/COMPATIBILITY.md существует", compatText.length > 0);
 check("COMPATIBILITY: минимум V1 = 1.18.29", compatText.includes("1.18.29"));
-check("COMPATIBILITY: TUI V1 через @opencode-ai/plugin/tui", compatText.includes("@opencode-ai/plugin/tui"));
 check("COMPATIBILITY: минимум V2 = 2.2.7", compatText.includes("`2.2.7`"));
 check("COMPATIBILITY: V2 проверяется на 2.3.0", compatText.includes("2.3.0"));
 check(
@@ -175,21 +174,10 @@ check(
     !pkg.peerDependencies?.["@opencode-ai/plugin"]
 );
 
-// З1.2: границы поверхности. GUI и RPC — только V2, TUI — обе линии.
+// З1.2: границы поверхности. RPC — только V2. TUI/GUI вырезаны в 0.0.13 (CUT-1).
 check(
   "COMPATIBILITY: матрица поверхности V1 / V2",
   compatText.includes("## V1 / V2 Surface Matrix")
-);
-check(
-  "COMPATIBILITY: GUI и RPC — только V2",
-  compatText.includes("| GUI panel | **no** | yes |") &&
-    compatText.includes("| RPC methods") &&
-    compatText.includes("GUI and RPC are V2 only")
-);
-check(
-  "COMPATIBILITY: TUI — обе линии",
-  compatText.includes('| TUI panel "Scheduler" | yes') &&
-    compatText.includes("**both lines**")
 );
 // QA-D316-19: лимит каталога Code Mode и альтернативные пути обязаны быть
 // задокументированы — иначе агент делает вывод об отсутствии инструмента.
@@ -217,10 +205,8 @@ check(
   /id:\s*"opencode-windows-scheduler"/.test(indexSrc)
 );
 // Регресс «RPC is unavailable: opencode-windows-scheduler»: сервер
-// регистрирует RPC под SchedulerRpc.id, а GUI строит URL
-// /api/rpc/<SchedulerRpc.id>/<method> из своего (заранее собранного)
-// бандла. Если id в src/rpc.ts и в gui-experimental.cjs разойдутся,
-// все вызовы панели вернут 400. Поэтому проверяем совпадение трёх id.
+// регистрирует RPC под SchedulerRpc.id. CUT-1 (0.0.13): GUI-бандл вырезан,
+// поэтому проверяем совпадение id в src/rpc.ts и src/index.ts.
 const rpcSrc = fs.readFileSync(path.join(root, "src", "rpc.ts"), "utf8");
 const rpcId = (rpcSrc.match(/export const SchedulerRpc = Rpc\.define\(\{[\s\S]*?id:\s*"([^"]+)"/) || [])[1];
 check(
@@ -232,37 +218,12 @@ check(
   "src/rpc.ts: id RPC-канала совпадает с id плагина в src/index.ts",
   rpcId !== undefined && new RegExp(`id:\\s*"${rpcId}"`).test(indexSrc)
 );
-const guiBundlePath = path.join(root, "gui-experimental.cjs");
-if (fs.existsSync(guiBundlePath)) {
-  const guiCode = fs.readFileSync(guiBundlePath, "utf8");
-  const guiRpcId = (guiCode.match(/Rpc\.define\(\{id:"([^"]+)"/) || [])[1];
-  check(
-    "gui-experimental.cjs: id RPC-канала совпадает с src/rpc.ts (бандл не устарел)",
-    guiRpcId === rpcId,
-    `bundle=${guiRpcId}, src=${rpcId}`
-  );
-}
+// CUT-1 (0.0.13): gui-experimental.cjs вырезан; проверка id бандла удалена.
 check(
   "src/index.ts: setup V2 стартует через общий createRuntime",
   /export async function createRuntime\(/.test(indexSrc) &&
     // QV-8: перед createRuntime допустим ранний возврат для дочернего прогона.
     /setup: async \(ctx\) => \{[\s\S]{0,800}?const runtime = await createRuntime\(ctx\);/.test(indexSrc)
-);
-// Регресс: GUI вызывает rpc.<method>, но метод обязан быть объявлен в
-// SchedulerRpc.methods, иначе клиент падает с "TypeError: ... is not a function".
-const guiSrc = fs.readFileSync(path.join(root, "src", "gui.tsx"), "utf8");
-const methodsBlock = (rpcSrc.match(/methods:\s*\{([\s\S]*?)\n\s*\},\n\s*events:/) || [])[1] || "";
-const declaredMethods = new Set(
-  [...methodsBlock.matchAll(/^\s{4}([a-z_]+):\s*\{/gm)].map((m) => m[1])
-);
-const calledMethods = [
-  ...new Set([...guiSrc.matchAll(/\brpc\.([a-z_]+)\(/g)].map((m) => m[1])),
-];
-const missingMethods = calledMethods.filter((m) => !declaredMethods.has(m));
-check(
-  "src/gui.tsx: все rpc.<method> объявлены в SchedulerRpc.methods",
-  calledMethods.length > 0 && missingMethods.length === 0,
-  `missing: ${missingMethods.join(", ")}`
 );
 const registeredTools = [...indexSrc.matchAll(/name: "([a-z_]+)",/g)].map((m) => m[1]);
 const handlerBlock = indexSrc.match(/export interface ToolHandlers \{([\s\S]*?)\n\}/);
@@ -423,8 +384,8 @@ check(
   !/старее/.test(ciSrc) && ciSrc.includes("нижнюю границу")
 );
 check(
-  "CI: пин 26.4.0 совпадает с минимумом из engines",
-  pkg.engines?.node === ">=26.4.0" && ciSrc.includes('"26.4.0"')
+  "CI: матрица 22.22/24/26 совпадает с минимумом из engines",
+  pkg.engines?.node === ">=22.22.0" && ciSrc.includes('"22.22.0"')
 );
 // macOS дорог в релизной очереди (он блокировал publish 0.0.3), поэтому
 // проверяется обычным CI на каждом push. Инвариант не даёт молча потерять macOS.
@@ -439,40 +400,6 @@ check(
   ciOsMatrix.includes("macos-latest") &&
     releaseOsMatrix.includes("windows-latest") &&
     releaseOsMatrix.includes("ubuntu-latest")
-);
-const tuiSrc = fs.readFileSync(path.join(root, "src", "tui.tsx"), "utf8");
-const tuiV1Path = path.join(root, "src", "tui-v1.tsx");
-check(
-  "src/tui.tsx: один модуль отдаёт V2 setup и V1 tui",
-  /export const v2Tui = Plugin\.define\(\{/.test(tuiSrc) &&
-    /export default \{ \.\.\.v2Tui, tui: tuiV1 \}/.test(tuiSrc) &&
-    fs.existsSync(tuiV1Path)
-);
-const tuiV1Src = fs.existsSync(tuiV1Path) ? fs.readFileSync(tuiV1Path, "utf8") : "";
-check(
-  "src/tui-v1.tsx: TuiPluginModule, слот sidebar_content и маршрут",
-  /const moduleDefinition: TuiPluginModule = \{ id: PLUGIN_ID, tui: tuiV1 \}/.test(
-    tuiV1Src
-  ) &&
-    /api\.slots\.register\(\{/.test(tuiV1Src) &&
-    /sidebar_content:/.test(tuiV1Src) &&
-    /api\.route\.register\(\[/.test(tuiV1Src)
-);
-check(
-  "src/tui-v1.tsx: kv, lifecycle и действия run/pause/resume/log",
-  /api\.kv\.get<string>/.test(tuiV1Src) &&
-    /api\.kv\.set\(/.test(tuiV1Src) &&
-    /api\.lifecycle\.onDispose\(/.test(tuiV1Src) &&
-    /backend\.runTask\(/.test(tuiV1Src) &&
-    /backend\.pauseTask\(/.test(tuiV1Src) &&
-    /backend\.resumeTask\(/.test(tuiV1Src) &&
-    /getTaskLogs\(/.test(tuiV1Src)
-);
-check(
-  'package.json: TUI-часть опубликована как "./tui"',
-  JSON.parse(
-    fs.readFileSync(path.join(root, "package.json"), "utf8")
-  ).exports?.["./tui"] === "./src/tui.tsx"
 );
 const typesSrc = fs.readFileSync(path.join(root, "src", "types.ts"), "utf8");
 check(
@@ -1180,8 +1107,9 @@ check(
   );
 }
 
-// QA-FULL-01: декларация engines.node и CI должны совпадать с нижней границей
-// @opentui/core (node >=26.4.0), иначе `npm ci --engine-strict` падает EBADENGINE.
+// CUT-2 (v0.0.13): TUI/GUI вырезан, @opentui/core (node >=26.4.0) ушёл из
+// devDependencies. Нижняя граница engines.node теперь 22.22.0 (node:sqlite).
+// CI проверяет три линии 22.22/24/26; nightly/release остаются на 26.4.0.
 {
   const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
   const pkg = JSON.parse(read("package.json"));
@@ -1190,17 +1118,15 @@ check(
   const release = read(".github/workflows/release.yml");
   const readme = read("README.md");
   const engine = pkg.engines?.node ?? "";
-  const validEngine = (value) => value === ">=26.4.0";
-  check("QA-FULL-01: engines.node совпадает с нижней границей @opentui/core", validEngine(engine));
+  const validEngine = (value) => value === ">=22.22.0";
+  check("CUT-2: engines.node = >=22.22.0 (node:sqlite, без @opentui)", validEngine(engine));
   check(
-    "QA-FULL-01: негативный тест — старая декларация >=22.22.0 детектируется",
-    !validEngine(">=22.22.0"),
+    "CUT-2: негативный тест — старая декларация >=26.4.0 детектируется",
+    !validEngine(">=26.4.0"),
   );
   check(
-    "QA-FULL-01: CI-матрица проверяет 26.4.0 и не держит устаревшие 22.22/24",
-    /node:\s*\["26\.4\.0",\s*26\]/.test(ci) &&
-      !ci.includes('"22.22.0"') &&
-      !/node-version:\s*24\b/.test(ci),
+    "CUT-2: CI-матрица проверяет 22.22/24/26",
+    /node:\s*\["22\.22\.0",\s*"24",\s*"26"\]/.test(ci),
   );
   check(
     "QA-FULL-01: smoke `npm ci --dry-run --engine-strict` есть в CI",
@@ -1212,30 +1138,24 @@ check(
       (nightly.match(/node-version:\s*26\.4\.0/g) ?? []).length >= 1 &&
       (release.match(/node-version:\s*26\.4\.0/g) ?? []).length >= 3,
   );
-  check("QA-FULL-01: README декларирует Node.js 26.4+", /Node\.js 26\.4\+/.test(readme));
+  check("CUT-2: README декларирует Node.js 22.22+", /Node\.js 22\.22\+/.test(readme));
   const agents = read("AGENTS.md");
   const devSkill = read(".opencode/skills/agent-steward-dev/SKILL.md");
   const testPlan = read("TEST-PLAN.md");
   check(
-    "QA-FULL-01: AGENTS.md, skill и TEST-PLAN декларируют Node >=26.4 без старой базы 22.22",
-    /Node ≥26\.4/.test(agents) &&
-      /Node ≥26\.4/.test(devSkill) &&
-      !/Node ≥22\.22/.test(agents + devSkill + testPlan) &&
-      !/Node ≥22\.22 ·/.test(testPlan),
-  );
-  check(
-    "QA-FULL-01: негатив — возврат Node >=22.22 в AGENTS.md детектируется",
-    /Node ≥22\.22/.test(agents.replace("Node ≥26.4", "Node ≥22.22")),
+    "CUT-2: AGENTS.md, skill и TEST-PLAN декларируют Node ≥22.22 без старой базы 26.4",
+    /Node ≥22\.22/.test(agents) &&
+      /Node ≥22\.22/.test(devSkill) &&
+      !/Node ≥26\.4/.test(agents + devSkill + testPlan),
   );
   const compatibility = read("docs/COMPATIBILITY.md");
   const nodeSection = compatibility.slice(compatibility.indexOf("## Minimum Node.js version"));
   check(
-    "ST-84.1: COMPATIBILITY.md фиксирует 26.4.0 как осознанный минимум с блокером @opentui/core",
+    "CUT-2: COMPATIBILITY.md фиксирует 22.22.0 как осознанный минимум (node:sqlite)",
     nodeSection.startsWith("## Minimum Node.js version") &&
-      /deliberate threshold/.test(nodeSection) &&
-      /26\.4\.0/.test(nodeSection) &&
-      /@opentui\/core@0\.9\.0/.test(nodeSection) &&
-      /without replacing the TUI stack/.test(nodeSection) &&
+      /deliberate threshold/i.test(nodeSection) &&
+      /22\.22\.0/.test(nodeSection) &&
+      /node:sqlite/.test(nodeSection) &&
       /npm ci --engine-strict/.test(nodeSection),
   );
   check(
@@ -1432,22 +1352,22 @@ check(
 
   const lock = JSON.parse(read("package-lock.json"));
   check(
-    "V009-2: корневой engines в package-lock совпадает с package.json (>=26.4.0)",
-    lock.packages?.[""]?.engines?.node === ">=26.4.0" &&
-      JSON.stringify(lock.packages?.[""]).indexOf("22.22.0") === -1,
+    "V009-2: корневой engines в package-lock совпадает с package.json (>=22.22.0)",
+    lock.packages?.[""]?.engines?.node === ">=22.22.0" &&
+      JSON.stringify(lock.packages?.[""]).indexOf("26.4.0") === -1,
   );
 
   const db = read("src/db/index.ts");
   const hardening = read("test/integration/test-execution-hardening.mjs");
   check(
-    "V009-2: сообщение БД и гейт требуют Node 26.4+ (не 22.22+)",
-    /Node 26\.4\+/.test(db) && /Node\.js 26\.4\+/.test(db) &&
-      !/22\.22\+/.test(db) && /Node 26\.4\+/.test(hardening) &&
-      !/QW-14\.2: сообщение БД требует Node 22\.22\+/.test(hardening),
+    "V009-2: сообщение БД и гейт требуют Node 22.22+ (не 26.4+)",
+    /Node\.js 22\.22\+/.test(db) && !/Node\.js 26\.4\+/.test(db) &&
+      /Node 22\.22\+/.test(hardening) &&
+      !/Node 26\.4\+/.test(hardening),
   );
   check(
-    "V009-2: негатив — возврат Node 22.22 в сообщении БД детектируется",
-    /22\.22\+/.test(db.replace("Node 26.4+", "Node 22.22+")),
+    "V009-2: негатив — возврат Node 26.4 в сообщении БД детектируется",
+    /Node\.js 26\.4\+/.test(db.replace("Node.js 22.22+", "Node.js 26.4+")),
   );
 
   const plan = read("TEST-PLAN.md");
@@ -1590,7 +1510,7 @@ check(
   );
   check(
     "MCP-REGISTRY: версии package.json, lock и server.json согласованы",
-    pkg.version === "0.0.12" &&
+    pkg.version === "0.0.13" &&
       lock.version === pkg.version &&
       server.version === pkg.version &&
       Array.isArray(server.packages) &&

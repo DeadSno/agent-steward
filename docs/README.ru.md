@@ -57,8 +57,8 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 
 ## Установка
 
-Нужны OpenCode V1 ≥ 1.18.29 или V2, и Node.js 26.4+ (нижняя граница `@opentui/core`). Матрица версий и различия
-поверхностей — в [COMPATIBILITY.md](COMPATIBILITY.md) (GUI и RPC — только V2, TUI — обе линии).
+Нужны OpenCode V1 ≥ 1.18.29 или V2, и Node.js 22.22+ (нижняя граница `@opentui/core`). Матрица версий и различия
+поверхностей — в [COMPATIBILITY.md](COMPATIBILITY.md) (RPC — только V2).
 
 ### Одной командой (рекомендуется)
 
@@ -66,7 +66,7 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 npx -y agent-steward@latest install
 ```
 
-Одна команда проверяет Node.js 26.4+, устанавливает пакет через
+Одна команда проверяет Node.js 22.22+, устанавливает пакет через
 `npm install --engine-strict agent-steward` (и `npm_config_engine_strict=true`, чтобы пользовательский
 `.npmrc` не ослабил проверку движка) и добавляет `"agent-steward"` в нужный ключ `opencode.jsonc`:
 `plugins` для V2, `plugin` для V1. Комментарии сохраняются, повторный запуск не дублирует запись.
@@ -311,7 +311,7 @@ src/
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 163 сюит, 600+ проверок
+npm test             # 162 сюит, 600+ проверок
 npm run test:en      # те же сюиты с английской локалью
 ```
 
