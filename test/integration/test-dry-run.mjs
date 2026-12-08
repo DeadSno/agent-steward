@@ -27,7 +27,9 @@ const {
   isReadOnlyTaskDefinition, weakLocalModelMissingGateWarning,
   RUSSIAN_STRUCTURED_MODEL, isRussianStructuredPrompt, weakLocalModelRussianWarning,
   isEmptyPromptInvalid, classifyTaskShape, zeroCostPhrase,
+  resolveDryRunLocalVerdict,
 } = await import("../../dist/core/dry-run.js");
+const { prepareBudgetedLocalPrompt } = await import("../../dist/core/prompt-budget-run.js");
 const {
   modelAvailabilityWarning,
   chooseFallbackModel,
@@ -1201,6 +1203,71 @@ try {
     );
   } finally {
     globalThis.fetch = realFetch;
+  }
+
+  // ST-130.1: матрица dry_run × live для 1.7B и mimo × triage/read-only/patch.
+  // Оба пути обязаны выдавать один вердикт: refusal/cap-warning в dry_run
+  // и блокировка в live.
+  const small = "ollama/hf.co/Qwen/Qwen3-1.7B-GGUF:Q8_0";
+  const mimo = "ollama/mimo-v2.6:9b";
+  const matrixCases = [
+    { id: "W2C17-PATCH", model: small, allowedTools: undefined, taskClass: "patch" },
+    { id: "W2C17-READ", model: small, allowedTools: ["read"], taskClass: "read-only" },
+    { id: "W2C17-TRIAGE", model: small, allowedTools: undefined, taskClass: "triage" },
+    { id: "W2CMIMO-PATCH", model: mimo, allowedTools: undefined, taskClass: "patch" },
+    { id: "W2CMIMO-READ", model: mimo, allowedTools: ["read"], taskClass: "read-only" },
+    { id: "W2CMIMO-TRIAGE", model: mimo, allowedTools: undefined, taskClass: "triage" },
+  ];
+  const probeFetch = async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ parameters: "num_ctx 8192", model_info: { "qwen35.context_length": 40960 } }),
+  });
+  const realFetch2 = globalThis.fetch;
+  globalThis.fetch = probeFetch;
+  try {
+    for (const row of matrixCases) {
+      await saveTask({
+        name: row.id,
+        schedule: "0 9 * * *",
+        prompt: "Короткий зонд консистентности вердикта",
+        model: row.model,
+        ...(row.allowedTools ? { allowedTools: row.allowedTools } : {}),
+      });
+      // triage не выводится из allowedTools: для него сравниваем общую функцию
+      // вердикта dry_run, которую simulatePipeline вызывает с вычисленным классом.
+      const dryVerdict = await resolveDryRunLocalVerdict({
+        model: row.model,
+        prompt: "Короткий зонд консистентности вердикта",
+        taskClass: row.taskClass,
+      });
+      const dry =
+        row.taskClass === "triage" ? null : await simulatePipeline(row.id);
+      const dryTask = dry?.tasks.find((item) => item.name === row.id);
+      const live = await prepareBudgetedLocalPrompt({
+        taskName: row.id,
+        prompt: "Короткий зонд консистентности вердикта",
+        model: row.model,
+        allowedTools: row.allowedTools,
+        taskClass: row.taskClass,
+        env: process.env,
+      });
+      const dryReason = dry ? dryTask?.invalidReason ?? null : dryVerdict.blockReason;
+      check(
+        `ST-130.1: ${row.id} dry_run/live один вердикт`,
+        !!dryReason === !!live.blocked && (!live.blocked || dryReason === live.blocked),
+      );
+      check(
+        `ST-130.1: ${row.id} класс ${row.taskClass} — тот же reason`,
+        !!dryVerdict.blockReason === !!live.blocked &&
+          (!live.blocked || dryVerdict.blockReason === live.blocked),
+      );
+      if (row.model === small && row.taskClass !== "triage") {
+        check(`ST-130.1: ${row.id} refusal ST-129.10`, !!live.blocked?.includes("ST-129.10"), live.blocked ?? "");
+      }
+    }
+  } finally {
+    globalThis.fetch = realFetch2;
   }
 } finally {
   closeDb();

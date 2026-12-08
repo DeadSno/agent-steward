@@ -37,7 +37,12 @@ import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostReason } from "./opencode-models.js";
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
-import { formatCtxBlockReason, inferTaskClassFromTools, preflightLocalContext } from "./local-ctx.js";
+import {
+  formatCtxBlockReason,
+  inferTaskClassFromTools,
+  preflightLocalContext,
+  type LocalTaskClass,
+} from "./local-ctx.js";
 import { applyPromptBudget, promptBudgetFromProfile } from "./prompt-budget.js";
 import { formatToolPolicySummary, resolveTaskToolPolicy, type TaskToolPolicy } from "./tool-call-guard.js";
 import {
@@ -209,6 +214,8 @@ export interface DryRunTaskItem {
   invalid?: boolean;
   /** ST-99.2: человекочитаемая причина невалидности (дублирует warning). */
   invalidReason?: string;
+  /** ST-130.1: блокировка локальным профилем/контекстом (как в живом preflight). */
+  localBlocked?: boolean;
 }
 
 /** ST-96.2: минимальный срез истории запуска, достаточный для выбора модели. */
@@ -1441,6 +1448,45 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
 }
 
 /**
+ * ST-130.1: один и тот же вердикт по классу задачи и профилю модели для
+ * dry_run и живого preflight. Живой путь вызывает тот же `preflightLocalContext`
+ * через `prepareBudgetedLocalPrompt()`; здесь вычисляется только решение,
+ * которое dry_run обязан показать как `invalid` (а не как безобидный warning).
+ * Явный `taskClass` позволяет тестировать матрицу классов без подмены allowedTools.
+ */
+export async function resolveDryRunLocalVerdict(input: {
+  model?: string | null;
+  prompt?: string | null;
+  allowedTools?: string[] | null;
+  deniedTools?: string[] | null;
+  taskClass?: LocalTaskClass;
+  env?: Record<string, string | undefined>;
+}): Promise<{
+  taskClass: LocalTaskClass;
+  toolPolicy: TaskToolPolicy;
+  blockReason: string | null;
+  status: string;
+  fit: Awaited<ReturnType<typeof preflightLocalContext>>;
+}> {
+  const taskClass = input.taskClass ?? inferTaskClassFromTools(input.allowedTools);
+  const toolPolicy = resolveTaskToolPolicy({
+    taskClass,
+    model: input.model,
+    allowedTools: input.allowedTools ?? undefined,
+    deniedTools: input.deniedTools ?? undefined,
+  });
+  const ctxFit = await preflightLocalContext({
+    model: input.model,
+    prompt: input.prompt ?? "",
+    env: input.env ?? process.env,
+    taskClass,
+  });
+  const blockReason =
+    ctxFit.status === "overflow" || ctxFit.status === "unsupported" ? formatCtxBlockReason(ctxFit) : null;
+  return { taskClass, toolPolicy, blockReason, status: ctxFit.status, fit: ctxFit };
+}
+
+/**
  * Симулирует конвейер задачи: сама задача + все зависимости (dependsOn)
  * в топологическом порядке. Возвращает отчёт без реального запуска.
  */
@@ -1668,23 +1714,19 @@ export async function simulatePipeline(
     }
     // ST-129.2: dry_run показывает расчёт контекста до запуска. Сеть не
     // обязательна: при недоступной Ollama проверка молча пропускается.
-    const taskClass = inferTaskClassFromTools(def.allowedTools);
-    const toolPolicy = resolveTaskToolPolicy({
-      taskClass,
-      model: def.model,
-      allowedTools: def.allowedTools,
-      deniedTools: def.deniedTools,
-    });
+    const { taskClass, toolPolicy, blockReason: localBlockReason, fit: ctxFit } =
+      await resolveDryRunLocalVerdict({
+        model: def.model,
+        prompt: def.prompt,
+        allowedTools: def.allowedTools,
+        deniedTools: def.deniedTools,
+      });
     if (toolPolicy.capped) taskWarnings.push(formatToolPolicySummary(toolPolicy));
-    const ctxFit = await preflightLocalContext({
-      model: def.model,
-      prompt: def.prompt ?? "",
-      env: process.env,
-      taskClass,
-    });
-    if (ctxFit.status === "overflow" || ctxFit.status === "unsupported") {
-      taskWarnings.push(formatCtxBlockReason(ctxFit));
-    }
+    // ST-130.1: тот же вердикт, что и у живого preflight. Раньше dry_run
+    // показывал отказ только предупреждением и оставлял `success:true`, поэтому
+    // 1.7B с классом `patch` выглядел запускаемым, а `run_task_now` его отклонял.
+    // Несовпадение классов и ctx-переполнение блокируют запуск в обоих путях.
+    if (localBlockReason) taskWarnings.push(localBlockReason);
     if (ctxFit.profile) {
       const budgeted = applyPromptBudget({
         prompt: def.prompt ?? "",
@@ -1988,6 +2030,9 @@ export async function simulatePipeline(
         modelContext,
       ),
       ...(emptyPromptInvalid ? { invalid: true, invalidReason: t("dryRun.emptyPrompt") } : {}),
+      ...(localBlockReason && !emptyPromptInvalid
+        ? { invalid: true, invalidReason: localBlockReason, localBlocked: true }
+        : {}),
     });
 
     if (taskWarnings.length > 0) {

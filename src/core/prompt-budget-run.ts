@@ -15,6 +15,7 @@ import {
   type LocalCtxFitResult,
 } from "./local-ctx.js";
 import { promptFilePath, writePromptFile } from "./ps-wrapper.js";
+import type { LocalTaskClass } from "./model-profile.js";
 import { applyPromptBudget, promptBudgetFromProfile, promptBudgetHistoryFields } from "./prompt-budget.js";
 
 export interface PrepareBudgetedPromptInput {
@@ -22,6 +23,11 @@ export interface PrepareBudgetedPromptInput {
   prompt: string;
   model: string | undefined | null;
   allowedTools?: string[] | null;
+  /**
+   * ST-130.1: явный класс задачи — тот же источник истины, что и в dry_run.
+   * Без поля класс выводится из `allowedTools` (fallback `patch`).
+   */
+  taskClass?: LocalTaskClass;
   env: Record<string, string | undefined>;
 }
 
@@ -38,7 +44,7 @@ export interface PrepareBudgetedPromptResult {
 export async function prepareBudgetedLocalPrompt(
   input: PrepareBudgetedPromptInput,
 ): Promise<PrepareBudgetedPromptResult> {
-  const taskClass = inferTaskClassFromTools(input.allowedTools);
+  const taskClass = input.taskClass ?? inferTaskClassFromTools(input.allowedTools);
   let fit = await preflightLocalContext({
     model: input.model,
     prompt: input.prompt,
