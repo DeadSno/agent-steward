@@ -125,7 +125,7 @@ Enforced `allowedTools` / `deniedTools` вместо advisory, scoped-инъек
 | Инференс | сторож прогресса по логу+`/api/ps`+CPU, grace на холодный старт, single-flight очередь, VRAM-арбитр, защищённый пиннинг mimo v2.6 | P1 | ST-129.1, ST-129.3, ST-129.15 |
 | Качество | строгая валидация аргументов инструментов + repair-retry, write-scope маска до патча, пресеты инструментов, diff-first, schema-first | P1–P2 | ST-129.4, ST-129.12, ST-129.13, ST-129.18 |
 | Эскалация | контекст-пак при `nextTaskOnError`, fallback на облачную модель, отказ от повторного делегирования, лестница деградации local-full→readonly→narrow→cloud | P1–P2 | ST-129.5, ST-102.2, ST-104.2, ST-105.1, ST-129.16 |
-| Измерения | A/B-методика (`scripts/ab-local.mjs`), budget 180 с, dataset export, weekly report, дашборд `/api/local-models`, экономика локальных моделей | P2–P3 | ST-129.6…ST-129.9, ST-129.19, ST-121.3…ST-121.5 |
+| Измерения | A/B-методика (`scripts/ab-local.mjs`), budget 180 с, weekly report, дашборд `/api/local-models`, экономика локальных моделей | P2–P3 | ST-129.6…ST-129.9, ST-129.19, ST-121.4…ST-121.5 |
 
 ### 5. Pipeline-as-code (P2, 0.0.5 ✅)
 

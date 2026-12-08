@@ -60,6 +60,8 @@ import {
   replaceAbTable,
   summarizeAbRecords,
 } from "./core/ab-local.js";
+import { listAllGateOutcomes } from "./db/runs-repo.js";
+import { buildDatasetExport, formatDatasetExportSummary, toDatasetJsonl } from "./core/dataset-export.js";
 
 const USAGE = `agent-steward — планировщик agent jobs
 
@@ -80,6 +82,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward local-model probe [--model <model>] [--no-load] [--force] [--json]
   agent-steward local-model doctor [--model <model>] [--load] [--json]
   agent-steward ab report --input <jsonl> [--doc <md>] [--json]
+  agent-steward dataset export [--out <jsonl>] [--days <n>] [--task <name>] [--model <model>] [--limit <n>] [--strict] [--json]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward mcp
   agent-steward serve [--port <number>]
@@ -98,6 +101,7 @@ const USAGE = `agent-steward — планировщик agent jobs
              setup: проверка Ollama, pull, ollama create с ctx, GPU/CPU-offload (ST-129.8)
              probe/doctor: канарейка ответа, GPU и ctx с понятной причиной (ST-129.14)
   ab        A/B-матрица локальных моделей: сводка JSONL и таблица (ST-129.6)
+  dataset   JSONL (prompt, diff, verdict gate) из gate-passed прогонов (ST-121.3)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
   mcp       поднять 34 инструмента как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
@@ -109,6 +113,11 @@ const USAGE = `agent-steward — планировщик agent jobs
   --pipeline    имя pipeline для export
   --out         файл для export или каталог проекта для scaffold
   --input       JSONL-файл A/B для команды ab report (ST-129.6)
+  --days        окно в днях для dataset export (по умолчанию 30)
+  --task        фильтр dataset export по имени шага/задачи
+  --model       фильтр dataset export по модели
+  --limit       оставить последние N сэмплов dataset export
+  --strict      dataset export: пропускать строки без промпта или diff
   --force       перезаписать существующие файлы при scaffold
   --task-type   фильтр рецептов по типу задачи (recipes list)
   --runner      транспорт local|docker|ssh для команды run (ST-65.33)
@@ -951,6 +960,91 @@ async function runAb(args: string[]): Promise<number> {
   return parsed.errors.length > 0 ? 1 : 0;
 }
 
+/** ST-121.3: экспорт gate-passed прогонов в JSONL для локального дообучения. */
+function runDataset(args: string[]): number {
+  const command = args[0];
+  const rest = args.slice(1);
+  if (command === "--help" || command === "-h" || command === "help") {
+    console.log(USAGE);
+    return 0;
+  }
+  if (command !== "export") {
+    console.error("dataset: поддерживается только `agent-steward dataset export ...` (ST-121.3).");
+    console.error(USAGE);
+    return 2;
+  }
+  if (rest.includes("--help") || rest.includes("-h")) {
+    console.log(USAGE);
+    return 0;
+  }
+  const rawDays = flagValue(rest, "--days");
+  const rawLimit = flagValue(rest, "--limit");
+  const days = rawDays === undefined ? undefined : Math.floor(Number(rawDays));
+  const limit = rawLimit === undefined ? undefined : Math.floor(Number(rawLimit));
+  if (days !== undefined && (!Number.isFinite(days) || days < 1)) {
+    console.error("dataset export: --days должен быть положительным числом.");
+    return 2;
+  }
+  if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
+    console.error("dataset export: --limit должен быть положительным числом.");
+    return 2;
+  }
+  const out = flagValue(rest, "--out");
+  const strict = rest.includes("--strict");
+  let gateOutcomes: ReturnType<typeof listAllGateOutcomes> = [];
+  let tasks: { name: string; prompt: string }[] = [];
+  let opened = false;
+  try {
+    initDb();
+    opened = true;
+    gateOutcomes = listAllGateOutcomes();
+    tasks = listTasks()
+      .filter((task) => Boolean(task.prompt?.trim()))
+      .map((task) => ({ name: task.name, prompt: task.prompt }));
+  } catch (err) {
+    console.error(`dataset export: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    if (opened) closeDb();
+  }
+  const result = buildDatasetExport({
+    gateOutcomes,
+    tasks,
+    options: {
+      days,
+      limit,
+      taskName: flagValue(rest, "--task"),
+      model: flagValue(rest, "--model"),
+      strict,
+      readEvidence: (file) => {
+        try {
+          return readFileSync(file, "utf8");
+        } catch {
+          return null;
+        }
+      },
+    },
+  });
+  const jsonl = toDatasetJsonl(result.samples);
+  const summary = formatDatasetExportSummary(result);
+  if (out) {
+    const target = path.resolve(out);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, jsonl, "utf8");
+    if (rest.includes("--json")) {
+      console.log(JSON.stringify({ ...result, samples: undefined, out: target }, null, 2));
+    } else {
+      console.error(`${summary}\nфайл: ${target}`);
+    }
+  } else if (rest.includes("--json")) {
+    console.log(JSON.stringify(result, null, 2));
+  } else {
+    process.stdout.write(jsonl);
+    console.error(summary);
+  }
+  return 0;
+}
+
 async function main(rawArgv: string[]): Promise<number> {
   // D16 (IM-15): `--debug` снимается до разбора команд, чтобы флаг можно было
   // передать в любой подкоманде; env дублируется для дочерних процессов.
@@ -1023,6 +1117,9 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "ab") {
     return runAb([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "dataset") {
+    return runDataset([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group !== "pipeline") {
     console.error(`Неизвестная команда «${group}».\n`);

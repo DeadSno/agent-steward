@@ -385,6 +385,32 @@ curl "http://127.0.0.1:PORT/api/analytics/local-models?days=30"
 
 `formatLocalModelsEconomics()` renders the report as text for logs and contract checks.
 
+## Dataset export for local fine-tuning (ST-121.3)
+
+`agent-steward dataset export` writes gate-passed runs as JSONL for local fine-tuning or evaluation. Each line is one `dataset-sample` with the prompt, the unified diff (when recoverable), and the gate verdict/provenance.
+
+```powershell
+agent-steward dataset export --out dataset.jsonl --days 30 --task ST1212-LOCAL-ROUTER --model qwen3:4b
+agent-steward dataset export --out dataset.jsonl --strict --json
+```
+
+Options: `--out <file>` (default: JSONL to stdout), `--days <n>` (default 30), `--task <name>`, `--model <model>`, `--limit <n>` (latest N), `--strict` (drop samples without a prompt or diff), `--json` (machine-readable summary).
+
+`src/core/dataset-export.ts` is pure and reads three inputs: ledger `gate_outcomes`, task definitions, and an injected evidence reader. It never guesses provenance:
+
+- Only `verdict=pass` rows are exported; `suspicious-pass`, `fail`, `flake` and `infra_fail` are excluded.
+- The ledger stores no raw prompt, only `promptHash`. The prompt is included only when SHA-256 of the current task definition equals that hash (`promptStatus=verified`). If a hash exists but no definition matches, the prompt is `null` and status is `missing` — a stale prompt is never attached. Without a hash, a name match is exported as `unverified`.
+- Diffs are not stored as a separate artifact. `extractUnifiedDiff()` reads the evidence log and keeps a `diff --git` (or `---`/`+++`) block only when it contains at least one `@@` hunk; otherwise `diff` is `null` and `diffStatus=missing`.
+- Prompts and diffs are passed through `redactSecretsInText()`, and `evidencePath` through `maskAcceptanceSecrets()`.
+- Samples are sorted by `createdAt` then `outcomeKey`, deduplicated by `outcomeKey`, and get a deterministic `sampleId` (`ds-` + 12 hex chars).
+
+Deleting a task definition or its evidence log removes recoverable data: the exporter reports `null` instead of fabricating a prompt or diff, so `--strict` may legitimately export fewer rows than the ledger reports.
+
+```powershell
+npm run test:dataset-export
+node dist/cli.js dataset export --days 3650 --strict --json
+```
+
 ## Gate timings and daygate budget (ST-129.7)
 
 `npm run test:daygate` now runs `scripts/daygate.mjs`, which executes the four suites (`validation`, `workflows`, `workspaces`, `guards`) sequentially, prints per-suite duration, total duration, and the 180 s budget. Override the budget with `--budget <ms>` or `ST1297_DAYGATE_BUDGET_MS`; the run exits 1 if any suite fails or the total exceeds the budget. `npm run test:daygate-unit` checks the budget parsing and report logic without spawning the suites.
