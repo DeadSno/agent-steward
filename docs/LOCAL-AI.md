@@ -283,6 +283,57 @@ states. It is not on the gate path, so a failed canary never blocks a task by
 itself. `local-model setup` reuses its own generation and GPU measurements for
 the same `probe` step instead of generating twice.
 
+## Diff-first patch contract (ST-129.13)
+
+Small local models often produce a correct unified diff but malformed tool
+arguments. The diff-first path lets the model return one fenced block instead of
+calling `write`/`edit` directly:
+
+- ` ```patch ` or ` ```diff ` — unified diff with `---`/`+++` and `@@` hunks;
+- ` ```json ` — `EDIT_OPS` object/array with `create`, `update`, `write`, `delete`
+  and `replace` operations (`path`, `content`, `oldText`, `newText`).
+
+The plugin extracts exactly one block, validates every path through the same
+write-scope policy as tool calls, and applies all changes in memory first. Files
+are written through a temporary file and renamed only after every hunk and edit
+op succeeds; any failure rolls the already-written files back. A traversal,
+absolute path outside the scope, broken hunk context or a duplicate path leaves
+the filesystem untouched.
+
+Malformed output gets one repair attempt by default with the exact parser error
+and the original contract. If repair also fails, the step fails with
+`partial`/`rejected` rather than silently succeeding. Plain text without a
+patch block (`no_patch`) is a no-op, so a model that uses normal tools keeps
+working.
+
+The contract is opt-in and local-only:
+
+```json
+{
+  "patchContract": { "enabled": true, "repairRetry": 1 }
+}
+```
+
+`repairRetry` accepts 0–3, `maxFiles` defaults to 20 and `maxBytes` to 1 MiB.
+`allowOutside` exists for temporary test worktrees and is not recommended for
+normal runs. Step history records `patchFormat`, `patchApplied`, `patchStatus`
+and `patchErrors`; audit events are `execution.patch.applied`,
+`execution.patch.rejected`, `execution.patch.partial` and
+`execution.patch.repair`.
+
+## Schema-first structured output (ST-129.18)
+
+Small local models produce malformed JSON often enough that free-form validation is not enough. `src/core/structured-output.ts` keeps the contracts as JSON Schema, so the same definition can be used for Ollama `format`/constrained decoding and for strict post-validation.
+
+- `TOOL_ARG_SCHEMAS` covers every tool in the tool-call contract: required fields, string types, `minLength`, and `additionalProperties: true` for forward-compatible OpenCode arguments.
+- `FINDING_SCHEMA`, `VERDICT_SCHEMA`, and `READ_REPORT_SCHEMA` define the shared report format: finding/evidence/files/severity/line, triage verdict, and a read report with files, findings, and verdict.
+- `parseToolCall` validates arguments against the tool schema after the ST-129.4 primitive checks. A schema failure keeps the `ST-129.4: некорректный tool-call` prefix, adds `ST-129.18`, and increments `toolCallInvalid`.
+- `parseStructuredJson` accepts plain JSON, a fenced `json` block, or the first embedded object/array. `validateReport` returns `{valid, errors, issues, value}` and never writes to the filesystem.
+- `buildStructuredRepairPrompt` returns a Russian repair prompt with the validation errors and schema. `ollamaFormatFor(kind)` returns the schema object for Ollama `format` (or `json` when no report schema applies).
+- `structuredHistoryFields(result)` exposes `structuredKind`, `structuredFormat`, `structuredValid`, and `structuredErrors` for run history.
+
+Invalid structured output is rejected before any patch or file operation; it can only be retried through the repair prompt.
+
 ## Benchmarking a machine
 
 `scripts/bench-local.mjs` measures latency, schema validity and throughput

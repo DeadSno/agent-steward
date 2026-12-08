@@ -97,6 +97,17 @@ import {
 } from "./degradation-ladder.js";
 import { toolCallInvalidStats } from "./tool-call-guard.js";
 import {
+  applyPatchContractFromText,
+  buildPatchContractInstruction,
+  buildPatchRepairPrompt,
+  formatPatchResult,
+  patchOutputText,
+  type PatchApplyResult,
+  type PatchApplyStatus,
+  type PatchContractRunOptions,
+  type PatchFormat,
+} from "./patch-contract.js";
+import {
   checkEnvironmentCompatibility,
   registerRunArtifacts,
   resolveEnvironmentName,
@@ -1345,6 +1356,11 @@ export interface ExecutedStep {
   degradationRung?: DegradationRung;
   degradationAttempts?: number;
   degradationTrigger?: DegradationTrigger;
+  /** ST-129.13: формат и результат diff-first контракта. */
+  patchFormat?: PatchFormat;
+  patchApplied?: boolean;
+  patchStatus?: PatchApplyStatus;
+  patchErrors?: string[];
 }
 
 /** ARCH-7.2: параметры гейта ручных одобрений. */
@@ -1491,6 +1507,11 @@ export interface ExecutePlanOptions {
    * Без поля поведение не меняется.
    */
   inflightBudget?: InflightBudgetMonitor;
+  /**
+   * ST-129.13: opt-in diff-first контракт для локального исполнителя.
+   * Требует escalation-путь; без enabled поведение не меняется.
+   */
+  patchContract?: PatchContractRunOptions;
 }
 
 function pickExecutor(step: PlannedStep, executors: StepExecutor[]): StepExecutor | undefined {
@@ -1588,6 +1609,11 @@ interface EscalatedStepExecution {
   degradationRung?: DegradationRung;
   degradationAttempts?: number;
   degradationTrigger?: DegradationTrigger;
+  /** ST-129.13: итог diff-first контракта. */
+  patchFormat?: PatchFormat;
+  patchApplied?: boolean;
+  patchStatus?: PatchApplyStatus;
+  patchErrors?: string[];
 }
 
 /**
@@ -1629,9 +1655,17 @@ async function executeStepWithEscalation(
   // ST-129.5: пак провала передаётся следующей ступени и не теряется между
   // попытками; сбрасывается только вместе с завершением шага.
   let escalationPackText = "";
+  // ST-129.13: локальная модель сначала отдаёт патч, плагин применяет его сам.
+  const patchEnabled = options.patchContract?.enabled === true;
+  const patchRepairLimit = Math.max(0, Math.min(3, Math.floor(options.patchContract?.repairRetry ?? 1)));
+  let patchRepairAttempts = 0;
+  let patchRepairPrompt = "";
+  let patchResult: PatchApplyResult | null = null;
 
   for (;;) {
     const route = routeForTarget(step.route, target);
+    const patchActive = patchEnabled && route.target === "local";
+    if (!patchActive) patchResult = null;
     // PL-94: эскалация меняет модель/окно — контекст пересобирается из ledger,
     // а не переиспользуется. Это тот же путь, что и в router/dispatch.ts.
     if ((escalations > 0 || degradationAttempts > 0) && compiledContext) {
@@ -1644,7 +1678,12 @@ async function executeStepWithEscalation(
     // ST-129.5: на эскалированной ступени промпт дополняется контекст-паком,
     // чтобы облачная модель не начинала с повторной диагностики.
     // ST-129.16: ступень local-readonly/local-narrow добавляет свой контракт.
-    const promptPrefix = [degradationInstruction, escalationPackText]
+    // ST-129.13: локальная модель получает контракт PATCH/EDIT_OPS и repair.
+    const promptPrefix = [
+      patchActive ? patchRepairPrompt || buildPatchContractInstruction() : "",
+      degradationInstruction,
+      escalationPackText,
+    ]
       .filter((part): part is string => part.length > 0)
       .join("\n\n---\n\n");
     const attemptPlan = promptPrefix
@@ -1676,6 +1715,53 @@ async function executeStepWithEscalation(
     accumulateStepUsage(usage, result.usage);
     if (result.usage) onUsage?.(result.usage);
     assertNoRoleOverride(agentRole ?? "worker", result.output);
+    // ST-129.13: патч применяется до гейта. Невалидный дифф не трогает FS;
+    // одна попытка repair, затем шаг падает с понятной причиной.
+    let patchFailure: string | undefined;
+    if (patchActive && !result.error) {
+      patchResult = await applyPatchContractFromText(patchOutputText(result.output), {
+        cwd: plan.context.cwd,
+        writeScope: plan.context.compiledPolicy.writeScope,
+        allowOutside: options.patchContract?.allowOutside,
+        maxFiles: options.patchContract?.maxFiles,
+        maxBytes: options.patchContract?.maxBytes,
+      });
+      if (patchResult.status === "rejected" && patchRepairAttempts < patchRepairLimit) {
+        patchRepairAttempts += 1;
+        patchRepairPrompt = patchResult.repairPrompt ?? buildPatchRepairPrompt(patchResult);
+        recordAudit({
+          action: "execution.patch.repair",
+          targetType: "run",
+          target: runId,
+          actor: "execution-loop",
+          source: "executeStepWithEscalation",
+          details: {
+            step: step.stepName,
+            attempt: patchRepairAttempts,
+            errors: patchResult.errors,
+          },
+        });
+        continue;
+      }
+      if (patchResult.status === "rejected" || patchResult.status === "partial") {
+        patchFailure = formatPatchResult(patchResult);
+      }
+      if (patchResult.status !== "no_patch") {
+        recordAudit({
+          action: `execution.patch.${patchResult.status}`,
+          targetType: "run",
+          target: runId,
+          actor: "execution-loop",
+          source: "executeStepWithEscalation",
+          details: {
+            step: step.stepName,
+            format: patchResult.format,
+            files: patchResult.files,
+            errors: patchResult.errors,
+          },
+        });
+      }
+    }
     const agentExitCode = typeof result.exitCode === "number" ? result.exitCode : result.error ? 1 : 0;
     const workCompleted = result.output !== undefined;
     let gateResult: EscalationGateResult;
@@ -1722,6 +1808,13 @@ async function executeStepWithEscalation(
         reasons: [],
       };
       gateResult = { passed: true, verdict: "pass" };
+    }
+
+    // ST-129.13: невалидный/частичный патч не может пройти гейт, даже если
+    // сам исполнитель вернул exit code 0.
+    if (patchFailure) {
+      gateResult = { passed: false, verdict: "fail", reason: patchFailure };
+      outcome = { ...outcome, passed: false, verdict: "fail", reasons: [patchFailure] };
     }
 
     const learningDecision = recordCapabilityGateVerdict(runId, step, plan, outcome, escalations + 1);
@@ -1871,6 +1964,14 @@ async function executeStepWithEscalation(
       ...(degradationRung ? { degradationRung } : {}),
       ...(degradationAttempts > 0 ? { degradationAttempts } : {}),
       ...(degradationTrigger ? { degradationTrigger } : {}),
+      ...(patchResult
+        ? {
+            ...(patchResult.format ? { patchFormat: patchResult.format } : {}),
+            patchApplied: patchResult.status === "applied",
+            patchStatus: patchResult.status,
+            ...(patchResult.errors.length > 0 ? { patchErrors: patchResult.errors } : {}),
+          }
+        : {}),
     };
   }
 }
@@ -2196,6 +2297,10 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
       degradationRung: DegradationRung | null;
       degradationAttempts: number;
       degradationTrigger: DegradationTrigger | null;
+      patchFormat: PatchFormat | null;
+      patchApplied: boolean;
+      patchStatus: PatchApplyStatus | null;
+      patchErrors: string[];
     } = {
       outcome: null,
       executorId: null,
@@ -2203,6 +2308,10 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
       degradationRung: null,
       degradationAttempts: 0,
       degradationTrigger: null,
+      patchFormat: null,
+      patchApplied: false,
+      patchStatus: null,
+      patchErrors: [],
     };
 
     // EX-1.2: роли и post-mortem живут в loop, а не в opt-in реэкспорте.
@@ -2252,6 +2361,10 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
           escalationState.degradationRung = escalated.degradationRung ?? null;
           escalationState.degradationAttempts = escalated.degradationAttempts ?? 0;
           escalationState.degradationTrigger = escalated.degradationTrigger ?? null;
+          escalationState.patchFormat = escalated.patchFormat ?? null;
+          escalationState.patchApplied = escalated.patchApplied ?? false;
+          escalationState.patchStatus = escalated.patchStatus ?? null;
+          escalationState.patchErrors = escalated.patchErrors ?? [];
           return escalated.output;
         }
         // ST-42.3: бюджет перепроверяется перед ПОВТОРОМ. План и шаг уже
@@ -2479,6 +2592,14 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
           ? { degradationAttempts: escalationState.degradationAttempts }
           : {}),
         ...(escalationState.degradationTrigger ? { degradationTrigger: escalationState.degradationTrigger } : {}),
+        ...(escalationState.patchFormat ? { patchFormat: escalationState.patchFormat } : {}),
+        ...(escalationState.patchStatus
+          ? {
+              patchApplied: escalationState.patchApplied,
+              patchStatus: escalationState.patchStatus,
+              ...(escalationState.patchErrors.length > 0 ? { patchErrors: escalationState.patchErrors } : {}),
+            }
+          : {}),
       });
     } catch (error) {
       const message = errorMessage(error);
@@ -2540,6 +2661,14 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         ...(policyState.postmortem ? { postmortem: policyState.postmortem } : {}),
         ...(policyState.formalPostmortem ? { postMortemArtifact: policyState.formalPostmortem } : {}),
         ...(handoffForStep ? { handoffKey: handoffForStep.key } : {}),
+        ...(escalationState.patchFormat ? { patchFormat: escalationState.patchFormat } : {}),
+        ...(escalationState.patchStatus
+          ? {
+              patchApplied: escalationState.patchApplied,
+              patchStatus: escalationState.patchStatus,
+              ...(escalationState.patchErrors.length > 0 ? { patchErrors: escalationState.patchErrors } : {}),
+            }
+          : {}),
       });
       // ST-121.1: расход неудачной попытки тоже учитывается — kill не должен
       // ждать следующего шага, которого может не быть.

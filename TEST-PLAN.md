@@ -45,7 +45,7 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 163 файлов test-*.mjs (149 npm-скриптов), полный регресс
+npm test               # 165 файлов test-*.mjs (151 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -54,7 +54,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 - MCP: 34 инструмента доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`); артефакты GUI — `gui-experimental.cjs` (создаётся `npm run build:gui`).
-- Актуальная ветка плана: `dev` (34 инструмента, 149 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (34 инструмента, 151 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
@@ -64,9 +64,9 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 34 | Приложение B |
 | RPC-методов | 63 | Приложение A |
 | HTTP-эндпоинтов | 19 | Приложение C |
-| Файлов test-*.mjs | 163 | test/unit, test/integration |
-| npm-скриптов test* | 149 | package.json |
-| Покрытие в §5 | 163 | TEST-PLAN §5 |
+| Файлов test-*.mjs | 165 | test/unit, test/integration |
+| npm-скриптов test* | 151 | package.json |
+| Покрытие в §5 | 165 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 15 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 163 файлов `test-*.mjs` (149 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 165 файлов `test-*.mjs` (151 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -754,6 +754,8 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-degradation-ladder.mjs` | D03 (ST-129.16: лестница local-full→readonly→narrow→cloud, триггеры, счётчик попыток, cloud pack) |
 | `test/unit/test-local-model-setup.mjs` | D03 (ST-129.8: план setup, HF-fallback, Modelfile, GPU/CPU offload, dry-run) |
 | `test/unit/test-local-model-probe.mjs` | D03 (ST-129.14: канарейка probe/doctor, GPU/offload, ctx, первый токен, кэш 10 мин) |
+| `test/unit/test-patch-contract.mjs` | D03 (ST-129.13: PATCH/EDIT_OPS, write-scope, атомарное применение, repair-retry) |
+| `test/unit/test-structured-output.mjs` | D03 (ST-129.18: JSON Schema tool-call и FINDING/VERDICT/READ, строгая проверка, repair, toolCallInvalid) |
 | `test/unit/test-local-vram.mjs` | D03 (ST-129.3: VRAM-арбитр, single-flight очередь, keep_alive и unload) |
 | `test/unit/test-tool-call-guard.mjs` | D03 (ST-129.4: валидация tool-call, пресеты классов, write-scope mask, repair-промпт) |
 | `test/unit/test-prompt-argv.mjs` | D03 (промпт после `--`, лимит argv) |

@@ -15,6 +15,7 @@ import {
   type LocalTaskClass,
   type ModelProfile,
 } from "./model-profile.js";
+import { validateToolArgumentsSchema } from "./structured-output.js";
 
 export type ToolClassPreset = "full" | "patch" | "read-only" | "triage";
 
@@ -116,6 +117,10 @@ export function parseToolCall(raw: unknown): ToolCallValidation {
     if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
       return fail(tool, `поле ${key} имеет недопустимый тип`);
     }
+  }
+  const schema = validateToolArgumentsSchema(tool, args);
+  if (!schema.valid) {
+    return fail(tool, `аргументы не проходят JSON Schema (ST-129.18): ${schema.errors.join("; ")}`);
   }
   return { ok: true, reason: "", tool, arguments: args };
 }
