@@ -8,6 +8,7 @@ import { countRunsFromHistory } from "./shared/jobs-view.js";
 import { getHistory, getHistoryForAnalytics, countRunningRecords } from "./db/history-repo.js";
 import { listAllGateOutcomes } from "./db/runs-repo.js";
 import { loadLocalModelsStatus } from "./core/local-models-status.js";
+import { buildLocalModelsEconomics } from "./core/local-models-economics.js";
 import { buildAnalytics, historyToCsv } from "./core/analytics.js";
 import { getContextCacheStats } from "./core/context-cache.js";
 import { decideWorktreeSnapshot } from "./core/execution.js";
@@ -840,6 +841,7 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       pathname === "/api/summary" ||
       pathname === "/api/models-analysis" ||
       pathname === "/api/analytics" ||
+      pathname === "/api/analytics/local-models" ||
       pathname === "/api/history/export" ||
       pathname === "/api/export-db" ||
       pathname === "/api/workspaces" ||
@@ -1086,6 +1088,18 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
         gateOutcomes: listAllGateOutcomes(),
       });
       sendJson(res, 200, status);
+      return;
+    }
+
+    // ST-129.19: экономика локальных моделей — ток/с, pass-rate, отказы, экономия.
+    if (req.method === "GET" && pathname === "/api/analytics/local-models") {
+      const days = Math.min(365, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 30)));
+      const report = buildLocalModelsEconomics({
+        history: getHistoryForAnalytics(days),
+        gateOutcomes: listAllGateOutcomes(),
+        days,
+      });
+      sendJson(res, 200, report);
       return;
     }
 
@@ -1957,6 +1971,21 @@ function renderPage(nonce: string): string {
     </div>
 
     <div class="hist">
+      <div class="an-head">
+        <h2>🧮 Экономика локальных моделей</h2>
+        <div class="an-actions"><span class="an-partial" title="Сэкономленные доллары — оценка против эталонной облачной цены">ST-129.19 · оценка</span></div>
+      </div>
+      <div class="an-kpis" id="lm-kpis"><span>Загрузка…</span></div>
+      <div class="an-chart" id="lm-trend" role="img" aria-label="Сэкономленные доллары по дням"></div>
+      <div class="an-grid">
+        <div><h3>Модели и скорость</h3><div id="lm-models"></div></div>
+        <div><h3>Pass-rate по классам</h3><div id="lm-classes"></div></div>
+        <div><h3>Доля провалов</h3><div id="lm-failures"></div></div>
+        <div><h3>Пресеты</h3><div id="lm-presets"></div></div>
+      </div>
+    </div>
+
+    <div class="hist">
       <h2>📊 What-If: Анализ моделей</h2>
       <div id="whatif-table"><div class="empty">Загрузка…</div></div>
       <div class="whatif-text" id="whatif-text"></div>
@@ -2352,6 +2381,91 @@ function renderPage(nonce: string): string {
       }
       matrices.innerHTML = mhtml + '</tbody></table>';
     }
+  }
+
+  function lmTable(headers, rows) {
+    if (!rows.length) return '<div class="empty" style="padding:10px">Нет данных.</div>';
+    var html = '<table class="an-table"><thead><tr>';
+    for (var h = 0; h < headers.length; h++) html += '<th scope="col">' + esc(headers[h]) + '</th>';
+    html += '</tr></thead><tbody>';
+    for (var r = 0; r < rows.length; r++) {
+      html += '<tr>';
+      for (var c = 0; c < rows[r].length; c++) html += '<td>' + rows[r][c] + '</td>';
+      html += '</tr>';
+    }
+    return html + '</tbody></table>';
+  }
+
+  function renderLocalEconomics(report) {
+    var kpis = document.getElementById('lm-kpis');
+    var trend = document.getElementById('lm-trend');
+    var models = document.getElementById('lm-models');
+    var classes = document.getElementById('lm-classes');
+    var failures = document.getElementById('lm-failures');
+    var presets = document.getElementById('lm-presets');
+    if (!kpis || !trend || !models || !classes || !failures || !presets) return;
+
+    if (!report || !report.totals) {
+      kpis.innerHTML = '<span>Экономика локальных моделей недоступна.</span>';
+      trend.innerHTML = '';
+      models.innerHTML = classes.innerHTML = failures.innerHTML = presets.innerHTML = '<div class="empty" style="padding:10px">—</div>';
+      return;
+    }
+
+    var t = report.totals;
+    var windows = report.windows || [];
+    var chips = '';
+    for (var w = 0; w < windows.length; w++) {
+      chips += '<span>' + windows[w].days + ' дн.: <b>' + windows[w].localRuns + '</b> · ' + money(windows[w].savedUsd) + '</span>';
+    }
+    kpis.innerHTML =
+      '<span>Локальных: <b>' + t.localRuns + '</b> из ' + (t.localRuns + t.cloudRuns) + '</span>' +
+      '<span>Токены: <b>' + Number(t.localTokens || 0).toLocaleString('ru-RU') + '</b></span>' +
+      '<span>Скорость: <b>' + (t.tokensPerSecond != null ? t.tokensPerSecond + ' ток/с' : '—') + '</b></span>' +
+      '<span>Сэкономлено: <b>' + money(t.savedUsd) + '</b> <span class="an-partial">оценка</span></span>' +
+      (t.failureRuns ? '<span>Провалов: <b class="an-rate errr">' + t.failureRuns + '</b></span>' : '') +
+      chips;
+
+    var points = report.trend || [];
+    var max = 0;
+    for (var i = 0; i < points.length; i++) if (points[i].savedUsd > max) max = points[i].savedUsd;
+    var bars = '';
+    for (var j = 0; j < points.length; j++) {
+      var p = points[j];
+      var h = p.savedUsd > 0 ? Math.max(3, Math.round((p.savedUsd / max) * 78)) : 2;
+      var tip = p.date + ': ' + p.localRuns + ' зап., ' + Number(p.tokens || 0).toLocaleString('ru-RU') +
+        ' ток., сэкономлено ' + money(p.savedUsd);
+      bars += '<div class="an-bar" title="' + esc(tip) + '">' +
+        '<div class="an-value">' + (p.savedUsd > 0 ? money(p.savedUsd) : '') + '</div>' +
+        '<div class="an-bar-fill" style="height:' + h + '%;background:' + (p.savedUsd > 0 ? 'var(--ok)' : 'var(--border)') + '"></div>' +
+        '<div class="an-label">' + esc(String(p.date).slice(5)) + '</div>' +
+        '</div>';
+    }
+    trend.innerHTML = bars || '<div class="empty" style="padding:10px">Нет данных за период.</div>';
+    trend.scrollLeft = trend.scrollWidth;
+
+    var modelRows = (report.models || []).map(function (row) {
+      var rate = row.passRate != null ? '<span class="an-rate ' + rateClass(row.passRate * 100) + '">' + Math.round(row.passRate * 100) + '%</span>' : '—';
+      return ['🧠 ' + esc(row.model), row.runs, Number(row.tokens || 0).toLocaleString('ru-RU'),
+        row.tokensPerSecond != null ? row.tokensPerSecond + ' ток/с' : '—', rate, money(row.savedUsd)];
+    });
+    models.innerHTML = lmTable(['Модель', 'Запусков', 'Токенов', 'Скорость', 'Pass-rate', 'Экономия'], modelRows);
+
+    var classRows = (report.classes || []).map(function (row) {
+      return [esc(row.taskType), row.runs,
+        '<span class="an-rate ' + rateClass(row.passRate * 100) + '">' + Math.round(row.passRate * 100) + '%</span>'];
+    });
+    classes.innerHTML = lmTable(['Класс', 'Замеров', 'Pass-rate'], classRows);
+
+    var failureRows = (report.failures || []).map(function (row) {
+      return [esc(row.trigger), row.count, Math.round(row.share * 100) + '%'];
+    });
+    failures.innerHTML = lmTable(['Триггер', 'Провалов', 'Доля'], failureRows);
+
+    var presetRows = (report.presets || []).map(function (row) {
+      return [esc(row.preset), row.runs];
+    });
+    presets.innerHTML = lmTable(['Пресет', 'Запусков'], presetRows);
   }
 
   function renderModelsAnalysis(data) {    var box = document.getElementById('whatif-table');
@@ -2901,6 +3015,19 @@ function renderPage(nonce: string): string {
     }
   }
 
+  // ST-129.19: экономика локальных моделей — та же тяжёлая агрегация SQLite.
+  async function loadLocalEconomics() {
+    try {
+      var res = await fetch('/api/analytics/local-models?days=30', {
+        cache: 'no-store',
+        headers: { 'X-Scheduler-Client': 'dashboard' }
+      });
+      renderLocalEconomics(await readJson(res));
+    } catch (err) {
+      console.error('Экономика локальных моделей недоступна:', err);
+    }
+  }
+
   document.addEventListener('click', function (e) {
     var matrixBtn = e.target && e.target.closest ? e.target.closest('button[data-matrix]') : null;
     if (!matrixBtn) return;
@@ -3069,6 +3196,8 @@ function renderPage(nonce: string): string {
   setInterval(loadMatrixProgress, 2000);
   loadAnalytics();
   setInterval(loadAnalytics, ANALYTICS_INTERVAL_MS);
+  loadLocalEconomics();
+  setInterval(loadLocalEconomics, ANALYTICS_INTERVAL_MS);
 })();
 </script>
 

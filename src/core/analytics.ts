@@ -694,7 +694,7 @@ function readExecutionPlace(record: AnalyticsRecord): string {
   return "";
 }
 
-function classifyExecutionPlace(record: AnalyticsRecord): "local" | "cloud" {
+export function classifyExecutionPlace(record: AnalyticsRecord): "local" | "cloud" {
   const explicit = readExecutionPlace(record);
   if (explicit) {
     if (/\b(local|ollama|on[-_ ]?prem|self[-_ ]?hosted|lmstudio)\b/.test(explicit)) return "local";

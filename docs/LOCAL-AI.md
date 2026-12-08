@@ -363,6 +363,28 @@ curl http://127.0.0.1:PORT/api/local-models
 
 `formatLocalModelsStatus()` renders the same data as text for logs and the dashboard card. This endpoint is the data source for the economics dashboard (ST-129.19).
 
+## Local model economics (ST-129.19)
+
+`GET /api/analytics/local-models?days=30` answers "which model handles which task class, and how much does it save" without a terminal. It aggregates history and the gate ledger; nothing is fetched from Ollama, so it works even when the model server is down.
+
+`src/core/local-models-economics.ts` exports a pure `buildLocalModelsEconomics({history, gateOutcomes, days, now, referenceCostPer1kTokensUsd})`:
+
+- Totals and per-model rows: local vs cloud split via `classifyExecutionPlace`, tokens, recorded spend, saved dollars, tokens/s, and pass-rate from `gate_outcomes`.
+- Saved dollars: counterfactual `tokens / 1000 × reference` minus the cost actually recorded on the run (default reference `$0.01` per 1k tokens from `savings.ts`). Local runs usually record no cost, so the full counterfactual counts as savings; it is an estimate, not billing.
+- Speed: `tokens / (durationMs / 1000)`, only for runs that have both.
+- Failure shares: failed local runs are classified with `classifyDegradationTrigger` into `ctx_overflow`, `toolCallInvalid`, `stall`, or `gate_fail`.
+- Classes and presets: pass-rate by `taskType` from `gate_outcomes`; presets are inferred from each local run's `allowedTools` via `inferTaskClassFromTools` (`read-only` / `build` / `patch`).
+- Windows and trend: 7- and 30-day slices plus a zero-filled daily trend capped at 30 points.
+
+The dashboard renders it as the "🧮 Экономика локальных моделей" card: KPI row (local runs, tokens, tok/s, saved, failures, 7/30-day chips), a savings bar chart, and four tables (models, classes, failure shares, presets).
+
+```powershell
+npm run test:local-models-economics
+curl "http://127.0.0.1:PORT/api/analytics/local-models?days=30"
+```
+
+`formatLocalModelsEconomics()` renders the report as text for logs and contract checks.
+
 ## Gate timings and daygate budget (ST-129.7)
 
 `npm run test:daygate` now runs `scripts/daygate.mjs`, which executes the four suites (`validation`, `workflows`, `workspaces`, `guards`) sequentially, prints per-suite duration, total duration, and the 180 s budget. Override the budget with `--budget <ms>` or `ST1297_DAYGATE_BUDGET_MS`; the run exits 1 if any suite fails or the total exceeds the budget. `npm run test:daygate-unit` checks the budget parsing and report logic without spawning the suites.
