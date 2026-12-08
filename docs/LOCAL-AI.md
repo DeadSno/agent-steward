@@ -334,6 +334,36 @@ Small local models produce malformed JSON often enough that free-form validation
 
 Invalid structured output is rejected before any patch or file operation; it can only be retried through the repair prompt.
 
+## A/B local model matrix (ST-129.6)
+
+`scripts/ab-local.mjs` runs the same prompt and gate against several local models in isolated git worktrees, so a role change is measured rather than guessed.
+
+```powershell
+node scripts/ab-local.mjs --models ollama/qwen3:4b,ollama/mimo-v2.6:9b `
+  --prompt "Fix the failing test" --gate "npm test -- --filter target" --runs 3
+```
+
+- Each model×run gets a temporary worktree from `createRunWorktree()`; `node_modules` and `dist` are linked, not copied. Worktrees are removed in `finally` unless `--keep`.
+- The main checkout is snapshotted (`HEAD` + tracked `git status`) before and after the run. If anything outside the worktrees changed, the command exits 1 and does not update the report.
+- Results are appended as JSONL (`--out`, default `ab-local.jsonl`). Each line records model, task class, run index, prompt hash, gate verdict, gate duration, `toolCallInvalid`, tokens, cost, and the error text if any.
+- The summary table is written between `<!-- ST-129.6:ab-table:start -->` and `<!-- ST-129.6:ab-table:end -->` in `docs/LOCAL-AI.md` (override with `--report`).
+- `--json` prints the envelope `{ok, repo, out, report, newRecords, rows, parseErrors}` for automation.
+
+Rebuild the table from an existing JSONL without running models:
+
+```powershell
+node scripts/ab-local.mjs report --input ab-local.jsonl --doc docs/LOCAL-AI.md
+agent-steward ab report --input ab-local.jsonl --json
+```
+
+`gateOutcomesToAbRecords()` also converts `gate_outcomes` rows to the same summary shape, so historical pass rates by task class can be compared with fresh A/B runs. Gate duration is `null` for ledger rows until ST-129.7 stores it.
+
+<!-- ST-129.6:ab-table:start -->
+| Модель | Класс задачи | Прогонов | Pass | Fail | Error | Pass rate | Avg gate, ms | P95 gate, ms | toolCallInvalid | Токены | $ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| — | — | 0 | 0 | 0 | 0 | 0% | — | — | 0 | 0 | 0 |
+<!-- ST-129.6:ab-table:end -->
+
 ## Benchmarking a machine
 
 `scripts/bench-local.mjs` measures latency, schema validity and throughput

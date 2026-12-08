@@ -14,6 +14,7 @@
  *   agent-steward chat verify <file.json> [--json]        # S-5 ответ только с проверкой
  *   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]  # S-6 scaffolding из рецепта
  *   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]  # ST-52 установка одной командой
+ *   agent-steward ab report --input <file.jsonl> [--doc <file>] [--json]  # ST-129.6 A/B-матрица
  *
  * Exit-коды: 0 — успех, 1 — ошибки валидации/применения, 2 — неверные аргументы.
  */
@@ -52,6 +53,13 @@ import {
   runLocalModelProbe,
   type LocalModelProbeOptions,
 } from "./core/local-model-probe.js";
+import {
+  formatAbSummaryText,
+  parseAbJsonl,
+  renderAbTable,
+  replaceAbTable,
+  summarizeAbRecords,
+} from "./core/ab-local.js";
 
 const USAGE = `agent-steward — планировщик agent jobs
 
@@ -71,6 +79,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward local-model setup [--model <model>] [--ctx <n>] [--dry-run] [--json]
   agent-steward local-model probe [--model <model>] [--no-load] [--force] [--json]
   agent-steward local-model doctor [--model <model>] [--load] [--json]
+  agent-steward ab report --input <jsonl> [--doc <md>] [--json]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward mcp
   agent-steward serve [--port <number>]
@@ -88,6 +97,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   local-model профиль возможностей локальной модели: ctx, классы, tool-call (ST-129.10)
              setup: проверка Ollama, pull, ollama create с ctx, GPU/CPU-offload (ST-129.8)
              probe/doctor: канарейка ответа, GPU и ctx с понятной причиной (ST-129.14)
+  ab        A/B-матрица локальных моделей: сводка JSONL и таблица (ST-129.6)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
   mcp       поднять 34 инструмента как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
@@ -98,6 +108,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   -f, --file    файл pipeline для алиаса apply
   --pipeline    имя pipeline для export
   --out         файл для export или каталог проекта для scaffold
+  --input       JSONL-файл A/B для команды ab report (ST-129.6)
   --force       перезаписать существующие файлы при scaffold
   --task-type   фильтр рецептов по типу задачи (recipes list)
   --runner      транспорт local|docker|ssh для команды run (ST-65.33)
@@ -884,6 +895,62 @@ async function runLocalModel(args: string[]): Promise<number> {
   return 0;
 }
 
+/** ST-129.6: сводка JSONL и обновление таблицы без запуска моделей. */
+async function runAb(args: string[]): Promise<number> {
+  const command = args[0];
+  const rest = args.slice(1);
+  if (command !== "report") {
+    console.error("ab: поддерживается только `agent-steward ab report --input <jsonl> [--doc <md>] [--json]`.");
+    console.error(USAGE);
+    return 2;
+  }
+  if (rest.includes("--help") || rest.includes("-h")) {
+    console.log(USAGE);
+    return 0;
+  }
+  const input = flagValue(rest, "--input");
+  if (!input) {
+    console.error("ab report: укажите --input <jsonl>.");
+    return 2;
+  }
+  let text: string;
+  try {
+    text = readFileSync(input, "utf8");
+  } catch (err) {
+    console.error(`ab report: не удалось прочитать «${input}»: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+  const parsed = parseAbJsonl(text);
+  const rows = summarizeAbRecords(parsed.records);
+  const table = renderAbTable(rows);
+  const doc = flagValue(rest, "--doc");
+  if (doc) {
+    try {
+      let markdown = "";
+      try {
+        markdown = readFileSync(doc, "utf8");
+      } catch {
+        markdown = "";
+      }
+      mkdirSync(path.dirname(path.resolve(doc)), { recursive: true });
+      writeFileSync(doc, replaceAbTable(markdown, table), "utf8");
+    } catch (err) {
+      console.error(`ab report: не удалось обновить «${doc}»: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
+  }
+  if (rest.includes("--json")) {
+    console.log(JSON.stringify({ records: parsed.records.length, errors: parsed.errors, rows }, null, 2));
+  } else {
+    console.log(table);
+    if (parsed.errors.length > 0) {
+      console.error(`ab report: ${parsed.errors.length} битых строк(и) в ${input}.`);
+    }
+    console.log(`\n${formatAbSummaryText(rows)}`);
+  }
+  return parsed.errors.length > 0 ? 1 : 0;
+}
+
 async function main(rawArgv: string[]): Promise<number> {
   // D16 (IM-15): `--debug` снимается до разбора команд, чтобы флаг можно было
   // передать в любой подкоманде; env дублируется для дочерних процессов.
@@ -953,6 +1020,9 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "local-model") {
     return runLocalModel([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "ab") {
+    return runAb([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group !== "pipeline") {
     console.error(`Неизвестная команда «${group}».\n`);
