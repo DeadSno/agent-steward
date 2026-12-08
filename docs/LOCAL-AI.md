@@ -344,6 +344,25 @@ Files are part of the hash: changing a declared file changes `contentHash`, and 
 npm run test:context-cache
 ```
 
+## Local model status endpoint (ST-129.9)
+
+`GET /api/local-models` answers "what is loaded right now and how is it doing" without opening a terminal or running `ollama ps` manually. It returns the loaded models, VRAM use, effective `num_ctx`, average tokens/s, pass-rate by task class, and warnings.
+
+`src/core/local-models-status.ts` keeps the status builder pure and testable: `buildLocalModelsStatus({ps, show, history, gateOutcomes, policy})` takes already-fetched data, while `loadLocalModelsStatus()` wraps `/api/ps` + `/api/show` with a timeout and fails open. If Ollama is unreachable the response is `{available:false, models:[], error, warnings}` with HTTP 200 — the dashboard never breaks because the model server is down.
+
+- CPU offload: a model counts as partially on CPU when `sizeVram < size * 0.9`, and a `частично на CPU` warning is added.
+- Protected models: names pinned via `AGENT_STEWARD_PROTECTED_MODELS` are flagged and warned about (see ST-129.15).
+- VRAM pressure: `evaluateVramPressure()` warnings for the configured budget are appended.
+- Pass-rate: `summarizeLocalPassRates()` groups ledger `gate_outcomes` by `taskType` and reports `runs`/`passes`/`passRate`.
+- Tokens/s: `estimateLocalTokensPerSecond()` aggregates `tokens / durationMs` from the last 14 days of history.
+
+```powershell
+npm run test:local-models-status
+curl http://127.0.0.1:PORT/api/local-models
+```
+
+`formatLocalModelsStatus()` renders the same data as text for logs and the dashboard card. This endpoint is the data source for the economics dashboard (ST-129.19).
+
 ## Gate timings and daygate budget (ST-129.7)
 
 `npm run test:daygate` now runs `scripts/daygate.mjs`, which executes the four suites (`validation`, `workflows`, `workspaces`, `guards`) sequentially, prints per-suite duration, total duration, and the 180 s budget. Override the budget with `--budget <ms>` or `ST1297_DAYGATE_BUDGET_MS`; the run exits 1 if any suite fails or the total exceeds the budget. `npm run test:daygate-unit` checks the budget parsing and report logic without spawning the suites.

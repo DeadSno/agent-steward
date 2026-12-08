@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 import { loadHistory, loadMetrics } from "./history.js";
 import { countRunsFromHistory } from "./shared/jobs-view.js";
 import { getHistory, getHistoryForAnalytics, countRunningRecords } from "./db/history-repo.js";
+import { listAllGateOutcomes } from "./db/runs-repo.js";
+import { loadLocalModelsStatus } from "./core/local-models-status.js";
 import { buildAnalytics, historyToCsv } from "./core/analytics.js";
 import { getContextCacheStats } from "./core/context-cache.js";
 import { decideWorktreeSnapshot } from "./core/execution.js";
@@ -1073,6 +1075,17 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
         .filter((model) => model !== "" && model !== "по умолчанию");
       const selection = await resolveWhatIfModels(usedModels);
       sendJson(res, 200, aggregateModels(history, selection));
+      return;
+    }
+
+    // ST-129.9: состояние локальной модели для карточки дашборда.
+    if (req.method === "GET" && pathname === "/api/local-models") {
+      const status = await loadLocalModelsStatus({
+        fetchImpl: fetch,
+        history: getHistoryForAnalytics(14),
+        gateOutcomes: listAllGateOutcomes(),
+      });
+      sendJson(res, 200, status);
       return;
     }
 
