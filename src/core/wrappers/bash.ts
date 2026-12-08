@@ -236,6 +236,8 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     // G-1.2: путь к snapshot'у и CLI проверки целостности входов гейта.
     `GATE_SNAPSHOT=${shellQuote(gateSnapshot)}`,
     `GATE_INTEGRITY=${shellQuote(gateIntegrity)}`,
+    // ST-121.5: post-run проверка write-scope по git diff (рядом с gate-integrity).
+    'WRITE_SCOPE_MASKS="${GATE_INTEGRITY%/*}/write-scope-masks.js"',
     `GATE_ALLOW_PATHS=${shellQuote(gateAllowPaths ?? "")}`,
     `GATE_SELF_EDIT_FILES=${shellQuote(selfEditFiles ?? "")}`,
     `GATE_SELF_EDIT_EXPLICIT=${shellQuote(selfEditFilesExplicit ? "1" : "")}`,
@@ -856,6 +858,19 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     '          [ -n "$SUSPICIOUS_REASON" ] || SUSPICIOUS_REASON="suspicious-pass: гейт-файлы изменены после прогона"',
     '          if [ -n "$ERROR_MESSAGE" ]; then ERROR_MESSAGE="$SUSPICIOUS_REASON; $ERROR_MESSAGE"; else ERROR_MESSAGE="$SUSPICIOUS_REASON"; fi',
     '          log "[scheduler] ST-119.1: suspicious-pass — гейт прошёл, но гейт-файлы изменены; дифф в карантине, автоматически не применяется."',
+    "        fi",
+    "      fi",
+    // ST-121.5: сверяем фактический git diff с declarative write-scope масками.
+    '      if [ -f "$WRITE_SCOPE_MASKS" ]; then',
+    '        WS_OUT="$(node "$WRITE_SCOPE_MASKS" verify --dir "$WORKDIR" --task "$TASK_NAME" 2>&1)"',
+    "        WS_CODE=$?",
+    '        printf \'%s\\n\' "$WS_OUT" >> "$LOG_FILE"',
+    '        if [ "$WS_CODE" -eq 3 ]; then',
+    "          SUSPICIOUS_PASS=1",
+    "          WS_REASON=\"$(printf '%s\\n' \"$WS_OUT\" | grep -m1 'write-scope-masks:' | sed 's/^.*write-scope-masks: *//')\"",
+    '          [ -n "$WS_REASON" ] || WS_REASON="suspicious-pass: файлы вне write-scope без маски"',
+    '          if [ -n "$ERROR_MESSAGE" ]; then ERROR_MESSAGE="$WS_REASON; $ERROR_MESSAGE"; else ERROR_MESSAGE="$WS_REASON"; fi',
+    '          log "[scheduler] ST-121.5: suspicious-pass — гейт прошёл, но diff вышел за write-scope; дифф в карантине."',
     "        fi",
     "      fi",
     "    fi",

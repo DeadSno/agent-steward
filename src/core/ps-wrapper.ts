@@ -313,6 +313,11 @@ $gateIntegrityFile = ""
 if ($RecorderFile) {
     $gateIntegrityFile = Join-Path (Split-Path $RecorderFile -Parent) "gate-integrity.js"
 }
+# ST-121.5: post-run проверка write-scope по git diff (рядом с gate-integrity).
+$writeScopeMasksFile = ""
+if ($gateIntegrityFile) {
+    $writeScopeMasksFile = Join-Path (Split-Path $gateIntegrityFile -Parent) "write-scope-masks.js"
+}
 $worktreeSnapshotFile = ""
 # ST-119.1: baseline гейт-файлов (тесты/конфиги линтера) и флаг подмены.
 $gateFilesSnapshotFile = ""
@@ -2763,6 +2768,31 @@ try {
                             $script:errorMessage = $suspiciousReason
                         }
                         Write-Log "[agent-steward] ST-119.1: suspicious-pass — гейт прошёл, но гейт-файлы изменены; дифф в карантине, автоматически не применяется."
+                    }
+                }
+                # ST-121.5: post-run проверка write-scope по git diff.
+                if ($writeScopeMasksFile -and (Test-Path -LiteralPath $writeScopeMasksFile)) {
+                    $wsOut = & node $writeScopeMasksFile verify --dir "$Workdir" --task "$TaskName" 2>&1
+                    $wsCode = $LASTEXITCODE
+                    foreach ($line in $wsOut) { Write-Log "[agent-steward] $line" }
+                    if ($wsCode -eq 3) {
+                        $script:suspiciousPass = $true
+                        $wsReason = ""
+                        foreach ($line in $wsOut) {
+                            $lineText = "$line"
+                            $markerIndex = $lineText.IndexOf("write-scope-masks:")
+                            if ($markerIndex -ge 0) {
+                                $wsReason = $lineText.Substring($markerIndex + "write-scope-masks:".Length).Trim()
+                                break
+                            }
+                        }
+                        if (-not $wsReason) { $wsReason = "suspicious-pass: файлы вне write-scope без маски" }
+                        if ($script:errorMessage) {
+                            $script:errorMessage = "$wsReason; $($script:errorMessage)"
+                        } else {
+                            $script:errorMessage = $wsReason
+                        }
+                        Write-Log "[agent-steward] ST-121.5: suspicious-pass — гейт прошёл, но diff вышел за write-scope; дифф в карантине."
                     }
                 }
             }

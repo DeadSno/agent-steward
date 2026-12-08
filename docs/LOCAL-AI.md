@@ -411,6 +411,15 @@ npm run test:dataset-export
 node dist/cli.js dataset export --days 3650 --strict --json
 ```
 
+## Write-scope masks and post-run diff check (ST-121.5)
+
+SC-1.2 checks a write target before a patch; ST-121.5 verifies what actually changed after a passing quality gate. `src/core/write-scope-masks.ts` is pure: it parses `git diff --name-only` paths, keeps everything inside the task write scope, and allows writes outside it only by explicit glob masks from `AGENT_STEWARD_WRITE_SCOPE_MASKS` (separators `|`, `;`, `,`; negation `!` wins). Unmasked outside changes produce a `suspicious-pass` signal, are quarantined, and set task status `partial` — the same handling as ST-119.1 gate-file changes. The wrappers invoke `dist/core/write-scope-masks-cli.js verify --dir <workdir>` after the gate passes; `--scope`, `--mask`, `--diff-file` and `--quarantine-dir` are available for tests and overrides. Masks are relative to the worktree, deny by default, and non-git directories fail open.
+
+```powershell
+npm run test:write-scope-masks
+AGENT_STEWARD_WRITE_SCOPE_MASKS="docs/**|CHANGELOG.md" agent-steward run <task>
+```
+
 ## Weekly compounding report (ST-121.4)
 
 `agent-steward report weekly [--weeks <n>] [--out <md>] [--json]` prints a Markdown table with ISO-week time series for local success rate, `first_pass_rate`, escalations, tokens/s, saved/spent/net USD, week-over-week deltas and trend direction. Defaults to 8 weeks; max 52. Data comes from `history` and `gate_outcomes` only — Ollama is not contacted.
