@@ -2,7 +2,10 @@ import { getDb, withTransaction } from "./index.js";
 import { findRunByMetadata, finishRun as runsFinishRun } from "./runs-repo.js";
 import { incrementMetricsUnsafe } from "./metrics-repo.js";
 import { appendStructuredLog } from "../core/structured-log.js";
+import fs from "node:fs";
+import path from "node:path";
 import os from "node:os";
+import { LOG_DIR, LOCK_DIR, sanitizeName } from "../types.js";
 import type { TaskStatus } from "../history.js";
 
 /**
@@ -577,6 +580,49 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
+/**
+ * ST-128.10: обёртка может умереть между стадиями «Ожидание ответа модели» и
+ * «Ответ модели получен». Лог — единственный источник последней стадии:
+ * recovery обязан использовать его вместо общей фразы «сбой/перезагрузка».
+ */
+function lastRunStageReason(taskName: string): string | null {
+  try {
+    const logPath = path.join(LOG_DIR, `${sanitizeName(taskName)}.log`);
+    const text = fs.readFileSync(logPath, "utf8").slice(-64 * 1024);
+    const stages = Array.from(text.matchAll(/\[stage:run\]\s*\[run:\d+\]\s+([^\r\n]+)/g)).map((match) =>
+      match[1].trim(),
+    );
+    const last = stages.at(-1);
+    if (!last) return null;
+    if (last.startsWith("Ожидание ответа модели")) {
+      return (
+        `ST-128.10: обёртка прервана на стадии «${last}». ` +
+        "Ответ модели и run.finished не записаны; проверьте лог задачи и состояние модели."
+      );
+    }
+    return `ST-128.10: обёртка прервана на стадии «${last}» без run.finished.`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ST-128.10/ST-128.4: lock, оставленный мёртвым владельцем, блокирует
+ * последующие запуски. Снимаем только если PID в файле совпадает с владельцем
+ * завершаемой записи — чужой свежий lock не трогаем.
+ */
+function releaseOwnerLock(taskName: string, ownerPid: number | null): void {
+  if (!Number.isInteger(ownerPid) || (ownerPid ?? 0) <= 0) return;
+  const lockPath = path.join(LOCK_DIR, `${sanitizeName(taskName)}.lock`);
+  try {
+    const content = fs.readFileSync(lockPath, "utf8");
+    if (!content.startsWith(String(ownerPid))) return;
+    fs.unlinkSync(lockPath);
+  } catch {
+    // Lock мог исчезнуть или быть захвачен другим процессом — не критично.
+  }
+}
+
 export function recoverInterrupted(options: RecoverInterruptedOptions = {}): RecoverInterruptedResult {
   const now = options.now ?? new Date();
   const maxAge =
@@ -612,7 +658,14 @@ export function recoverInterrupted(options: RecoverInterruptedOptions = {}): Rec
   // run.finished в runs.jsonl — восстановленный прогон выпадал из дашбордов и
   // журнала. Классификацию делаем в транзакции, а завершение — после неё,
   // чтобы structured log не попал в журнал при откате.
-  const toFinalize: { id: number; status: TaskStatus; error: string; durationMs: number }[] = [];
+  const toFinalize: {
+    id: number;
+    status: TaskStatus;
+    error: string;
+    durationMs: number;
+    ownerPid: number | null;
+    taskName: string;
+  }[] = [];
   withTransaction(() => {
     for (const row of rows) {
       const ownerPid = row.owner_pid == null ? null : Number(row.owner_pid);
@@ -625,11 +678,15 @@ export function recoverInterrupted(options: RecoverInterruptedOptions = {}): Rec
       if (verifiable && ownerPid != null && isAlive(ownerPid)) {
         const age = Number.isFinite(since) ? now.getTime() - since : 0;
         if (staleAfter > 0 && age >= staleAfter) {
+          const taskNameRowT = db.prepare("SELECT task_name FROM history WHERE id = ?").get(row.id) as
+            { task_name: string } | undefined;
           toFinalize.push({
             id: row.id,
             status: "timeout",
             error: existingError || "Запуск прерван: владелец завершён (schtasks /End или аналог)",
             durationMs,
+            ownerPid,
+            taskName: taskNameRowT?.task_name ?? "",
           });
         } else {
           keptAlive += 1;
@@ -645,11 +702,17 @@ export function recoverInterrupted(options: RecoverInterruptedOptions = {}): Rec
         }
       }
 
+      const taskNameRow = db.prepare("SELECT task_name FROM history WHERE id = ?").get(row.id) as
+        { task_name: string } | undefined;
+      const reason =
+        existingError || lastRunStageReason(taskNameRow?.task_name ?? "") || "Прервано (сбой/перезагрузка)";
       toFinalize.push({
         id: row.id,
         status: "error",
-        error: existingError || "Прервано (сбой/перезагрузка)",
+        error: reason,
         durationMs,
+        ownerPid,
+        taskName: taskNameRow?.task_name ?? "",
       });
     }
   });
@@ -659,6 +722,7 @@ export function recoverInterrupted(options: RecoverInterruptedOptions = {}): Rec
     if (!finishRun(item.id, item.status, item.durationMs, item.error)) continue;
     recovered += 1;
     finalizeDurableRunForHistory(item.id, item.error);
+    if (item.taskName) releaseOwnerLock(item.taskName, item.ownerPid ?? null);
   }
   return { recovered, keptAlive };
 }

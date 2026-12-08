@@ -31,6 +31,7 @@ const { getMetrics } = await import("../../dist/db/metrics-repo.js");
 const { WRAPPER_SCRIPT } = await import("../../dist/core/ps-wrapper.js");
 const { buildBashWrapperScript } = await import("../../dist/core/wrappers/bash.js");
 const { flushStructuredLog } = await import("../../dist/core/structured-log.js");
+const { sanitizeName } = await import("../../dist/types.js");
 
 initDb();
 
@@ -451,6 +452,46 @@ assert(
   workerSrc.includes("fs.realpathSync(p)") && workerSrc.includes("cliPath === modulePath"),
   "PL-161: triage-worker использует тот же нормализованный гурд",
 );
+
+// --- 10. ST-128.10: recovery читает стадию из лога и снимает stale lock ---
+// Обёртка умирает после «Ожидание ответа модели», не оставляя run.finished.
+// Recovery не должен подменять реальную причину общей фразой «сбой/перезагрузка»
+// и обязан освободить lock мёртвого владельца.
+{
+  const st128Name = "ST128.10 Stage Probe";
+  const st128StartedAt = new Date().toISOString();
+  getDb()
+    .prepare(
+      "INSERT INTO history (task_name, status, started_at, finished_at, owner_pid, owner_host, owner_started_at) VALUES (?, 'running', ?, NULL, ?, ?, ?)",
+    )
+    .run(st128Name, st128StartedAt, Number(dead.pid), os.hostname(), st128StartedAt);
+  fs.mkdirSync(path.join(pluginDir, "logs"), { recursive: true });
+  const st128LogPath = path.join(pluginDir, "logs", `${sanitizeName(st128Name)}.log`);
+  fs.writeFileSync(
+    st128LogPath,
+    [
+      "[2026-12-08T00:00:00.000Z] [stage:preFlight] [run:900] Проверки окружения",
+      "[2026-12-08T00:00:01.000Z] [stage:run] [run:900] Запуск агента: opencode run",
+      "[2026-12-08T00:00:02.000Z] [stage:run] [run:900] Ожидание ответа модели: ollama/qwen3",
+    ].join("\r\n") + "\r\n",
+    "utf8",
+  );
+  fs.mkdirSync(path.join(pluginDir, "locks"), { recursive: true });
+  const st128LockPath = path.join(pluginDir, "locks", `${sanitizeName(st128Name)}.lock`);
+  fs.writeFileSync(st128LockPath, `${dead.pid}\r\n`, "utf8");
+
+  const st128Outcome = recoverInterrupted();
+  const st128Record = getHistory(st128Name, 1)[0];
+  assert(st128Outcome.recovered >= 1, `ST-128.10: recovery закрыл запись (${JSON.stringify(st128Outcome)})`);
+  assert(st128Record?.status === "error", "ST-128.10: запись после recovery — error");
+  assert(
+    typeof st128Record?.error === "string" &&
+      st128Record.error.includes("Ожидание ответа модели") &&
+      !st128Record.error.includes("сбой/перезагрузка"),
+    `ST-128.10: причина содержит реальную стадию (${JSON.stringify(st128Record?.error)})`,
+  );
+  assert(!fs.existsSync(st128LockPath), "ST-128.10: stale lock мёртвого владельца снят при recovery");
+}
 
 closeDb();
 console.log("\nCrash Recovery test completed.");
