@@ -334,6 +334,17 @@ Small local models produce malformed JSON often enough that free-form validation
 
 Invalid structured output is rejected before any patch or file operation; it can only be retried through the repair prompt.
 
+## Gate timings and daygate budget (ST-129.7)
+
+`npm run test:daygate` now runs `scripts/daygate.mjs`, which executes the four suites (`validation`, `workflows`, `workspaces`, `guards`) sequentially, prints per-suite duration, total duration, and the 180 s budget. Override the budget with `--budget <ms>` or `ST1297_DAYGATE_BUDGET_MS`; the run exits 1 if any suite fails or the total exceeds the budget. `npm run test:daygate-unit` checks the budget parsing and report logic without spawning the suites.
+
+```powershell
+npm run test:daygate
+npm run test:daygate -- --budget 240000 --json
+```
+
+The PowerShell and bash run wrappers measure the Quality Gate with `Stopwatch`/`Date.now()` and pass `gateDurationMs` to the run recorder. It is stored in `history.gate_duration_ms` (additive migration to `SCHEMA_VERSION=16`, also added to `gate_outcomes`), exposed through `get_history`, and included in `/api/analytics` as `avgGateDurationMs` plus a `gateDurationMs` CSV column. Structured hook logs carry `qualityGateDurationMs`; DB columns are annotation-only and do not change the gate-outcome hash chain.
+
 ## A/B local model matrix (ST-129.6)
 
 `scripts/ab-local.mjs` runs the same prompt and gate against several local models in isolated git worktrees, so a role change is measured rather than guessed.

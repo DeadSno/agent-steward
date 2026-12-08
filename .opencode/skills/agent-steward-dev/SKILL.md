@@ -9,7 +9,7 @@ project: agent-steward
 Репозиторий: плагин OpenCode для шедулинга и оркестрации (V1 ≥1.18.29 + V2). Стек:
 TypeScript strict/ESM, Node ≥26.4 (`engines.node`, `@opentui/core` 0.9.0; `node:sqlite`/WAL and chokidar 6 need 22.22+), zod 4, yaml, iconv-lite;
 `@opencode/plugin ^2.2.7` + `@opencode/schema` (V2), `@opencode-ai/plugin 1.19.5` (V1-типы);
-GUI — SolidJS + Vite; TUI — OpenTUI; SQLite `scheduler.db`, `SCHEMA_VERSION=15`;
+GUI — SolidJS + Vite; TUI — OpenTUI; SQLite `scheduler.db`, `SCHEMA_VERSION=16`;
 бэкенды ОС — `schtasks` / `crontab` / `launchd`; локали `locales/{ru,en,zh}.json`.
 
 ## Что где лежит
@@ -58,5 +58,5 @@ GUI — SolidJS + Vite; TUI — OpenTUI; SQLite `scheduler.db`, `SCHEMA_VERSION=
 `Known limitations` в `docs/ARCHITECTURE.md` / `docs/EXECUTION-LOOP.md` могут отставать от
 закрытых B1.x-фиксов — при ревью проверять фактом по коду, а не верить тексту. Утверждение
 «Secrets are not encrypted» в `docs/FEATURES.md` уже исправлено: сейчас там описан
-AES-256-GCM (см. CHANGELOG). Актуальные счётчики — 34 tools / 63 RPC / 156 наборов тестов;
+AES-256-GCM (см. CHANGELOG). Актуальные счётчики — 34 tools / 63 RPC / 157 наборов тестов;
 сверять через `node test/unit/test-docs.mjs`, а не копировать из соседнего файла.

@@ -34,6 +34,8 @@ export interface StoredHistoryRecord {
   startedAt: string;
   finishedAt?: string | null;
   durationMs?: number | null;
+  /** ST-129.7: длительность quality gate, мс. */
+  gateDurationMs?: number | null;
   error?: string | null;
   nextTask?: string | null;
   tokens?: number;
@@ -83,6 +85,7 @@ interface HistoryRow {
   started_at: string;
   finished_at: string | null;
   duration_ms: number | bigint | null;
+  gate_duration_ms: number | bigint | null;
   error: string | null;
   tokens: number | bigint | null;
   cost_usd: number | null;
@@ -107,6 +110,7 @@ function rowToRecord(row: HistoryRow): StoredHistoryRecord {
     startedAt: String(row.started_at),
     finishedAt: row.finished_at == null ? null : String(row.finished_at),
     durationMs: row.duration_ms == null ? null : Number(row.duration_ms),
+    gateDurationMs: row.gate_duration_ms == null ? null : Number(row.gate_duration_ms),
     error: normalizeErrorText(row.error == null ? null : String(row.error)),
     nextTask: row.next_task == null ? null : String(row.next_task),
     tokens: row.tokens == null ? undefined : Number(row.tokens),
@@ -127,10 +131,10 @@ function rowToRecord(row: HistoryRow): StoredHistoryRecord {
 }
 
 const INSERT_SQL = `INSERT INTO history (
-  task_name, status, started_at, finished_at, duration_ms, error,
+  task_name, status, started_at, finished_at, duration_ms, gate_duration_ms, error,
   tokens, cost_usd, model, pre_flight_status, post_flight_status, next_task,
   workspace_id, allowed_tools, denied_tools, owner_pid, owner_host, owner_started_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 function lastId(result: { lastInsertRowid: number | bigint }): number {
   return Number(result.lastInsertRowid) || 0;
@@ -146,6 +150,7 @@ export function insertHistory(record: StoredHistoryRecord): number {
       record.startedAt,
       record.finishedAt ?? null,
       record.durationMs ?? null,
+      record.gateDurationMs ?? null,
       normalizeErrorText(record.error),
       record.tokens ?? null,
       record.costUsd ?? null,
@@ -213,8 +218,11 @@ export function finishRun(
   model?: string,
   preFlightStatus?: "success" | "error" | "skipped",
   postFlightStatus?: "success" | "error" | "skipped",
+  gateDurationMs?: number | null,
 ): boolean {
   const safeDuration = Number.isFinite(durationMs) ? Math.max(0, Math.floor(durationMs)) : 0;
+  const safeGateDuration =
+    gateDurationMs != null && Number.isFinite(gateDurationMs) ? Math.max(0, Math.floor(gateDurationMs)) : null;
   const finishedAt = new Date().toISOString();
   const cleanError = normalizeErrorText(error);
   let completed: { taskName: string; startedAt: string } | null = null;
@@ -232,7 +240,7 @@ export function finishRun(
     instance
       .prepare(
         `UPDATE history SET
-           status = ?, finished_at = ?, duration_ms = ?, error = ?, next_task = ?,
+           status = ?, finished_at = ?, duration_ms = ?, gate_duration_ms = ?, error = ?, next_task = ?,
            tokens = ?, cost_usd = ?, model = ?,
            pre_flight_status = ?, post_flight_status = ?
          WHERE id = ?`,
@@ -241,6 +249,7 @@ export function finishRun(
         status,
         finishedAt,
         safeDuration,
+        safeGateDuration,
         cleanError,
         nextTask ?? null,
         tokens ?? null,
@@ -272,6 +281,7 @@ export function finishRun(
       startedAt: done.startedAt,
       finishedAt,
       durationMs: safeDuration,
+      gateDurationMs: safeGateDuration,
       error: cleanError,
       nextTask: nextTask ?? null,
       tokens,
@@ -304,8 +314,10 @@ export function recordRun(
   workspaceId?: string | null,
   allowedTools?: string[] | null,
   deniedTools?: string[] | null,
+  gateDurationMs?: number | null,
 ): number {
   const safeDuration = Math.max(0, Math.floor(Number(durationMs) || 0));
+  const safeGateDuration = Number.isFinite(gateDurationMs) ? Math.max(0, Math.floor(gateDurationMs!)) : null;
   const cleanError = normalizeErrorText(error);
   const id = withTransaction(() => {
     const result = getDb()
@@ -316,6 +328,7 @@ export function recordRun(
         startedAt,
         finishedAt,
         safeDuration,
+        safeGateDuration,
         cleanError,
         tokens ?? null,
         costUsd ?? null,
@@ -343,6 +356,7 @@ export function recordRun(
     startedAt,
     finishedAt,
     durationMs: safeDuration,
+    gateDurationMs: safeGateDuration,
     error: cleanError,
     nextTask: nextTask ?? null,
     tokens,

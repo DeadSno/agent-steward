@@ -255,7 +255,7 @@ SQLite 表 `task_type → model / success_rate / first_pass_rate / avg_cost / av
 
 这就是学习循环：路由器从闸门结果中学习，并在决策本身不消耗 token 的情况下变得更加准确。
 
-Implementation（Sprint 36.5.b，B13）：`src/db/capability-repo.ts`，表 `capability_map`（`SCHEMA_VERSION = 15`）。`recordCapabilityOutcome` 更新计数器（`runs_total`、`runs_passed`、`first_pass_count`）、累计 `success_rate` 以及滑动的成本/时间平均值，并存储 `last_10_runs`（JSON，最新项在右侧）。`decideCapabilityRoute` 按规则决策：结果数少于 `MIN_RUNS_FOR_DECISION = 3` → `explore`（由 Layer 3 决策）；`effective_success_rate ≥ 0.85` → `local`；`≤ 0.30` → `cloud`；介于阈值之间 → `review`。阈值以参数形式传入，因此无需数据迁移即可调整策略。在 v9 → v10 迁移中，旧记录会设置 `first_pass_count = runs_passed`（旧的成功记录按首次尝试成功计数）。覆盖测试 — `test-capability-map.mjs`。
+Implementation（Sprint 36.5.b，B13）：`src/db/capability-repo.ts`，表 `capability_map`（`SCHEMA_VERSION = 16`）。`recordCapabilityOutcome` 更新计数器（`runs_total`、`runs_passed`、`first_pass_count`）、累计 `success_rate` 以及滑动的成本/时间平均值，并存储 `last_10_runs`（JSON，最新项在右侧）。`decideCapabilityRoute` 按规则决策：结果数少于 `MIN_RUNS_FOR_DECISION = 3` → `explore`（由 Layer 3 决策）；`effective_success_rate ≥ 0.85` → `local`；`≤ 0.30` → `cloud`；介于阈值之间 → `review`。阈值以参数形式传入，因此无需数据迁移即可调整策略。在 v9 → v10 迁移中，旧记录会设置 `first_pass_count = runs_passed`（旧的成功记录按首次尝试成功计数）。覆盖测试 — `test-capability-map.mjs`。
 
 ST-121.2：执行链路将账本与学习直接连接起来。标准路径在每个 `gate_outcomes` 写入后调用 `src/db/capability-repo.ts` 中的 `capabilityRouterLearn()`：它基于 `capability_map` 构建快照，应用公开的 `CapabilityRouter.learn(outcome)`，并保存结果。升级分支以 `persist:false` 计算同一决策（写入本身已执行 `recordGateVerdict`），因此结果不会被重复计数。仅在本地模型未出现统计性倾斜（`escalationAllowedByLearning`）时，才允许升级到 `cloud`/`review`；本地模型可靠时则抑制升级，无数据时适用封顶的探索预算。`flake`/`infra_fail` 学习不涉及。
 
@@ -457,7 +457,7 @@ History 受保留策略约束：`settings.json` 中配置 `history.retentionDays
 （`evaluateTaskTokenBudgetGate`）。成本预测（`forecastSpend`，E-4.1）和 Grafana JSON
 导出（`buildGrafanaDashboard`，E-4.2）已实现并通过 metrics 暴露。
 `tokenEfficiencyScore` KPI（E-3.1）已计算并上报，但将该分数自动执行
-为运行门槛仍属设计事项。账本 schema（`SCHEMA_VERSION=15`）在 `history` 和
+为运行门槛仍属设计事项。账本 schema（`SCHEMA_VERSION=16`）在 `history` 和
 `gate_outcomes` 的经济列中同时存储 `tokens`/`cost_usd`（ST-60.1）。
 
 ## Chains、重试与 DAG

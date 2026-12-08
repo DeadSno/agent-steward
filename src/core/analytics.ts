@@ -19,6 +19,8 @@ export interface AnalyticsRecord {
   startedAt: string;
   finishedAt?: string | null;
   durationMs?: number | null;
+  /** ST-129.7: длительность Quality Gate в миллисекундах. */
+  gateDurationMs?: number | null;
   error?: string | null;
   tokens?: number;
   costUsd?: number;
@@ -158,6 +160,8 @@ export interface AnalyticsReport {
     interrupted: number;
     successRate: number;
     avgDurationMs: number;
+    /** ST-129.7: средняя длительность Quality Gate по записям с измерением. */
+    avgGateDurationMs: number;
     tokens: number;
     costUsd: number;
   };
@@ -290,6 +294,8 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
   let totalsCost = 0;
   let durationsSum = 0;
   let durationsCount = 0;
+  let gateDurationsSum = 0;
+  let gateDurationsCount = 0;
   let recordsInWindow = 0;
   const windowRecords: SavingsRecord[] = [];
 
@@ -332,6 +338,11 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
     if (duration > 0) {
       durationsSum += duration;
       durationsCount += 1;
+    }
+    const gateDuration = toNumber(record.gateDurationMs);
+    if (gateDuration > 0) {
+      gateDurationsSum += gateDuration;
+      gateDurationsCount += 1;
     }
 
     const taskKey = record.taskName.toLowerCase();
@@ -443,6 +454,7 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
       interrupted: totalsInterrupted,
       successRate: percent(totalsSuccess, totalsTotal),
       avgDurationMs: durationsCount > 0 ? Math.round(durationsSum / durationsCount) : 0,
+      avgGateDurationMs: gateDurationsCount > 0 ? Math.round(gateDurationsSum / gateDurationsCount) : 0,
       tokens: totalsTokens,
       costUsd: Math.round(totalsCost * 1e6) / 1e6,
     },
@@ -490,6 +502,7 @@ export const HISTORY_CSV_HEADER = [
   "taskName",
   "status",
   "durationMs",
+  "gateDurationMs",
   "tokens",
   "costUsd",
   "model",
@@ -508,6 +521,7 @@ export function historyToCsv(records: AnalyticsRecord[]): string {
         record.taskName,
         record.status,
         record.durationMs ?? "",
+        record.gateDurationMs ?? "",
         record.tokens ?? "",
         record.costUsd ?? "",
         record.model ?? "",

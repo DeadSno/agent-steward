@@ -693,7 +693,7 @@ function Invoke-HookScript {
 # PL-7.2: пишет отдельное событие hook.output с реальным exit code и
 # разделёнными stdout/stderr. Наблюдаемость не должна ломать задачу.
 function Write-HookStructuredOutput {
-    param([string]$Phase, [int]$ExitCode)
+    param([string]$Phase, [int]$ExitCode, [int]$DurationMs = -1)
     if (-not $RecorderFile) { return }
     $helper = Join-Path (Split-Path $RecorderFile -Parent) "hook-output.js"
     if (-not (Test-Path -LiteralPath $helper)) { return }
@@ -702,7 +702,7 @@ function Write-HookStructuredOutput {
     try {
         Set-Content -LiteralPath $outFile -Value ([string]$script:lastHookStdout) -Encoding UTF8
         Set-Content -LiteralPath $errFile -Value ([string]$script:lastHookStderr) -Encoding UTF8
-        & node "$helper" $Phase $TaskName $ExitCode $outFile $errFile "$script:runId" 2>$null | Out-Null
+        & node "$helper" $Phase $TaskName $ExitCode $outFile $errFile "$script:runId" $DurationMs 2>$null | Out-Null
     } catch {
     } finally {
         Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
@@ -2675,14 +2675,19 @@ try {
             }
         }
 
+        $gateDurationArg = "-"
+        $gateDurationMs = -1
         if ($gateIntegrityOk) {
             Write-Stage -Stage "gate" -Message "Запуск Quality Gate: $QualityGate"
             # Тот же таймаут, что у хуков: зависший gate не должен держать lock.
             # PL-107: хук видит список файлов задачи -> scoped lint вместо eslint src.
+            $gateWatch = [System.Diagnostics.Stopwatch]::StartNew()
             $gateCode = Invoke-HookScript -Command $QualityGate -AllowPaths $GateAllowPaths
+            $gateDurationMs = [int]$gateWatch.ElapsedMilliseconds
+            $gateDurationArg = "$gateDurationMs"
             # QA-D316-6: структурированный вывод гейта пишется сразу после прогона —
             # get_history/get_task_logs получают stdout/stderr и фазу qualityGate.
-            Write-HookStructuredOutput -Phase "qualityGate" -ExitCode $gateCode
+            Write-HookStructuredOutput -Phase "qualityGate" -ExitCode $gateCode -DurationMs $gateDurationMs
 
             if ($gateCode -eq 124) {
                 if ($script:timedOut) {
@@ -2944,11 +2949,11 @@ try {
     if ($RecorderFile) {
         try {
             if ($script:runId) {
-                & node "$RecorderFile" --finish "$script:runId" "$TaskName" "$status" $durationMs "$errorArg" $tokensArg $costArg "$modelArg" "$script:preFlightStatus" "$script:postFlightStatus" "$LogFile" "$suspiciousArg"
+                & node "$RecorderFile" --finish "$script:runId" "$TaskName" "$status" $durationMs "$errorArg" $tokensArg $costArg "$modelArg" "$script:preFlightStatus" "$script:postFlightStatus" "$LogFile" "$suspiciousArg" "$gateDurationArg"
             } else {
                 # Fallback: --start не удался (например, старая установка) —
                 # пишем завершённую запись старым способом, без потери истории.
-                & node "$RecorderFile" "$TaskName" "$status" "$startedAtIso" $durationMs "$errorArg" $tokensArg $costArg "$modelArg" "$script:preFlightStatus" "$script:postFlightStatus" "$LogFile" "$suspiciousArg"
+                & node "$RecorderFile" "$TaskName" "$status" "$startedAtIso" $durationMs "$errorArg" $tokensArg $costArg "$modelArg" "$script:preFlightStatus" "$script:postFlightStatus" "$LogFile" "$suspiciousArg" "$gateDurationArg"
             }
         } catch {}
     }

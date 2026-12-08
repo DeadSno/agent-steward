@@ -556,7 +556,7 @@ closeDb();
 const economyDbPath = path.join(tempRoot, "st60-economy.db");
 initDb(economyDbPath);
 assert(SCHEMA_VERSION >= 15, `схема не ниже v15 (${SCHEMA_VERSION})`);
-assert(getSchemaVersion(getDb()) === SCHEMA_VERSION, "ST-60.1: PRAGMA user_version поднят до v15");
+assert(getSchemaVersion(getDb()) === SCHEMA_VERSION, "ST-60.1: PRAGMA user_version поднят до v16");
 const gateColumns = getDb()
   .prepare("PRAGMA table_info(gate_outcomes)")
   .all()

@@ -59,8 +59,8 @@ try {
                          error, tokens, cost_usd, model, workspace_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const base = Date.parse("2026-11-20T00:00:00.000Z");
   const day = 24 * 60 * 60 * 1000;
+  const base = Date.now() - 7 * day;
 
   const seed = timed("вставка 100500 строк", () => {
     db.exec("BEGIN");

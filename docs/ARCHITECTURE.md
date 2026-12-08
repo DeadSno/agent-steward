@@ -214,7 +214,7 @@ profile gets the first free port from 3783 upward when it is created, recorded i
 dashboard response carries `x-plugin-profile`, so a second profile neither reuses
 another profile's server nor treats it as a zombie.
 
-`SCHEMA_VERSION` is currently **15**; migrations are additive and idempotent,
+`SCHEMA_VERSION` is currently **16**; migrations are additive and idempotent,
 applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 `idx_history_task_lower` / `idx_history_status_lower` for `getHistory()` filters.
 
@@ -394,7 +394,7 @@ SQLite table `task_type → model / success_rate / first_pass_rate / avg_cost / 
 
 This is the learning loop: the router learns from gates and becomes more accurate without spending tokens on the decision itself.
 
-Implementation (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, table `capability_map` (`SCHEMA_VERSION = 15`). `recordCapabilityOutcome` updates the counters (`runs_total`, `runs_passed`, `first_pass_count`), the cumulative `success_rate`, and sliding cost/time averages, and stores `last_10_runs` (JSON, newest on the right). `decideCapabilityRoute` decides by rules: fewer than `MIN_RUNS_FOR_DECISION = 3` outcomes → `explore` (Layer 3 decides), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, between thresholds → `review`. Thresholds are passed as parameters, so policy can change without a data migration. On the v9 → v10 migration, legacy records get `first_pass_count = runs_passed` (old successes are counted as first-attempt successes). Coverage — `test-capability-map.mjs`.
+Implementation (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, table `capability_map` (`SCHEMA_VERSION = 16`). `recordCapabilityOutcome` updates the counters (`runs_total`, `runs_passed`, `first_pass_count`), the cumulative `success_rate`, and sliding cost/time averages, and stores `last_10_runs` (JSON, newest on the right). `decideCapabilityRoute` decides by rules: fewer than `MIN_RUNS_FOR_DECISION = 3` outcomes → `explore` (Layer 3 decides), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, between thresholds → `review`. Thresholds are passed as parameters, so policy can change without a data migration. On the v9 → v10 migration, legacy records get `first_pass_count = runs_passed` (old successes are counted as first-attempt successes). Coverage — `test-capability-map.mjs`.
 
 ST-121.2: execution links the ledger and learning directly. The standard path calls `capabilityRouterLearn()` from `src/db/capability-repo.ts` after each `gate_outcomes` write: it builds a snapshot from `capability_map`, applies the public `CapabilityRouter.learn(outcome)`, and saves the result. The escalation branch computes the same decision with `persist:false` (the write already does `recordGateVerdict`), so the outcome is not counted twice. Escalation to `cloud`/`review` is allowed only when the local model is not statistically pulling (`escalationAllowedByLearning`); with a reliable `local` it is suppressed, and with no data a capped explore-budget applies. `flake`/`infra_fail` learning does not touch.
 
@@ -647,7 +647,7 @@ Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`) on tool/RPC
 and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JSON export
 (`buildGrafanaDashboard`, E-4.2) are implemented and exposed through metrics. The
 `tokenEfficiencyScore` KPI (E-3.1) is computed and reported, but automatic enforcement of
-that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=15`)
+that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=16`)
 stores `tokens`/`cost_usd` both in `history` and in economic columns of `gate_outcomes`
 (ST-60.1).
 
@@ -755,7 +755,7 @@ the whole plugin directory (database, logs, locks, wrappers, prompts) with
 
 Schema evolution is additive: `applySchema` runs `CREATE TABLE IF NOT EXISTS` on every
 connection and adds missing columns after `PRAGMA table_info`, so upgrading the plugin
-never requires a manual migration. `SCHEMA_VERSION` (currently `15`) is stored in
+never requires a manual migration. `SCHEMA_VERSION` (currently `16`) is stored in
 `PRAGMA user_version`; incremental steps live in `MIGRATIONS`.
 
 ### Durable run state (Sprint 36.1)

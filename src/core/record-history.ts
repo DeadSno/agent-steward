@@ -960,8 +960,24 @@ function writeBudgetGateReason(taskName: string, reason: string, logFile?: strin
 }
 
 async function main() {
-  const [, , first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth, thirteenth] =
-    process.argv;
+  const [
+    ,
+    ,
+    first,
+    second,
+    third,
+    fourth,
+    fifth,
+    sixth,
+    seventh,
+    eighth,
+    ninth,
+    tenth,
+    eleventh,
+    twelfth,
+    thirteenth,
+    fourteenth,
+  ] = process.argv;
 
   // Режим повтора: node record-history.js --retry "<task>" <delaySec>
   if (first === "--retry") {
@@ -1070,6 +1086,12 @@ async function main() {
     if (!value || value === "-") return undefined;
     const num = Number(value);
     return Number.isFinite(num) && num > 0 ? num : undefined;
+  };
+  // ST-129.7: 0 мс — валидное измерение (gate без работы), отрицательное — нет.
+  const parseGateDurationMs = (value?: string): number | undefined => {
+    if (!value || value === "-") return undefined;
+    const num = Number(value);
+    return Number.isFinite(num) && num >= 0 ? Math.floor(num) : undefined;
   };
   const parseHookStatus = (value?: string): "success" | "error" | "skipped" | undefined => {
     if (!value || value === "-") return undefined;
@@ -1189,6 +1211,7 @@ async function main() {
     // Прогон остаётся успешным исполнением, но ST-101-статус понижается до
     // partial: «зелёный» гейт нельзя показывать как чистый success.
     const suspiciousPass = thirteenth === "suspicious-pass" || thirteenth === "1";
+    const gateDurationMs = parseGateDurationMs(fourteenth);
     if (suspiciousPass && st === "success") {
       st = "partial";
       if (!error?.includes("suspicious-pass")) {
@@ -1228,6 +1251,7 @@ async function main() {
       resolvedModel,
       preFlightStatus,
       postFlightStatus,
+      gateDurationMs,
     );
     if (!completed) {
       logRecorderEvent("run.finish_skipped", taskName, {
@@ -1312,6 +1336,8 @@ async function main() {
   // Девятый и десятый — итоги pre/post-flight хуков.
   const preFlightStatus = parseHookStatus(ninth);
   const postFlightStatus = parseHookStatus(tenth);
+  // ST-129.7: в legacy-режиме gate приходит 13-м аргументом после suspicious.
+  const gateDurationMs = parseGateDurationMs(thirteenth);
 
   let st: Status =
     status === "success"
@@ -1359,6 +1385,7 @@ async function main() {
     definition?.workspaceId ?? null,
     definition?.allowedTools ?? null,
     definition?.deniedTools ?? null,
+    gateDurationMs,
   );
 
   // Обратная совместимость: legacy-вызов без --start тоже идёт через durable путь.

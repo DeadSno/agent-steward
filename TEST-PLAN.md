@@ -45,16 +45,16 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 166 файлов test-*.mjs (152 npm-скриптов), полный регресс
+npm test               # 167 файлов test-*.mjs (153 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
-- Текущая схема БД: `SCHEMA_VERSION = 15` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`).
+- Текущая схема БД: `SCHEMA_VERSION = 16` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` — ST-129.7).
 - GUI: OpenCode → боковая панель «Планировщик Windows». После пересборки панель перезагрузить.
 - MCP: 34 инструмента доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`); артефакты GUI — `gui-experimental.cjs` (создаётся `npm run build:gui`).
-- Актуальная ветка плана: `dev` (34 инструмента, 152 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (34 инструмента, 153 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
@@ -64,10 +64,10 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 34 | Приложение B |
 | RPC-методов | 63 | Приложение A |
 | HTTP-эндпоинтов | 19 | Приложение C |
-| Файлов test-*.mjs | 166 | test/unit, test/integration |
-| npm-скриптов test* | 152 | package.json |
-| Покрытие в §5 | 166 | TEST-PLAN §5 |
-| SCHEMA_VERSION | 15 | src/db/schema.ts |
+| Файлов test-*.mjs | 167 | test/unit, test/integration |
+| npm-скриптов test* | 153 | package.json |
+| Покрытие в §5 | 167 | TEST-PLAN §5 |
+| SCHEMA_VERSION | 16 | src/db/schema.ts |
 <!-- counters:end -->
 
 ### 0.4 Эталонная задача для ручных проверок
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 166 файлов `test-*.mjs` (152 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 167 файлов `test-*.mjs` (153 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -757,6 +757,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-patch-contract.mjs` | D03 (ST-129.13: PATCH/EDIT_OPS, write-scope, атомарное применение, repair-retry) |
 | `test/unit/test-structured-output.mjs` | D03 (ST-129.18: JSON Schema tool-call и FINDING/VERDICT/READ, строгая проверка, repair, toolCallInvalid) |
 | `test/unit/test-ab-local.mjs` | D03 (ST-129.6: A/B JSONL, изолированный worktree, сводка pass rate, таблица в docs/LOCAL-AI.md) |
+| `test/unit/test-daygate.mjs` | D03 (ST-129.7: бюджет 180 с, тайминги сьютов, отчёт daygate) |
 | `test/unit/test-local-vram.mjs` | D03 (ST-129.3: VRAM-арбитр, single-flight очередь, keep_alive и unload) |
 | `test/unit/test-tool-call-guard.mjs` | D03 (ST-129.4: валидация tool-call, пресеты классов, write-scope mask, repair-промпт) |
 | `test/unit/test-prompt-argv.mjs` | D03 (промпт после `--`, лимит argv) |

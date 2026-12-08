@@ -44,6 +44,8 @@ export interface StructuredLogRecord {
   startedAt?: string;
   finishedAt?: string | null;
   durationMs?: number | null;
+  /** ST-129.7: длительность quality gate из обёртки. */
+  gateDurationMs?: number | null;
   error?: string | null;
   nextTask?: string | null;
   tokens?: number;
@@ -70,6 +72,8 @@ export interface StructuredLogRecord {
   postFlightStderr?: string;
   /** QA-D316-6: реальный код завершения quality gate. */
   qualityGateExitCode?: number | null;
+  /** ST-129.7: длительность гейта из hook.output. */
+  qualityGateDurationMs?: number | null;
   /** QA-D316-6: stdout quality gate (в history/get_task_logs). */
   qualityGateStdout?: string;
   /** QA-D316-6: stderr quality gate (в history/get_task_logs). */
@@ -287,6 +291,8 @@ export interface HookOutputDetails {
   exitCode: number | null;
   stdout?: string;
   stderr?: string;
+  /** ST-129.7: длительность quality gate в миллисекундах, если измерена. */
+  durationMs?: number | null;
 }
 
 /**
@@ -308,6 +314,7 @@ export function appendHookOutputLog(
       qualityGateExitCode: details.exitCode,
       qualityGateStdout: details.stdout ?? "",
       qualityGateStderr: details.stderr ?? "",
+      ...(details.durationMs != null ? { qualityGateDurationMs: details.durationMs } : {}),
     });
   }
   if (phase === "postFlight") {

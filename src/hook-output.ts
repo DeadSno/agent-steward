@@ -3,12 +3,12 @@
  * в структурированный журнал. Вызывается из сгенерированных PowerShell/bash
  * обёрток после pre-flight/post-flight и после прогона quality gate.
  *
- *Usage: node hook-output.js <preFlight|postFlight|qualityGate> <task> <exitCode> <stdoutFile> <stderrFile> [runId]
+ *Usage: node hook-output.js <preFlight|postFlight|qualityGate> <task> <exitCode> <stdoutFile> <stderrFile> [runId] [durationMs]
  */
 import fs from "node:fs";
 import { appendHookOutputLog, type HookPhase } from "./core/structured-log.js";
 
-const [, , phaseArg, task, exitCodeArg, stdoutFile, stderrFile, runIdArg] = process.argv;
+const [, , phaseArg, task, exitCodeArg, stdoutFile, stderrFile, runIdArg, durationArg] = process.argv;
 
 const HOOK_PHASES: readonly string[] = ["preFlight", "postFlight", "qualityGate"];
 
@@ -29,6 +29,7 @@ function readIfPresent(file: string | undefined): string {
 
 const parsedCode = Number.parseInt(exitCodeArg ?? "", 10);
 const parsedRunId = Number.parseInt(runIdArg ?? "", 10);
+const parsedDuration = Number.parseInt(durationArg ?? "", 10);
 
 appendHookOutputLog(
   phase,
@@ -37,6 +38,7 @@ appendHookOutputLog(
     exitCode: Number.isFinite(parsedCode) ? parsedCode : null,
     stdout: readIfPresent(stdoutFile),
     stderr: readIfPresent(stderrFile),
+    durationMs: Number.isFinite(parsedDuration) && parsedDuration >= 0 ? parsedDuration : null,
   },
   Number.isFinite(parsedRunId) ? parsedRunId : undefined,
 );

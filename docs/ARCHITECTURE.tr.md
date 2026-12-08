@@ -295,7 +295,7 @@ SQLite tablosu `task_type → model / success_rate / first_pass_rate / avg_cost 
 
 Bu öğrenme döngüsüdür: yönlendirici kapılardan öğrenir ve kararı kendisi için token harcamadan daha doğru hale gelir.
 
-Uygulama (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, `capability_map` tablosu (`SCHEMA_VERSION = 15`). `recordCapabilityOutcome` sayaçları (`runs_total`, `runs_passed`, `first_pass_count`), kümülatif `success_rate` ve kaydırılan maliyet/süre ortalamalarını günceller, `last_10_runs`'ı (JSON, en yeni sağda) depolar. `decideCapabilityRoute` kurallara göre karar verir: `MIN_RUNS_FOR_DECISION = 3` sonucu sayısından az → `explore` (Katman 3 karar verir), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, eşikler arasında → `review`. Eşikler parametre olarak geçirilir, böylece veri göçü olmadan politika değiştirilebilir. v9 → v10 göçünde eski kayıtlar `first_pass_count = runs_passed` değerini alır (eski başarılar ilk denemede başarı olarak sayılır). Kapsam — `test-capability-map.mjs`.
+Uygulama (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, `capability_map` tablosu (`SCHEMA_VERSION = 16`). `recordCapabilityOutcome` sayaçları (`runs_total`, `runs_passed`, `first_pass_count`), kümülatif `success_rate` ve kaydırılan maliyet/süre ortalamalarını günceller, `last_10_runs`'ı (JSON, en yeni sağda) depolar. `decideCapabilityRoute` kurallara göre karar verir: `MIN_RUNS_FOR_DECISION = 3` sonucu sayısından az → `explore` (Katman 3 karar verir), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, eşikler arasında → `review`. Eşikler parametre olarak geçirilir, böylece veri göçü olmadan politika değiştirilebilir. v9 → v10 göçünde eski kayıtlar `first_pass_count = runs_passed` değerini alır (eski başarılar ilk denemede başarı olarak sayılır). Kapsam — `test-capability-map.mjs`.
 
 ST-121.2: yürütme, defteri ve öğrenmeyi doğrudan birbirine bağlar. Standart yol, her `gate_outcomes` yazmasından sonra `src/db/capability-repo.ts`'den `capabilityRouterLearn()` çağırır: `capability_map`'dan bir anlık görüntü oluşturur, herkese açık `CapabilityRouter.learn(outcome)` uygulamasını uygular ve sonucu kaydeder. Tırmanma (escalation) dalı aynı kararı `persist:false` ile hesaplar (yazma zaten `recordGateVerdict`'i yapar), böylece sonuç iki kez sayılmaz. Tırmanma yalnızca yerel model istatistiksel olarak çekmediğinde (`escalationAllowedByLearning`) `cloud`/`review`'e izin verir; güvenilir bir `local` durumunda bastırılır ve veri yoksa sınırlı keşif bütçesi uygulanır. `flake`/`infra_fail` öğrenmesi hiçbir şeyi etkilemez.
 
@@ -463,7 +463,7 @@ Her çalışmada `tokenBudget` uygulandı (`evaluateTaskTokenBudgetGate`) tool/R
 ve OS-scheduler yollarında. Maliyet tahmini (`forecastSpend`, E-4.1) ve Grafana JSON dışa aktarımı
 (`buildGrafanaDashboard`, E-4.2) uygulandı ve metrikler üzerinden sunuldu. `tokenEfficiencyScore`
 KPI'si (E-3.1) hesaplanıp raporlandı; ancak bu skoru çalışma kapısı olarak otomatik
-uygulama bir tasarım kalebidir. Defter şeması (`SCHEMA_VERSION=15`) `tokens`/`cost_usd` değerlerini
+uygulama bir tasarım kalebidir. Defter şeması (`SCHEMA_VERSION=16`) `tokens`/`cost_usd` değerlerini
 `history` ve `gate_outcomes`'un ekonomik sütunlarında (ST-60.1) saklar.
 
 ## Zincirler, yeniden denemeler ve DAG

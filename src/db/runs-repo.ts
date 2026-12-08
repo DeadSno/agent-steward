@@ -623,6 +623,8 @@ export interface GateOutcomeRecord extends GateOutcomeContent {
   rowHash: string;
   tokens: number | null;
   costUsd: number | null;
+  /** ST-129.7: длительность гейта; аннотация вне хэш-цепочки. */
+  gateDurationMs: number | null;
 }
 
 export interface RecordGateOutcomeOptions {
@@ -651,6 +653,8 @@ export interface RecordGateOutcomeOptions {
   /** ST-60.1: экономика гейта; не входит в хэш-цепочку. */
   tokens?: number | null;
   costUsd?: number | null;
+  /** ST-129.7: длительность гейта; не входит в хэш-цепочку. */
+  gateDurationMs?: number | null;
 }
 
 export interface GateOutcomeChain {
@@ -732,6 +736,7 @@ function gateOutcomeRowToRecord(row: SqliteRow): GateOutcomeRecord {
     // ST-60.1: аннотации, отсутствующие в старых БД, читаются как null.
     tokens: nullableNumber(row.tokens),
     costUsd: nullableNumber(row.cost_usd),
+    gateDurationMs: nullableNumber(row.gate_duration_ms),
   };
 }
 
@@ -739,8 +744,8 @@ const INSERT_GATE_OUTCOME_SQL = `INSERT INTO gate_outcomes (
   outcome_key, mission_id, run_id, step_id, step_name, task_type, trigger_kind,
   executor, route_source, route_reason, gate_type, verdict, attempts_to_pass,
   first_pass, evidence_path, gate_hash, policy_hash, prompt_hash, model_version,
-  prev_hash, row_hash, created_at, tokens, cost_usd
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  prev_hash, row_hash, created_at, tokens, cost_usd, gate_duration_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
  * Пишет один вердикт гейта в ledger. Идемпотентно по outcome_key; цепочка
@@ -784,6 +789,10 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
         ? Math.max(0, Math.floor(options.tokens))
         : null;
     const costUsd = typeof options.costUsd === "number" && Number.isFinite(options.costUsd) ? options.costUsd : null;
+    const gateDurationMs =
+      typeof options.gateDurationMs === "number" && Number.isFinite(options.gateDurationMs)
+        ? Math.max(0, Math.floor(options.gateDurationMs))
+        : null;
     const result = getDb()
       .prepare(INSERT_GATE_OUTCOME_SQL)
       .run(
@@ -811,6 +820,7 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
         content.createdAt,
         tokens,
         costUsd,
+        gateDurationMs,
       );
     const inserted = queryRow("SELECT * FROM gate_outcomes WHERE id = ?", result.lastInsertRowid);
     if (!inserted) throw new Error("Запись gate_outcomes не найдена сразу после вставки");

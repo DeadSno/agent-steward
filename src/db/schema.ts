@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS gate_outcomes (
   -- ST-60.1: экономика на уровне гейта. Как и effect_*, колонки НЕ входят в
   -- GateOutcomeContent и не влияют на hash-цепочку ledger-а.
   tokens INTEGER,
-  cost_usd REAL
+  cost_usd REAL,
+  -- ST-129.7: длительность quality gate. Аннотация вне hash-цепочки.
+  gate_duration_ms INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_gate_outcomes_run ON gate_outcomes(run_id, created_at);
@@ -78,6 +80,7 @@ CREATE TABLE IF NOT EXISTS history (
   started_at TEXT NOT NULL,
   finished_at TEXT,
   duration_ms INTEGER,
+  gate_duration_ms INTEGER,
   error TEXT,
   tokens INTEGER,
   cost_usd REAL,
@@ -334,7 +337,7 @@ interface SchemaDb {
  * миграций. Увеличивайте при добавлении новой ступени в {@link MIGRATIONS}
  * и добавляйте соответствующую запись в массив.
  */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /** Возвращает сохранённую версию схемы (0 у legacy-БД без user_version). */
 export function getSchemaVersion(db: SchemaDb): number {
@@ -691,6 +694,21 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
       }
       if (!columns.includes("cost_usd")) {
         db.exec("ALTER TABLE gate_outcomes ADD COLUMN cost_usd REAL");
+      }
+    },
+  },
+  {
+    // Ступень 16 — ST-129.7: длительность quality gate в истории и ledger.
+    // Колонки аддитивные и не входят в hash-цепочку gate_outcomes.
+    to: 16,
+    migrate(db) {
+      const historyColumns = tableColumns(db, "history");
+      if (!historyColumns.includes("gate_duration_ms")) {
+        db.exec("ALTER TABLE history ADD COLUMN gate_duration_ms INTEGER");
+      }
+      const gateColumns = tableColumns(db, "gate_outcomes");
+      if (!gateColumns.includes("gate_duration_ms")) {
+        db.exec("ALTER TABLE gate_outcomes ADD COLUMN gate_duration_ms INTEGER");
       }
     },
   },

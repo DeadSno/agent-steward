@@ -25,6 +25,8 @@ export interface HistoryRecord {
   startedAt: string;
   finishedAt: string;
   durationMs: number;
+  /** ST-129.7: длительность Quality Gate в миллисекундах (если измерена). */
+  gateDurationMs?: number | null;
   error?: string | null;
   /**
    * QA-FULL-06: причина пропуска запуска (например, PL-121: в чек-ауте уже
@@ -112,6 +114,7 @@ export async function loadHistory(
       startedAt: record.startedAt,
       finishedAt: record.finishedAt ?? "",
       durationMs: record.durationMs ?? 0,
+      ...(record.gateDurationMs != null ? { gateDurationMs: record.gateDurationMs } : {}),
       error: record.error ?? null,
       // QA-FULL-06: причина пропуска — то же сообщение, но только для skipped.
       ...(record.status === "skipped" && record.error ? { skipReason: record.error } : {}),
