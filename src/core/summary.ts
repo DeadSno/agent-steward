@@ -9,6 +9,7 @@ import type { NotificationSummarySettings, TriageSettings } from "../settings.js
 import { runGuardedNetwork } from "./audit.js";
 import type { EgressGuardOptions } from "./permissions.js";
 import { modelNamesMatch } from "./local-progress.js";
+import { contextCacheHistoryFields, getPreparedContext, type ContextCacheHistoryFields } from "./context-cache.js";
 import {
   LocalQueueBusyError,
   LocalQueueTimeoutError,
@@ -44,6 +45,8 @@ export interface SummaryResult {
   protocol?: "ollama" | "openai";
   /** ST-63.8: «degraded», если egress-политика заблокировала запрос к модели. */
   status?: "ok" | "degraded";
+  /** ST-129.17: признак попадания в кэш контекста и его contentHash. */
+  contextCache?: ContextCacheHistoryFields;
 }
 
 /** JSON-схема ответа модели: только массив строк 1..3, каждая 1..120 символов. */
@@ -95,7 +98,10 @@ function resolveEndpoint(baseUrl: string): {
   return { url: `${base}/api/chat`, protocol: "ollama" };
 }
 
-function buildMessages(input: SummaryInput): { role: string; content: string }[] {
+function buildMessages(input: SummaryInput): {
+  messages: { role: string; content: string }[];
+  contextCache: ContextCacheHistoryFields;
+} {
   const payload = {
     task: input.taskName,
     status: input.status,
@@ -104,13 +110,15 @@ function buildMessages(input: SummaryInput): { role: string; content: string }[]
     tokens: input.tokens ?? null,
     costUsd: input.costUsd ?? null,
   };
-  return [
-    { role: "system", content: SYSTEM_PROMPT },
-    {
-      role: "user",
-      content: `Summarize this notification:\n${JSON.stringify(payload, null, 2)}`,
-    },
-  ];
+  const task = `Summarize this notification:\n${JSON.stringify(payload, null, 2)}`;
+  const prepared = getPreparedContext({ kind: "summary", system: SYSTEM_PROMPT, task, payload });
+  return {
+    messages: [
+      { role: "system", content: prepared.packet.system },
+      { role: "user", content: prepared.packet.task },
+    ],
+    contextCache: contextCacheHistoryFields(prepared),
+  };
 }
 
 /** Убирает ```json-обёртку, если модель её добавила. */
@@ -228,6 +236,7 @@ async function summarizeNotificationDirect(
   const startedAt = Date.now();
   const maxLines = settings.maxLines || 3;
   const maxChars = settings.maxCharsPerLine || 120;
+  const { messages, contextCache } = buildMessages(input);
   const fallback = (failure: string): SummaryResult => ({
     ok: false,
     lines: truncateSummary(input, maxLines, maxChars),
@@ -235,6 +244,7 @@ async function summarizeNotificationDirect(
     failure,
     latencyMs: Date.now() - startedAt,
     model: provider.model,
+    contextCache,
   });
 
   const baseUrl = provider.baseUrl?.trim();
@@ -248,7 +258,6 @@ async function summarizeNotificationDirect(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const messages = buildMessages(input);
     const body =
       protocol === "openai"
         ? {
@@ -291,7 +300,7 @@ async function summarizeNotificationDirect(
     );
     if (!guarded.ok) {
       clearTimeout(timer);
-      return { ...fallback("egress-blocked"), status: "degraded" };
+      return { ...fallback("egress-blocked"), status: "degraded", contextCache };
     }
     const response = guarded.value!;
     if (!response.ok) {
@@ -314,6 +323,7 @@ async function summarizeNotificationDirect(
       latencyMs: Date.now() - startedAt,
       model,
       protocol,
+      contextCache,
     };
   } catch (err) {
     clearTimeout(timer);

@@ -1,5 +1,6 @@
 import type { TriageSettings } from "../settings.js";
 import { runGuardedNetwork } from "./audit.js";
+import { contextCacheHistoryFields, getPreparedContext, type ContextCacheHistoryFields } from "./context-cache.js";
 import type { EgressGuardOptions } from "./permissions.js";
 import {
   LocalQueueBusyError,
@@ -61,6 +62,8 @@ export interface TriageResult {
   protocol: "ollama" | "openai";
   /** ST-63.8: «degraded», если egress-политика заблокировала запрос к модели. */
   status?: "ok" | "degraded";
+  /** ST-129.17: попадание в детерминированный кэш контекста. */
+  contextCache?: ContextCacheHistoryFields;
 }
 
 export interface TriageOptions extends EgressGuardOptions {
@@ -123,7 +126,10 @@ function resolveEndpoint(baseUrl: string): {
   return { url: `${base}/api/chat`, protocol: "ollama" };
 }
 
-function buildMessages(input: TriageInput): { role: string; content: string }[] {
+function buildMessages(input: TriageInput): {
+  messages: { role: string; content: string }[];
+  contextCache: ContextCacheHistoryFields;
+} {
   const payload = {
     task: input.taskName,
     status: input.status,
@@ -135,13 +141,15 @@ function buildMessages(input: TriageInput): { role: string; content: string }[] 
     tokens: input.tokens ?? null,
     costUsd: input.costUsd ?? null,
   };
-  return [
-    { role: "system", content: SYSTEM_PROMPT },
-    {
-      role: "user",
-      content: `Classify this notification:\n${JSON.stringify(payload, null, 2)}`,
-    },
-  ];
+  const task = `Classify this notification:\n${JSON.stringify(payload, null, 2)}`;
+  const prepared = getPreparedContext({ kind: "triage", system: SYSTEM_PROMPT, task, payload });
+  return {
+    messages: [
+      { role: "system", content: prepared.packet.system },
+      { role: "user", content: prepared.packet.task },
+    ],
+    contextCache: contextCacheHistoryFields(prepared),
+  };
 }
 
 function stripCodeFence(text: string): string {
@@ -252,7 +260,7 @@ async function classifyNotificationDirect(
   }
 
   const { url, protocol } = resolveEndpoint(settings.baseUrl);
-  const messages = buildMessages(input);
+  const { messages, contextCache } = buildMessages(input);
   const timeoutMs =
     Number.isFinite(settings.timeoutMs) && settings.timeoutMs > 0 ? Math.floor(settings.timeoutMs) : 60_000;
   const maxAttempts = Math.max(1, 1 + Math.max(0, options.retries ?? 1));
@@ -324,6 +332,7 @@ async function classifyNotificationDirect(
           model,
           protocol,
           status: "degraded",
+          contextCache,
         };
         retryable = false;
         break;
@@ -341,6 +350,7 @@ async function classifyNotificationDirect(
           latencyMs: Date.now() - startedAt,
           model,
           protocol,
+          contextCache,
         };
       } else {
         let parsedBody: unknown;
@@ -357,6 +367,7 @@ async function classifyNotificationDirect(
           latencyMs: Date.now() - startedAt,
           model,
           protocol,
+          contextCache,
         };
       }
     } catch (err: unknown) {
@@ -370,6 +381,7 @@ async function classifyNotificationDirect(
         latencyMs: Date.now() - startedAt,
         model,
         protocol,
+        contextCache,
       };
       retryable = true;
     } finally {

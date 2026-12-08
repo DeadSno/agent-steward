@@ -334,6 +334,16 @@ Small local models produce malformed JSON often enough that free-form validation
 
 Invalid structured output is rejected before any patch or file operation; it can only be retried through the repair prompt.
 
+## Deterministic context cache (ST-129.17)
+
+`src/core/context-cache.ts` hashes the prepared context (system prompt, tools, task, and declared files) with SHA-256 and reuses the compact packet when the hash and TTL are still valid. Repeated triage/summary of the same notification therefore hits the cache instead of rebuilding the prompt; `getContextCacheStats()` reports `hits`, `misses`, `evictions`, and `cacheHitRate`, and is included in `/api/analytics` as `contextCache`.
+
+Files are part of the hash: changing a declared file changes `contentHash`, and `invalidateContextCache(paths)` can evict entries explicitly. The cached packet keeps only file paths/hashes, payload hash, content hash, and token estimate — no notification secrets. `contextCacheHistoryFields(prepared)` adds `contextCacheHit`, `contextCacheHash`, and `contextCacheHitRate` to triage/summary results and run history.
+
+```powershell
+npm run test:context-cache
+```
+
 ## Gate timings and daygate budget (ST-129.7)
 
 `npm run test:daygate` now runs `scripts/daygate.mjs`, which executes the four suites (`validation`, `workflows`, `workspaces`, `guards`) sequentially, prints per-suite duration, total duration, and the 180 s budget. Override the budget with `--budget <ms>` or `ST1297_DAYGATE_BUDGET_MS`; the run exits 1 if any suite fails or the total exceeds the budget. `npm run test:daygate-unit` checks the budget parsing and report logic without spawning the suites.

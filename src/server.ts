@@ -7,6 +7,7 @@ import { loadHistory, loadMetrics } from "./history.js";
 import { countRunsFromHistory } from "./shared/jobs-view.js";
 import { getHistory, getHistoryForAnalytics, countRunningRecords } from "./db/history-repo.js";
 import { buildAnalytics, historyToCsv } from "./core/analytics.js";
+import { getContextCacheStats } from "./core/context-cache.js";
 import { decideWorktreeSnapshot } from "./core/execution.js";
 import { getSchedulerTitle } from "./core/scheduler/index.js";
 import { getPluginVersion } from "./version.js";
@@ -1090,7 +1091,7 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
           tokenBudget: task.tokenBudget ?? undefined,
         })),
       });
-      sendJson(res, 200, report);
+      sendJson(res, 200, { ...report, contextCache: getContextCacheStats() });
       return;
     }
 
