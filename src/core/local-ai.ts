@@ -1,5 +1,6 @@
 import type { TriageFallback, TriageMode, TriageSettings, TriageShadowSettings } from "../settings.js";
 import { DEFAULT_SHADOW_DAYS, isShadowActive } from "../settings.js";
+import { DELEGATION_CONTINUATION_LIMIT, delegationReportHint } from "../delegation-contract.js";
 
 /**
  * Настройки локального ассистента (Спринт 30.7 `manage_local_ai`).
@@ -171,7 +172,13 @@ export const LOCAL_AGENT_FALLBACK = Object.freeze({
   provider: "ollama",
   baseUrl: "http://127.0.0.1:11434",
   model: "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
-  note: "Cloud subagent failures (for example 'Free usage limit reached') are not propagated by the plugin; switch explicitly and report the status to the user. A delegated sub-agent does not inherit the task's workingDirectory — pass the absolute repo path in its prompt/config (ST-57.2). A sub-agent `completed` without a textual report is not valid delegation; verify every reported path with glob/read in the main agent (ST-65.17). For research use a stronger model or require a structured report file: an empty `completed` on a weak local model is a partial run, not a finished delegation (ST-65.46).",
+  note:
+    "Cloud subagent failures (for example 'Free usage limit reached') are not propagated by the plugin; switch explicitly and report the status to the user. " +
+    "A delegated sub-agent does not inherit the task's workingDirectory — pass the absolute repo path in its prompt/config (ST-57.2). " +
+    "A sub-agent `completed` without a textual report is not valid delegation; verify every reported path with glob/read in the main agent (ST-65.17). " +
+    "For research use a stronger model or require a structured report file: an empty `completed` on a weak local model is a partial run, not a finished delegation (ST-65.46). " +
+    `ST-114.1: the same file contract covers a sub-agent, a local model and an OS runner: ${delegationReportHint()}. ` +
+    `ST-109.1: after ${DELEGATION_CONTINUATION_LIMIT} continuations stop and redo the work in the main agent.`,
 });
 
 export interface LocalAgentFallback {

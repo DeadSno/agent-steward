@@ -14,7 +14,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { STRUCTURED_OUTPUT_CONTRACT } from "./delegation-contract.js";
+import {
+  DELEGATION_CONTINUATION_LIMIT,
+  DELEGATION_REPORT_ENV,
+  DEFAULT_DELEGATION_REPORT_FILE,
+  delegationReportHint,
+  STRUCTURED_OUTPUT_CONTRACT,
+} from "./delegation-contract.js";
 
 export const SCHEDULER_SKILL_ID = "scheduled-job-best-practices";
 export const SCHEDULER_SKILL_NAME = "Scheduled Job Best Practices";
@@ -47,6 +53,11 @@ const FALLBACK_CONTENT = [
   "`read` before answering. Verify existence, non-emptiness, schema and relevance in the",
   "main agent before accepting it: absent, empty, off-topic or token-truncated reports are",
   "`partial` with a `delegationFailure` reason, never success/completed (ST-101.1/2).",
+  `ST-114.1: the same file contract applies to a delegated sub-agent, a local model and an OS runner: ${delegationReportHint()}.`,
+  `Set the path with ${DELEGATION_REPORT_ENV} or --file (default: ${DEFAULT_DELEGATION_REPORT_FILE} in the task cwd);`,
+  `verify it with the machine-readable quality gate or verifyDelegationReportArtifact() in the main agent.`,
+  `ST-109.1: not more than 20 FINDING lines, one finding per line (≤240 chars), exactly one VERDICT;`,
+  `after ${DELEGATION_CONTINUATION_LIMIT} continuations stop and redo the work in the main agent (no further continuation).`,
 ].join("\n");
 
 export interface SchedulerSkill {

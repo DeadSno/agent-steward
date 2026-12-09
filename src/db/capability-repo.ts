@@ -641,6 +641,8 @@ export interface GateVerdictRecord {
   missionId?: string;
   gateType?: string;
   reason?: string;
+  /** B-1: экономика вердикта; пишется в gate_outcomes, не в capability_map. */
+  tokens?: number;
   costUsd?: number;
   timeMs?: number;
   model?: string;
@@ -725,6 +727,9 @@ export function recordGateVerdict(record: GateVerdictRecord, now: Date = new Dat
       evidencePath: record.evidencePath ?? null,
       gateHash: record.gateHash ?? null,
       modelVersion: record.model ?? null,
+      // B-1: экономика вердикта пишется в тот же ledger-ряд; вне hash-цепочки.
+      tokens: record.tokens ?? null,
+      costUsd: record.costUsd ?? null,
     });
 
     let capability: CapabilityRecord | null = null;

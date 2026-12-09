@@ -347,6 +347,8 @@ export interface RecordRegisteredRunOptions {
   taskType?: string | null;
   /** ST-58: экономика прогона из `--finish` для EWMA карты. */
   costUsd?: number | null;
+  /** B-1: токены пишутся в gate_outcomes вместе с вердиктом. */
+  tokens?: number | null;
   timeMs?: number | null;
   model?: string | null;
 }
@@ -449,6 +451,9 @@ export function recordRegisteredRun(
         attempt: step.attempt,
         firstPass,
         evidencePath: options.evidencePath ?? null,
+        // B-1: экономика зарегистрированного прогона — в тот же ledger-ряд.
+        tokens: options.tokens ?? null,
+        costUsd: options.costUsd ?? null,
       });
 
       // ST-58.1/58.2: registered-тик обучает capability_map тем же вызовом,
@@ -462,6 +467,10 @@ export function recordRegisteredRun(
           const costUsd =
             typeof options.costUsd === "number" && Number.isFinite(options.costUsd) && options.costUsd >= 0
               ? options.costUsd
+              : undefined;
+          const tokens =
+            typeof options.tokens === "number" && Number.isFinite(options.tokens) && options.tokens >= 0
+              ? Math.floor(options.tokens)
               : undefined;
           const timeMs =
             typeof options.timeMs === "number" && Number.isFinite(options.timeMs) && options.timeMs >= 0
@@ -480,6 +489,7 @@ export function recordRegisteredRun(
             stepId: step.id,
             stepName,
             gateType: gateKey,
+            ...(tokens !== undefined ? { tokens } : {}),
             ...(costUsd !== undefined ? { costUsd } : {}),
             ...(timeMs !== undefined ? { timeMs } : {}),
             ...(options.model?.trim() ? { model: options.model.trim() } : {}),
@@ -1273,6 +1283,7 @@ async function main() {
         ...(suspiciousPass ? { gateVerdict: "suspicious-pass" as const } : {}),
         // ST-58.2: один `--finish` обновляет durable-run, ledger и карту,
         // включая economics из уже разрешённых usage-значений.
+        tokens: tokensResolved,
         costUsd: costResolved,
         timeMs: durationMs,
         model: resolvedModel,
@@ -1395,6 +1406,10 @@ async function main() {
       status: st === "success" ? "passed" : st === "skipped" ? "skipped" : "failed",
       error,
       evidencePath: logFile,
+      tokens: tokensResolved,
+      costUsd: costResolved,
+      timeMs: durationMs,
+      model: resolvedModel,
     });
   }
 

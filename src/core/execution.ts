@@ -1564,6 +1564,7 @@ function recordCapabilityGateVerdict(
   plan: ExecutionPlan,
   outcome: EscalationOutcome,
   attempt: number,
+  usage: RunUsage,
 ): CapabilityLearningDecision | null {
   const reasons = outcome.reasons.filter((reason) => reason.length > 0).join("; ");
   const stable = outcome.verdict === "pass" || outcome.verdict === "fail";
@@ -1592,6 +1593,9 @@ function recordCapabilityGateVerdict(
     runId,
     stepName: step.stepName,
     gateType: gateKeyFor(plan, step),
+    // B-1: экономика пишется в тот же ledger-ряд, что и вердикт гейта.
+    tokens: usage.tokens,
+    costUsd: usage.costUsd,
     ...(reasons ? { reason: reasons } : {}),
   });
   return learning;
@@ -1817,7 +1821,7 @@ async function executeStepWithEscalation(
       outcome = { ...outcome, passed: false, verdict: "fail", reasons: [patchFailure] };
     }
 
-    const learningDecision = recordCapabilityGateVerdict(runId, step, plan, outcome, escalations + 1);
+    const learningDecision = recordCapabilityGateVerdict(runId, step, plan, outcome, escalations + 1, usage);
     onOutcome(outcome);
 
     if (!gateResult.passed) {
@@ -2560,6 +2564,9 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         attempt: execution.attempt,
         firstPass: escalationState.outcome?.firstPass ?? execution.attempt === 1,
         evidencePath: options.evidencePath ?? null,
+        // B-1: экономика прогона пишется вместе с вердиктом (не в hash-цепочке).
+        tokens: runUsage.tokens,
+        costUsd: runUsage.costUsd,
       });
       // ST-121.2: штатный (без эскалации) путь тоже обучает capability-карту
       // из того же gate_outcome. В эскалации обучение уже сделано выше —
@@ -2635,6 +2642,9 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         attempt: failedAttempt,
         firstPass: false,
         evidencePath: options.evidencePath ?? null,
+        // B-1: экономика прогона пишется вместе с вердиктом (не в hash-цепочке).
+        tokens: runUsage.tokens,
+        costUsd: runUsage.costUsd,
       });
       if (!options.escalation?.enabled) {
         try {

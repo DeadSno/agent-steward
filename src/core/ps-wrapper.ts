@@ -6,7 +6,12 @@ import type { ScheduleGateSpec } from "./schedule-v2.js";
 import type { TaskGuards } from "./guard.js";
 import { inspectPromptSafety } from "./guard.js";
 import { createGateSnapshot } from "./gate-integrity.js";
-import { STRUCTURED_OUTPUT_CONTRACT, parseDelegationReport, structuredOutputHint } from "../delegation-contract.js";
+import {
+  MAX_DELEGATION_FINDINGS,
+  STRUCTURED_OUTPUT_CONTRACT,
+  parseDelegationReport,
+  structuredOutputHint,
+} from "../delegation-contract.js";
 
 /**
  * Путь к единому generic-обёртке PowerShell, которая реализует запуск opencode run
@@ -980,7 +985,7 @@ function Get-RecordVerdict {
     if ($SilentDelegation) {
         return [pscustomobject]@{
             Status = "partial"
-            Reason = "ST-65.29: субагент не вернул текстовый отчёт ($SilentDelegation); делегирование не засчитано — переключитесь на основного агента без повторных continuation."
+            Reason = "ST-65.29: субагент не вернул текстовый отчёт ($SilentDelegation); делегирование не засчитано — переключитесь на основного агента без повторных continuation. ST-116.1/ST-109.1: обязательный файл отчёта (${STRUCTURED_OUTPUT_CONTRACT}), не более ${MAX_DELEGATION_FINDINGS} finding по одной строке; автоповтор в основном агенте."
             NormalizedExitCode = 0
         }
     }
@@ -4221,7 +4226,9 @@ export function resolveWrapperRecordVerdict(input: WrapperRecordVerdictInput): W
       status: "partial",
       reason:
         `ST-65.29: субагент не вернул текстовый отчёт (${input.silentDelegation}); ` +
-        "делегирование не засчитано — переключитесь на основного агента без повторных continuation.",
+        "делегирование не засчитано — переключитесь на основного агента без повторных continuation. " +
+        `ST-116.1/ST-109.1: обязательный файл отчёта (${STRUCTURED_OUTPUT_CONTRACT}), ` +
+        `не более ${MAX_DELEGATION_FINDINGS} finding по одной строке; автоповтор в основном агенте.`,
       normalizedExitCode: 0,
     };
   }

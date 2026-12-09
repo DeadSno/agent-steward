@@ -23,7 +23,7 @@ import path from "node:path";
 import { execFileText } from "./async-shell.js";
 import { loadTaskDefinitions } from "../task-transfer.js";
 import { getHistory } from "../db/history-repo.js";
-import { STRUCTURED_OUTPUT_CONTRACT } from "../delegation-contract.js";
+import { delegationReportHint, STRUCTURED_OUTPUT_CONTRACT } from "../delegation-contract.js";
 import { getWorkspace } from "../workspaces.js";
 import { expandMatrixTask } from "./matrix.js";
 import {
@@ -707,7 +707,8 @@ export function weakLocalModelMissingGateWarning(
     "пустой или мета-ответ (`I'm ready to help…`) будет записан как success. " +
     "Добавьте answerExpect с " +
     STRUCTURED_OUTPUT_CONTRACT +
-    " или content gate, либо используйте модель сильнее."
+    " или content gate, либо используйте модель сильнее. " +
+    `ST-114.1/ST-116.2: ${delegationReportHint()}`
   );
 }
 
@@ -1714,13 +1715,17 @@ export async function simulatePipeline(
     }
     // ST-129.2: dry_run показывает расчёт контекста до запуска. Сеть не
     // обязательна: при недоступной Ollama проверка молча пропускается.
-    const { taskClass, toolPolicy, blockReason: localBlockReason, fit: ctxFit } =
-      await resolveDryRunLocalVerdict({
-        model: def.model,
-        prompt: def.prompt,
-        allowedTools: def.allowedTools,
-        deniedTools: def.deniedTools,
-      });
+    const {
+      taskClass,
+      toolPolicy,
+      blockReason: localBlockReason,
+      fit: ctxFit,
+    } = await resolveDryRunLocalVerdict({
+      model: def.model,
+      prompt: def.prompt,
+      allowedTools: def.allowedTools,
+      deniedTools: def.deniedTools,
+    });
     if (toolPolicy.capped) taskWarnings.push(formatToolPolicySummary(toolPolicy));
     // ST-130.1: тот же вердикт, что и у живого preflight. Раньше dry_run
     // показывал отказ только предупреждением и оставлял `success:true`, поэтому

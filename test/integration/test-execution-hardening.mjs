@@ -6330,6 +6330,273 @@ try {
       !psWrapperSource.includes("FINDING:/VERDICT:") &&
       !dryRunSource.includes("FINDING:/VERDICT:")
   );
+
+  // WAVE-2c ST-114.1/ST-116.1/ST-116.2/ST-109.1: один файловый контракт
+  // для субагента, локальной модели и OS-раннера. Проверяем и чистую функцию,
+  // и реальный CLI quality gate — machine-readable отчёт не может опираться
+  // только на текст ответа модели.
+  const {
+    delegationGateCommand,
+    resolveDelegationReportPath,
+    verifyDelegationReportArtifact,
+  } = await import("../../dist/core/delegation-report.js");
+  const { parseDelegationGateArgv } = await import("../../dist/delegation-gate.js");
+  const {
+    DELEGATION_CONTINUATION_LIMIT,
+    DELEGATION_REPORT_ENV,
+    DEFAULT_DELEGATION_REPORT_FILE,
+    MAX_DELEGATION_FINDINGS,
+    MAX_FINDING_LINE_CHARS,
+    delegationReportHint,
+  } = await import("../../dist/delegation-contract.js");
+
+  const gateDir = fs.mkdtempSync(path.join(tempRoot, "w2c-delegation-gate-"));
+  const evidenceFile = path.join(gateDir, "evidence.txt");
+  fs.writeFileSync(evidenceFile, "evidence for READ", "utf8");
+  const gateReportPath = path.join(gateDir, DEFAULT_DELEGATION_REPORT_FILE);
+  const writeGateReport = (content, file = gateReportPath) => {
+    fs.writeFileSync(file, content, "utf8");
+    return file;
+  };
+  const validGateReport = [
+    "FINDING 1: BASE=https://deadsno.github.io/agent-steward/",
+    "FINDING 2: ST-129.10 verdicts match",
+    "VERDICT: PASS",
+    "READ: evidence.txt",
+    "BASE: https://deadsno.github.io/agent-steward/",
+  ].join("\n");
+  writeGateReport(validGateReport);
+
+  const explicitPath = resolveDelegationReportPath({ reportPath: "explicit.txt", cwd: gateDir });
+  const envPath = resolveDelegationReportPath({
+    env: { [DELEGATION_REPORT_ENV]: "from-env.txt" },
+    cwd: gateDir,
+  });
+  const defaultPath = resolveDelegationReportPath({ cwd: gateDir });
+  check(
+    "W2C-114.1: путь отчёта explicit → env → default и команда гейта",
+    explicitPath === path.join(gateDir, "explicit.txt") &&
+      envPath === path.join(gateDir, "from-env.txt") &&
+      defaultPath === gateReportPath &&
+      delegationGateCommand("r.txt") === 'node dist/delegation-gate.js --file "r.txt"',
+    { explicitPath, envPath, defaultPath }
+  );
+
+  const hintText = delegationReportHint(gateReportPath);
+  check(
+    "W2C-114.1: подсказка объявляет общий файловый контракт и лимиты",
+    hintText.includes(gateReportPath) &&
+      hintText.includes("node dist/delegation-gate.js --file") &&
+      hintText.includes(`not more than ${MAX_DELEGATION_FINDINGS} FINDING lines`) &&
+      hintText.includes(`one finding per line (≤${MAX_FINDING_LINE_CHARS} chars)`),
+    hintText
+  );
+
+  const gateOk = verifyDelegationReportArtifact({
+    reportPath: gateReportPath,
+    cwd: gateDir,
+    requiredKeys: ["BASE"],
+    expectedTokens: ["ST-129.10"],
+  });
+  check(
+    "W2C-116.2: валидный файловый отчёт проходит machine-readable гейт",
+    gateOk.ok && gateOk.codes.length === 0 && gateOk.report?.verdict === "PASS",
+    gateOk
+  );
+
+  const gateMissing = verifyDelegationReportArtifact({
+    reportPath: path.join(gateDir, "missing.txt"),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-116.1: отсутствующий файл отчёта → artifact-missing/ST-65.32",
+    !gateMissing.ok &&
+      !gateMissing.exists &&
+      gateMissing.codes.includes("artifact-missing") &&
+      gateMissing.reasons.some((reason) => reason.includes("ST-65.32")),
+    gateMissing
+  );
+
+  const gateEmpty = verifyDelegationReportArtifact({
+    reportPath: writeGateReport("", path.join(gateDir, "empty.txt")),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-116.1: пустой файл → empty-completed, а не success",
+    !gateEmpty.ok && gateEmpty.codes.includes("empty-completed"),
+    gateEmpty
+  );
+
+  const gateTruncated = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      `${validGateReport}\nResponse still truncated after two output token limit continuations`,
+      path.join(gateDir, "truncated.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-109.1: truncation после двух continuation → token-truncation",
+    !gateTruncated.ok &&
+      gateTruncated.codes.includes("token-truncation") &&
+      gateTruncated.reasons.some((reason) => reason.includes(String(DELEGATION_CONTINUATION_LIMIT))),
+    gateTruncated
+  );
+
+  const tooManyFindings = [
+    ...Array.from({ length: MAX_DELEGATION_FINDINGS + 1 }, (_, i) => `FINDING ${i + 1}: item ${i + 1}`),
+    "VERDICT: PASS",
+    "READ: evidence.txt",
+  ].join("\n");
+  const gateTooMany = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(tooManyFindings, path.join(gateDir, "too-many.txt")),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-109.1: больше 20 finding → жёсткий лимит",
+    !gateTooMany.ok &&
+      gateTooMany.codes.includes("limit") &&
+      gateTooMany.reasons.some((reason) => reason.includes(String(MAX_DELEGATION_FINDINGS))),
+    gateTooMany
+  );
+
+  const gateLongLine = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      `FINDING 1: ${"x".repeat(MAX_FINDING_LINE_CHARS + 1)}\nVERDICT: PASS\nREAD: evidence.txt`,
+      path.join(gateDir, "long-line.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-109.1: строка finding длиннее 240 символов → limit",
+    !gateLongLine.ok &&
+      gateLongLine.codes.includes("limit") &&
+      gateLongLine.reasons.some((reason) => reason.includes("240")),
+    gateLongLine
+  );
+
+  const gateTwoInOne = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      "FINDING 1: first FINDING 2: second\nVERDICT: PASS\nREAD: evidence.txt",
+      path.join(gateDir, "two-in-one.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-109.1: несколько finding в одной строке → limit",
+    !gateTwoInOne.ok &&
+      gateTwoInOne.codes.includes("limit") &&
+      gateTwoInOne.reasons.some((reason) => reason.includes("одна строка на finding")),
+    gateTwoInOne
+  );
+
+  const gateTwoVerdicts = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      "FINDING 1: one\nVERDICT: PASS\nVERDICT: FAIL\nREAD: evidence.txt",
+      path.join(gateDir, "two-verdicts.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-101.1: ровно один VERDICT — второй VERDICT ломает схему",
+    !gateTwoVerdicts.ok && gateTwoVerdicts.codes.includes("schema"),
+    gateTwoVerdicts
+  );
+
+  const gateReadMissing = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      "FINDING 1: one\nVERDICT: PASS\nREAD: missing-evidence.txt",
+      path.join(gateDir, "read-missing.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-116.1: несуществующий READ-путь → read-missing",
+    !gateReadMissing.ok && gateReadMissing.codes.includes("read-missing"),
+    gateReadMissing
+  );
+
+  const gateMissingKey = verifyDelegationReportArtifact({
+    reportPath: gateReportPath,
+    cwd: gateDir,
+    requiredKeys: ["MISSING_KEY"],
+  });
+  const gateOffTopic = verifyDelegationReportArtifact({
+    reportPath: gateReportPath,
+    cwd: gateDir,
+    expectedTokens: ["NOT-PRESENT"],
+  });
+  check(
+    "W2C-116.2: обязательные ключи и релевантность проверяются гейтом",
+    gateMissingKey.codes.includes("schema") &&
+      gateMissingKey.reasons.some((reason) => reason.includes("MISSING_KEY")) &&
+      gateOffTopic.codes.includes("schema") &&
+      gateOffTopic.reasons.some((reason) => reason.includes("ST-63.6")),
+    { gateMissingKey, gateOffTopic }
+  );
+
+  const cli = path.resolve("dist/delegation-gate.js");
+  const cliPass = spawnSync(
+    process.execPath,
+    [cli, "--file", gateReportPath, "--cwd", gateDir, "--required-key", "BASE", "--expected-token", "ST-129.10"],
+    { cwd: path.resolve("."), encoding: "utf8" }
+  );
+  const cliFail = spawnSync(
+    process.execPath,
+    [cli, "--file", path.join(gateDir, "missing.txt"), "--cwd", gateDir],
+    { cwd: path.resolve("."), encoding: "utf8" }
+  );
+  const cliHelp = spawnSync(process.execPath, [cli, "--help"], {
+    cwd: path.resolve("."),
+    encoding: "utf8",
+  });
+  check(
+    "W2C-116.2: CLI quality gate — PASS=0, FAIL=1, --help печатает контракт",
+    cliPass.status === 0 &&
+      cliPass.stdout.includes("Delegation report gate: PASS") &&
+      cliFail.status === 1 &&
+      cliFail.stdout.includes("Delegation report gate: FAIL") &&
+      cliHelp.status === 0 &&
+      cliHelp.stdout.includes("Contract:"),
+    { cliPass, cliFail, cliHelp }
+  );
+  const parsedArgv = parseDelegationGateArgv([
+    "-f", "a.txt", "--cwd", "d", "--required-key", "K", "--expected-token", "T", "-h",
+  ]);
+  check(
+    "W2C-116.2: CLI аргументы --file/-f/--required-key/--expected-token",
+    parsedArgv.file === "a.txt" &&
+      parsedArgv.cwd === "d" &&
+      parsedArgv.requiredKeys.join(",") === "K" &&
+      parsedArgv.expectedTokens.join(",") === "T" &&
+      parsedArgv.help,
+    parsedArgv
+  );
+
+  const truncationFailure = classifyDelegationFailure(
+    "Response still truncated after two output token limit continuations",
+    { model: "ollama/qwen3-light:latest", owner: "W2C-TRUNC" }
+  );
+  const truncationFallback = planDelegationFallback(truncationFailure);
+  check(
+    "W2C-109.1: truncation → redo-in-main без повторных continuation",
+    truncationFailure?.reason === "token-truncation" &&
+      truncationFallback?.action === "redo-in-main" &&
+      truncationFallback.instruction.includes(`после ${DELEGATION_CONTINUATION_LIMIT} обрывов`) &&
+      truncationFallback.instruction.includes("основном агенте") &&
+      truncationFallback.instruction.includes(DEFAULT_DELEGATION_REPORT_FILE) &&
+      truncationFallback.instruction.includes("node dist/delegation-gate.js"),
+    { truncationFailure, truncationFallback }
+  );
+
+  check(
+    "W2C-116.1: причина silent drop требует файл отчёта, лимит и автоповтор",
+    empty.verdict.reason.includes("обязательный файл отчёта") &&
+      truncated.verdict.reason.includes("обязательный файл отчёта") &&
+      truncated.verdict.reason.includes(`не более ${MAX_DELEGATION_FINDINGS} finding`) &&
+      psWrapperSource.includes("обязательный файл отчёта") &&
+      psWrapperSource.includes("автоповтор в основном агенте"),
+    { emptyReason: empty.verdict.reason, truncatedReason: truncated.verdict.reason }
+  );
 }
 
 const failed = results.filter((r) => !r.ok);

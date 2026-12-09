@@ -1843,6 +1843,40 @@ check(
     st59PlainRun.flywheel === undefined,
 );
 
+// --- B-1: экономия прогона должна попадать в gate_outcomes вместе с вердиктом ---
+const b1Context = ac1.createAdHocRunContext("run gate outcomes", {
+  taskName: "b1-economics",
+  cwd: tempRoot,
+});
+const b1Plan = await ac1.buildExecutionPlan(b1Context);
+const b1Run = await ac1.executeExecutionPlan(b1Plan, {
+  executors: [
+    {
+      id: "b1-econ",
+      supports: (route) => route.executor !== null,
+      execute: () => ({ output: { b1: true }, usage: { tokens: 137, costUsd: 0.042 } }),
+    },
+  ],
+});
+const b1Rows = repo.listGateOutcomes(1000).filter((row) => row.runId === b1Run.runId);
+const b1Tokens = b1Rows.map((row) => row.tokens ?? null);
+const b1Costs = b1Rows.map((row) => row.costUsd ?? null);
+check(
+  "B-1: gate_outcomes пишет tokens/cost_usd при вердикте шага",
+  b1Rows.length > 0 && b1Tokens.every((value) => typeof value === "number" && value >= 137) &&
+    b1Costs.every((value) => typeof value === "number" && value >= 0.042),
+  JSON.stringify({ status: b1Run.status, rows: b1Rows.length, tokens: b1Tokens, costUsd: b1Costs }),
+);
+check(
+  "B-1: SUM(tokens)/SUM(cost_usd) по шагам прогона не NULL",
+  b1Tokens.reduce((sum, value) => sum + (value ?? 0), 0) > 0 &&
+    b1Costs.reduce((sum, value) => sum + (value ?? 0), 0) > 0,
+  JSON.stringify({
+    sumTokens: b1Tokens.reduce((sum, value) => sum + (value ?? 0), 0),
+    sumCostUsd: b1Costs.reduce((sum, value) => sum + (value ?? 0), 0),
+  }),
+);
+
 closeDb();
 try {
   fs.rmSync(tempRoot, { recursive: true, force: true });
