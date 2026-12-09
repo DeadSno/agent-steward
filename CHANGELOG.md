@@ -4,6 +4,11 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Wave 2d — process commit (2026-12-09, unreleased)
+
+- **Сверка очереди §1 (09.12.2026).** Ожидание: 16 строк, все P2 — ST-128.2, ST-102.2, ST-104.2, ST-112.3, ST-105.1, ST-114.5, ST-113.3, ST-124.1, ST-111.2, ST-111.3, ST-128.3, ST-128.6, ST-120.3, ST-104.3, B-2, ST-95.1. Факт до правки: 15 строк, все P2; отсутствовала строка B-2, лишних строк не было. Расхождение оформлено этой записью; B-2 добавлена как строка 15, ST-95.1 перенумерована в 16, счётчик и карта блоков синхронизированы в том же коммите. Закрытые B-2 и ST-95.1 уйдут в CHANGELOG и из §1 в-wave.
+- **ST-121.2 — пути записи capability_map и решение мейнтейнера (09.12.2026).** Пишут только два пути: execution (`src/core/execution.ts`: `capabilityRouterLearn()` на 1575/2576/2651 и `recordGateVerdict()` на 1586 → `src/db/capability-repo.ts:694` → `recordCapabilityOutcome()` на 737–747) и зарегистрированный/OS-прогон (`src/core/record-history.ts:481` → тот же `recordGateVerdict()`). Оба проходят через `requireTaskType()` (`capability-repo.ts:151–156`, вызов на 710/243/316), поэтому legacy-строки с `task_type=NULL` попадают в ledger, но не в `capability_map`. Выборка live-БД 09.12.2026: `gate_outcomes`=402, из них `task_type=NULL` — 400, `mission` — 2; `capability_map` — 1 строка `('mission','ollama/mimo-v2.6:9b', runs_total=194, runs_passed=61, first_pass_count=61)`. Одна строка НЕ объясняется «все 400 исходы одной пары»: 400 вообще не имеют `task_type`. Решение мейнтейнера: оставить гранулярность `(task_type, model)` как осознанную для WAVE-2d, таблицу и код молча не расширять; расширение ключа до `(task_type, model, trigger_kind, executor)` зафиксировано как отдельное решение с миграцией SCHEMA_VERSION+1, требующее отдельной задачи. Никаких правок `default`/`mimo v2.6` нет.
+
 ### Wave 2c — process commit (2026-12-08, unreleased)
 
 - **ST-130.1 (P1, R6.3) — новая бага при фиксе ST-129.10.** `dry_run` и live preflight (`run_task_now`/`schedule_task`) выдают разные вердикты по классу задачи и профилю модели: dry_run разрешает 1.7B (`triage`/`summary`), live отклоняет по классу. Задача заведена в §1 очереди со ссылкой на фичу ST-129.10; обе строки перенесены в блок R6 как P1.
