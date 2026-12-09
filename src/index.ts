@@ -161,6 +161,7 @@ import {
 import { buildAcceptanceDataset, computeAcceptanceMetrics, generateSelfAnalysisReport } from "./core/self-analysis.js";
 import { listAllGateOutcomes, findRunByMetadata, finishRun as runsFinishRun, listRuns } from "./db/runs-repo.js";
 import type { VerificationCheck } from "./core/savings.js";
+import { buildLedgerConsistency, ledgerSavingsRecords } from "./core/savings-ledger.js";
 import {
   countHistoryFiltered,
   finishRun,
@@ -3022,6 +3023,17 @@ function escalatedRunIdsForWindow(windowDays: number): Set<number> {
 const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
   const windowDays = Math.min(365, Math.max(1, Math.floor(Number(args.days) || 14)));
   const records = getHistoryForAnalytics(windowDays);
+  // B-2: история очищается ретеншном, поэтому токены/стоимость для «saved$»
+  // берём из прочной пары runs + gate_outcomes (ledger), а не из history.
+  const ledgerGates = listAllGateOutcomes();
+  const ledgerRuns = listRuns(undefined, 10_000);
+  const ledgerRecords = ledgerSavingsRecords(ledgerRuns, ledgerGates, { days: windowDays });
+  const ledgerConsistency = buildLedgerConsistency({
+    runs: ledgerRuns,
+    gates: ledgerGates,
+    history: records,
+    days: windowDays,
+  });
   const definitions = await loadTaskDefinitions();
   // SC-1.1: ANALYTICS отдаёт честную экономию — с вычетом стоимости проверок.
   const verificationChecks = verificationChecksForWindow(windowDays);
@@ -3038,6 +3050,8 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
       })),
     verificationChecks,
     escalatedRunIds,
+    savingsRecords: ledgerRecords,
+    ledgerConsistency,
   });
   // Экономика v2 (E-1.1): учёт расхода за день/неделю рядом с аналитикой.
   const settings = await loadSettings();

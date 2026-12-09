@@ -7,7 +7,26 @@ Translations: [English](SAVINGS.md) · [Русский](SAVINGS.ru.md) · [中�
 
 ## Методология
 
-Контрфактуал строится на основе истории прогонов (`history` в SQLite).
+Контрфактуал строится по прочному ledger-у (`runs` + `gate_outcomes` в SQLite);
+история прогонов (`history`) используется только для счётчиков и имён задач.
+
+**B-2 — прочный источник (09.12.2026, живая БД `agent-steward`; снимок AUDIT-1.5
+08.12.2026).** Ретеншн (`DEFAULT_RETENTION_DAYS = 30`, `DEFAULT_MAX_RECORDS = 5000`,
+`src/core/retention.ts`) чистит только `history`. На 09.12.2026 в живой БД:
+`history=17`, `runs=559`, `gate_outcomes=402`, поэтому оценка только по истории
+неполна. `saved$`, `spent$` и `netEconomyUsd` в ANALYTICS, weekly и карточке
+дашборда локальных моделей считаются по `runs`, соединённым с `gate_outcomes`
+(`tokens`, `cost_usd`, `model_version`, `route_reason`). Один прогон — одна запись
+оценки; токены и стоимость всех его гейтов суммируются; гейты с `route_reason`,
+совпадающим с `/escalat/i`, исключаются. Старые строки гейтов без токенов/стоимости
+**не выдумываются** — они не участвуют. Окно у всех трёх потребителей одно и то же;
+`sources.ledgerConsistency` показывает счётчики `history / runs / gate_outcomes`
+за это окно.
+
+```
+ledgerSavingsRecords(runs, gateOutcomes, { days }) → SavingsRecord[]
+buildLedgerConsistency({ runs, gateOutcomes, history, days }) → report
+```
 
 1. Берутся записи из аналитического окна, кроме незавершённых
    (`status = "running"`).

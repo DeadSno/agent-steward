@@ -5,6 +5,7 @@
  * Так агрегаты легко тестировать без запуска сервера.
  */
 import { computeSavings, type SavingsRecord, type SavingsReport, type VerificationCheck } from "./savings.js";
+import type { LedgerConsistencyReport } from "./savings-ledger.js";
 import { safeStringify } from "../text.js";
 
 /** Оценка стоимости, если запись истории не содержит costUsd. */
@@ -180,6 +181,10 @@ export interface AnalyticsReport {
     recordsInWindow: number;
     /** Ограничение по количеству строк в топах. */
     topLimit: number;
+    /** B-2: источник токенов для оценки экономии. */
+    savingsSource?: "history" | "gate_outcomes.ledger";
+    /** B-2: согласованность history / runs / gate_outcomes за окно. */
+    ledgerConsistency?: LedgerConsistencyReport;
   };
 }
 
@@ -196,6 +201,15 @@ export interface BuildAnalyticsOptions {
   verificationChecks?: readonly VerificationCheck[];
   /** ST-43.3: id прогонов-эскалаций (источник — gate_outcomes). */
   escalatedRunIds?: ReadonlySet<number> | readonly number[];
+  /**
+   * B-2: записи для оценки экономии. Если заданы, `saved$` считается по ним,
+   * а не по урезанной истории. Источник — runs + gate_outcomes (ledger).
+   */
+  savingsRecords?: readonly SavingsRecord[];
+  /** B-2: отчёт о согласованности источников за то же окно. */
+  ledgerConsistency?: LedgerConsistencyReport;
+  /** B-2: эталонная цена за 1k токенов (по умолчанию 0.01 USD). */
+  referenceCostPer1kTokensUsd?: number;
 }
 
 function toNumber(value: unknown): number {
@@ -474,15 +488,18 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
     errors: [...byError.values()]
       .sort((a, b) => b.count - a.count || a.message.localeCompare(b.message))
       .slice(0, topLimit),
-    savings: computeSavings(windowRecords, {
+    savings: computeSavings([...(options.savingsRecords ?? windowRecords)], {
       topLimit,
       verificationChecks: options.verificationChecks,
       escalatedRunIds: options.escalatedRunIds,
+      referenceCostPer1kTokensUsd: options.referenceCostPer1kTokensUsd,
     }),
     sources: {
       historyRecords: records.length,
       recordsInWindow,
       topLimit,
+      savingsSource: options.savingsRecords ? "gate_outcomes.ledger" : "history",
+      ledgerConsistency: options.ledgerConsistency,
     },
   };
 }

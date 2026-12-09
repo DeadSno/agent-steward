@@ -60,7 +60,7 @@ import {
   replaceAbTable,
   summarizeAbRecords,
 } from "./core/ab-local.js";
-import { listAllGateOutcomes } from "./db/runs-repo.js";
+import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
 import { getHistoryForAnalytics } from "./db/history-repo.js";
 import { buildDatasetExport, formatDatasetExportSummary, toDatasetJsonl } from "./core/dataset-export.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
@@ -1076,19 +1076,22 @@ function runReport(args: string[]): number {
   const out = flagValue(rest, "--out");
   let history: ReturnType<typeof getHistoryForAnalytics> = [];
   let gateOutcomes: ReturnType<typeof listAllGateOutcomes> = [];
+  let runs: ReturnType<typeof listRuns> = [];
   let opened = false;
   try {
     initDb();
     opened = true;
     history = getHistoryForAnalytics((weeks ?? 8) * 7 + 7);
     gateOutcomes = listAllGateOutcomes();
+    // B-2: runs нужны weekly для оценки saved$ по ledger, а не по урезанной истории.
+    runs = listRuns(undefined, 10_000);
   } catch (err) {
     console.error(`report weekly: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   } finally {
     if (opened) closeDb();
   }
-  const report = buildWeeklyCompounding({ history, gateOutcomes, weeks });
+  const report = buildWeeklyCompounding({ history, gateOutcomes, runs, weeks });
   const text = formatWeeklyCompounding(report);
   if (out) {
     const target = path.resolve(out);

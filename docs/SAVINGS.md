@@ -8,7 +8,27 @@ page.
 
 ## Methodology
 
-The counterfactual is built from run history (`history` in SQLite).
+The counterfactual is built from the durable ledger (`runs` + `gate_outcomes`
+in SQLite); run history (`history`) is used only for run counts and task names.
+
+**B-2 — durable source (2026-12-09, live `agent-steward` DB; AUDIT-1.5 snapshot
+2026-12-08).** Retention (`DEFAULT_RETENTION_DAYS = 30`,
+`DEFAULT_MAX_RECORDS = 5000`, `src/core/retention.ts`) prunes only `history`.
+On 2026-12-09 the live DB had `history=17`, `runs=559`, `gate_outcomes=402`, so
+an estimate based on history alone is incomplete. `saved$`, `spent$` and
+`netEconomyUsd` in ANALYTICS, weekly compounding and the local-models dashboard
+card therefore come from `runs` joined to `gate_outcomes` (`tokens`, `cost_usd`,
+`model_version`, `route_reason`). One run is one estimate record; tokens and
+cost of all its gates are summed; gates whose `route_reason` matches
+`/escalat/i` are excluded. Old gate rows with no tokens/cost are **not**
+invented — they contribute nothing. The window is the same for all three
+consumers; `sources.ledgerConsistency` reports `history / runs / gate_outcomes`
+counts for that window.
+
+```
+ledgerSavingsRecords(runs, gateOutcomes, { days }) → SavingsRecord[]
+buildLedgerConsistency({ runs, gateOutcomes, history, days }) → report
+```
 
 1. Records from the analysis window are taken, except unfinished ones
    (`status = "running"`).

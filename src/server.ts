@@ -6,9 +6,10 @@ import { promisify } from "node:util";
 import { loadHistory, loadMetrics } from "./history.js";
 import { countRunsFromHistory } from "./shared/jobs-view.js";
 import { getHistory, getHistoryForAnalytics, countRunningRecords } from "./db/history-repo.js";
-import { listAllGateOutcomes } from "./db/runs-repo.js";
+import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
 import { loadLocalModelsStatus } from "./core/local-models-status.js";
 import { buildLocalModelsEconomics } from "./core/local-models-economics.js";
+import { buildLedgerConsistency, ledgerSavingsRecords } from "./core/savings-ledger.js";
 import { buildAnalytics, historyToCsv } from "./core/analytics.js";
 import { getContextCacheStats } from "./core/context-cache.js";
 import { decideWorktreeSnapshot } from "./core/execution.js";
@@ -1094,9 +1095,18 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     // ST-129.19: экономика локальных моделей — ток/с, pass-rate, отказы, экономия.
     if (req.method === "GET" && pathname === "/api/analytics/local-models") {
       const days = Math.min(365, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 30)));
+      const history = getHistoryForAnalytics(days);
+      const gates = listAllGateOutcomes();
+      const runs = listRuns(undefined, 10_000);
+      // B-2: дашборд и ANALYTICS считают «saved$» по одному и тому же ledger-у.
+      const savingsRecords = ledgerSavingsRecords(runs, gates, { days });
+      const ledgerConsistency = buildLedgerConsistency({ runs, gates, history, days });
       const report = buildLocalModelsEconomics({
-        history: getHistoryForAnalytics(days),
-        gateOutcomes: listAllGateOutcomes(),
+        history,
+        gateOutcomes: gates,
+        runs,
+        savingsRecords,
+        ledgerConsistency,
         days,
       });
       sendJson(res, 200, report);
@@ -1108,10 +1118,21 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       const days = Math.min(365, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 14)));
       const topLimit = Math.max(1, Math.floor(Number(url.searchParams.get("top")) || 10));
       const records = getHistoryForAnalytics(days);
+      const ledgerGates = listAllGateOutcomes();
+      const ledgerRuns = listRuns(undefined, 10_000);
+      const ledgerRecords = ledgerSavingsRecords(ledgerRuns, ledgerGates, { days });
+      const ledgerConsistency = buildLedgerConsistency({
+        runs: ledgerRuns,
+        gates: ledgerGates,
+        history: records,
+        days,
+      });
       const tasks = await deps.getTasks();
       const report = buildAnalytics(records, {
         days,
         topLimit,
+        savingsRecords: ledgerRecords,
+        ledgerConsistency,
         tasks: tasks.map((task) => ({
           name: task.name,
           matrixParentId: task.matrixParentId ?? null,
