@@ -13,12 +13,25 @@ STOP-условия: красный CI на 3 ОС, красный doc-gate, с�
 
 | Шаг | ID | Статус | Доказательство |
 |---|---|---|---|
-| B-2 методика | B-2 | ⬜ | `docs/SAVINGS.md`, регресс-тест согласованности history/runs/ledger за одно окно |
-| Реальные прогоны | B-1/WAVE | ⬜ | ≥3 класса, ≥50 новых gate outcomes, A/B-таблица, weekly report |
-| Бенчмарки | ST-95.1 | ⬜ | методика рядом, совпадающие периоды, дата/источник |
-| Витрина | WAVE | ⬜ | README local-first, engines >=22.22, демо-путь |
-| Выход | WAVE | ⬜ | `npm test` EXIT 0, doc-gate, CHANGELOG/ROADMAP sync, push |
+| B-2 методика | B-2 | ✅ | Коммит `2fc9157` (09.12.2026), `docs/SAVINGS.md` + `.ru/.zh/.tr`, `test/unit/test-savings.mjs` 52/52; `saved$` из `runs`+`gate_outcomes`, согласованность history/runs/ledger за одно окно |
+| Реальные прогоны | B-1/WAVE | ✅ | `W2D-LIVE-20261209`: 53 новых gate с `tokens`/`cost_usd`/`firstPass` (triage 18, read_only 17, patch 18); `W2D-AB-20261209`: A/B-таблица 6/6 PASS; `W2D-WEEKLY-20261209`: `first_pass_rate` W49 36,17% / W50 51,47%, saved/spent/net + методика |
+| Бенчмарки | ST-95.1 | ✅ | `W2D-ST95-20261209`, `docs/LOCAL-AI.md` + `.ru/.zh/.tr`: методика рядом, одно окно 09.12.2026, дата/источник у каждой цифры |
+| Витрина | WAVE | ✅ | `README.md` + `docs/README.{ru,zh,tr}.md`, local-first supervisor, engines `>=22.22.0`, один дашборд, демо install→pipeline→local step→gate→escalation→savings; doc-gate 296/296 09.12.2026 |
+| Выход | WAVE | ✅ | `npm test` EXIT 0 (172 suites), doc-gate 296/296, `lint:strict` EXIT 0, V1/V2 smoke EXIT 0; CHANGELOG/ROADMAP синхронны, коммит в `dev` и push; тег/`npm publish` не создавались |
 
 ## Проверки
 
-Заполняется итоговыми протоколами с датой и Exit-кодом. Все зонды — во временных каталогах с cleanup.
+Все проверки — 09.12.2026, из корня репозитория `tp-audit-dev`, ветка `dev`, версия `0.0.13`:
+
+| Проверка | Команда | Exit-код / результат |
+|---|---|---|
+| Сборка | `npm run build` | 0, `dist` атомарно, 567 файлов |
+| Строгий линтер | `npm run lint:strict` | 0, ESLint 0 предупреждений, Prettier clean |
+| Полный тест | `npm test` | 0, 172 suites; `Docs: 296/296`, `Tool specs: 55/55` (включая ST-88.1 `index.ts` 8981 строка < 9000) |
+| Doc-gate | `node test/unit/test-docs.mjs` | 0, `Docs: 296/296 проверок пройдено` |
+| V1/V2 smoke | `node test/integration/test-dual-entry.mjs && node test/integration/test-v1-integration.mjs` | 0, обе проверки пройдены |
+| Регресс B-2 | `node test/unit/test-savings.mjs` | 0, 52/52 |
+
+ST-88.1: при подготовке волны `src/index.ts` вырос до 9013 строк из-за B-2-логики. Без изменения поведения выделен модуль `src/core/analytics-ledger.ts` (`buildAnalyticsLedger`, `escalatedRunIdsForWindow`); `src/index.ts` — 8981 строка. Исправлено предупреждение ESLint в `src/core/savings-ledger.ts`.
+
+Все зонды и временные БД/скрипты находились в `%TEMP%` и удалены после сбора доказательств; пользовательские untracked-артефакты (`reports/*.db`, `response.txt`, `st1181-os-evidence.txt`, `test/dry-run.mjs`) не трогались.

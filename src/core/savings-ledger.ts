@@ -82,7 +82,7 @@ function bounds(options: LedgerWindowOptions): { fromMs: number; toMs: number } 
 
 /** Строка без разбираемой даты считается в окне (старые данные безtimestamp). */
 function inWindow(timestamp: unknown, fromMs: number, toMs: number): boolean {
-  const value = Date.parse(String(timestamp ?? ""));
+  const value = typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
   if (!Number.isFinite(value)) return true;
   return value >= fromMs && value < toMs;
 }

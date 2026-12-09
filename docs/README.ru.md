@@ -2,7 +2,7 @@
 
 Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
 
-> Локально-первый фреймворк оркестрации задач AI-агентов, сейчас доступный через плагин OpenCode V1 (≥ 1.18.29)/V2: cron, одноразовые запуски, DAG-пайплайны, матричные сборки, Quality Gates, SQLite-история и локальный веб-дашборд. То же ядро работает через MCP, CLI и в standalone-режиме. Бесплатно, с открытым кодом (MIT).
+> Локально-первый фреймворк оркестрации задач AI-агентов — локальный супервизор coding-агентов — сейчас доступный через плагин OpenCode V1 (≥ 1.18.29)/V2: cron, одноразовые запуски, DAG-пайплайны, матричные сборки, Quality Gates, SQLite-история и один локальный веб-дашборд. То же ядро работает через MCP, CLI и в standalone-режиме. Бесплатно, с открытым кодом (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
@@ -33,7 +33,29 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 - **Наблюдаемость** — история в SQLite, метрики, логи и локальный веб-дашборд.
 - **Работает без запущенного OpenCode** — задачи регистрируются в нативном планировщике ОС (Планировщик Windows, launchd, crontab) и переживают перезагрузку.
 
-Всё выполняется на вашей машине: без SaaS, телеметрии и аккаунтов.
+Всё выполняется на вашей машине: без SaaS, телеметрии и аккаунтов. Единственная GUI-поверхность — локальный веб-дашборд; CLI, MCP и инструменты агента — не-GUI входы.
+
+## Честные цифры и демо (2026-12-09)
+
+Источник: локальный SQLite `gate_outcomes`/`history`, снимок 2026-12-09 (аудит-снимок 2026-12-08); методика в [SAVINGS.md](SAVINGS.md#methodology) и [LOCAL-AI.md](LOCAL-AI.md). Требуется Node.js ≥ 22.22 (`engines.node >=22.22.0`): `node:sqlite` и chokidar 6 без этого не работают.
+
+| Утверждение | Честное значение | Как измеряется |
+|---|---|---|
+| Объективных гейтов | ~400 | 397 вердиктов в снимке ledger 2026-12-08; модель сама о себе не сообщает |
+| Сигнал first-pass | ≈ 37,8% | 150 pass / 397 вердиктов в той же выборке; в старых строках нет отдельного `firstPass`, это прокси по pass-rate, а не сертифицированная метрика first-pass |
+| Расточительство | сконцентрировано в `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` | объективные провалы гейта по моделям в том же окне; без экстраполяции |
+| Saved | центы за окно | контрфактический расчёт `tokens/1000 × $0.01` по [SAVINGS.md](SAVINGS.md#methodology); оценка, а не зачисленные доллары |
+
+Публикуем механизм и rate, **не обещание долларовой экономии**.
+
+Демо: install → pipeline → local step → gate → escalation → savings — работает без установки OpenCode:
+
+```bash
+npx -y agent-steward@latest install --dry-run
+node scripts/demo-dashboard.mjs
+```
+
+Откройте `http://localhost:3782`, чтобы увидеть демо-данные; дашборд — единственная GUI.
 
 ## Возможности
 

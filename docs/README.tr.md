@@ -2,7 +2,7 @@
 
 Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
 
-> Yerel öncelikli ajan orkestrasyon çerçevesi; güncel giriş noktası olarak OpenCode V1 (≥ 1.18.29)/V2 eklentisi — cron, tek seferlik çalıştırmalar, DAG boru hatları, matris derlemeleri, kalite kapıları, SQLite geçmişi ve yerel web paneli. Aynı çekirdek ayrıca MCP, CLI ve bağımsız modda da kullanılabilir. Windows, macOS ve Linux üzerinde çalışır. Ücretsiz ve açık kaynak (MIT).
+> Yerel öncelikli ajan orkestrasyon çerçevesi — coding ajanları için yerel süpervizör — güncel giriş noktası olarak OpenCode V1 (≥ 1.18.29)/V2 eklentisi — cron, tek seferlik çalıştırmalar, DAG boru hatları, matris derlemeleri, kalite kapıları, SQLite geçmişi ve tek bir yerel web paneli. Aynı çekirdek ayrıca MCP, CLI ve bağımsız modda da kullanılabilir. Windows, macOS ve Linux üzerinde çalışır. Ücretsiz ve açık kaynak (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
@@ -41,7 +41,29 @@ Paneli açarak çalışmasını izleyin: görev oluşturulduğunda ajan URL'yi y
 | İşletme | kuru çalıştırma önizlemesi, dışa aktarma/içe aktarma, şablonlar, bildirimler (webhook, Telegram, yerel OS bildirimleri), sessiz saatler, şifreli sırlar, denetim günlüğü |
 | Arayüzler | OpenCode GUI paneli, web paneli, 34 ajan aracı, yerleşik ajan becerisi |
 
-Her şey kendi makinenizde çalışır. SaaS yok, telemetri yok, hesap yok.
+Her şey kendi makinenizde çalışır. SaaS yok, telemetri yok, hesap yok. Tek GUI yüzeyi yerel web panelidir; CLI, MCP ve ajan araçları GUI dışı giriş noktalarıdır.
+
+## Dürüst sayılar ve demo (2026-12-09)
+
+Kaynak: 2026-12-09'da alınan yerel SQLite `gate_outcomes`/`history` anlık görüntüsü (denetim anlık görüntüsü 2026-12-08); yöntem [SAVINGS.md](SAVINGS.md#methodology) ve [LOCAL-AI.md](LOCAL-AI.md) içinde. Node.js ≥ 22.22 gerekir (`engines.node >=22.22.0`), çünkü `node:sqlite` ve chokidar 6 bunu ister.
+
+| İddia | Dürüst değer | Nasıl ölçülür |
+|---|---|---|
+| Objektif gate'ler | ~400 | 2026-12-08 ledger anlık görüntüsünde 397 karar; model kendi kendini raporlamıyor |
+| İlk-geçiş sinyali | ≈ %37,8 | Aynı örneklemde 150 pass / 397 karar; eski satırlarda ayrı `firstPass` yok, bu bir pass-rate vekilidir, sertifikalı ilk-geçiş metriği değildir |
+| İsraf | `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` içinde yoğunlaşıyor | Aynı pencerede modele göre objektif gate başarısızlıkları; dışa vurum yok |
+| Tasarruf | pencere başına kuruş | [SAVINGS.md](SAVINGS.md#methodology) içindeki `tokens/1000 × $0,01` referans karşı-olgusu; tahmindir, kaydedilmiş dolar değildir |
+
+Mekanizmayı ve oranı yayımlıyoruz, **dolar tasarrufu vaadi değil**.
+
+Demo dizisi — install → pipeline → local step → gate → escalation → savings — OpenCode kurmadan çalışır:
+
+```bash
+npx -y agent-steward@latest install --dry-run
+node scripts/demo-dashboard.mjs
+```
+
+Demo verisini izlemek için `http://localhost:3782` adresini açın; panel tek GUI'dir.
 
 ### Dil
 

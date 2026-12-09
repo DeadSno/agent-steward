@@ -161,7 +161,7 @@ import {
 import { buildAcceptanceDataset, computeAcceptanceMetrics, generateSelfAnalysisReport } from "./core/self-analysis.js";
 import { listAllGateOutcomes, findRunByMetadata, finishRun as runsFinishRun, listRuns } from "./db/runs-repo.js";
 import type { VerificationCheck } from "./core/savings.js";
-import { buildLedgerConsistency, ledgerSavingsRecords } from "./core/savings-ledger.js";
+import { buildAnalyticsLedger, escalatedRunIdsForWindow } from "./core/analytics-ledger.js";
 import {
   countHistoryFiltered,
   finishRun,
@@ -2997,43 +2997,12 @@ function suspiciousPassesForWindow(windowDays: number) {
   }
 }
 
-/**
- * ST-43.3: id прогонов, где локальная модель деградировала до cloud/review.
- * Источник — тот же ledger gate_outcomes, что и проверки SC-1.1. Ошибка чтения
- * не ломает отчёт: эскалаций просто нет, контрфактика остаётся прежней.
- */
-function escalatedRunIdsForWindow(windowDays: number): Set<number> {
-  try {
-    const from = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
-    const ids = new Set<number>();
-    for (const row of listAllGateOutcomes()) {
-      if (row.createdAt < from) continue;
-      const runId = Number(row.runId);
-      if (!Number.isFinite(runId) || runId <= 0) continue;
-      // execution.ts пишет суффикс ";escalated-to:<target>" в routeReason.
-      if (/escalat/i.test(String(row.routeReason ?? ""))) ids.add(runId);
-    }
-    return ids;
-  } catch {
-    return new Set<number>();
-  }
-}
-
 /** get_analytics — аналитика запусков и стоимости за период. */
 const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
   const windowDays = Math.min(365, Math.max(1, Math.floor(Number(args.days) || 14)));
   const records = getHistoryForAnalytics(windowDays);
-  // B-2: история очищается ретеншном, поэтому токены/стоимость для «saved$»
-  // берём из прочной пары runs + gate_outcomes (ledger), а не из history.
-  const ledgerGates = listAllGateOutcomes();
-  const ledgerRuns = listRuns(undefined, 10_000);
-  const ledgerRecords = ledgerSavingsRecords(ledgerRuns, ledgerGates, { days: windowDays });
-  const ledgerConsistency = buildLedgerConsistency({
-    runs: ledgerRuns,
-    gates: ledgerGates,
-    history: records,
-    days: windowDays,
-  });
+  // B-2: saved$ из прочной пары runs + gate_outcomes, не из урезанной history.
+  const { savingsRecords, ledgerConsistency } = buildAnalyticsLedger(windowDays, records);
   const definitions = await loadTaskDefinitions();
   // SC-1.1: ANALYTICS отдаёт честную экономию — с вычетом стоимости проверок.
   const verificationChecks = verificationChecksForWindow(windowDays);
@@ -3050,7 +3019,7 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
       })),
     verificationChecks,
     escalatedRunIds,
-    savingsRecords: ledgerRecords,
+    savingsRecords,
     ledgerConsistency,
   });
   // Экономика v2 (E-1.1): учёт расхода за день/неделю рядом с аналитикой.

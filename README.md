@@ -2,7 +2,7 @@
 
 Translations: [English](README.md) · [Русский](docs/README.ru.md) · [中文](docs/README.zh.md) · [Türkçe](docs/README.tr.md).
 
-> Local-first agent orchestration framework with an OpenCode V1 (≥ 1.18.29)/V2 plugin as its current entry point — cron, one-shot runs, DAG pipelines, matrix builds, quality gates, SQLite history and a local web dashboard. The same core is also available via MCP, CLI and standalone mode. Runs on Windows, macOS and Linux. Free and open source (MIT).
+> Local-first agent orchestration framework — a local-first supervisor for coding agents — with an OpenCode V1 (≥ 1.18.29)/V2 plugin as its current entry point — cron, one-shot runs, DAG pipelines, matrix builds, quality gates, SQLite history and one local web dashboard. The same core is also available via MCP, CLI and standalone mode. Runs on Windows, macOS and Linux. Free and open source (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
@@ -41,7 +41,29 @@ Open the dashboard to watch it run: the agent prints the URL when the task is cr
 | Operations | dry-run preview, export/import, templates, notifications (webhook, Telegram, native OS toasts), quiet hours, encrypted secrets, audit log |
 | Interfaces | web dashboard, 34 agent tools, built-in agent skill |
 
-Everything runs on your machine. No SaaS, no telemetry, no accounts.
+Everything runs on your machine. No SaaS, no telemetry, no accounts. There is exactly one GUI surface: the local web dashboard; CLI, MCP and agent tools are non-GUI entry points.
+
+## Honest numbers and demo (2026-12-09)
+
+Source: local SQLite `gate_outcomes`/`history` snapshot taken 2026-12-09 (audit snapshot 2026-12-08); methodology in [docs/SAVINGS.md](docs/SAVINGS.md#methodology) and [docs/LOCAL-AI.md](docs/LOCAL-AI.md). Requires Node.js ≥ 22.22 (`engines.node >=22.22.0`), because `node:sqlite` and chokidar 6 need it.
+
+| Claim | Honest value | How it is measured |
+|---|---|---|
+| Objective gates | ~400 | 397 verdicts in the 2026-12-08 ledger snapshot; no model self-report |
+| First-pass signal | ≈ 37.8% | 150 pass / 397 verdicts in the same snapshot; older rows have no separate `firstPass`, so this is a pass-rate proxy, not a certified first-pass metric |
+| Waste | concentrated in `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` | objective gate failures grouped by model in the same window; no extrapolation |
+| Saved | cents per window | counterfactual `tokens/1000 × $0.01` reference in [docs/SAVINGS.md](docs/SAVINGS.md#methodology); an estimate, not booked dollars |
+
+We publish the mechanism and the rate, **not** a dollar-savings promise.
+
+Demo sequence — install → pipeline → local step → gate → escalation → savings — runs without installing OpenCode:
+
+```bash
+npx -y agent-steward@latest install --dry-run
+node scripts/demo-dashboard.mjs
+```
+
+Open `http://localhost:3782` to follow the demo data; the dashboard is the only GUI.
 
 ### Language
 
