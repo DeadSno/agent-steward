@@ -514,21 +514,44 @@ export interface DelegationFallbackPlan {
 }
 
 /**
+ * ST-104.2: preflight positive control для точного answerExpect. Перед
+ * делегированием прогоняем известный-хороший пример (positive control) и
+ * проверяем, что модель вообще способна дать ожидаемый ответ; если нет —
+ * проблема в модели/провайдере, а не в промпте.
+ */
+export function positiveControlHint(answerExpect: string): string {
+  const expected = (answerExpect ?? "").trim();
+  return (
+    `ST-104.2: preflight positive control — перед делегированием проверьте точный ответ ` +
+    `(answerExpect: ${expected || "<не задан>"}): прогоните известный-хороший пример и сравните его с expectation; ` +
+    "если локальная модель не воспроизводит точный ответ, не переделегируйте — переключитесь на cloud-модель."
+  );
+}
+
+/**
  * ST-101.2: что главный агент делает после отказа делегирования. Молчаливое
  * продолжение запрещено: пока отчёт невалиден, план всегда требует действия.
- * Транспортные ошибки можно повторить, отсутствие артефакта — собрать, всё
+ * ST-105.1: транспортный отказ НЕ повторяется — второго субагента не пускаем,
+ * сначала диагностируем провайдера. Отсутствие артефакта — собрать, всё
  * остальное главный агент переделывает сам.
+ * ST-104.2: при off-topic и точном answerExpect добавляем positive control и
+ * cloud-fallback в инструкцию.
  */
-export function planDelegationFallback(failure: DelegationFailure | null | undefined): DelegationFallbackPlan | null {
+export function planDelegationFallback(
+  failure: DelegationFailure | null | undefined,
+  answerExpect?: string,
+): DelegationFallbackPlan | null {
   if (!failure) return null;
   if (failure.reason === "transport") {
     return {
-      action: "retry-transport",
+      action: "redo-in-main",
       reason: failure.reason,
       owner: failure.owner,
       artifactExpected: [...failure.artifactExpected],
       instruction:
-        "Повторить делегирование после восстановления связи; при повторе ECONNREFUSED — выполнить работу в основном агенте.",
+        "ST-105.1: REFUSE retry — не повторять делегирование и не запускать второго субагента: " +
+        "диагностируйте доступность провайдера (проверьте endpoint/health через curl или `ollama ps`), " +
+        "затем выполните работу в основном агенте. Повторная отправка того же запроса транспорт не лечит.",
     };
   }
   if (failure.reason === "artifact-missing") {
@@ -556,12 +579,59 @@ export function planDelegationFallback(failure: DelegationFailure | null | undef
         delegationReportHint(),
     };
   }
+  const baseInstruction =
+    "Переделать работу в основном агенте по контракту ST-101.1; делегированный результат не принимать.";
+  const exactAnswer = (answerExpect ?? "").trim();
+  if (failure.reason === "off-topic" && exactAnswer) {
+    return {
+      action: "redo-in-main",
+      reason: failure.reason,
+      owner: failure.owner,
+      artifactExpected: [...failure.artifactExpected],
+      instruction:
+        `${baseInstruction} ${positiveControlHint(exactAnswer)} ` +
+        "ST-104.2 cloud fallback: при точном answerExpect и off-topic локальной модели " +
+        "переключитесь на cloud-модель и переделайте работу в основном агенте, не повторяя тот же локальный прогон.",
+    };
+  }
   return {
     action: "redo-in-main",
     reason: failure.reason,
     owner: failure.owner,
     artifactExpected: [...failure.artifactExpected],
-    instruction: "Переделать работу в основном агенте по контракту ST-101.1; делегированный результат не принимать.",
+    instruction: baseInstruction,
+  };
+}
+
+/**
+ * ST-104.2: отдельный план для off-topic с точным answerExpect: positive
+ * control + cloud fallback. Для остальных причин (и без answerExpect) —
+ * обычный `planDelegationFallback`.
+ */
+export function planAnswerExpectFallback(
+  failure: DelegationFailure | null | undefined,
+  answerExpect?: string,
+): DelegationFallbackPlan | null {
+  return planDelegationFallback(failure, answerExpect);
+}
+
+/**
+ * ST-112.3: локальная модель stall/timeout с 0 токенов при точном answerExpect —
+ * переключаемся на cloud. Всегда redo-in-main: повтор локального delegates
+ * не лечит отсутствие токенов.
+ */
+export function planCloudFallback(reason: string, answerExpect?: string): DelegationFallbackPlan {
+  const exactAnswer = (answerExpect ?? "").trim();
+  return {
+    action: "redo-in-main",
+    reason: isDelegationFailureReason(reason) ? reason : "stall",
+    owner: "main",
+    artifactExpected: [],
+    instruction:
+      `ST-112.3 cloud fallback: локальная модель stall/timeout с 0 токенов при точном answerExpect ` +
+      `(${exactAnswer || "<не задан>"}) — не повторяйте делегирование; диагностируйте локальный провайдер ` +
+      "и переключитесь на cloud-модель, выполнив работу в основном агенте; " +
+      "критерий готовности — точное совпадение с answerExpect.",
   };
 }
 

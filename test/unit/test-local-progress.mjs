@@ -13,6 +13,8 @@ const {
   resolveLocalProgressPolicy,
   classifyLocalProgress,
   formatLocalProgressReason,
+  parseStallFallbackModels,
+  planStallModelRetry,
   LOCAL_PROGRESS_DEFAULTS,
 } = await import("../../dist/core/local-progress.js");
 
@@ -233,4 +235,45 @@ check("дефолты экспортированы и не меняются сл
   assert.equal(LOCAL_PROGRESS_DEFAULTS.coldStartSec, 180);
 });
 
-console.log(`\nST-129.1 local-progress: ${passed} checks passed`);
+// ST-102.2: повтор другой моделью только после stall/timeout без токенов.
+check("ST-102.2: список кандидатов читается из env и пуст по умолчанию", () => {
+  assert.deepEqual(parseStallFallbackModels(undefined), []);
+  assert.deepEqual(parseStallFallbackModels(" ollama/qwen3-4b , # comment\nopencode/hy4-flash-free "), [
+    "ollama/qwen3-4b",
+    "opencode/hy4-flash-free",
+  ]);
+});
+
+check("ST-102.2: stall без токенов даёт план повтора другой моделью", () => {
+  const plan = planStallModelRetry({
+    failureReason: "stall",
+    attemptedModel: "ollama/mimo-v2.6:9b",
+    candidates: ["opencode/hy4-flash-free", "ollama/qwen3-4b"],
+  });
+  assert.equal(plan?.action, "retry-other-model");
+  assert.equal(plan?.reason, "stall");
+  assert.equal(plan?.to, "opencode/hy4-flash-free");
+  assert.match(plan?.instruction ?? "", /ST-102\.2/);
+});
+
+check("ST-102.2: частичный ответ и не-stall не дают повтор", () => {
+  assert.equal(
+    planStallModelRetry({
+      failureReason: "stall",
+      attemptedModel: "a",
+      candidates: ["b"],
+      tokens: 1,
+    }),
+    null,
+  );
+  assert.equal(
+    planStallModelRetry({ failureReason: "off-topic", attemptedModel: "a", candidates: ["b"] }),
+    null,
+  );
+  assert.equal(
+    planStallModelRetry({ failureReason: "stall", attemptedModel: "a", candidates: ["a", "ollama/a:latest"] }),
+    null,
+  );
+});
+
+console.log(`\nST-129.1/ST-102.2 local-progress: ${passed} checks passed`);

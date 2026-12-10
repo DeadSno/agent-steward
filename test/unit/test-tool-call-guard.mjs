@@ -3,6 +3,7 @@
  * Запуск: node test/unit/test-tool-call-guard.mjs (после npm run build).
  */
 import assert from "node:assert/strict";
+import path from "node:path";
 
 const {
   TOOL_ARG_REQUIREMENTS,
@@ -98,10 +99,13 @@ check("ST-129.4: пресет full сохраняет явный список", 
 });
 
 check("ST-129.4: maskWriteScope пропускает файл внутри зоны и отклоняет traversal", () => {
-  const policy = { allowedRoot: "C:\\work", allowOutside: false, extraRoots: [], configured: true };
-  const result = maskWriteScope(["C:\\work\\README.md", "C:\\work\\..\\secret.txt"], {
+  // ST-129.4/CI-POSIX: хардкод "C:\\work" ломался на Linux/macOS — используем
+  // платформо-нейтральные абсолютные пути, одинаково валидные на трёх ОС.
+  const work = path.resolve("work");
+  const policy = { allowedRoot: work, allowOutside: false, extraRoots: [], configured: true };
+  const result = maskWriteScope([path.join(work, "README.md"), path.join(work, "..", "secret.txt")], {
     policy,
-    baseDir: "C:\\work",
+    baseDir: work,
   });
   assert.equal(result.allowed.length, 1);
   assert.equal(result.denied.length, 1);

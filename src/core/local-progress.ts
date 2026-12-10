@@ -288,3 +288,53 @@ export function formatLocalProgressReason(
   const phase = details.phase || verdict.phase;
   return `ST-129.1: локальная модель ${model}, причина ${phase}: ${verdict.reason}`;
 }
+
+/**
+ * ST-102.2: список кандидатов для автоповтора после stall/timeout без первого
+ * токена. Явно пустой по умолчанию: закреплённая `mimo-v2.6` и профиль `default`
+ * не меняются, повтор включается только явной настройкой окружения.
+ */
+export function parseStallFallbackModels(value: string | undefined): string[] {
+  if (!value?.trim()) return [];
+  return value
+    .split(/[,\n]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0 && !item.startsWith("#"));
+}
+
+export interface StallModelRetryPlan {
+  action: "retry-other-model";
+  reason: "stall" | "timeout";
+  from: string;
+  to: string;
+  instruction: string;
+}
+
+/**
+ * ST-102.2: план повтора другой моделью.Работает только когда прогон не дал ни
+ * одного токена: при частичном ответе повтор с начала недопустим.
+ */
+export function planStallModelRetry(input: {
+  failureReason: string;
+  attemptedModel: string | undefined;
+  candidates: readonly string[];
+  tokens?: number;
+}): StallModelRetryPlan | null {
+  const reason = input.failureReason === "stall" ? "stall" : input.failureReason === "timeout" ? "timeout" : null;
+  if (!reason || (input.tokens ?? 0) > 0) return null;
+  const from = (input.attemptedModel || "unknown").trim() || "unknown";
+  const to = input.candidates.find((candidate) => {
+    const name = candidate.trim();
+    return name.length > 0 && name !== from && !modelNamesMatch(name, from);
+  });
+  if (!to) return null;
+  return {
+    action: "retry-other-model",
+    reason,
+    from,
+    to: to.trim(),
+    instruction:
+      `ST-102.2: модель ${from} не дала первого токена (${reason}); повторить задачу с моделью ${to.trim()} ` +
+      "в новом прогоне, не переиспользуя частичный результат и не меняя закреплённую модель/профиль по умолчанию.",
+  };
+}

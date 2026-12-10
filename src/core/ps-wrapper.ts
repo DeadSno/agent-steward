@@ -1836,7 +1836,9 @@ function Invoke-OpenCodeOnce {
                 if ($idleTicks -ge $maxIdle) {
                     # PL-134: маркер несёт понятную причину, а не безликое "idle" —
                     # она попадёт в лог при финализации обёртки.
-                    $reason = "PL-134: агент не отвечает (простой $IdleSec с, лог и CPU без изменений)"
+                    # ST-111.2: сторож сравнивает только CPU (и свежесть артефактов),
+                    # mtime лога здесь не участвует — маркер не должен обещать обратное.
+                    $reason = "PL-134: агент не отвечает (простой $IdleSec с, CPU без изменений)"
                     try { Set-Content -Path $Marker -Value $reason -Encoding UTF8 } catch {}
                     foreach ($targetId in @($targets)) {
                         try { & taskkill.exe /F /T /PID $targetId 2>$null | Out-Null } catch {}
@@ -2346,7 +2348,9 @@ try {
     # Переменную выставляет .cmd-обёртка после успешного создания копии.
     if ($env:AGENT_STEWARD_WORKTREE) {
         Write-Log "[agent-steward] Git worktree: $env:AGENT_STEWARD_WORKTREE (repo: $env:AGENT_STEWARD_WORKTREE_REPO)"
-        $worktreeContext = "[agent-steward] Рабочая директория запуска - одноразовый git worktree: " + $env:AGENT_STEWARD_WORKTREE + [Environment]::NewLine
+        # ST-111.3: артефакты обязаны попадать в worktree, а не в сессионный
+        # каталог агента. Абсолютный путь дублируется в промпт и в env.
+        $worktreeContext = "[agent-steward] Рабочая директория запуска - одноразовый git worktree: " + $env:AGENT_STEWARD_WORKTREE + [Environment]::NewLine + "[agent-steward] ST-111.3: все артефакты (reports/, вывод quality gate) создавать по абсолютному пути " + $env:AGENT_STEWARD_WORKTREE + "; не писать в сессионный каталог." + [Environment]::NewLine
         $prompt = $worktreeContext + $prompt
     }
 
@@ -3779,6 +3783,8 @@ export async function writeWrapperCmd(
     lines.push(")");
     lines.push('cd /d "%AGENT_STEWARD_WORKTREE%"');
     lines.push(`set "AGENT_STEWARD_WORKTREE_REPO=${wtRepo}"`);
+    // ST-111.3: явный каталог артефактов для агента и quality gate.
+    lines.push('set "AGENT_STEWARD_ARTIFACT_DIR=%AGENT_STEWARD_WORKTREE%"');
   }
 
   // W-3 (0.0.6): guard-условия до запуска opencode. Код 4 — штатный skip,

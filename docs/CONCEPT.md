@@ -357,5 +357,26 @@ Existing functionality (scheduler, DAG, matrices, Quality Gates, GUI, audit) —
 
 ---
 
+### 14.1 Evidence baseline (live API, ST-104.3)
+
+Project health metrics must never be quoted without a count, a date and a source.
+Verified 2026-12-10T08:58:13+03:00 with `gh api` against the GitHub REST API for
+`DeadSno/agent-steward` (source: `GET /repos/DeadSno/agent-steward/pulls?state=closed`
+and `GET /repos/DeadSno/agent-steward/issues?state=open`, paginated):
+
+| Metric | Verified value | Source / date |
+| --- | --- | --- |
+| Merged pull requests | 12 | GitHub REST API, 2026-12-10 |
+| Merged by external contributors | 10 (`dependabot[bot]`, `giftofsky`) | GitHub REST API, 2026-12-10 |
+| Open issues (excluding PRs) | 0 | GitHub REST API, 2026-12-10 |
+| `open_issues_count` | 2 — both are open PRs #19 and #21, not issues | GitHub REST API, 2026-12-10 |
+
+Earlier snapshots reported 11 merged / 9 external and `open_issues_count=1`
+(PR #18); that window ended before PR #18 was merged (2026-12-02) and before
+PRs #19/#21 were opened. Compare only matching periods; `open_issues_count`
+includes pull requests on GitHub and must not be read as an issue count.
+
+---
+
 *Any change in the repository that does not move at least one pillar of §4 and
 does not align with §8 — is not a goal, but noise.*

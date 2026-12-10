@@ -5,7 +5,9 @@ claim below is verifiable in `README.md`, `package.json` or the source tree.
 Do not add download counts, benchmarks or customer names unless they have a
 dated source in the repository.
 
-Last verified: 04.12.2026 (agent-steward 0.0.12).
+Last verified: 10.12.2026 (agent-steward 0.0.13, branch `dev`). No submission was
+sent from the repository: every application below is prepared for the maintainer
+to submit manually.
 
 ## Status
 
@@ -15,6 +17,10 @@ Last verified: 04.12.2026 (agent-steward 0.0.12).
 | Smithery | Submissions closed: `POST /new` returns 404 | Keep the copy ready |
 | mcp.so | Open: <https://mcp.so/submit> | Submit the repository URL |
 | PulseMCP | Submissions paused since 2026-09-03; imports from the Official MCP Registry | Nothing; verify the auto-import |
+| Glama | Open: <https://glama.ai/mcp/servers> → **Add MCP Server**; source repos may already be indexed | Claim/submit, then check quality and security grades |
+| awesome-mcp-servers | PR-only: <https://github.com/punkpeye/awesome-mcp-servers> | Prepare the PR; Glama entry with quality A + security A is a merge condition |
+| openorchestrators.org | PR-only: <https://github.com/Agent-Analytics/awesome-multi-agent-orchestrators> (site <https://openorchestrators.org>) | Prepare the README entry PR |
+| awesome-agent-orchestrators | PR-only: <https://github.com/andyrewlee/awesome-agent-orchestrators> | Prepare one-entry PR |
 
 ## Common fields
 
@@ -82,6 +88,66 @@ points to the GitHub repository and the npm package.
 - **Categories:** MCP Servers, Developer Tools
 - **Tags:** as in Common fields.
 - **Links:** as in Common fields.
+
+## Glama
+
+Status: open. Use **Add MCP Server** at <https://glama.ai/mcp/servers>, or wait
+for automatic indexing from the public GitHub repository and claim the record.
+The `awesome-mcp-servers` maintainers require the Glama entry to be claimed with
+quality **A** and security **A** before they merge a PR. If ownership is claimed
+by an organization, add `glama.json` in the repository root:
+`{"$schema":"https://glama.ai/mcp/schemas/server.json","maintainers":["DeadSno"]}`.
+No file or request has been added from this repository.
+
+- **Title:** agent-steward — local-first agent orchestration and OpenCode scheduler
+- **Repository URL:** <https://github.com/DeadSno/agent-steward>
+- **Description:** A local-first agent orchestration framework and OpenCode scheduler with cron, one-shot runs, DAG pipelines, matrix builds and objective quality gates. Ships an MCP stdio server, a CLI and a local web dashboard. MIT licensed.
+- **Categories:** MCP Servers, Developer Tools
+- **Tags / license:** as in Common fields.
+- **Install:** `npm i -g agent-steward`
+- **Links:** as in Common fields.
+
+## awesome-mcp-servers
+
+Status: PR-only at <https://github.com/punkpeye/awesome-mcp-servers>. Submit one
+README bullet in the developer-tools section. The PR must reference the claimed
+Glama record with quality A and security A; maintainer review can otherwise
+close the PR. Nothing has been submitted.
+
+Ready-to-paste entry:
+
+```markdown
+- [agent-steward](https://github.com/DeadSno/agent-steward) — local-first agent orchestration and OpenCode scheduler: cron, one-shot runs, DAG pipelines, matrix builds and objective quality gates; MCP stdio server, CLI and local web dashboard. TypeScript, MIT, `npm i -g agent-steward`. [npm](https://www.npmjs.com/package/agent-steward)
+```
+
+## openorchestrators.org
+
+Status: PR-only at
+<https://github.com/Agent-Analytics/awesome-multi-agent-orchestrators>
+(directory: <https://openorchestrators.org>). The contribution guide asks for
+one bullet in the appropriate README category, both the official website and
+the GitHub repository, a factual description of the orchestration angle and the
+license; starring the directory is a prerequisite. Maintainers update
+`src/data/orchestrators.ts` themselves. Nothing has been submitted.
+
+Ready-to-paste entry:
+
+```markdown
+- [agent-steward](https://github.com/DeadSno/agent-steward) — local-first agent orchestration and OpenCode scheduler (MIT, TypeScript): cron, one-shot and MCP-event triggers, DAG pipelines, matrix builds, git worktrees and objective quality gates; MCP stdio server, CLI and local web dashboard. Install: `npm i -g agent-steward`.
+```
+
+## awesome-agent-orchestrators
+
+Status: PR-only at
+<https://github.com/andyrewlee/awesome-agent-orchestrators>. Submit one entry
+per PR, placed in the relevant section. Keep the description factual and use
+the common short description; no submission has been sent.
+
+Ready-to-paste entry:
+
+```markdown
+- [agent-steward](https://github.com/DeadSno/agent-steward) — local-first agent orchestration framework and OpenCode scheduler with cron, DAG pipelines, quality gates and a local web dashboard. MIT, TypeScript, npm: `npm i -g agent-steward`.
+```
 
 ## Submission checklist
 

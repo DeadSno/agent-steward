@@ -914,11 +914,16 @@ export const REQUIRED_LINT_CHECKS: readonly string[] = ["npm run lint", "npm run
 // `:`/`-`). Регистр и пробелы между токенами не важны.
 const PLAIN_LINT_RE = /\bnpm\s+run\s+lint(?![\w:-])/i;
 const LINT_BASELINE_RE = /\bnpm\s+run\s+lint:baseline(?![\w:-])/i;
+// ST-114.5: `lint:strict` = eslint --max-warnings=0 + prettier --check, то есть
+// строго сильнее обычного `lint`; одного его достаточно для PL-66.
+const LINT_STRICT_RE = /\bnpm\s+run\s+lint:strict(?![\w:-])/i;
 
 /**
- * PL-66: возвращает предупреждение, если `qualityGate` не содержит обе
- * обязательные линтер-проверки. Fail-open: SCOPE без `.ts`-модулей — тишина
- * (линтер нужен именно при правке исходников, как в ARCH-3).
+ * PL-66 / ST-114.5: возвращает предупреждение, если `qualityGate` не содержит
+ * обязательные линтер-проверки. `npm run lint:strict` принимается как
+ * самодостаточная замена обоих чеков (strict строже обычного lint).
+ * Fail-open: SCOPE без `.ts`-модулей — тишина (линтер нужен именно при правке
+ * исходников, как в ARCH-3).
  */
 export function qualityGateLintWarning(
   qualityGate: string | null | undefined,
@@ -926,6 +931,8 @@ export function qualityGateLintWarning(
 ): string | null {
   if (!changedModules || changedModules.length === 0) return null;
   const gate = typeof qualityGate === "string" ? qualityGate : "";
+  // ST-114.5: строгий линт покрывает и обычный lint, и baseline-проверку.
+  if (LINT_STRICT_RE.test(gate)) return null;
   const missing = REQUIRED_LINT_CHECKS.filter((check) =>
     check === "npm run lint" ? !PLAIN_LINT_RE.test(gate) : !LINT_BASELINE_RE.test(gate),
   );
@@ -933,8 +940,34 @@ export function qualityGateLintWarning(
   return (
     "PL-66: qualityGate не содержит обязательную линтер-проверку — " +
     `${missing.join(", ")}. ` +
-    "Добавьте `npm run lint && npm run lint:baseline` в qualityGate (и в подсказки dry_run), " +
+    "Добавьте `npm run lint && npm run lint:baseline` (или `npm run lint:strict` вместо обоих) " +
+    "в qualityGate (и в подсказки dry_run), " +
     "иначе ESLint-error дойдёт до GitHub Actions, как @typescript-eslint/array-type в run #312."
+  );
+}
+
+/**
+ * ST-128.3: на Windows `beforeScript`/`afterScript` материализуются как `.cmd`
+ * и исполняются cmd.exe, поэтому PowerShell-синтаксис (`$var`, `Get-*`,
+ * `Write-Host`, `if (...) { }`) в них не работает. Чистая функция: проверяем
+ * только синтаксис, ничего не исполняем.
+ */
+const POWERSHELL_SCRIPT_RE =
+  /\$[A-Za-z_]\w*\b|\b(?:Write-Host|Write-Output|Write-Error|Write-Warning|Get-[\w-]+|Set-[\w-]+|New-[\w-]+|Test-[\w-]+|Select-[\w-]+|Where-[\w-]+|ForEach-Object|ConvertTo-Json|ConvertFrom-Json|Invoke-[\w-]+|Start-Process)\b|\bif\s*\([^)]*\)\s*\{|\bforeach\s*\([^)]*\)/i;
+
+export function windowsScriptSyntaxHint(
+  beforeScript: string | null | undefined,
+  afterScript: string | null | undefined,
+): string | null {
+  const scripts = [beforeScript, afterScript].filter(
+    (script): script is string => typeof script === "string" && script.trim().length > 0,
+  );
+  if (!scripts.some((script) => POWERSHELL_SCRIPT_RE.test(script))) return null;
+  return (
+    "ST-128.3: beforeScript/afterScript на Windows материализуются как .cmd и исполняются cmd.exe — " +
+    "PowerShell-синтаксис ($var, Get-…, Write-Host, `if (...) { }`) в них не работает. " +
+    'Используйте cmd-синтаксис или явно `powershell -NoProfile -Command "..."` ' +
+    "(для .ps1 — `powershell -NoProfile -File script.ps1`)."
   );
 }
 
@@ -1894,6 +1927,11 @@ export async function simulatePipeline(
     // в гейте — тот же путь, которым array-type error дошёл до CI run #312.
     const lintWarning = isReadOnlyTaskDefinition(def) ? null : qualityGateLintWarning(def.qualityGate, changedModules);
     if (lintWarning) taskWarnings.push(lintWarning);
+
+    // ST-128.3: хуки материализуются как .cmd; PowerShell-синтаксис в них
+    // ломается молча — показываем подсказку ещё на этапе dry_run.
+    const scriptSyntaxHint = windowsScriptSyntaxHint(def.beforeScript, def.afterScript);
+    if (scriptSyntaxHint) taskWarnings.push(scriptSyntaxHint);
 
     // PL-117: гейт с test-docs.mjs обязан иметь в SCOPE проверяемые им файлы;
     // дубли ID в доступной ROADMAP ловим до запуска дочернего агента. PL-122:

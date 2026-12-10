@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -42,6 +43,11 @@ check(
  */
 
 // 1. Маркер создаётся ДО вызова backend.runTask и снимается gate'ом/очисткой.
+// ST-128.6: изолируем checkout-root, иначе при запуске сюита в qualityGate
+// собственного прогона runTaskNow видит lock текущего чек-аута и возвращает
+// skipped вместо вызова бэкенда (3 проверки падали).
+const isolatedRoot = fs.mkdtempSync(path.join(os.tmpdir(), "w2e-st1286-run-now-"));
+const hermeticOptions = { checkoutRoot: isolatedRoot };
 const name = `run-now-ok-${process.pid}`;
 const marker = forceFilePath(name);
 fs.rmSync(marker, { force: true });
@@ -56,7 +62,7 @@ const okBackend = {
   },
 };
 
-const result = await runTaskNow(name, okBackend);
+const result = await runTaskNow(name, okBackend, hermeticOptions);
 check("runTaskNow: force-маркер существует во время backend.runTask", markerDuringRun);
 check("runTaskNow: возвращает результат бэкенда", result.alreadyRunning === false);
 fs.rmSync(marker, { force: true });
@@ -76,7 +82,7 @@ const failBackend = {
 
 let threw = false;
 try {
-  await runTaskNow(failName, failBackend);
+  await runTaskNow(failName, failBackend, hermeticOptions);
 } catch (err) {
   threw = String(err?.message) === "scheduler rejected";
 }
@@ -113,10 +119,36 @@ const skipBackend = {
   },
 };
 const skipName = `run-now-skip-${process.pid}`;
-const skipResult = await runTaskNow(skipName, skipBackend);
+const skipResult = await runTaskNow(skipName, skipBackend, hermeticOptions);
 check("runTaskNow: skipped пробрасывается из бэкенда", skipResult.skipped === true);
 check("runTaskNow: причина пропуска пробрасывается", skipResult.reason === "тест пропуска");
 fs.rmSync(forceFilePath(skipName), { force: true });
+
+// ST-128.6: активный lock в другом checkout-root не должен блокировать
+// герметичный вызов — это и есть сценарий «тест в qualityGate своего прогона».
+const lockedRoot = fs.mkdtempSync(path.join(os.tmpdir(), "w2e-st1286-locked-"));
+fs.writeFileSync(checkoutLockPath(lockedRoot), `${process.pid}-${new Date().toISOString()}`);
+let hermeticBackendCalled = false;
+const hermeticResult = await runTaskNow(
+  `run-now-hermetic-${process.pid}`,
+  {
+    platform: process.platform,
+    title: "test",
+    async runTask() {
+      hermeticBackendCalled = true;
+      return { alreadyRunning: false };
+    },
+  },
+  { checkoutRoot: isolatedRoot },
+);
+check(
+  "ST-128.6: явный checkoutRoot изолирует тест от чужого checkout-lock",
+  hermeticBackendCalled === true &&
+    hermeticResult.skipped !== true &&
+    (await activeCheckoutLock(lockedRoot)) !== null,
+);
+fs.rmSync(lockedRoot, { recursive: true, force: true });
+fs.rmSync(isolatedRoot, { recursive: true, force: true });
 
 check(
   "QA-D316-8: run_task_now возвращает success:false при skipped",

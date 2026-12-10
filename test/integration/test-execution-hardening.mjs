@@ -168,6 +168,8 @@ const {
   sendTelegramMessage,
 } = await import("../../dist/core/telegram.js");
 const { formatApprovalMessage } = await import("../../dist/notifications.js");
+const { requestApproval, getApproval } = await import("../../dist/core/audit.js");
+const { decideApprovalPanel } = await import("../../dist/core/approval-api.js");
 const { createRun, getRun: getRunRecord } = await import("../../dist/db/runs-repo.js");
 const { listRunPanel, pauseRunPanel, resumeRunPanel } = await import(
   "../../dist/core/run-panel-api.js"
@@ -5364,6 +5366,59 @@ try {
     notFound.ok === false && /не найден/i.test(notFound.text),
   );
 
+  // ST-120.3: E2E «пауза → кнопка Approve → resume» на реальных API аудита,
+  // панели запусков и Telegram-обработчика (ядро одобрения не переписываем).
+  const e2eRun = createRun({
+    taskName: `st1203-e2e-${Date.now()}`,
+    steps: [{ stepName: "approval-step" }],
+  });
+  const e2ePaused = pauseRunPanel(e2eRun.id);
+  const e2eRequestId = `approval:st1203-e2e-${Date.now()}`;
+  requestApproval({
+    requestId: e2eRequestId,
+    taskName: "st1203-e2e",
+    riskClass: "R2",
+    runRef: e2eRun.id,
+    source: "telegram",
+  });
+  const e2eKeyboard = buildApprovalKeyboard(e2eRequestId);
+  const e2eApproveData = e2eKeyboard.inline_keyboard[0][0].callback_data;
+  const e2eSettings = { notifications: { telegram: { enabled: true, chatId: "42" } } };
+  const e2eUpdate = (data, chatId = "42") => ({
+    callback_query: {
+      id: "cb-e2e",
+      from: { id: 777 },
+      message: { message_id: 11, chat: { id: chatId } },
+      data,
+    },
+  });
+  const e2eDeps = {
+    resolveRequestId: (prefix) => {
+      const approval = getApproval(e2eRequestId);
+      return approval?.status === "pending" && e2eRequestId.startsWith(prefix) ? e2eRequestId : null;
+    },
+    decideApproval: async (id, decision, actor) => {
+      const decided = await decideApprovalPanel(id, decision, actor, { source: "telegram" });
+      if (decision === "approve" && decided.success) resumeRunPanel(e2eRun.id);
+      return decided;
+    },
+  };
+  const e2eUnauthorized = await handleTelegramApprovalCallback(
+    e2eUpdate(e2eApproveData, "999"),
+    e2eSettings,
+    e2eDeps,
+  );
+  const e2eApproved = await handleTelegramApprovalCallback(e2eUpdate(e2eApproveData), e2eSettings, e2eDeps);
+  check(
+    "ST-120.3: E2E пауза → callback_query Approve → решение в аудите → resume",
+    e2ePaused.success === true &&
+      e2eUnauthorized.ok === false &&
+      /Нет прав/i.test(e2eUnauthorized.text) &&
+      e2eApproved.ok === true &&
+      getApproval(e2eRequestId)?.status === "approved" &&
+      getRunRecord(e2eRun.id).status === "running",
+  );
+
   // reply_markup уходит в Bot API только с последним чанком длинного текста.
   const bodies = [];
   const fakeFetch = async (_url, init) => {
@@ -5850,6 +5905,8 @@ try {
 // Реальные kill не нужны: проверяем контракт исходников и сгенерированный обёрткой скрипт.
 try {
   const indexSrc = fs.readFileSync(path.resolve("src/index.ts"), "utf8");
+  const reaperDiagnosticsSrc = fs.readFileSync(path.resolve("src/core/reaper-diagnostics.ts"), "utf8");
+  const reaperSrc = `${indexSrc}\n${reaperDiagnosticsSrc}`;
   const psWrapperSrc = fs.readFileSync(path.resolve("src/core/ps-wrapper.ts"), "utf8");
   const entryAt = indexSrc.indexOf("async function runTaskEntry(");
   const entrySrc = indexSrc.slice(entryAt, entryAt + 8000);
@@ -5870,7 +5927,7 @@ try {
   );
   check(
     "PL-138: причина осиротевшего запуска и порог из env присутствуют в исходнике",
-    indexSrc.includes("PL-138: осиротевший запуск") &&
+    reaperSrc.includes("PL-138: осиротевший запуск") &&
       indexSrc.includes("AGENT_STEWARD_STALE_RUN_LOG_SEC") &&
       indexSrc.includes("resolveTaskLogPath") &&
       indexSrc.includes("fs.stat") &&
@@ -5883,18 +5940,24 @@ try {
     indexSrc.includes("resolveReaperHookStatuses(rec)") &&
       indexSrc.includes("hookStatuses.preFlightStatus,") &&
       !indexSrc.includes('undefined, "skipped", "skipped")') &&
-      indexSrc.includes("describeStaleRunOutcome(") &&
-      indexSrc.includes("ST-102.1: истёк timeoutSeconds=") &&
+      reaperSrc.includes("describeStaleRunOutcome(") &&
+      reaperSrc.includes("ST-102.1: истёк timeoutSeconds=") &&
       indexSrc.includes("staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition)") &&
       indexSrc.includes("activeNonIsolatedByCheckout.delete(checkoutKey)")
   );
   check(
     "PL-134: idle-сторож пишет осмысленную причину в маркер вместо \"idle\"",
     psWrapperSrc.includes(
-      'PL-134: агент не отвечает (простой $IdleSec с, лог и CPU без изменений)'
+      'PL-134: агент не отвечает (простой $IdleSec с, CPU без изменений)'
     ) &&
       psWrapperSrc.includes("Set-Content -Path $Marker -Value $reason -Encoding UTF8") &&
       !psWrapperSrc.includes('Set-Content -Path $Marker -Value "idle"')
+  );
+  check(
+    "ST-111.2: маркер простоя не утверждает, что лог без изменений (сравнивается только CPU)",
+    !psWrapperSrc.includes("лог и CPU без изменений") &&
+      psWrapperSrc.includes("CPU без изменений") &&
+      psWrapperSrc.includes("ST-111.2")
   );
   check(
     "PL-134: причина из маркера читается в $script:idleReason и пишется в лог",
@@ -6097,6 +6160,9 @@ try {
     classifyDelegationFailure,
     verifyDelegationReport,
     planDelegationFallback,
+    positiveControlHint,
+    planAnswerExpectFallback,
+    planCloudFallback,
   } = await import("../../dist/delegation-contract.js");
   const { recordRun } = await import("../../dist/db/history-repo.js");
   const { loadHistory } = await import("../../dist/history.js");
@@ -6596,6 +6662,71 @@ try {
       psWrapperSource.includes("обязательный файл отчёта") &&
       psWrapperSource.includes("автоповтор в основном агенте"),
     { emptyReason: empty.verdict.reason, truncatedReason: truncated.verdict.reason }
+  );
+
+  // ST-105.1: транспортный отказ больше не переделегируется — REFUSE retry.
+  const transportFailure = classifyDelegationFailure("ECONNREFUSED 127.0.0.1:11434", {
+    model: "ollama/qwen3-light:latest",
+    owner: "W2C-TRANSPORT",
+  });
+  const transportFallback = planDelegationFallback(transportFailure);
+  check(
+    "ST-105.1: transport → redo-in-main, а не retry-transport/второй субагент",
+    transportFailure?.reason === "transport" &&
+      transportFallback?.action === "redo-in-main" &&
+      transportFallback.instruction.includes("REFUSE retry") &&
+      transportFallback.instruction.includes("curl") &&
+      transportFallback.instruction.includes("ollama ps") &&
+      !/повторить делегирование/i.test(transportFallback.instruction),
+    { transportFailure, transportFallback }
+  );
+
+  // ST-104.2: off-topic + точный answerExpect → positive control + cloud fallback.
+  const offTopicFailure = classifyDelegationFailure("ST-63.6: ответ не подтверждён content gate", {
+    model: "ollama/qwen3-light:latest",
+    owner: "W2C-ANSWER",
+  });
+  const exactAnswer = "BASE=https://deadsno.github.io/agent-steward/";
+  const answerExpectFallback = planAnswerExpectFallback(offTopicFailure, exactAnswer);
+  check(
+    "ST-104.2: positiveControlHint содержит answerExpect и known-good пример",
+    positiveControlHint(exactAnswer).includes(exactAnswer) &&
+      /positive control/i.test(positiveControlHint(exactAnswer)) &&
+      /cloud/i.test(positiveControlHint("")),
+    positiveControlHint(exactAnswer)
+  );
+  check(
+    "ST-104.2: off-topic с точным answerExpect даёт positive control + cloud fallback",
+    offTopicFailure?.reason === "off-topic" &&
+      answerExpectFallback?.action === "redo-in-main" &&
+      answerExpectFallback.instruction.includes("positive control") &&
+      answerExpectFallback.instruction.includes("cloud fallback") &&
+      answerExpectFallback.instruction.includes(exactAnswer),
+    { offTopicFailure, answerExpectFallback }
+  );
+  check(
+    "ST-104.2: без answerExpect off-topic остаётся обычным redo-in-main",
+    planAnswerExpectFallback(offTopicFailure)?.instruction.includes("positive control") !== true,
+    planAnswerExpectFallback(offTopicFailure)
+  );
+
+  // ST-112.3: stall/timeout с 0 токенов и точным answerExpect → cloud fallback.
+  const zeroTokenFailure = classifyDelegationFailure("stall: 0 tokens", {
+    model: "ollama/qwen3-light:latest",
+    owner: "W2C-STALL",
+  });
+  const cloudFallback = planCloudFallback("stall", exactAnswer);
+  const timeoutCloudFallback = planCloudFallback("timeout", exactAnswer);
+  check(
+    "ST-112.3: stall/timeout → redo-in-main + cloud-модель + точный answerExpect",
+    zeroTokenFailure?.reason === "stall" &&
+      cloudFallback.action === "redo-in-main" &&
+      cloudFallback.instruction.includes("cloud") &&
+      cloudFallback.instruction.includes("0 токенов") &&
+      cloudFallback.instruction.includes(exactAnswer) &&
+      timeoutCloudFallback.reason === "timeout" &&
+      planCloudFallback("unknown-reason").reason === "stall",
+    { zeroTokenFailure, cloudFallback, timeoutCloudFallback }
   );
 }
 

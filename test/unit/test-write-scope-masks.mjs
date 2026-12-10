@@ -23,7 +23,10 @@ function check(name, fn) {
   }
 }
 
-const root = "C:/repo";
+// ST-129.4/CI-POSIX: normalizeWriteScopePolicy решает корень через path.resolve,
+// поэтому литерал "C:/repo" на Linux/macOS превращался в <cwd>/C:/repo.
+// Используем платформо-нейтральный абсолютный путь — одинаково корректен на 3 ОС.
+const root = path.resolve("repo").replace(/\\/g, "/").replace(/\/+$/, "");
 
 check("writeScopeMasks разбирает env-разделители и убирает дубли", () => {
   assert.deepEqual(

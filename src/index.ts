@@ -82,7 +82,7 @@ import {
 import { taskCreationWarnings, prepareFilesError } from "./core/task-warnings.js";
 import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
-import { getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
+import { describeTaskLogMissing, getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
 import {
   activeCheckoutLock,
   releaseOrphanedRunLocks,
@@ -173,8 +173,24 @@ import {
   type StoredHistoryRecord,
 } from "./db/history-repo.js";
 import { appendStructuredLog, readStructuredLogs } from "./core/structured-log.js";
-import type { StructuredLogRecord } from "./core/structured-log.js";
+import {
+  describeStaleRunOutcome,
+  deriveHookStatusesFromLogText,
+  deriveHookStatusesFromStructuredRecords,
+  shouldReapStaleRun,
+  shouldReapTimedOutRun,
+} from "./core/reaper-diagnostics.js";
+export {
+  describeReapedRunIdle,
+  describeStaleRunOutcome,
+  deriveHookStatusesFromLogText,
+  deriveHookStatusesFromStructuredRecords,
+  shouldReapStaleRun,
+  shouldReapTimedOutRun,
+} from "./core/reaper-diagnostics.js";
+export type { StaleRunOutcome } from "./core/reaper-diagnostics.js";
 import { planDelegationFallback, readDelegationFailure, type DelegationFailure } from "./delegation-contract.js";
+import { parseStallFallbackModels, planStallModelRetry } from "./core/local-progress.js";
 import { getAllMetrics, getDailyMetrics } from "./db/metrics-repo.js";
 import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
 import { listRunPanel, pauseRunPanel, resumeDurableRunExecution } from "./core/run-panel-api.js";
@@ -1305,6 +1321,25 @@ const deleteTaskExecute = wrapExecute<DeleteArgs>(async (args) => {
   }
 });
 
+/**
+ * ST-113.3: структурированная ошибка `run_task_now`. Обычные ошибки остаются
+ * текстом, но `PluginShutdownError` отдаёт code/hint/retryable и состояние
+ * ворот — те же поля, что и `emit_event`, чтобы клиент мог предложить повтор.
+ */
+export function describeRunNowFailure(err: unknown): {
+  error: string;
+  shutdown?: EmitEventShutdown;
+  code?: string;
+  hint?: string;
+  retryable?: boolean;
+} {
+  const shutdown = describeEventShutdownFailure(err);
+  return {
+    error: err instanceof Error ? err.message : String(err),
+    ...(shutdown ? { shutdown, code: shutdown.code, hint: shutdown.hint, retryable: shutdown.retryable } : {}),
+  };
+}
+
 /** run_task_now — немедленный запуск задачи */
 const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   const { name } = args;
@@ -1349,7 +1384,9 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     return {
       content: JSON.stringify({
         success: false,
-        error: err instanceof Error ? err.message : String(err),
+        // ST-113.3: отказ во время выгрузки — не просто строка. code/hint/retryable
+        // и состояние ворот нужны клиенту, чтобы показать кнопку повтора (PL-45).
+        ...describeRunNowFailure(err),
         // DEEP-3.3: preflight-предупреждение сохраняется и на ошибке старта.
         ...(installationWarning ? { installationWarning } : {}),
         ...(scopeGateStatus ? { qualityGateScope: scopeGateStatus } : {}),
@@ -1416,6 +1453,21 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
           ? {
               delegationFailure: runInfo.delegationFailure,
               delegationFallback: planDelegationFallback(runInfo.delegationFailure),
+              // ST-102.2: автоповтор другой моделью предлагается только при
+              // явном списке кандидатов; pinned mimo v2.6 и default не меняются.
+              ...(planStallModelRetry({
+                failureReason: runInfo.delegationFailure.reason,
+                attemptedModel: runInfo.delegationFailure.model,
+                candidates: parseStallFallbackModels(process.env.AGENT_STEWARD_STALL_FALLBACK_MODELS),
+              })
+                ? {
+                    stallModelRetry: planStallModelRetry({
+                      failureReason: runInfo.delegationFailure.reason,
+                      attemptedModel: runInfo.delegationFailure.model,
+                      candidates: parseStallFallbackModels(process.env.AGENT_STEWARD_STALL_FALLBACK_MODELS),
+                    }),
+                  }
+                : {}),
             }
           : {}),
         ...tail,
@@ -2237,8 +2289,19 @@ const getTaskLogsExecute = wrapExecute<TaskLogsArgs>(async (args) => {
   }
   const result = await getTaskLogs(taskName, args.lines ?? 200);
   if (result.error) {
+    // ST-124.1: «нет запуска» и «лог удалён» — разные состояния. one-shot
+    // задачи удаляются вместе с логом, но история запуска сохраняется.
+    const historyRuns = /не найден|ENOENT|недоступен/i.test(result.error) ? countHistoryFiltered(taskName) : 0;
     return {
-      content: JSON.stringify({ success: false, logs: "", error: result.error }),
+      content: JSON.stringify({
+        success: false,
+        logs: "",
+        error:
+          historyRuns > 0
+            ? describeTaskLogMissing(taskName, await resolveTaskLogPath(taskName).catch(() => ""), historyRuns)
+            : result.error,
+        ...(historyRuns > 0 ? { historyRuns, logMissing: true } : {}),
+      }),
     };
   }
   return {
@@ -8099,157 +8162,15 @@ function releaseNonIsolatedRun(checkoutKey: string | null): void {
  * как error с требованием явного повтора и снимаем счётчик PL-106: предыдущий
  * runTaskEntry не дошёл до своего finally.
  */
-/**
- * ST-65.7: признак «висящего» запуска. Раньше осиротевший run находили только
- * перед очередным runTaskEntry — между запусками он мог висеть часами, хотя
- * timeoutSeconds задачи уже давно истёк. Порог — минимум из timeoutSeconds и
- * порога тишины лога; свежий лог означает, что агент всё ещё работает.
- */
-export function shouldReapStaleRun(input: {
-  startedAt: string;
-  logMtimeMs: number;
-  nowMs?: number;
-  timeoutSeconds?: number;
-  staleSeconds?: number;
-}): boolean {
-  const now = input.nowMs ?? Date.now();
-  const started = Date.parse(input.startedAt);
-  if (!Number.isFinite(started) || !Number.isFinite(input.logMtimeMs)) return false;
-  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0 ? input.staleSeconds! : 180;
-  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : stale;
-  const limitMs = Math.min(stale, timeout) * 1000;
-  // Основа — время последнего обновления лога: живой агент обновляет его и не
-  // должен сниматься по возрасту запуска. startedAt — запасной вариант, если
-  // лог недоступен (в вызывающем коде такой записи нет).
-  const reference = Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
-  return now - reference >= limitMs;
-}
+// PL-138/ST-128.2: диагностика вынесена в src/core/reaper-diagnostics.ts.
 
-/**
- * ST-65.23: timeoutSeconds — жёсткий лимит от старта запуска, а не только
- * тишина лога. Живой зонд с `timeoutSeconds:90` продолжал писать ответ модели
- * в лог и висел >90 с, поэтому `shouldReapStaleRun` (ориентир на mtime лога)
- * его не снимал. Возвращает true, когда лимит истёк независимо от свежести лога.
- */
-export function shouldReapTimedOutRun(input: { startedAt: string; nowMs?: number; timeoutSeconds?: number }): boolean {
-  const now = input.nowMs ?? Date.now();
-  const started = Date.parse(input.startedAt);
-  if (!Number.isFinite(started)) return false;
-  const timeout = input.timeoutSeconds;
-  if (timeout === undefined || !Number.isFinite(timeout) || timeout <= 0) {
-    return false;
+/** ST-128.2: читаем хвост лога для кода отказа reaper-таймаута. */
+async function readReaperLogTail(taskName: string): Promise<string> {
+  try {
+    return readFileSync(await resolveTaskLogPath(taskName), "utf8");
+  } catch {
+    return "";
   }
-  return now - started >= timeout * 1000;
-}
-
-/**
- * ST-65.23: диагностика PL-138 с фактическими секундами вместо фиксированных
- * 180 с. Для тихого запуска показываем простой лога и лимит, для истёкшего
- * timeoutSeconds — прошедшее время и сам лимит (лог может быть свежим).
- */
-export function describeReapedRunIdle(input: {
-  startedAt: string;
-  logMtimeMs: number;
-  nowMs?: number;
-  timeoutSeconds?: number;
-  staleSeconds?: number;
-}): string {
-  const now = input.nowMs ?? Date.now();
-  const started = Date.parse(input.startedAt);
-  if (!Number.isFinite(started)) return "время старта неизвестно";
-  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0 ? input.staleSeconds! : 180;
-  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : stale;
-  if (shouldReapTimedOutRun({ startedAt: input.startedAt, nowMs: now, timeoutSeconds: input.timeoutSeconds })) {
-    const elapsed = Math.max(0, Math.floor((now - started) / 1000));
-    return `прошло ${elapsed} с при timeoutSeconds=${timeout} с`;
-  }
-  const reference = Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
-  const idle = Math.max(0, Math.floor((now - reference) / 1000));
-  return `лог не обновлялся ${idle} с при лимите ${Math.min(stale, timeout)} с`;
-}
-
-/**
- * ST-102.1: различает истёкший timeoutSeconds и осиротевший запуск. Раньше
- * `reapStaleRuns` писал общий PL-138 и статус error в обоих случаях, поэтому в
- * истории нельзя было отличить жёсткий таймаут от тишины лога. Возвращает
- * статус для `finishRun` и фактическую причину с длительностью.
- */
-export interface StaleRunOutcome {
-  status: "timeout" | "error";
-  reason: string;
-}
-
-export function describeStaleRunOutcome(input: {
-  startedAt: string;
-  logMtimeMs: number;
-  nowMs?: number;
-  timeoutSeconds?: number;
-  staleSeconds?: number;
-}): StaleRunOutcome {
-  const now = input.nowMs ?? Date.now();
-  const started = Date.parse(input.startedAt);
-  if (shouldReapTimedOutRun({ startedAt: input.startedAt, nowMs: now, timeoutSeconds: input.timeoutSeconds })) {
-    const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : 0;
-    const elapsed = Math.max(0, Math.floor((now - started) / 1000));
-    return {
-      status: "timeout",
-      reason: `ST-102.1: истёк timeoutSeconds=${timeout} с (прошло ${elapsed} с); запуск остановлен, возможны частичные правки в worktree; требуется явный повтор`,
-    };
-  }
-  const idle = describeReapedRunIdle(input);
-  return {
-    status: "error",
-    reason: `PL-138: осиротевший запуск (агент/обёртка не отвечают, ${idle}); требуется явный повтор`,
-  };
-}
-
-/**
- * ST-115.2: фактические статусы хуков осиротевшего запуска.
- *
- * PL-138 закрывает запись раньше обёртки, поэтому `--finish` ещё не пишет
- * pre/postFlightStatus в history. Раньше реaper жёстко передавал "skipped",
- * и успешный preflight выглядел пропущенным. Источники правды — журнал
- * `hook.output` (реальный exit code) и, как fallback, текст лога задачи.
- * Нет данных → undefined → history пишет null (не выдуманный "skipped").
- */
-export function deriveHookStatusesFromStructuredRecords(records: readonly StructuredLogRecord[]): {
-  preFlightStatus?: "success" | "error";
-  postFlightStatus?: "success" | "error";
-} {
-  const fromExitCode = (
-    phase: "preFlight" | "postFlight",
-    field: "preFlightExitCode" | "postFlightExitCode",
-  ): "success" | "error" | undefined => {
-    let latest: { ts: string; code: number } | null = null;
-    for (const record of records) {
-      if (record.event !== "hook.output" || record.phase !== phase) continue;
-      const code = record[field];
-      if (typeof code !== "number" || !Number.isFinite(code)) continue;
-      const ts = typeof record.ts === "string" ? record.ts : "";
-      if (latest === null || ts > latest.ts) latest = { ts, code };
-    }
-    return latest === null ? undefined : latest.code === 0 ? "success" : "error";
-  };
-  const result: { preFlightStatus?: "success" | "error"; postFlightStatus?: "success" | "error" } = {};
-  const preFlightStatus = fromExitCode("preFlight", "preFlightExitCode");
-  const postFlightStatus = fromExitCode("postFlight", "postFlightExitCode");
-  if (preFlightStatus) result.preFlightStatus = preFlightStatus;
-  if (postFlightStatus) result.postFlightStatus = postFlightStatus;
-  return result;
-}
-
-/** ST-115.2: текстовый fallback, когда журнал hook.output недоступен. */
-export function deriveHookStatusesFromLogText(text: string): {
-  preFlightStatus?: "success" | "error";
-  postFlightStatus?: "success" | "error";
-} {
-  const result: { preFlightStatus?: "success" | "error"; postFlightStatus?: "success" | "error" } = {};
-  if (text.includes("Pre-flight успешно завершён")) result.preFlightStatus = "success";
-  else if (text.includes("Pre-flight script failed") || text.includes("Pre-flight причина"))
-    result.preFlightStatus = "error";
-  if (text.includes("Post-flight успешно завершён")) result.postFlightStatus = "success";
-  else if (text.includes("Post-flight script failed")) result.postFlightStatus = "error";
-  return result;
 }
 
 async function resolveReaperHookStatuses(rec: {
@@ -8345,6 +8266,10 @@ async function reapStaleRuns(): Promise<number> {
       nowMs,
       timeoutSeconds: staleDefinition?.timeoutSeconds,
       staleSeconds: staleSec,
+      // ST-128.2: без хвоста лога и модели код отказа теряется в истории.
+      logTail: await readReaperLogTail(rec.taskName),
+      model: staleDefinition?.model,
+      owner: rec.taskName,
     });
     const startedMs = Date.parse(rec.startedAt);
     const durationMs = Number.isFinite(startedMs) ? Math.max(0, nowMs - startedMs) : 0;

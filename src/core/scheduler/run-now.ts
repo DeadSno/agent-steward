@@ -485,15 +485,22 @@ export async function activeCheckoutLock(checkoutRoot: string): Promise<Checkout
 export async function runTaskNow(
   taskName: string,
   backend: SchedulerBackend = createSchedulerBackend(),
+  /** ST-128.6: явный checkout-root делает тест герметичным под чужим lock'ом. */
+  options: { checkoutRoot?: string } = {},
 ): Promise<RunTaskResult> {
   // QA-D316-18: корень чек-аута совпадает с рабочим каталогом задачи — именно
   // его хеширует обёртка. Для worktree-задач это тоже репозиторий (обёртка
   // выставляет AGENT_STEWARD_WORKTREE_REPO = effectiveWorkdir).
-  let checkoutRoot = process.cwd();
-  try {
-    checkoutRoot = getTask(taskName)?.workingDirectory?.trim() || checkoutRoot;
-  } catch {
-    // Диагностика не должна ломать сам запуск.
+  // ST-128.6: явный checkoutRoot перекрывает и cwd, и workingDirectory задачи —
+  // иначе тест в qualityGate собственного прогона видит lock текущего чек-аута.
+  const explicitRoot = options.checkoutRoot?.trim();
+  let checkoutRoot = explicitRoot || process.cwd();
+  if (!explicitRoot) {
+    try {
+      checkoutRoot = getTask(taskName)?.workingDirectory?.trim() || checkoutRoot;
+    } catch {
+      // Диагностика не должна ломать сам запуск.
+    }
   }
 
   // PL-99: до запуска отсекаем задачи по уже закрытым находкам.

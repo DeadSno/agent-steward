@@ -39,6 +39,7 @@ const {
   deriveHookStatusesFromStructuredRecords,
   deriveHookStatusesFromLogText,
   describeEventShutdownFailure,
+  describeRunNowFailure,
   PluginShutdownError,
   startStaleRunReaper,
   describeOsStub,
@@ -957,18 +958,70 @@ check(
     orphanOutcome.reason.includes("лог не обновлялся 160"),
   orphanOutcome
 );
+// ST-128.2: reaper-таймаут обязан сохранить delegationFailure, exit-код и
+// хвост лога — раньше история показывала status:"timeout" без кода отказа.
+const reaperTimeoutWithTail = describeStaleRunOutcome({
+  startedAt: timedStart,
+  logMtimeMs: Date.parse(timedStart) + 70_000,
+  nowMs: Date.parse(timedStart) + 107_000,
+  timeoutSeconds: 90,
+  staleSeconds: 180,
+  logTail: "Ожидание ответа модели\nST102-OS-PROBE: запуск\nТаймаут: задача ST102-OS-PROBE",
+  model: "ollama/qwen3-light:latest",
+  owner: "ST102-OS-PROBE",
+});
+const reaperFailure = readDelegationFailure(reaperTimeoutWithTail.reason);
+check(
+  "ST-128.2: reaper-таймаут пишет delegationFailure reason=timeout, exitCode=124 и хвост лога",
+  reaperTimeoutWithTail.status === "timeout" &&
+    reaperFailure?.reason === "timeout" &&
+    reaperFailure?.exitCode === 124 &&
+    reaperFailure?.model === "ollama/qwen3-light:latest" &&
+    reaperFailure?.owner === "ST102-OS-PROBE" &&
+    /Таймаут: задача ST102-OS-PROBE/.test(reaperFailure?.detail ?? "") &&
+    /хвост лога:.*Ожидание ответа модели/.test(reaperFailure?.detail ?? ""),
+  reaperFailure,
+);
+// ST-113.3: run_task_now обязан вернуть code/hint/retryable вместо голой строки.
+const runNowShutdownError = new PluginShutdownError(
+  "Плагин выгружается",
+  "Повторите после перезапуска",
+  { shuttingDown: true, reason: "plugin unload", startedAt: new Date().toISOString(), pid: process.pid, activeCount: 0, unloadCompleted: true, lastAutoReset: null },
+);
+const runNowFailure = describeRunNowFailure(runNowShutdownError);
+check(
+  "ST-113.3: ошибка run_task_now содержит code/hint/retryable и состояние ворот",
+  runNowFailure.code === "PLUGIN_SHUTTING_DOWN" &&
+    runNowFailure.hint === "Повторите после перезапуска" &&
+    runNowFailure.retryable === true &&
+    runNowFailure.shutdown?.state?.shuttingDown === true &&
+    describeRunNowFailure(new Error("обычная ошибка")).code === undefined,
+  runNowFailure,
+);
 const reaperSource = fs.readFileSync(new URL("../../dist/index.js", import.meta.url), "utf8");
+// ST-88.1/ST-128.2: диагностика вынесена в отдельный доменный модуль.
+const reaperDiagnosticsSource = fs.readFileSync(
+  new URL("../../dist/core/reaper-diagnostics.js", import.meta.url),
+  "utf8",
+);
 check(
   "ST-65.23: дозор применяет timeoutSeconds и фактический простой в причине",
-  reaperSource.includes("shouldReapTimedOutRun(") &&
-    reaperSource.includes("describeReapedRunIdle(") &&
-    reaperSource.includes("describeStaleRunOutcome(") &&
+  reaperDiagnosticsSource.includes("shouldReapTimedOutRun(") &&
+    reaperDiagnosticsSource.includes("describeReapedRunIdle(") &&
+    reaperDiagnosticsSource.includes("describeStaleRunOutcome(") &&
     reaperSource.includes("outcome.status") &&
     !reaperSource.includes("лог не обновлялся ${staleSec} с")
 );
 check(
   "ST-107.3: реапер передаёт definition.model в finishRun",
   reaperSource.includes("staleDefinition?.model") && reaperSource.includes("finishRun("),
+);
+check(
+  "ST-128.2: реапер передаёт хвост лога и код отказа в describeStaleRunOutcome",
+  reaperSource.includes("readReaperLogTail(") &&
+    reaperSource.includes("logTail: await readReaperLogTail(rec.taskName)") &&
+    reaperDiagnosticsSource.includes("formatDelegationFailure(") &&
+    reaperDiagnosticsSource.includes("exitCode: 124"),
 );
 const reaper = startStaleRunReaper(60_000);
 check("ST-65.7: фоновый дозор запускается и останавливается", typeof reaper.dispose === "function");
@@ -2882,7 +2935,7 @@ check(
   check(
     "ST-101.2: fallback-план не молчит и выбирает действие по причине",
     redoPlan?.action === "redo-in-main" &&
-      transportPlan?.action === "retry-transport" &&
+      transportPlan?.action === "redo-in-main" &&
       artifactPlan?.action === "collect-artifact" &&
       artifactPlan.artifactExpected.length === 2 &&
       planDelegationFallback(null) === null,

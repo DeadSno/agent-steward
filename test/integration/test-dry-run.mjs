@@ -18,7 +18,7 @@ const { recordRun } = await import("../../dist/db/history-repo.js");
 const {
   simulatePipeline, workingDirectoryDriftWarning, worktreeFeasibilityWarning, isFrequentCron, minimumCronIntervalMinutes,
   scopeModulesFromText, qualityGateCoverageWarning, MODULE_REQUIRED_TEST_SUITES,
-  qualityGateLintWarning, REQUIRED_LINT_CHECKS,
+  qualityGateLintWarning, REQUIRED_LINT_CHECKS, windowsScriptSyntaxHint,
   qualityGateDocsScopeWarning, roadmapDuplicateIds,
   qualityGateScopeTargets, qualityGateScopeStatus, expandScopeWithGateTargets,
   isReadOnlyToolPolicy,
@@ -380,6 +380,19 @@ try {
   const fullLint = await simulatePipeline("PL-66-FullLint");
   check("PL-66: полный qualityGate проходит без предупреждения",
     !hasLintWarning(fullLint.warnings));
+
+  // ST-114.5/ST-128.3: strict-линт достаточен, а PowerShell в .cmd-хуке подсказывается.
+  await saveTask({
+    name: "ST1145-STRICT-CMD", schedule: "0 9 * * *",
+    prompt: "SCOPE: src/core/dry-run.ts",
+    qualityGate: "npm run lint:strict && npm run build",
+    beforeScript: "$env:FOO = 'bar'; Write-Host $env:FOO",
+  });
+  const strictCmd = await simulatePipeline("ST1145-STRICT-CMD");
+  check("ST-114.5: lint:strict в qualityGate снимает PL-66 в dry_run",
+    !hasLintWarning(strictCmd.warnings));
+  check("ST-128.3: PowerShell-синтаксис в beforeScript даёт подсказку в dry_run",
+    strictCmd.warnings.some((w) => w.includes("ST-128.3:") && w.includes(".cmd")));
 
   // ST-65.42: read-only зонды (read/grep) не меняют код — PL-66 для них ложный.
   check("ST-65.42: read-only политика по allowedTools распознаётся",
@@ -1272,6 +1285,26 @@ try {
 } finally {
   closeDb();
 }
+
+// ST-114.5/ST-128.3: чистые контракты (без БД).
+check(
+  "ST-114.5: lint:strict один удовлетворяет PL-66",
+  qualityGateLintWarning("npm run lint:strict", ["src/core/dry-run.ts"]) === null);
+check(
+  "ST-114.5: lint:strict:foo не подменяет lint:strict (lookahead на :/-)",
+  qualityGateLintWarning("npm run lint:strict:foo", ["src/core/dry-run.ts"]) !== null);
+check(
+  "ST-114.5: предупреждение предлагает lint:strict как альтернативу",
+  qualityGateLintWarning("npm run build", ["src/core/dry-run.ts"])?.includes("lint:strict") === true);
+check(
+  "ST-128.3: PowerShell-синтаксис в afterScript обнаруживается",
+  windowsScriptSyntaxHint(null, "Get-ChildItem | ConvertTo-Json")?.includes("cmd.exe") === true);
+check(
+  "ST-128.3: cmd-синтаксис подсказки не даёт",
+  windowsScriptSyntaxHint("echo hello && node dist/cli.js", "if errorlevel 1 exit /b 1") === null);
+check(
+  "ST-128.3: пустые/null хуки не дают подсказки",
+  windowsScriptSyntaxHint(null, null) === null && windowsScriptSyntaxHint("", "   ") === null);
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDry-run: ${results.length - failed.length}/${results.length} проверок пройдено.`);

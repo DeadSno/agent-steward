@@ -1969,6 +1969,18 @@ check(
   );
 }
 
+// ST-104.3: baseline-метрики обязаны нести дату и источник.
+const concept1043 = fs.readFileSync(path.join(docs, "CONCEPT.md"), "utf8");
+check(
+  "ST-104.3: docs/CONCEPT.md фиксирует живые baseline-метрики с датой и источником",
+  concept1043.includes("Evidence baseline (live API, ST-104.3)") &&
+    concept1043.includes("2026-12-10") &&
+    concept1043.includes("GitHub REST API") &&
+    concept1043.includes("Merged pull requests | 12") &&
+    concept1043.includes("Open issues (excluding PRs) | 0") &&
+    /open_issues_count`? \| 2/.test(concept1043),
+);
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDocs: ${results.length - failed.length}/${results.length} проверок пройдено.`);
 process.exit(failed.length > 0 ? 1 : 0);
