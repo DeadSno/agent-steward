@@ -712,10 +712,13 @@ function readLog(file) {
     JSON.stringify(record)
   );
 
+  // CI flaky (windows-latest/Node24, run 48489717557, 2026-12-10): этот зонд
+  // упёрся в реальный 60-секундный timeout при длительности 63851 мс. Лимит
+  // поднят только здесь; семантическая проверка подстроки не ослаблена.
   const positiveSpec = {
     name: "Exec Hardening Answer Positive",
     sanitized: "exec-hardening-answer-positive",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     qualityGate,
     answerExpect: ["FAKE-OPENCODE-OK"],
   };
