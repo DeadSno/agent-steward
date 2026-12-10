@@ -48,6 +48,8 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 
 Публикуем механизм и rate, **не обещание долларовой экономии**.
 
+Adapter #1 (Claude Code): локальный режим проверен живым смоуком; облачный покрыт контракт-тестами; живой облачный смоук — 0.1.1. Известное ограничение: `taskType` выводится из имени задачи (эвристика).
+
 Демо: install → pipeline → local step → gate → escalation → savings — работает без установки OpenCode:
 
 ```bash

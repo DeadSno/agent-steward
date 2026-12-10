@@ -49,6 +49,8 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 
 我们发布机制和比率，**不承诺美元节省**。
 
+Adapter #1（Claude Code）：本地模式已通过真实冒烟测试验证；云端模式由契约测试覆盖；真实云端冒烟是 0.1.1 的退出标准。已知限制：`taskType` 由任务名称推导（启发式）。
+
 演示序列 —— install → pipeline → local step → gate → escalation → savings —— 无需安装 OpenCode：
 
 ```bash

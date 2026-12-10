@@ -1,14 +1,14 @@
 {
   "artifact": "weekly-compounding",
   "purpose": "Weekly compounding JSON with verificationCost + cache-hits (WAVE-2f step 4a).",
-  "source": "CLI `report weekly --json` against a COPY of the live scheduler.db snapshot 2026-12-10 (live DB not mutated by generation).",
-  "generatedAt": "2026-12-10T08:31:35.492Z",
-  "baselineHead": "10e2888 + WAVE-2f step-4 tails (weekly verificationCost code in working tree)",
+  "source": "CLI eport weekly --json against a COPY of the live scheduler.db snapshot 2026-12-10, recalculated WAVE-2g after stuck-running cleanup (cleanup dry-run on the copy: 0 stale runs/steps older than 24h); numbers identical to the WAVE-2f generation 2026-12-10T08:31:35Z (live DB not mutated by generation).",
+  "generatedAt": "2026-12-10T09:04:13.484Z",
+  "baselineHead": "4e40f34 (WAVE-2g pre-release recalculation)",
   "report": {
     "kind": "weekly-compounding",
     "format": "agent-steward.report.weekly-compounding",
     "version": "1.0",
-    "generatedAt": "2026-12-10T08:31:35.469Z",
+    "generatedAt": "2026-12-10T09:04:08.419Z",
     "timezone": "UTC",
     "source": "history + gate_outcomes.ledger",
     "sources": {

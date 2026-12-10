@@ -56,6 +56,8 @@ Source: local SQLite `gate_outcomes`/`history` snapshot taken 2026-12-09 (audit 
 
 We publish the mechanism and the rate, **not** a dollar-savings promise.
 
+Adapter #1 (Claude Code): the local mode is verified by a live smoke test; the cloud mode is covered by contract tests; a live cloud smoke is a 0.1.1 exit criterion. Known limitation: `taskType` is derived from the task name (heuristic).
+
 Demo sequence — install → pipeline → local step → gate → escalation → savings — runs without installing OpenCode:
 
 ```bash
