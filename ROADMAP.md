@@ -276,20 +276,15 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 > следующей минорной версии; новых тегов до 0.1.1 не создаётся. Строки ниже — реестр
 > следующей версии: в таблицу §1 они не сведены (нужен отдельный старт работ и
 > приоритизация), §1 остаётся равной нулю.
+> **Закрыто в WAVE-3b (2026-12-10):** ST-122.5 (adapter #2 — CodexInvoker, коммит `f30a697`),
+> ST-138.1 (`1fac67d`), ST-135.1/135.2 (`9a86ba6`), ST-133.2/ST-133.3 — записи в
+> [CHANGELOG.md](./CHANGELOG.md); детали — [WAVE-3b-report.md](./WAVE-3b-report.md).
+> Открытая очередь 0.1.1 после пересчёта: ST-131.4, automations-overlay (на утверждении), ST-137 (promoted, см. ниже).
 
 - [ ] **ST-131.4** — живой облачный смоук adapter #1 (Claude Code) с реальными
   credentials: прогон на реальном облачном endpoint; exit-критерий горизонта
   «0.x — стабилизация» (VISION-SCOPE §2). Наследник облачной части ST-131.3;
   требует окружения с облачным ключом (на релизной машине его нет).
-- [ ] **ST-122.5 (adapter #2)** — второй адаптер `AgentInvoker`: остаток ST-122.4
-  (§3.5) — Codex CLI / Gemini CLI, выбор — по запросу мейнтейнера; расширить
-  `test-invokers.mjs` контракт-тестами нового адаптера. **Решение WAVE-3a
-  (probe 2026-12-10, `reports/probe-adapter2-{codex,goose,gemini}.json`): основной
-  кандидат — Codex CLI** (`codex exec --json` → JSONL-события, `--oss` +
-  `--local-provider lmstudio|ollama` — локальные провайдеры, resume/fork по id/`--last`);
-  **Goose — резерв** (`goose run --no-session`, `--output-format text|json|stream-json`,
-  resume по имени/id; npm-пакета `@block/goose` нет (404) — установка release-zip);
-  Gemini для #2 отклонён (облачный; локального провайдера в `--help` нет).
 - [ ] **automations-overlay** — vision-пакеты поверх ядра (overlay без модификации
   ядра): сначала дизайн-документ, затем реализация; в реестре впервые (WAVE-2g).
   **ST-134.1 probe (2026-12-10, `reports/probe-automations-host.json` +
@@ -304,8 +299,9 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
   internal/external command` при живом `bin` в package.json (dist/cli.js). Repro: `npx -y
   agent-steward@0.1.0 --version` из чистого каталога. Workaround: `npm install agent-steward@0.1.0`
   в изолированный каталог + `node node_modules/agent-steward/dist/cli.js mcp`. Действие: разобраться,
-  это дефект упаковки (`bin`/`files`) или окружения npm; строка НЕ входит в замороженный скоуп
-  0.1.1 (VISION-SCOPE §8) — берётся отдельным решением.
+  это дефект упаковки (`bin`/`files`) или окружения npm. **Решение мейнтейнера
+  (WAVE-3b п.5): promoted в scope 0.1.1** (влияет на quickstart); строка
+  замороженного скоупа — VISION-SCOPE §8 #4.
 
 ---
 

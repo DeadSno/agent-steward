@@ -218,7 +218,7 @@ function sanitizeNonNegative(value: number | null | undefined): number {
 export function foldCapabilityOutcomes(rows: readonly CapabilityFoldOutcome[]): CapabilityFoldAggregate[] {
   const byKey = new Map<string, CapabilityFoldAggregate>();
   for (const row of rows) {
-    if (!row.taskType || !row.taskType.trim()) continue;
+    if (!row.taskType?.trim()) continue;
     const key = requireTaskType(row.taskType);
     const passed = row.passed ? 1 : 0;
     const attempts =

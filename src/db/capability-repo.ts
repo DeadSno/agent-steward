@@ -851,15 +851,10 @@ export interface CapabilityRebuildSummary {
  * (ST-132.1) — для них класс выводится из сохранённого списка инструментов
  * прогона (history.allowed_tools); прочие строки сохраняют записанный класс.
  */
-function deriveReplayTaskType(row: {
-  executor: unknown;
-  taskType: unknown;
-  allowedTools: unknown;
-}): string {
+function deriveReplayTaskType(row: { executor: unknown; taskType: unknown; allowedTools: unknown }): string {
   if (row.executor === "registered-recorder") {
     try {
-      const parsed: unknown =
-        typeof row.allowedTools === "string" ? JSON.parse(row.allowedTools) : row.allowedTools;
+      const parsed: unknown = typeof row.allowedTools === "string" ? JSON.parse(row.allowedTools) : row.allowedTools;
       if (Array.isArray(parsed)) {
         const tools = parsed.filter((tool): tool is string => typeof tool === "string" && tool.length > 0);
         if (tools.length > 0) return inferTaskClassFromTools(tools);
@@ -895,7 +890,7 @@ export function rebuildCapabilityMapFromLedger(): CapabilityRebuildSummary {
           "LEFT JOIN history h ON h.id = CAST(json_extract(r.metadata_json, '$.registeredHistoryId') AS INTEGER) " +
           "ORDER BY go.id ASC",
       )
-      .all() as Array<Record<string, unknown>>;
+      .all() as Record<string, unknown>[];
     const outcomes = rows
       .filter((row) => row.verdict === "pass" || row.verdict === "fail")
       .map((row) => ({

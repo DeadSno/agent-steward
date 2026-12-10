@@ -415,10 +415,7 @@ export function beginRegisteredRun(
  * Приоритет: явный taskType > allowedTools из metadata > модель профиля с
  * patch-классом при write-политике > 'mission'.
  */
-function deriveRegisteredTaskType(
-  context: RunContext,
-  options: RecordRegisteredRunOptions,
-): string {
+function deriveRegisteredTaskType(context: RunContext, options: RecordRegisteredRunOptions): string {
   const explicit = options.taskType ?? context.taskType;
   if (typeof explicit === "string" && explicit.trim()) return explicit.trim();
   const metaTools = context.metadata?.allowedTools;

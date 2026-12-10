@@ -721,14 +721,22 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
     // инлайнятся локально без импортов (без риска циклов в графе модулей).
     to: 17,
     migrate(db) {
-      const prepare = db.prepare.bind(db) as unknown as (
-        sql: string,
-      ) => { all: (...params: unknown[]) => Array<Record<string, unknown>>; run: (...params: unknown[]) => unknown };
+      const prepare = db.prepare.bind(db) as unknown as (sql: string) => {
+        all: (...params: unknown[]) => Record<string, unknown>[];
+        run: (...params: unknown[]) => unknown;
+      };
       const normalizeLite = (value: unknown): string =>
-        typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/g, "_").replace(/_+/g, "_") : "";
+        typeof value === "string"
+          ? value
+              .trim()
+              .toLowerCase()
+              .replace(/[\s-]+/g, "_")
+              .replace(/_+/g, "_")
+          : "";
       const inferLite = (tools: string[]): string => {
         const set = new Set(tools.map((t) => t.toLowerCase()));
-        if (["write", "edit", "patch", "multiedit", "apply_patch", "notebookedit"].some((t) => set.has(t))) return "patch";
+        if (["write", "edit", "patch", "multiedit", "apply_patch", "notebookedit"].some((t) => set.has(t)))
+          return "patch";
         if (set.has("bash") || set.has("shell")) return "build";
         if (["read", "glob", "grep", "list", "ls", "skill"].some((t) => set.has(t))) return "read-only";
         return "patch";
@@ -770,7 +778,9 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
         const passed = row.verdict === "pass" ? 1 : 0;
         const attemptsRaw = row.attempts_to_pass;
         const attempts =
-          typeof attemptsRaw === "number" && Number.isInteger(attemptsRaw) && attemptsRaw >= 1 ? attemptsRaw : undefined;
+          typeof attemptsRaw === "number" && Number.isInteger(attemptsRaw) && attemptsRaw >= 1
+            ? attemptsRaw
+            : undefined;
         const firstPassExplicit = row.first_pass == null ? undefined : Boolean(row.first_pass);
         const isFirst = passed === 1 && (firstPassExplicit ?? (attempts === undefined || attempts === 1));
         const model = (typeof row.model_version === "string" ? row.model_version : "local").trim() || "local";
