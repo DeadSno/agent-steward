@@ -247,6 +247,13 @@ lint/format причины роняли GitHub CI промежуточных п�
 финальное сообщение волны. Триаж-прогоны на `fb738f4`: dev CI
 48537917529 success, main CI 48539891518 success (§0).
 
+Финальные GitHub CI на `45a6d8e` (pt5-синк): dev run **48559215127 SUCCESS**
+(watch exit 0); main run **48560953907** — попытки 1–3: cancelled только
+macOS-джобы (Node 24/26; Node 24 прошёл с 3-й попытки), попытка 4
+(`gh run rerun --failed`) **SUCCESS** (watch exit 0). Отмены — инфраструктура
+очереди macOS-раннеров (cancelled ≠ failure; тот же коммит на dev прошёл
+macOS-матрицу полностью).
+
 ---
 
 Приёмка WAVE-3b: полный CI зелёный на dev и main-эквиваленте; F1-регресс живым зондом
