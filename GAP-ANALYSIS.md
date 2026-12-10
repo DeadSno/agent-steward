@@ -1,7 +1,8 @@
 # GAP-ANALYSIS — факт против скоупа VISION-SCOPE
 
-> Дата среза: 2026-12-10. Baseline HEAD: `63e2815` (remote `dev`; предки
-> `c2dbc48`, `84daa7b`, `d65957d`, `63e2815` подтверждены `git fetch` в WAVE-2f п.0).
+> Дата среза: 2026-12-10. Baseline HEAD: `897c424` (тег `v0.1.0`, WAVE-2g;
+> предки `c2dbc48`, `84daa7b`, `d65957d`, `63e2815` подтверждены `git fetch`
+> в WAVE-2f п.0).
 > Скоуп: [VISION-SCOPE.md](./VISION-SCOPE.md). Тактика и очередь: [ROADMAP.md](./ROADMAP.md).
 > North Star: [docs/CONCEPT.md](./docs/CONCEPT.md) §13–14.
 
@@ -14,16 +15,17 @@
 | Durable DAG: leases, DLQ, recovery, step-idempotency | есть | `src/db/*`, `SCHEMA_VERSION=16`; ночные chaos-прогоны | — |
 | Quality Gates + approvals (audit, ADR PL-103) | есть | ST-120.3 закрыт в WAVE-2e (E2E approval) | — |
 | Харнесс `opencode` (основной путь) | есть | `src/invokers/agent-invoker.ts` | — |
-| Adapter #1 Claude Code (ST-131.1) | частично | Probe 10.12.2026: headless Claude Code 2.1.337 vs локальный Ollama Anthropic Messages endpoint — PASSED; адаптера в коде ещё нет; облачный смоук на этой машине невозможен (нет ключей) | ST-131.1–131.3, WAVE-2f |
-| Остальные адаптеры Codex/Gemini (ST-122.4) | нет | ROADMAP §3.5, отложено по запросу | После триггера §3.5 |
+| Adapter #1 Claude Code (ST-131.1) | есть | ST-131.1–131.3 закрыты в WAVE-2f: `ClaudeCodeInvoker` (`src/invokers/agent-invoker.ts`); живой смоук локального endpoint PASS (usage 13813/263, $0.060512); cloud-mode — контракт-тесты на записанном fixture (`test/integration/test-invokers.mjs`) | Живой облачный смоук — очередь 0.1.1 (ROADMAP §3.7) |
+| Остальные адаптеры Codex/Gemini (ST-122.4) | нет | ROADMAP §3.5; триггер §3.5 сработал с релизом 0.1.0 | Adapter #2 — очередь 0.1.1 (ROADMAP §3.7) |
 | Поле `harness` в схеме задачи и transfer | есть | `src/tools/schemas.ts`, `src/task-transfer.ts` (WAVE-2e и раньше) | — |
-| Поле `harness` в CLI и RPC | нет | `src/cli.ts`, `src/rpc.ts` — полей нет (проверено grep 10.12.2026) | ST-131.2, WAVE-2f |
-| Timeout/kill в `AgentInvoker.invoke` | частично | Таймаута в базовом `invoke` нет; wrapper-путь режется `timeoutSeconds` | ST-131.3, WAVE-2f |
-| Feed `capability_map` из OS-прогонов (ST-132.1) | частично | Живая БД 09.12.2026: `capability_map` = 1 строка (`mission`), `gate_outcomes` 400/402 с NULL task_type; повтор `outcome_key` в `recordGateVerdict` увеличивает счётчики повторно | ST-132.1, WAVE-2f |
-| Weekly JSON: `verificationCost` и cache-hits | частично | Savings считает верификацию ($0.002/check, кэш 256), но `buildWeeklyCompounding` поле в weekly-выдачу не проносит (WAVE-2e: `verificationCost=$0` в окне) | WAVE-2f п.4 |
-| Per-model таблица 53 гейтов как артефакт в репо | нет | Цифры есть только в WAVE-2e-report §0в (53 гейта, 35 pass, 295263 токенов, модель Qwen3-4B-GGUF:Q4_K_M) | WAVE-2f п.4: `reports/st95-per-model-53-gates.json` |
-| Демо связано из README | частично | `scripts/demo-dashboard.mjs` (`npm run demo`) есть; GIF/видео (ST-72.2) нет | WAVE-2f п.4 (transcript) + ST-72.2 §3.5 |
-| Разовая чистка исторических зависших `running` | частично | `recoverInterrupted` на старте есть (ST-128.10); одноразового скрипта/миграции нет | WAVE-2f п.4 |
+| Поле `harness` в CLI и RPC | есть | `src/cli.ts`, `src/rpc.ts` — поле `harness` проброшено сквозняком (ST-131.2, WAVE-2f; значение `claude-code`) | — |
+| Timeout/kill в `AgentInvoker.invoke` | есть | ST-131.3 (WAVE-2f): SIGTERM→SIGKILL, exit 124; живой смоук — срабатывание за 517 мс | — |
+| Feed `capability_map` из OS-прогонов (ST-132.1) | есть | ST-132.1 (WAVE-2f): `recordGateVerdict` идемпотентен по `outcome_key` (+ флаг `ledgerAlreadyWritten`); `taskType` выводится из имени задачи (`normalizeTaskType`) | taskType-эвристика — известное ограничение (VISION-SCOPE §7) |
+| Weekly JSON: `verificationCost` и cache-hits | есть | `verificationCostUsd` проносится в weekly-выдачу; `reports/weekly-compounding.json` перерассчитан после чистки `running` (2026-12-10T09:04:08Z, цифры идентичны WAVE-2f: saved $2.9562, verification $0.668, hits 120/misses 334; источники history 20/runs 617/gateOutcomes 455/withUsage 54) | — |
+| Per-model таблица 53 гейтов как артефакт в репо | есть | `reports/st95-per-model-53-gates.json` (53 гейта, 35 pass, 295263 токенов, модель Qwen3-4B-GGUF:Q4_K_M; WAVE-2f п.4b) | — |
+| Демо связано из README | есть | `reports/demo-dashboard-transcript.md` (WAVE-2f п.4c, связан из README); `scripts/demo-dashboard.mjs` (`npm run demo`) | GIF/видео — ST-72.2 §3.5 |
+| Разовая чистка исторических зависших `running` | есть | `scripts/cleanup-stuck-running.mjs` (dry-run по умолчанию, порог 24 ч); живая БД: финализировано 136 runs + 158 steps (WAVE-2f п.4d); повторный dry-run 2026-12-10: staleRuns=0, staleSteps=0 | — |
 | Локали ru/en/zh/tr | есть | `locales/`; `npm run test:i18n` в CI | — |
 | Документы VISION-SCOPE / GAP-ANALYSIS | нет → есть | Отсутствовали в репозитории до WAVE-2f п.0 (проверено 10.12.2026) | Исправлено этим коммитом |
-| Релиз 0.1.0: тег, CI publish, Registry, листинги, посты | нет | npm `latest`=0.0.12; 0.0.13 только в ветке dev; тексты листингов готовы ([docs/LISTINGS.md](./docs/LISTINGS.md)), сабмиты не отправлены | Волна 2g по VISION-SCOPE §6 |
+| Automations-overlay (vision-пакеты поверх ядра) | нет | В коде отсутствует; зафиксировано как очередь 0.1.1 | ROADMAP §3.7 |
+| Релиз 0.1.0: тег, CI publish, Registry, листинги, посты | есть (публикация) / ручная подача pending | Тег `v0.1.0` → `897c424` (первая попытка `0b014a6` / run 48511876126 упала на `build:gui`; тег пересоздан по решению мейнтейнера — ничего не было опубликовано); Release run 48513408790 success: verify ubuntu/windows, Publish to npm (OIDC+provenance), Publish to MCP Registry. npm `latest`=0.1.0 с 2026-12-10T09:39:38Z (tarball 3368493 байт, sha1 `016f4b3e…f037fc` совпал); MCP Registry `isLatest` 0.1.0 с 09:39:48Z; GitHub Release опубликован. Смоук из npm: install + MCP handshake (35 tools) + dashboard serve 200 — PASS на Node 26.4.0 и 22.22.0 (2026-12-10). Тексты листингов/постов обновлены ([docs/LISTINGS.md](./docs/LISTINGS.md), [docs/POSTS.md](./docs/POSTS.md)), сабмиты и посты — вручную мейнтейнером | Листинги/посты: подача вручную; очередь 0.1.1 — ROADMAP §3.7 |

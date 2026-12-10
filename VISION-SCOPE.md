@@ -97,3 +97,13 @@ Quality Gate. Принципы (CONCEPT §13–14, ROADMAP-STRATEGY):
     явный тип запуска; смена гранулярности карты — отдельная задача (см. §4).
 - Очередь 0.1.1 (открывается после релиза 0.1.0): живой облачный смоук adapter #1,
   adapter #2, automations-overlay.
+- **2026-12-10 — релиз 0.1.0 опубликован (WAVE-2g).** Тег `v0.1.0` → `897c424`
+  (первая попытка: коммит `0b014a6`, Release run 48511876126 — fail на шаге
+  `build:gui`; тег пересоздан после фикса `--if-present` по решению мейнтейнера,
+  так как первая попытка ничего не опубликовала: npm 0.1.0 отсутствовал).
+  Release run 48513408790 — success целиком: verify (windows+ubuntu), npm publish
+  `--provenance` по OIDC (`latest` = 0.1.0 с 2026-12-10T09:39:38Z), MCP Registry
+  `isLatest` = 0.1.0 (09:39:48Z), GitHub Release создан. Очередь 0.1.1 открыта —
+  ROADMAP §3.7 (живой облачный смоук adapter #1, adapter #2, automations-overlay);
+  новых тегов до 0.1.1 нет. Листинги и посты готовятся вручную мейнтейнером
+  (docs/LISTINGS.md, docs/POSTS.md). Детали — [WAVE-2g-report.md](./WAVE-2g-report.md).

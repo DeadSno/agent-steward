@@ -22,7 +22,10 @@ Proof points that are safe to use:
 - Triggers: cron, git commits, file changes, MCP events, incoming webhooks.
 - SQLite run history and metrics, JSONL logs, Prometheus `/metrics`, OTLP export.
 - Local web dashboard with 14-day analytics and CSV/JSON export.
-- Windows, macOS and Linux; Node.js 26.4+; MIT license.
+- Measured numbers (2026-12-10, `reports/weekly-compounding.json`): 54 of 455
+  recorded gate outcomes carry cost/token usage; the compounding tracker saved
+  $2.9562 against $0.668 of verification spend (120 hits / 334 misses).
+- Windows, macOS and Linux; Node.js >=22.22 (CI matrix: 22.22 / 24 / 26); MIT license.
 
 Do not use download counts, star counts, benchmarks or customer quotes unless a
 dated source is added to the repository first.
@@ -146,7 +149,7 @@ agent-steward — локальный планировщик для таких з
 Идея простая: локальные модели плюс объективные гейты. Рутинную и
 классификационную работу можно отдать Ollama или любому
 OpenAI-совместимому эндпоинту, а гейт проверит результат. Без SaaS, без
-телеметрии, без аккаунтов. Лицензия MIT, Windows/macOS/Linux, Node.js 26.4+.
+телеметрии, без аккаунтов. Лицензия MIT, Windows/macOS/Linux, Node.js ≥22.22.
 
 Репозиторий: https://github.com/DeadSno/agent-steward
 
@@ -155,7 +158,7 @@ OpenAI-совместимому эндпоинту, а гейт проверит
 
 ## Telegram
 
-**agent-steward 0.0.12 — локальный планировщик для кодинг-агентов**
+**agent-steward 0.1.0 — локальный планировщик для кодинг-агентов**
 
 Cron, одноразовые запуски, DAG и матрицы. История в SQLite, дашборд,
 Prometheus/OTLP. Главное — quality gate: запуск считается успешным только

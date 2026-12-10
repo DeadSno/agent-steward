@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+- **WAVE-2g пост-релиз (2026-12-10).** Релиз 0.1.0 опубликован из тега `v0.1.0` (`897c424`): Release run 48513408790 — success целиком (verify windows+ubuntu → npm publish `--provenance` по OIDC, `latest` = 0.1.0 с 2026-12-10T09:39:38Z → MCP Registry `isLatest` = 0.1.0 в 09:39:48Z; GitHub Release создан). Первая попытка (`0b014a6`, run 48511876126) упала на устаревшем безусловном шаге `build:gui` в `release.yml`; фикс `--if-present` в `897c424`, тег пересоздан по решению мейнтейнера, так как npm 0.1.0 тогда не существовал и ничего не было опубликовано. Открыта очередь 0.1.1 (ROADMAP §3.7): живой облачный смоук adapter #1 (ST-131.4), adapter #2 (ST-122.5), automations-overlay; новых тегов до 0.1.1 нет. Обновлены GAP-ANALYSIS, VISION-SCOPE §7, docs/LISTINGS.md, docs/POSTS.md. Детали, смоук из npm и команды — WAVE-2g-report.md.
+
 ## [0.1.0] - 2026-12-10
 
 - **Первый публичный релиз 0.1.0 (WAVE-2g, 10.12.2026).** Версия поднята 0.0.13 → 0.1.0 в `package.json`, `package-lock.json`, `server.json` и golden pin doc-gate (`test/unit/test-docs.mjs`); статичные бейдж MCP Registry и заметки о версии в `README.md` и локалях ru/zh/tr обновлены в релизном коммите. Публикация — только тегом `v0.1.0` через `.github/workflows/release.yml` (npm Trusted Publishing OIDC + provenance, затем публикация MCP Registry job `publish-mcp`); локальный `npm publish` не используется (VISION-SCOPE §4). В релиз входят волны 2a–2g, записанные под этим заголовком ниже: adapter #1 Claude Code (ST-131.x), harness в CLI/RPC, feed `capability_map` (ST-132.1), weekly verificationCost, per-model 53 гейта, демо-транскрипт, чистка зависших running, поправка DoD (облачный смоук → 0.1.1).

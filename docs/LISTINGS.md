@@ -5,7 +5,7 @@ claim below is verifiable in `README.md`, `package.json` or the source tree.
 Do not add download counts, benchmarks or customer names unless they have a
 dated source in the repository.
 
-Last verified: 10.12.2026 (agent-steward 0.0.13, branch `dev`). No submission was
+Last verified: 10.12.2026 (agent-steward 0.1.0, branch `dev`, tag `v0.1.0`). No submission was
 sent from the repository: every application below is prepared for the maintainer
 to submit manually.
 
@@ -13,7 +13,7 @@ to submit manually.
 
 | Catalog | Status | Action |
 | --- | --- | --- |
-| Official MCP Registry | Listed (`v0.0.12`) | Nothing; keep the version current |
+| Official MCP Registry | Listed (`v0.1.0`, `isLatest` since 2026-12-10) | Nothing; keep the version current |
 | Smithery | Submissions closed: `POST /new` returns 404 | Keep the copy ready |
 | mcp.so | Open: <https://mcp.so/submit> | Submit the repository URL |
 | PulseMCP | Submissions paused since 2026-09-03; imports from the Official MCP Registry | Nothing; verify the auto-import |
@@ -78,7 +78,7 @@ sent from this repository.
 ## PulseMCP
 
 Status: submissions and edits are paused since 2026-09-03. PulseMCP imports
-servers from the Official MCP Registry, where `agent-steward` `v0.0.12` is
+servers from the Official MCP Registry, where `agent-steward` `v0.1.0` is
 already listed. Do not submit a duplicate; verify that the imported record
 points to the GitHub repository and the npm package.
 
