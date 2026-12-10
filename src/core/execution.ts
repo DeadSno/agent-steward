@@ -879,6 +879,14 @@ export type StepExecutorDescriptor =
       wrapperPath: string;
       cwd: string;
       timeoutSeconds: number;
+      /**
+       * ST-139.1 (WAVE-3c): маршрут, который обслуживает именно эта обёртка.
+       * Старые дескрипторы без поля восстанавливаются прежним route-insensitive
+       * исполнителем (resume-путь не эскалирует, см. WAVE-3c-report).
+       */
+      route?: "local" | "cloud";
+      /** ST-139.1: модель, вшитая в обёртку; null — модель по умолчанию хоста. */
+      model?: string | null;
     };
 
 /** PL-92: самодостаточное описание для возобновления прерванного запуска. */
@@ -1896,8 +1904,16 @@ async function executeStepWithEscalation(
         step.route.exploreBudget ?? { enabled: true },
         { force: hardEscalation },
       );
+      const canEscalate =
+        learningAllows &&
+        (decision.action === "escalate-cloud" || decision.action === "escalate-review") &&
+        escalations < maxEscalations &&
+        decision.next !== target;
+      const nextExecutor = canEscalate ? pick(routeForTarget(step.route, decision.next)) : undefined;
       // ST-138.1: решение фиксируется в аудит ДО любого throw ниже — ступени
       // и причина эскалации (включая вето/override) сохраняются всегда.
+      // ST-139.1: executorId/nextExecutorId — доказательство route-sensitive
+      // исполнения: на ступени cloud исполнитель обязан измениться.
       recordAudit({
         action: "execution.escalation.decision",
         targetType: "run",
@@ -1918,14 +1934,10 @@ async function executeStepWithEscalation(
           hardOverride: hardEscalation && !rawLearningAllows,
           escalations,
           maxEscalations,
+          executorId: executor.id,
+          nextExecutorId: nextExecutor?.id ?? null,
         },
       });
-      const canEscalate =
-        learningAllows &&
-        (decision.action === "escalate-cloud" || decision.action === "escalate-review") &&
-        escalations < maxEscalations &&
-        decision.next !== target;
-      const nextExecutor = canEscalate ? pick(routeForTarget(step.route, decision.next)) : undefined;
       // PL-102: обёртка миссии поддерживает и local, и cloud маршрут одним и
       // тем же исполнителем. Повторно дёргать его под другим target — это
       // дублирование дорогого прогона без смены модели/возможностей.
@@ -1935,6 +1947,38 @@ async function executeStepWithEscalation(
             `(PL-102: эскалация на ${decision.next} не выполнена — исполнитель ` +
             `"${executor.id}" не меняется при смене маршрута; нужен отдельный executor для cloud)`,
         );
+      }
+      // ST-139.1 (WAVE-3c п.1): cloud-ступень — только в рамках бюджета.
+      // Монитор (если задан вызывающим; миссия строит его из tokenBudget)
+      // проверяется ДО смены target: превышение фиксируется аудитом и
+      // эскалация честно завершается, а не запускает дорогой cloud-прогон.
+      if (canEscalate && nextExecutor && decision.next === "cloud" && options.inflightBudget) {
+        const budgetDecision = options.inflightBudget.evaluate(usage);
+        if (!budgetDecision.allowed) {
+          recordAudit({
+            action: "execution.escalation.budget_blocked",
+            targetType: "run",
+            target: runId,
+            actor: "execution-loop",
+            source: "executeStepWithEscalation",
+            details: {
+              step: step.stepName,
+              from: target,
+              to: decision.next,
+              reason: budgetDecision.reason,
+              limit: budgetDecision.limit,
+              used: budgetDecision.used,
+              tokens: usage.tokens,
+              costUsd: usage.costUsd,
+              executorId: executor.id,
+              nextExecutorId: nextExecutor.id,
+            },
+          });
+          throw new Error(
+            `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
+              `(ST-139.1: эскалация на cloud заблокирована бюджетом: ${budgetDecision.message})`,
+          );
+        }
       }
       if (nextExecutor && decision.next !== "review") {
         // ST-129.5: собираем пак до перехода, чтобы следующая ступень получила

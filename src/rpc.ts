@@ -332,6 +332,10 @@ const RunMissionInput = {
     taskName: { type: "string" },
     taskType: { type: "string" },
     model: { type: "string" },
+    /** ST-139.1: модель cloud-ступени эскалации (иначе env/дефолт хоста). */
+    cloudModel: { type: "string" },
+    /** ST-139.1: токен-бюджет миссии; cloud-эскалация сверх него не запускается. */
+    tokenBudget: { type: "number" },
     session: { type: "string", enum: ["new", "reuse", "last"] },
     sessionId: { type: "string" },
     timeoutSeconds: { type: "number" },

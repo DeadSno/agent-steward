@@ -612,6 +612,8 @@ async function runAdHoc(args: string[]): Promise<number> {
     "--gate",
     "--task-type",
     "--model",
+    "--cloud-model",
+    "--token-budget",
     "--timeout",
     "--policy",
     "--allow-tools",
@@ -638,7 +640,7 @@ async function runAdHoc(args: string[]): Promise<number> {
   if (!prompt?.trim()) {
     console.error(
       "agent-steward run <prompt> [--cwd <dir>] [--gate <cmd>] [--task-type <type>] " +
-        "[--model <model>] [--timeout <sec>] [--policy hybrid|secure|legacy] " +
+        "[--model <model>] [--cloud-model <model>] [--token-budget <n>] [--timeout <sec>] [--policy hybrid|secure|legacy] " +
         "[--allow-tools a,b] [--deny-tools a,b] [--session new|reuse|last] " +
         "[--session-id ses_...] [--runner local|docker|ssh] [--runner-image <img>] " +
         "[--runner-host <host>] [--runner-user <user>] [--runner-opt-out] " +
@@ -653,6 +655,13 @@ async function runAdHoc(args: string[]): Promise<number> {
   const timeoutSeconds = timeoutRaw === undefined ? undefined : Number(timeoutRaw);
   if (timeoutSeconds !== undefined && (!Number.isInteger(timeoutSeconds) || timeoutSeconds <= 0)) {
     console.error("--timeout должен быть целым положительным числом секунд.");
+    return 2;
+  }
+  // ST-139.1: бюджет токенов миссии (гейтит cloud-эскалацию).
+  const tokenBudgetRaw = flagValue(args, "--token-budget");
+  const tokenBudget = tokenBudgetRaw === undefined ? undefined : Number(tokenBudgetRaw);
+  if (tokenBudget !== undefined && (!Number.isInteger(tokenBudget) || tokenBudget <= 0)) {
+    console.error("--token-budget должен быть целым положительным числом.");
     return 2;
   }
   const policyRaw = flagValue(args, "--policy");
@@ -692,6 +701,8 @@ async function runAdHoc(args: string[]): Promise<number> {
     taskName: flagValue(args, "--name"),
     taskType: flagValue(args, "--task-type"),
     model: flagValue(args, "--model"),
+    cloudModel: flagValue(args, "--cloud-model"),
+    tokenBudget,
     session: sessionRaw as MissionSpec["session"],
     sessionId: flagValue(args, "--session-id"),
     timeoutSeconds,
