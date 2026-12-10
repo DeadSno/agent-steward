@@ -603,7 +603,11 @@ async function runWrapperProcess(
   return new Promise((resolve) => {
     const child =
       process.platform === "win32"
-        ? spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${wrapperPath}"`], {
+        ? // WAVE-3c pt4: встроенные кавычки в аргументе Node экранирует как \" — cmd.exe
+          // видит `\"path\"` и отвечает «не является внутренней или внешней командой»
+          // (воспроизведено живым зондом: все ступени лестницы умирали за ~40 мс).
+          // Сырой путь без кавычек Node сам закавычивает при пробелах, а /s снимает их.
+          spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", wrapperPath], {
             cwd,
             windowsHide: true,
             env: process.env,
