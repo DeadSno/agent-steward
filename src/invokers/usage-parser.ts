@@ -44,10 +44,49 @@ function parseClaudeJsonUsage(text: string): ParsedUsage | null {
   };
 }
 
+/**
+ * ST-133.2 (WAVE-3b): JSONL-события `codex exec --json`. Usage лежит в
+ * последнем событии `turn.completed` (`usage.input_tokens` включает
+ * cached; `cached_input_tokens` — справочно). Цены у codex нет — costUsd null.
+ * Живой контракт: смоук 2026-12-10 (reports/probe-codex-local-smoke-3b.json).
+ */
+export function parseCodexJsonlUsage(text: string): ParsedUsage | null {
+  if (!text || typeof text !== "string") return null;
+  let found: ParsedUsage | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    let event: unknown;
+    try {
+      event = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!event || typeof event !== "object") continue;
+    const record = event as Record<string, unknown>;
+    if (record.type !== "turn.completed") continue;
+    const usage = record.usage;
+    if (!usage || typeof usage !== "object") continue;
+    const usageRecord = usage as Record<string, unknown>;
+    const inputTokens = Number(usageRecord.input_tokens ?? 0) || 0;
+    const outputTokens = Number(usageRecord.output_tokens ?? 0) || 0;
+    if (inputTokens === 0 && outputTokens === 0) continue;
+    found = {
+      inputTokens,
+      outputTokens,
+      totalTokens: inputTokens + outputTokens,
+      costUsd: null,
+    };
+  }
+  return found;
+}
+
 export function parseUsageFromText(text: string): ParsedUsage | null {
   if (!text || typeof text !== "string") return null;
   const jsonUsage = parseClaudeJsonUsage(text);
   if (jsonUsage) return jsonUsage;
+  const codexUsage = parseCodexJsonlUsage(text);
+  if (codexUsage) return codexUsage;
   const matchNumber = (pattern: RegExp): number | null => {
     pattern.lastIndex = 0;
     const match = pattern.exec(text);

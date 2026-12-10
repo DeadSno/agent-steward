@@ -288,7 +288,7 @@ const CreateTaskInput = {
     /** EX-1.1: транспорт исполнения; неполная конфигурация → local. */
     runner: RunnerSchema,
     /** ST-131.2: харнесс исполнения задачи; значения зеркалят HARNESS_VALUES (rpc.ts не импортирует invoker-модуль — GUI-бандл). */
-    harness: { type: "string", enum: ["opencode", "dsh-headless", "acp", "cursor-cli", "claude-code"] },
+    harness: { type: "string", enum: ["opencode", "dsh-headless", "acp", "cursor-cli", "claude-code", "codex"] },
   },
   required: ["name", "prompt"],
 } as const;
@@ -1749,7 +1749,7 @@ const UpdateTaskInput = {
     /** EX-1.1: новый runner; null сбрасывает на local. */
     runner: RunnerSchema,
     /** ST-131.2: харнесс исполнения задачи; omission сохраняет текущий. Значения зеркалят HARNESS_VALUES. */
-    harness: { type: "string", enum: ["opencode", "dsh-headless", "acp", "cursor-cli", "claude-code"] },
+    harness: { type: "string", enum: ["opencode", "dsh-headless", "acp", "cursor-cli", "claude-code", "codex"] },
   },
   required: ["name"],
 } as const;

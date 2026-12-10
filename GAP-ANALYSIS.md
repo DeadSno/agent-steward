@@ -13,16 +13,16 @@
 | Область (VISION-SCOPE §3) | Факт | Источник / дата | Следствие |
 |---------------------------|------|-----------------|-----------|
 | OS scheduler (schtasks/cron/launchd/at) | есть | ROADMAP R5 закрыты в WAVE-2e; CI 3 ОС run 48496084118, 2026-12-10 | — |
-| Durable DAG: leases, DLQ, recovery, step-idempotency | есть | `src/db/*`, `SCHEMA_VERSION=16`; ночные chaos-прогоны | — |
+| Durable DAG: leases, DLQ, recovery, step-idempotency | есть | `src/db/*`, `SCHEMA_VERSION=17`; ночные chaos-прогоны | — |
 | Quality Gates + approvals (audit, ADR PL-103) | есть | ST-120.3 закрыт в WAVE-2e (E2E approval) | — |
 | Харнесс `opencode` (основной путь) | есть | `src/invokers/agent-invoker.ts` | — |
 | Adapter #1 Claude Code (ST-131.1) | есть | ST-131.1–131.3 закрыты в WAVE-2f: `ClaudeCodeInvoker` (`src/invokers/agent-invoker.ts`); живой смоук локального endpoint PASS (usage 13813/263, $0.060512); cloud-mode — контракт-тесты на записанном fixture (`test/integration/test-invokers.mjs`) | Живой облачный смоук — очередь 0.1.1 (ROADMAP §3.7) |
-| Остальные адаптеры Codex/Gemini (ST-122.4) | нет | ROADMAP §3.5; триггер §3.5 сработал с релизом 0.1.0 | Adapter #2 — очередь 0.1.1 (ROADMAP §3.7) |
+| Остальные адаптеры (ST-122.4/ST-122.5) | Codex (adapter #2) | живые смоуки WAVE-2f/3b, контракт ST-133.1 | Codex реализован (ST-133.2/3, локальный --oss смоук PASS); Goose — резерв по контракту; Gemini отклонён для #2 (cloud-only) |
 | Поле `harness` в схеме задачи и transfer | есть | `src/tools/schemas.ts`, `src/task-transfer.ts` (WAVE-2e и раньше) | — |
 | Поле `harness` в CLI и RPC | есть | `src/cli.ts`, `src/rpc.ts` — поле `harness` проброшено сквозняком (ST-131.2, WAVE-2f; значение `claude-code`) | — |
 | Timeout/kill в `AgentInvoker.invoke` | есть | ST-131.3 (WAVE-2f): SIGTERM→SIGKILL, exit 124; живой смоук — срабатывание за 517 мс | — |
-| Feed `capability_map` из OS-прогонов (ST-132.1) | есть | ST-132.1 (WAVE-2f): `recordGateVerdict` идемпотентен по `outcome_key` (+ флаг `ledgerAlreadyWritten`); `taskType` выводится из имени задачи (`normalizeTaskType`) | taskType-эвристика — известное ограничение (VISION-SCOPE §7) |
-| Weekly JSON: `verificationCost` и cache-hits | есть | `verificationCostUsd` проносится в weekly-выдачу; `reports/weekly-compounding.json` перерассчитан WAVE-3a после прогонов волны (2026-12-10T12:03Z: saved $2.9562, verification $0.6700, net $2.2862, hits 120/misses 335; источники history 23/runs 621/gateOutcomes 457/withUsage 54; предпрогонный снимок 09:04Z: net $2.2882, verification $0.668) | — |
+| Feed `capability_map` из OS-прогонов (ST-132.1) | есть | ST-132.1 (WAVE-2f) + ST-135 (WAVE-3b): `recordGateVerdict` идемпотентен по `outcome_key` (+ флаг `ledgerAlreadyWritten`); `taskType` выводится из tool-policy/профиля (ST-135), capability_map пересобран replay-ем из иммутабельного ledger (миграция 17) | — |
+| Weekly JSON: `verificationCost` и cache-hits | есть | `verificationCostUsd` проносится в weekly-выдачу; `reports/weekly-compounding.json` перерассчитан WAVE-3b/ST-135 после миграции 17 (2026-12-10: saved $2.9562, verification $0.6720, net $2.2842, hits 120/misses 336; источники history 23/runs 622/gateOutcomes 459/withUsage 54) | — |
 | Per-model таблица 53 гейтов как артефакт в репо | есть | `reports/st95-per-model-53-gates.json` (53 гейта, 35 pass, 295263 токенов, модель Qwen3-4B-GGUF:Q4_K_M; WAVE-2f п.4b) | — |
 | Демо связано из README | есть | `reports/demo-dashboard-transcript.md` (WAVE-2f п.4c, связан из README); `scripts/demo-dashboard.mjs` (`npm run demo`) | GIF/видео — ST-72.2 §3.5 |
 | Разовая чистка исторических зависших `running` | есть | `scripts/cleanup-stuck-running.mjs` (dry-run по умолчанию, порог 24 ч); живая БД: финализировано 136 runs + 158 steps (WAVE-2f п.4d); повторный dry-run 2026-12-10: staleRuns=0, staleSteps=0 | — |

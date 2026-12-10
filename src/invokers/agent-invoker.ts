@@ -14,6 +14,12 @@
  * в stderr может быть строка warning (`unrecognized_model`) — stdout остаётся чистым.
  * Облачный режим — тот же контракт, меняется только endpoint/auth из env процесса;
  * на машине без ключей облачный смоук непроверяем (зафиксировано в WAVE-2f-report).
+ *
+ * ST-133.2 (WAVE-3b): adapter #2 (`codex`) зеркалит этот контракт — живой
+ * локальный смоук 2026-12-10 (`codex exec --oss --local-provider ollama
+ * -m mimo-v2.6:9b --json`, exit 0, usage в `turn.completed`;
+ * reports/probe-codex-local-smoke-3b.json). В oss-режиме модель обязательна
+ * явно: без неё codex тянет дефолтный gpt-oss:20b (12.85 ГБ).
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -22,7 +28,7 @@ import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
-export const HARNESS_VALUES = ["opencode", "dsh-headless", "acp", "cursor-cli", "claude-code"] as const;
+export const HARNESS_VALUES = ["opencode", "dsh-headless", "acp", "cursor-cli", "claude-code", "codex"] as const;
 
 export type HarnessName = (typeof HARNESS_VALUES)[number];
 
@@ -42,6 +48,15 @@ export interface BuildCommandOptions {
    * и по-прежнему ограничивается wrapper `timeoutSeconds`.
    */
   timeoutMs?: number;
+  /**
+   * ST-133.2 (WAVE-3b): локальный режим Codex (`codex exec --oss`).
+   * oss=true или localProvider задают `--oss --local-provider <ollama|lmstudio>`;
+   * env AGENT_CODEX_LOCAL_PROVIDER — fallback, если поля не заданы.
+   * В oss-режиме модель обязательна явно: без неё codex тянет дефолт провайдера
+   * (живой смоук 2026-12-10: gpt-oss:20b, 12.85 ГБ).
+   */
+  oss?: boolean;
+  localProvider?: string;
 }
 
 export interface BuiltCommand {
@@ -260,12 +275,76 @@ export class ClaudeCodeInvoker extends BaseInvoker {
   }
 }
 
+/**
+ * Windows npm-установка Codex (`@openai/codex`) кладёт в PATH только шимы
+ * (`codex.cmd`/`codex.ps1`), а `spawn(shell:false)` их не запускает.
+ * Настоящий бинарь — `vendor/<triple>/bin/codex.exe` внутри платформного
+ * пакета `@openai/codex-win32-x64` (живой смоук 2026-12-10, codex-cli 0.175.0).
+ */
+function resolveCodexExecutable(env: NodeJS.ProcessEnv): string {
+  if (process.platform !== "win32") return "codex";
+  const dirs = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  const triple = "x86_64-pc-windows-msvc";
+  for (const dir of dirs) {
+    const candidates = [
+      path.join(dir, "codex.exe"),
+      path.join(dir, "node_modules", "@openai", "codex-win32-x64", "vendor", triple, "bin", "codex.exe"),
+      path.join(dir, "..", "@openai", "codex-win32-x64", "vendor", triple, "bin", "codex.exe"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return "codex";
+}
+
+/**
+ * ST-133.2 (WAVE-3b): Codex CLI в headless-режиме (`codex exec --json`).
+ * Контракт зеркалит claude-code (ST-131.1): prompt — позиционный аргумент
+ * без `--`; reuse-сессия — подкоманда `resume <id>`, last — `resume --last`.
+ * `--dangerously-bypass-approvals-and-sandbox` зеркалит unattended-семантику
+ * `bypassPermissions` claude-code: живой смоук 2026-12-10 показал, что exec
+ * в неинтерактивном режиме отклоняет approval-запросы без этого флага;
+ * steward-инструменты по-прежнему гейтятся `ToolPolicy` на стороне steward.
+ * Локальный режим: `--oss --local-provider <ollama|lmstudio>` из options
+ * (или env AGENT_CODEX_LOCAL_PROVIDER); модель в oss-режиме обязательна явно.
+ */
+export class CodexInvoker extends BaseInvoker {
+  readonly name = "codex" as const;
+  protected readonly command = "codex";
+  protected readonly prefix = ["exec", "--json", "--dangerously-bypass-approvals-and-sandbox"];
+
+  override buildCommand(options: BuildCommandOptions = {}): BuiltCommand {
+    const env = options.env ?? process.env;
+    const override = env.AGENT_COMMAND_PATH;
+    const codexArgs: string[] = [];
+    const localProvider = options.localProvider ?? env.AGENT_CODEX_LOCAL_PROVIDER;
+    if (options.oss === true || localProvider) {
+      codexArgs.push("--oss");
+      if (localProvider) codexArgs.push("--local-provider", localProvider);
+    }
+    if (options.model) codexArgs.push("--model", options.model);
+    if (options.sessionMode === "reuse" && options.sessionId) {
+      codexArgs.push("resume", options.sessionId);
+    } else if (options.sessionMode === "last") {
+      codexArgs.push("resume", "--last");
+    }
+    if (options.prompt) codexArgs.push(options.prompt);
+    return {
+      commandPath: override || resolveCodexExecutable(env),
+      args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...codexArgs] : [...this.prefix, ...codexArgs],
+      env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
+    };
+  }
+}
+
 export const INVOKERS: Record<HarnessName, () => AgentInvoker> = {
   opencode: () => new OpencodeCliInvoker(),
   "dsh-headless": () => new DshHeadlessInvoker(),
   acp: () => new AcpInvoker(),
   "cursor-cli": () => new CursorCliInvoker(),
   "claude-code": () => new ClaudeCodeInvoker(),
+  codex: () => new CodexInvoker(),
 };
 
 /** P-3.4: неизвестное/отсутствующее значение всегда деградирует в opencode. */

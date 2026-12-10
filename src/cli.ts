@@ -642,7 +642,7 @@ async function runAdHoc(args: string[]): Promise<number> {
         "[--allow-tools a,b] [--deny-tools a,b] [--session new|reuse|last] " +
         "[--session-id ses_...] [--runner local|docker|ssh] [--runner-image <img>] " +
         "[--runner-host <host>] [--runner-user <user>] [--runner-opt-out] " +
-        "[--harness <opencode|dsh-headless|acp|cursor-cli|claude-code>] " +
+        "[--harness <opencode|dsh-headless|acp|cursor-cli|claude-code|codex>] " +
         "[--name <name>] [--dry-run] [--json]",
     );
     return 2;

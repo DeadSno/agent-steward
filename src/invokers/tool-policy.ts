@@ -18,6 +18,8 @@ const RESTRICTED: Record<Exclude<HarnessName, "opencode">, ToolName[]> = {
   "cursor-cli": ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
   // ST-131.3: permissions-паритет с cursor-cli — только read/dry-run steward-тулы.
   "claude-code": ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
+  // ST-133.2 (WAVE-3b): permissions-паритет с claude-code/cursor-cli.
+  codex: ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
 };
 
 export class ToolPolicy {

@@ -1,0 +1,30 @@
+{
+  "probe": "ST-133.3-live",
+  "probedAt": "2026-12-10T12:52:00Z",
+  "binary": "TEMP wave3a-candidates/codex (@openai/codex 0.175.0 isolated npm install, no creds)",
+  "version": "codex-cli 0.175.0",
+  "command": "codex.exe exec --oss --local-provider ollama -m mimo-v2.6:9b --json \"Reply with the single word: pong\"",
+  "exitCode": 0,
+  "durationMs": 32800,
+  "events": [
+    "thread.started",
+    "item.completed",
+    "turn.started",
+    "item.completed",
+    "turn.completed"
+  ],
+  "agentMessage": "pong",
+  "usage": {
+    "input_tokens": 11603,
+    "cached_input_tokens": 0,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 4,
+    "reasoning_output_tokens": 0
+  },
+  "notes": [
+    "Without -m, oss mode tries to pull gpt-oss:20b (12.85 GB) — explicit model required in oss mode; invoker/docs must not rely on the default.",
+    "Exec non-interactive rejects approval requests: unattended runs need --dangerously-bypass-approvals-and-sandbox (parity with claude-code bypassPermissions).",
+    "Model-metadata fallback warning for mimo-v2.6:9b is non-fatal.",
+    "Local provider path verified end-to-end against ollama; no cloud credentials used."
+  ]
+}

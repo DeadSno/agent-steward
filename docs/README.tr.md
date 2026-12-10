@@ -56,7 +56,7 @@ Kaynak: 2026-12-09'da alınan yerel SQLite `gate_outcomes`/`history` anlık gör
 
 Mekanizmayı ve oranı yayımlıyoruz, **dolar tasarrufu vaadi değil**.
 
-Adapter #1 (Claude Code): yerel mod canlı bir duman testiyle doğrulandı; bulut modu sözleşme testleriyle kapsanıyor; canlı bulut duman testi 0.1.1 çıkış ölçütüdür. Bilinen sınırlama: `taskType`, görev adından türetilir (heuristik).
+Adapter #1 (Claude Code): yerel mod canlı bir duman testiyle doğrulandı; bulut modu sözleşme testleriyle kapsanıyor; canlı bulut duman testi 0.1.1 çıkış ölçütüdür. Görev sınıfı (`taskType`), görev adından değil araç politikası/profilden türetilir (ST-135). Adapter #2 (Codex CLI): yerel `--oss` modu (Ollama/LM Studio) canlı duman testiyle doğrulandı; oss modunda açık model zorunludur.
 
 Demo dizisi — install → pipeline → local step → gate → escalation → savings — OpenCode kurmadan çalışır:
 

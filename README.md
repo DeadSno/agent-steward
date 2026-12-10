@@ -56,9 +56,9 @@ Source: local SQLite `gate_outcomes`/`history` snapshot taken 2026-12-09 (audit 
 
 We publish the mechanism and the rate, **not** a dollar-savings promise.
 
-Weekly compounding (2026-12-10 snapshot, reports/weekly-compounding.json): net economy **$2.2862** (saved $2.9562 - verification $0.6700; 54 of 457 gate outcomes with usage; 120 hits / 335 misses). This dated snapshot supersedes the cents-per-window estimate above for that window; it is a tracker total, not a promise.
+Weekly compounding (2026-12-10 snapshot, reports/weekly-compounding.json): net economy **$2.2842** (saved $2.9562 - verification $0.6720; 54 of 459 gate outcomes with usage; 120 hits / 336 misses). This dated snapshot supersedes the cents-per-window estimate above for that window; it is a tracker total, not a promise.
 
-Adapter #1 (Claude Code): the local mode is verified by a live smoke test; the cloud mode is covered by contract tests; a live cloud smoke is a 0.1.1 exit criterion. Known limitation: `taskType` is derived from the task name (heuristic).
+Adapter #1 (Claude Code): the local mode is verified by a live smoke test; the cloud mode is covered by contract tests; a live cloud smoke is a 0.1.1 exit criterion. Task classes are derived from tool-policy/profile (ST-135), not from task names. Adapter #2 (Codex CLI, ST-133.2/3): local `--oss` mode (Ollama/LM Studio) verified by a live smoke test; an explicit model is required in oss mode.
 
 Demo sequence — install → pipeline → local step → gate → escalation → savings — runs without installing OpenCode:
 
