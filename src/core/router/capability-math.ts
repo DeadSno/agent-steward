@@ -181,6 +181,84 @@ export function applyLearningOutcome(
   };
 }
 
+/** ST-135 (WAVE-3b): исход для чистого пересчёта capability_map из ledger. */
+export interface CapabilityFoldOutcome {
+  taskType: string;
+  model?: string | null;
+  passed: boolean;
+  attempts?: number | null;
+  firstPass?: boolean | null;
+  costUsd?: number | null;
+  timeMs?: number | null;
+}
+
+/** ST-135: агрегат capability_map после replay (семантика recordCapabilityOutcome). */
+export interface CapabilityFoldAggregate {
+  taskType: string;
+  model: string;
+  runsTotal: number;
+  runsPassed: number;
+  firstPassCount: number;
+  successRate: number;
+  avgCostUsd: number;
+  avgTimeMs: number;
+  last10Runs: number[];
+}
+
+function sanitizeNonNegative(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+/**
+ * ST-135: свёртка исходов в строки capability_map с семантикой
+ * recordCapabilityOutcome (model по умолчанию 'local' и перезапись последним,
+ * инкрементные средние, last10). Строки с пустым taskType пропускаются;
+ * невалидные attempts трактуются как undefined (ledger писал валидные значения).
+ */
+export function foldCapabilityOutcomes(rows: readonly CapabilityFoldOutcome[]): CapabilityFoldAggregate[] {
+  const byKey = new Map<string, CapabilityFoldAggregate>();
+  for (const row of rows) {
+    if (!row.taskType || !row.taskType.trim()) continue;
+    const key = requireTaskType(row.taskType);
+    const passed = row.passed ? 1 : 0;
+    const attempts =
+      typeof row.attempts === "number" && Number.isInteger(row.attempts) && row.attempts >= 1
+        ? row.attempts
+        : undefined;
+    const firstPass =
+      passed === 1 && (typeof row.firstPass === "boolean" ? row.firstPass : attempts === undefined || attempts === 1);
+    const cost = sanitizeNonNegative(row.costUsd);
+    const time = sanitizeNonNegative(row.timeMs);
+    const model = (row.model ?? "local").trim() || "local";
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, {
+        taskType: key,
+        model,
+        runsTotal: 1,
+        runsPassed: passed,
+        firstPassCount: firstPass ? 1 : 0,
+        successRate: passed,
+        avgCostUsd: cost,
+        avgTimeMs: time,
+        last10Runs: [passed],
+      });
+      continue;
+    }
+    const totalBefore = existing.runsTotal;
+    const totalAfter = totalBefore + 1;
+    existing.model = model;
+    existing.runsTotal = totalAfter;
+    existing.runsPassed += passed;
+    if (firstPass) existing.firstPassCount += 1;
+    existing.successRate = existing.runsPassed / totalAfter;
+    existing.avgCostUsd = (existing.avgCostUsd * totalBefore + cost) / totalAfter;
+    existing.avgTimeMs = (existing.avgTimeMs * totalBefore + time) / totalAfter;
+    existing.last10Runs = [...existing.last10Runs, passed].slice(-RECENT_RUNS_LIMIT);
+  }
+  return [...byKey.values()];
+}
+
 /**
  * Решение слоя 2 по порогам: 0 токенов, без БД.
  * Пороги применяются к effectiveSuccessRate, а не к кумулятивному successRate.

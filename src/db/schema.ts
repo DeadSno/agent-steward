@@ -337,7 +337,7 @@ interface SchemaDb {
  * миграций. Увеличивайте при добавлении новой ступени в {@link MIGRATIONS}
  * и добавляйте соответствующую запись в массив.
  */
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /** Возвращает сохранённую версию схемы (0 у legacy-БД без user_version). */
 export function getSchemaVersion(db: SchemaDb): number {
@@ -709,6 +709,124 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
       const gateColumns = tableColumns(db, "gate_outcomes");
       if (!gateColumns.includes("gate_duration_ms")) {
         db.exec("ALTER TABLE gate_outcomes ADD COLUMN gate_duration_ms INTEGER");
+      }
+    },
+  },
+  {
+    // Ступень 17 — ST-135 (WAVE-3b): пересборка capability_map replay-ем из
+    // иммутабельного ledger gate_outcomes. Классы registered-recorder строк
+    // пере-выводятся из history.allowed_tools (не из имени задачи); ledger
+    // и 'gate_quarantine' не трогаем. Идемпотентно: delete + replay.
+    // Миграции — неизменяемые снапшоты, поэтому fold/normalize/infer здесь
+    // инлайнятся локально без импортов (без риска циклов в графе модулей).
+    to: 17,
+    migrate(db) {
+      const prepare = db.prepare.bind(db) as unknown as (
+        sql: string,
+      ) => { all: (...params: unknown[]) => Array<Record<string, unknown>>; run: (...params: unknown[]) => unknown };
+      const normalizeLite = (value: unknown): string =>
+        typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/g, "_").replace(/_+/g, "_") : "";
+      const inferLite = (tools: string[]): string => {
+        const set = new Set(tools.map((t) => t.toLowerCase()));
+        if (["write", "edit", "patch", "multiedit", "apply_patch", "notebookedit"].some((t) => set.has(t))) return "patch";
+        if (set.has("bash") || set.has("shell")) return "build";
+        if (["read", "glob", "grep", "list", "ls", "skill"].some((t) => set.has(t))) return "read-only";
+        return "patch";
+      };
+      const deriveClass = (row: Record<string, unknown>): string => {
+        if (row.executor === "registered-recorder") {
+          try {
+            const parsed: unknown =
+              typeof row.allowed_tools === "string" ? JSON.parse(row.allowed_tools) : row.allowed_tools;
+            if (Array.isArray(parsed)) {
+              const tools = parsed.filter((t): t is string => typeof t === "string" && t.length > 0);
+              if (tools.length > 0) return normalizeLite(inferLite(tools)) || "mission";
+            }
+          } catch {
+            // битый/пустой allowed_tools — класс не выводим из имени, падаем в 'mission'
+          }
+          return "mission";
+        }
+        return normalizeLite(row.task_type) || "mission";
+      };
+      const rows = prepare(
+        "SELECT go.executor, go.task_type, go.verdict, go.attempts_to_pass, go.first_pass, go.model_version, go.cost_usd, go.gate_duration_ms, h.allowed_tools FROM gate_outcomes go LEFT JOIN runs r ON r.id = go.run_id LEFT JOIN history h ON h.id = CAST(json_extract(r.metadata_json, '$.registeredHistoryId') AS INTEGER) ORDER BY go.id ASC",
+      ).all();
+      const sanitize = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+      interface Agg {
+        taskType: string;
+        model: string;
+        runsTotal: number;
+        runsPassed: number;
+        firstPassCount: number;
+        avgCostUsd: number;
+        avgTimeMs: number;
+        last10: number[];
+      }
+      const fold = new Map<string, Agg>();
+      for (const row of rows) {
+        if (row.verdict !== "pass" && row.verdict !== "fail") continue;
+        const key = deriveClass(row);
+        const passed = row.verdict === "pass" ? 1 : 0;
+        const attemptsRaw = row.attempts_to_pass;
+        const attempts =
+          typeof attemptsRaw === "number" && Number.isInteger(attemptsRaw) && attemptsRaw >= 1 ? attemptsRaw : undefined;
+        const firstPassExplicit = row.first_pass == null ? undefined : Boolean(row.first_pass);
+        const isFirst = passed === 1 && (firstPassExplicit ?? (attempts === undefined || attempts === 1));
+        const model = (typeof row.model_version === "string" ? row.model_version : "local").trim() || "local";
+        const cost = sanitize(row.cost_usd);
+        const time = sanitize(row.gate_duration_ms);
+        const prev = fold.get(key);
+        if (!prev) {
+          fold.set(key, {
+            taskType: key,
+            model,
+            runsTotal: 1,
+            runsPassed: passed,
+            firstPassCount: isFirst ? 1 : 0,
+            avgCostUsd: cost,
+            avgTimeMs: time,
+            last10: [passed],
+          });
+        } else {
+          const totalBefore = prev.runsTotal;
+          prev.runsTotal += 1;
+          prev.runsPassed += passed;
+          if (isFirst) prev.firstPassCount += 1;
+          prev.avgCostUsd = (prev.avgCostUsd * totalBefore + cost) / prev.runsTotal;
+          prev.avgTimeMs = (prev.avgTimeMs * totalBefore + time) / prev.runsTotal;
+          prev.last10 = [...prev.last10, passed].slice(-10);
+          prev.model = model;
+        }
+      }
+      // ST-135 merge: заменяем только типы из replay; строки без ledger
+      // (pre-ledger legacy) и adapter:% сохраняются.
+      if (fold.size > 0) {
+        const replayKeys = [...fold.keys()];
+        prepare(
+          "DELETE FROM capability_map WHERE task_type NOT LIKE 'adapter:%' AND task_type IN (" +
+            replayKeys.map(() => "?").join(",") +
+            ")",
+        ).run(...replayKeys);
+      }
+      const ts = new Date().toISOString();
+      const insert = prepare(
+        "INSERT INTO capability_map (task_type, model, runs_total, runs_passed, first_pass_count, success_rate, avg_cost_usd, avg_time_ms, last_10_runs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      );
+      for (const agg of fold.values()) {
+        insert.run(
+          agg.taskType,
+          agg.model,
+          agg.runsTotal,
+          agg.runsPassed,
+          agg.firstPassCount,
+          agg.runsTotal > 0 ? agg.runsPassed / agg.runsTotal : 0,
+          agg.avgCostUsd,
+          agg.avgTimeMs,
+          JSON.stringify(agg.last10),
+          ts,
+          ts,
+        );
       }
     },
   },

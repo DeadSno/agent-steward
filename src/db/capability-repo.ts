@@ -9,6 +9,7 @@ import {
   decideCapabilityFallback,
   effectiveReliability,
   emptyExploreUsage,
+  foldCapabilityOutcomes,
   type CapabilityFallbackDecision,
   type CapabilityFallbackInput,
   type CapabilityTarget,
@@ -29,6 +30,7 @@ import type {
 } from "../core/router/capability-math.js";
 import { safeStringify } from "../text.js";
 import { recordGateOutcome } from "./runs-repo.js";
+import { inferTaskClassFromTools } from "../core/model-profile.js";
 import {
   LORA_ADAPTER_TASK_PREFIX,
   isLoraAdapterTaskType,
@@ -832,6 +834,118 @@ export function recordGateVerdict(record: GateVerdictRecord, now: Date = new Dat
       quarantined,
       quarantineUntil: quarantineUntilIso,
       warning,
+    };
+  });
+}
+
+export interface CapabilityRebuildSummary {
+  ledgerRows: number;
+  replayedRows: number;
+  taskTypes: number;
+  preservedAdapterRows: number;
+}
+
+/**
+ * ST-135 (WAVE-3b): класс для replay пересобирается из ledger, а не из имени.
+ * Строки registered-recorder исторически писались с name-derived классом
+ * (ST-132.1) — для них класс выводится из сохранённого списка инструментов
+ * прогона (history.allowed_tools); прочие строки сохраняют записанный класс.
+ */
+function deriveReplayTaskType(row: {
+  executor: unknown;
+  taskType: unknown;
+  allowedTools: unknown;
+}): string {
+  if (row.executor === "registered-recorder") {
+    try {
+      const parsed: unknown =
+        typeof row.allowedTools === "string" ? JSON.parse(row.allowedTools) : row.allowedTools;
+      if (Array.isArray(parsed)) {
+        const tools = parsed.filter((tool): tool is string => typeof tool === "string" && tool.length > 0);
+        if (tools.length > 0) return inferTaskClassFromTools(tools);
+      }
+    } catch {
+      // fallthrough to mission below
+    }
+    return "mission";
+  }
+  const stored = typeof row.taskType === "string" ? row.taskType.trim() : "";
+  return stored || "mission";
+}
+
+/**
+ * ST-135 (WAVE-3b): пересборка проекции capability_map из иммутабельного
+ * ledger gate_outcomes. Ledger не изменяется (hash-цепочка цела);
+ * карантин гейтов (операционное состояние в settings) не трогается;
+ * строки adapter:* (LoRA-адаптеры) сохраняются. Идемпотентно: delete+replay.
+ */
+export function rebuildCapabilityMapFromLedger(): CapabilityRebuildSummary {
+  return withTransaction(() => {
+    const db = getDb();
+    const preservedRow = db
+      .prepare("SELECT COUNT(*) AS c FROM capability_map WHERE task_type LIKE 'adapter:%'")
+      .get() as { c: number };
+    const rows = db
+      .prepare(
+        "SELECT go.id AS id, go.executor AS executor, go.task_type AS task_type, go.verdict AS verdict, " +
+          "go.attempts_to_pass AS attempts_to_pass, go.first_pass AS first_pass, go.model_version AS model_version, " +
+          "go.cost_usd AS cost_usd, go.gate_duration_ms AS gate_duration_ms, h.allowed_tools AS allowed_tools " +
+          "FROM gate_outcomes go " +
+          "LEFT JOIN runs r ON r.id = go.run_id " +
+          "LEFT JOIN history h ON h.id = CAST(json_extract(r.metadata_json, '$.registeredHistoryId') AS INTEGER) " +
+          "ORDER BY go.id ASC",
+      )
+      .all() as Array<Record<string, unknown>>;
+    const outcomes = rows
+      .filter((row) => row.verdict === "pass" || row.verdict === "fail")
+      .map((row) => ({
+        taskType: deriveReplayTaskType({
+          executor: row.executor,
+          taskType: row.task_type,
+          allowedTools: row.allowed_tools,
+        }),
+        passed: row.verdict === "pass",
+        attempts: (row.attempts_to_pass as number | null) ?? undefined,
+        firstPass: row.first_pass == null ? undefined : Boolean(row.first_pass),
+        costUsd: (row.cost_usd as number | null) ?? undefined,
+        timeMs: (row.gate_duration_ms as number | null) ?? undefined,
+        model: (row.model_version as string | null) ?? undefined,
+      }));
+    const aggregates = foldCapabilityOutcomes(outcomes);
+    // ST-135 merge: заменяем только типы из replay; строки без ledger
+    // (pre-ledger legacy) и adapter:% сохраняются.
+    if (aggregates.length > 0) {
+      const replayKeys = aggregates.map((aggregate) => aggregate.taskType);
+      db.prepare(
+        "DELETE FROM capability_map WHERE task_type NOT LIKE 'adapter:%' AND task_type IN (" +
+          replayKeys.map(() => "?").join(",") +
+          ")",
+      ).run(...replayKeys);
+    }
+    const timestamp = nowIso();
+    const insert = db.prepare(
+      "INSERT INTO capability_map (task_type, model, runs_total, runs_passed, first_pass_count, success_rate, avg_cost_usd, avg_time_ms, last_10_runs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    for (const aggregate of aggregates) {
+      insert.run(
+        aggregate.taskType,
+        aggregate.model,
+        aggregate.runsTotal,
+        aggregate.runsPassed,
+        aggregate.firstPassCount,
+        aggregate.successRate,
+        aggregate.avgCostUsd,
+        aggregate.avgTimeMs,
+        JSON.stringify(aggregate.last10Runs),
+        timestamp,
+        timestamp,
+      );
+    }
+    return {
+      ledgerRows: rows.length,
+      replayedRows: outcomes.length,
+      taskTypes: aggregates.length,
+      preservedAdapterRows: Number(preservedRow.c),
     };
   });
 }

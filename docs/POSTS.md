@@ -22,9 +22,10 @@ Proof points that are safe to use:
 - Triggers: cron, git commits, file changes, MCP events, incoming webhooks.
 - SQLite run history and metrics, JSONL logs, Prometheus `/metrics`, OTLP export.
 - Local web dashboard with 14-day analytics and CSV/JSON export.
-- Measured numbers (2026-12-10, `reports/weekly-compounding.json`): 54 of 455
+- Measured numbers (2026-12-10, `reports/weekly-compounding.json`, regenerated WAVE-3b/ST-135): 54 of 459
   recorded gate outcomes carry cost/token usage; the compounding tracker saved
-  $2.9562 against $0.6700 of verification spend (120 hits / 335 misses; net economy $2.2862 = $2.9562 - $0.6700, netEconomyUsd in the same artifact).
+  $2.9562 against $0.6720 of verification spend (120 hits / 336 misses; net economy $2.2842 = $2.9562 - $0.6720, netEconomyUsd in the same artifact).
+  Re-verified 2026-12-10 (ST-135): task classes re-derived from tool-policy/profile instead of task names and `capability_map` replayed from the immutable ledger under migration 17; weekly/per-model artifacts regenerated on a DB copy — the earlier hold on these numbers is lifted.
 - Windows, macOS and Linux; Node.js >=22.22 (CI matrix: 22.22 / 24 / 26); MIT license.
 
 Do not use download counts, star counts, benchmarks or customer quotes unless a

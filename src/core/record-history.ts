@@ -23,7 +23,7 @@ import {
 } from "../db/history-repo.js";
 import { getDb, withTransaction } from "../db/index.js";
 import { recordGateVerdict } from "../db/capability-repo.js";
-import { normalizeTaskType } from "./router/rules.js";
+import { inferTaskClassFromTools, resolveModelProfile } from "./model-profile.js";
 import { markInterruptedRunWithPartialEdits } from "../db/run-journal.js";
 import { deleteSetting, decrementCounterSetting } from "../db/settings-repo.js";
 import { getTask, listTasks } from "../db/tasks-repo.js";
@@ -411,6 +411,36 @@ export function beginRegisteredRun(
 }
 
 /**
+ * ST-135: класс зарегистрированного прогона из профиля/tool-policy, НЕ из имени.
+ * Приоритет: явный taskType > allowedTools из metadata > модель профиля с
+ * patch-классом при write-политике > 'mission'.
+ */
+function deriveRegisteredTaskType(
+  context: RunContext,
+  options: RecordRegisteredRunOptions,
+): string {
+  const explicit = options.taskType ?? context.taskType;
+  if (typeof explicit === "string" && explicit.trim()) return explicit.trim();
+  const metaTools = context.metadata?.allowedTools;
+  if (Array.isArray(metaTools) && metaTools.length > 0) {
+    const tools = metaTools.filter((tool): tool is string => typeof tool === "string");
+    if (tools.length > 0) return inferTaskClassFromTools(tools);
+  }
+  const policyToolsAll = context.compiledPolicy?.allowedTools ?? [];
+  if (policyToolsAll.length > 0) return inferTaskClassFromTools(policyToolsAll);
+  const model = options.model?.trim() || context.profile?.model;
+  const policyTools = policyToolsAll;
+  if (
+    model &&
+    (policyTools.includes("write") || policyTools.includes("edit")) &&
+    resolveModelProfile(model)?.supportedClasses.includes("patch")
+  ) {
+    return "patch";
+  }
+  return "mission";
+}
+
+/**
  * Завершает durable run, начатый в --start (или создаёт новый для legacy-пути),
  * и пишет вердикт гейта в единый ledger. Возвращает bridge с UUID и verdict.
  */
@@ -440,14 +470,13 @@ export function recordRegisteredRun(
         options.gateType ?? (typeof context.metadata?.qualityGate === "string" ? context.metadata.qualityGate : null);
       const attempt = Math.max(1, Math.floor(step.attempt ?? 1));
       const firstPass = verdict === "pass" && step.attempt === 1;
-      // ST-132.1: OS-прогоны без явного taskType раньше все падали в единственную
-      // строку capability_map ('mission'). Производный тип из имени задачи
-      // разделяет строки карты. Контекст исполнения не трогаем (derive только
-      // на точке feed): planner-bypass по context.taskType не меняется.
-      const derivedTaskType = normalizeTaskType(taskName);
-      const effectiveRaw = options.taskType ?? context.taskType ?? derivedTaskType;
-      const effectiveTaskType =
-        typeof effectiveRaw === "string" && effectiveRaw.trim() ? effectiveRaw.trim() : "mission";
+      // ST-135 (WAVE-3b): класс задачи НИКОГДА не выводится из имени задачи
+      // (ST-132.1 имя→класс создавал фантомные строки capability_map, напр.
+      // patch-эвиденс для triage/summary-only Qwen3-4B). Сигналы, по приоритету:
+      // явный taskType > tools из metadata > профиль модели + write-политика >
+      // 'mission'. Derive только на точке feed: planner-bypass по
+      // context.taskType не меняется.
+      const effectiveTaskType = deriveRegisteredTaskType(context, options);
       writeGateOutcome({
         context,
         runId,
