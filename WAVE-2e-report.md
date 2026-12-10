@@ -9,7 +9,7 @@
 
 | Условие | Результат |
 | --- | --- |
-| Красный CI на 3 ОС | Устранены 3 кросс-платформенных отказа тестов (Windows-пути в POSIX-тестах, порог 15 с); ожидается зелёная матрица на запуске после push |
+| Красный CI на 3 ОС | Устранены кросс-платформенные отказы тестов (Windows-пути в POSIX-тестах, пороги 15 с / 60 с); финальная матрица зелёная: run `48496084118`, head `d65957d`, success 2026-12-10T07:38:13Z, 14/14 jobs |
 | Красный doc-gate | Зелёный: `node test/unit/test-docs.mjs` EXIT 0 |
 | Сломанный V1/V2 smoke | Восстановлены: `npm test` включает `test-v1-integration.mjs` и `test-dual-entry.mjs`, оба EXIT 0 |
 
@@ -25,7 +25,10 @@
   - `test/unit/test-write-scope-masks.mjs`: ожидалось `C:/repo`, факт `/home/runner/work/agent-steward/agent-steward/C:/repo/C:/repo`;
   - `test/unit/test-tool-call-guard.mjs`: ST-129.4 `maskWriteScope`, ожидалось 1, факт другое значение (жёстко заданный `C:\work`);
   - `test/integration/test-posix-e2e.mjs`: таймаут, `elapsedMs≈30152/30324` при пороге 15 с.
-- Исправления: платформо-нейтральные корни в первых двух тестах и порог 45 с в третьем (n=3 теста, дата 10.12.2026), локальные прогоны EXIT 0. Итоговая зелёная матрица фиксируется запуском после push в `dev`.
+- Исправления: платформо-нейтральные корни в первых двух тестах и порог 45 с в третьем (n=3 теста, дата 10.12.2026), локальные прогоны EXIT 0.
+- Post-push прогоны на `dev` (коммит `c2dbc48`): run `48487539753` — failure, четвёртый POSIX-литерал `C:/abs/x` в `test-write-scope-masks.mjs` (на Linux/macOS не абсолютный путь); исправлен в `84daa7b` платформо-нейтральным `absOutside`.
+- Run `48489717557` (head `84daa7b`) — failure только на `windows-latest / Node 24`: flaky ST-63.6 «Exec Hardening Answer Positive» упёрся в реальный 60-с таймаут (63851 мс, 330 токенов); исправлен в `d65957d` поднятием `timeoutSeconds` 60 → 180 (семантика подстроки не ослаблена), локально 602/602 и полный `npm test` EXIT 0.
+- **Финал: run `48496084118` (headSha `d65957d2bb635811a9f2cde66d5e8b387522d59f`, 2026-12-10T07:38:13Z) — success, 14/14 jobs** (Test-матрица 3 ОС × Node 22.22.0/24/26, V1 SDK, V2 SDK, Shim smoke, Lockfile drift, Acceptance gate). Источник: `gh run view 48496084118`, 10.12.2026.
 
 ### б) Weekly JSON
 
