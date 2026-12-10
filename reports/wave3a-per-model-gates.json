@@ -1,0 +1,144 @@
+{
+  "artifact": "wave3a-per-model-gates",
+  "purpose": "Per-model gate outcomes after WAVE-3a runs (ledger snapshot; ST-95 frozen artifact reports/st95-per-model-53-gates.json untouched).",
+  "source": "gate_outcomes in COPY of live scheduler.db 2026-12-10T12:03Z (same snapshot as weekly regen).",
+  "generatedAt": "2026-12-10T12:03:35.743Z",
+  "totals": {
+    "gates": 457,
+    "pass": 185,
+    "tokens": 295616
+  },
+  "models": [
+    {
+      "model": "opencode/hy4-flash-free",
+      "gates": 204,
+      "pass": 105,
+      "fail": 99,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "ollama/qwen3-light:latest",
+      "gates": 87,
+      "pass": 25,
+      "fail": 62,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "gates": 71,
+      "pass": 39,
+      "fail": 32,
+      "other": 0,
+      "tokens": 295263,
+      "costUsd": 0
+    },
+    {
+      "model": "ollama/mimo-v2.6:9b",
+      "gates": 40,
+      "pass": 1,
+      "fail": 39,
+      "other": 0,
+      "tokens": 353,
+      "costUsd": 0
+    },
+    {
+      "model": "(unknown)",
+      "gates": 34,
+      "pass": 11,
+      "fail": 23,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "opencode/mimo-v2.6-flash-free",
+      "gates": 9,
+      "pass": 0,
+      "fail": 9,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "opencode/nemotron-3.5-lightning-free",
+      "gates": 4,
+      "pass": 4,
+      "fail": 0,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "gates": 2,
+      "pass": 0,
+      "fail": 2,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "anthropic/claude-3-5-sonnet",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "deepseek/deepseek-flash",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "hy4-flash-free",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "mimo-v2.6-flash-free",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "opencode/big-pickle",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    },
+    {
+      "model": "opencode/definitely-not-a-model",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0
+    }
+  ],
+  "wave3aRuns": [],
+  "notes": [
+    "M1/p134 steward runs ended error (ST-128.10 stall-kill) before gates; +2 gateOutcomes vs WAVE-2g snapshot come from other ledger writes on 2026-12-10 (see weekly source).",
+    "History retentionDays=2 purges old history rows; gate_outcomes ledger is the durable source here."
+  ]
+}

@@ -1,20 +1,20 @@
 {
   "artifact": "weekly-compounding",
   "purpose": "Weekly compounding JSON with verificationCost + cache-hits (WAVE-2f step 4a).",
-  "source": "CLI eport weekly --json against a COPY of the live scheduler.db snapshot 2026-12-10, recalculated WAVE-2g after stuck-running cleanup (cleanup dry-run on the copy: 0 stale runs/steps older than 24h); numbers identical to the WAVE-2f generation 2026-12-10T08:31:35Z (live DB not mutated by generation).",
-  "generatedAt": "2026-12-10T09:04:13.484Z",
-  "baselineHead": "4e40f34 (WAVE-2g pre-release recalculation)",
+  "source": "CLI report weekly --json against a COPY of the live scheduler.db snapshot 2026-12-10T12:03Z, regenerated WAVE-3a after the wave runs (runs 1233/1234/1235 steward missions + gates). Supersedes the WAVE-2g generation 2026-12-10T09:04Z: gateOutcomes 455->457, verificationCostUsd 0.668->0.6700, misses 334->335, netEconomyUsd 2.2882->2.2862 (savedUsd unchanged 2.9562). Live DB not mutated by generation.",
+  "generatedAt": "2026-12-10T12:03:35.739Z",
+  "baselineHead": "fb738f4 (WAVE-3a0 green dev HEAD; main ff to fb738f4, CI main 48539891518)",
   "report": {
     "kind": "weekly-compounding",
     "format": "agent-steward.report.weekly-compounding",
     "version": "1.0",
-    "generatedAt": "2026-12-10T09:04:08.419Z",
+    "generatedAt": "2026-12-10T12:03:11.460Z",
     "timezone": "UTC",
     "source": "history + gate_outcomes.ledger",
     "sources": {
-      "history": 20,
-      "runs": 617,
-      "gateOutcomes": 455,
+      "history": 23,
+      "runs": 621,
+      "gateOutcomes": 457,
       "savings": "gate_outcomes.ledger",
       "ledgerConsistency": {
         "kind": "ledger-consistency",
@@ -22,16 +22,16 @@
         "from": "2026-10-19T00:00:00.000Z",
         "to": "2026-12-14T00:00:00.000Z",
         "savingsSource": "gate_outcomes.ledger",
-        "history": 20,
-        "runs": 617,
-        "gateOutcomes": 455,
+        "history": 23,
+        "runs": 621,
+        "gateOutcomes": 457,
         "gateOutcomesWithUsage": 54,
         "runsWithGates": 54,
         "runsWithUsage": 54,
         "savingsRecords": 54,
         "warnings": [
-          "B-2: history=20 < runs=617: история очищена ретеншном, оценка считается по ledger.",
-          "B-2: только 54/455 гейтов окна имеют токены/стоимость; остальные в оценку не попадают."
+          "B-2: history=23 < runs=621: история очищена ретеншном, оценка считается по ledger.",
+          "B-2: только 54/457 гейтов окна имеют токены/стоимость; остальные в оценку не попадают."
         ]
       }
     },
@@ -204,24 +204,24 @@
         "week": "2026-W50",
         "start": "2026-12-07T00:00:00.000Z",
         "end": "2026-12-14T00:00:00.000Z",
-        "runs": 20,
-        "localRuns": 18,
+        "runs": 23,
+        "localRuns": 21,
         "cloudRuns": 2,
         "localSuccessRate": 0,
-        "firstPassRate": 0.5147,
-        "firstPassSignals": 68,
-        "objectiveGates": 68,
+        "firstPassRate": 0.5072,
+        "firstPassSignals": 69,
+        "objectiveGates": 69,
         "escalations": 0,
         "escalationRate": 0,
         "tokens": 295616,
         "tokensPerSecond": 3.9,
         "savedUsd": 2.9562,
         "spentUsd": 0,
-        "netEconomyUsd": 2.8442,
-        "verificationCostUsd": 0.112,
+        "netEconomyUsd": 2.8422,
+        "verificationCostUsd": 0.114,
         "verificationCacheHits": 12,
-        "verificationCacheMisses": 56,
-        "verificationCacheUnique": 56
+        "verificationCacheMisses": 57,
+        "verificationCacheUnique": 57
       }
     ],
     "deltas": [
@@ -271,23 +271,23 @@
         "week": "2026-W50",
         "previousWeek": "2026-W49",
         "localSuccessRateDelta": null,
-        "firstPassRateDelta": 0.153,
+        "firstPassRateDelta": 0.1455,
         "savedUsdDelta": 2.9562
       }
     ],
     "totals": {
-      "runs": 20,
-      "localRuns": 18,
+      "runs": 23,
+      "localRuns": 21,
       "savedUsd": 2.9562,
       "spentUsd": 0,
-      "netEconomyUsd": 2.2882,
+      "netEconomyUsd": 2.2862,
       "escalations": 0,
-      "objectiveGates": 454,
-      "firstPassSignals": 454,
-      "verificationCostUsd": 0.668,
+      "objectiveGates": 455,
+      "firstPassSignals": 455,
+      "verificationCostUsd": 0.67,
       "verificationCacheHits": 120,
-      "verificationCacheMisses": 334,
-      "verificationCacheUnique": 334
+      "verificationCacheMisses": 335,
+      "verificationCacheUnique": 335
     },
     "trend": {
       "localSuccessRate": "insufficient-data",
@@ -295,8 +295,8 @@
       "savedUsd": "up"
     },
     "warnings": [
-      "B-2: history=20 < runs=617: история очищена ретеншном, оценка считается по ledger.",
-      "B-2: только 54/455 гейтов окна имеют токены/стоимость; остальные в оценку не попадают."
+      "B-2: history=23 < runs=621: история очищена ретеншном, оценка считается по ledger.",
+      "B-2: только 54/457 гейтов окна имеют токены/стоимость; остальные в оценку не попадают."
     ]
   }
 }

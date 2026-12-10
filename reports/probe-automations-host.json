@@ -1,0 +1,32 @@
+{
+  "probe": "ST-134.1-main-host",
+  "executor": "main-agent (host Code Mode catalog)",
+  "probedAt": "2026-12-10T11:18:44Z",
+  "apiSurface": {
+    "create": "tools.automation.create({name, trigger, action, expires?}) -> Automation{id (^aut_), name, trigger, tz, status active|paused|done, nextDueAt?, expires?, runCount, lastRunAt?, lastOutcome fired|late|skipped|disabled|failed|expired, action, lastOutput?, state?}",
+    "triggers": {
+      "at": "{type:'at', at: ISO instant | 'YYYY-MM-DDTHH:MM' wall clock | 'in 10 minutes', tz?}",
+      "every": "{type:'every', every: duration string e.g. '90 seconds'|'5 minutes'|'2 hours', tz?}",
+      "cron": "{type:'cron', cron: string, tz?}",
+      "event": "{type:'event', server (minLength 1), event (minLength 1), args?}"
+    },
+    "actions": {
+      "prompt": "{type:'prompt', prompt, to?: {session: ^ses} | {subagent, model? 'providerID/modelID[#variant]'}}",
+      "code": "{type:'code', code: JS run without model; input={state, now, runs, args} (+input.event for event triggers); return {state?, done?, send?}; JSON state persisted; done:true stops; at most one send per run; 32KB output cap}",
+      "shell": "{type:'shell', command} fixed command without a model"
+    },
+    "pause": "tools.automation.pause({id}) -> keeps settings, does not run until resumed",
+    "resume": "tools.automation.resume({id}) -> missed 'at' runs once; repeating timers resume at next slot; event watches replay from saved cursor",
+    "delete": "tools.automation.delete({id}) -> {id, removed}",
+    "list": "tools.automation.list() -> {now (UTC), automations[]}"
+  },
+  "liveList": {
+    "now": "2026-12-10T11:18:44.017Z",
+    "project": "C:\\agent-steward",
+    "automations": []
+  },
+  "limitations": [
+    "create/pause/resume/delete signatures confirmed from host catalog search 2026-12-10; NOT executed live by main agent to avoid creating real schedules in the user project (overlay design covers the lifecycle contract instead).",
+    "9B shell/docs side of ST-134.1 (opencode CLI surface, config experimental.schedules, steward overlap) is probed separately by the steward worktree mission wave3a-st1341-probe-automations; its artifact reports/probe-automations-opencode.json joins this file in WAVE-3a-report.md."
+  ]
+}

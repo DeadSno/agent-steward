@@ -56,7 +56,7 @@ Source: local SQLite `gate_outcomes`/`history` snapshot taken 2026-12-09 (audit 
 
 We publish the mechanism and the rate, **not** a dollar-savings promise.
 
-Weekly compounding (2026-12-10 snapshot, reports/weekly-compounding.json): net economy **$2.2882** (saved $2.9562 - verification $0.668; 54 of 455 gate outcomes with usage; 120 hits / 334 misses). This dated snapshot supersedes the cents-per-window estimate above for that window; it is a tracker total, not a promise.
+Weekly compounding (2026-12-10 snapshot, reports/weekly-compounding.json): net economy **$2.2862** (saved $2.9562 - verification $0.6700; 54 of 457 gate outcomes with usage; 120 hits / 335 misses). This dated snapshot supersedes the cents-per-window estimate above for that window; it is a tracker total, not a promise.
 
 Adapter #1 (Claude Code): the local mode is verified by a live smoke test; the cloud mode is covered by contract tests; a live cloud smoke is a 0.1.1 exit criterion. Known limitation: `taskType` is derived from the task name (heuristic).
 

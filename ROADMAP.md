@@ -283,9 +283,22 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
   требует окружения с облачным ключом (на релизной машине его нет).
 - [ ] **ST-122.5 (adapter #2)** — второй адаптер `AgentInvoker`: остаток ST-122.4
   (§3.5) — Codex CLI / Gemini CLI, выбор — по запросу мейнтейнера; расширить
-  `test-invokers.mjs` контракт-тестами нового адаптера.
+  `test-invokers.mjs` контракт-тестами нового адаптера. **Решение WAVE-3a
+  (probe 2026-12-10, `reports/probe-adapter2-{codex,goose,gemini}.json`): основной
+  кандидат — Codex CLI** (`codex exec --json` → JSONL-события, `--oss` +
+  `--local-provider lmstudio|ollama` — локальные провайдеры, resume/fork по id/`--last`);
+  **Goose — резерв** (`goose run --no-session`, `--output-format text|json|stream-json`,
+  resume по имени/id; npm-пакета `@block/goose` нет (404) — установка release-zip);
+  Gemini для #2 отклонён (облачный; локального провайдера в `--help` нет).
 - [ ] **automations-overlay** — vision-пакеты поверх ядра (overlay без модификации
   ядра): сначала дизайн-документ, затем реализация; в реестре впервые (WAVE-2g).
+  **ST-134.1 probe (2026-12-10, `reports/probe-automations-host.json` +
+  `reports/probe-automations-opencode.json`):** host API `tools.automation.*`
+  (create/list/pause/resume/delete; триггеры at/every/cron/event; actions
+  prompt/code/shell; status active|paused|done; expires; runCount/lastOutcome/state)
+  подтверждён по каталогу и live `list` (пусто в проекте). Дизайн-записка overlay
+  (shadow/enforce, владелец паузы, dedup, удаление) — `WAVE-3a-report.md` §3;
+  **статус: на утверждение мейнтейнера, реализация не начата**.
 - [ ] **ST-137** ⬜ **P2** — Продукт-находка WAVE-3a (аддендум п.5): `npx -y agent-steward@0.1.0`
   на этой машине (win32, Node 26.4) не создаёт шим: `"agent-steward" is not recognized as
   internal/external command` при живом `bin` в package.json (dist/cli.js). Repro: `npx -y
