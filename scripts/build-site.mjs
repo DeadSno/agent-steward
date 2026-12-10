@@ -34,6 +34,34 @@ export function normalizeCname(raw) {
 }
 
 /**
+ * ST-69.7: токен подтверждения Google Search Console (meta-тег). Пусто = не настроен.
+ * Значение выдаёт GSC при создании property; публикуется только в собранном HTML,
+ * в репозиторий токен не коммитится (задаётся через SITE_GSC_VERIFICATION в CI vars).
+ */
+export function normalizeGscVerification(raw) {
+  const value = String(raw ?? "").trim();
+  if (!value) return "";
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(value)) {
+    throw new Error("SITE_GSC_VERIFICATION должен быть токеном GSC (8-128 символов A-Za-z0-9_-): задаётся через переменную окружения, не коммитится");
+  }
+  return value;
+}
+
+/**
+ * ST-69.7: ключ IndexNow. Файл <key>.txt в корне сайта — согласованный протоколом
+ * способ доказать владение хостом; тот же ключ уходит в ping-запрос к IndexNow.
+ * Пусто = IndexNow не настроен. Ключ генерирует владелец (hex 8-128), не репозиторий.
+ */
+export function normalizeIndexNowKey(raw) {
+  const value = String(raw ?? "").trim().toLowerCase();
+  if (!value) return "";
+  if (!/^[a-f0-9]{8,128}$/.test(value)) {
+    throw new Error("SITE_INDEXNOW_KEY должен быть hex-ключом 8-128 символов: генерируется владельцем, задаётся через переменную окружения");
+  }
+  return value;
+}
+
+/**
  * ST-69.7: файлы подтверждения GSC / Яндекс.Вебмастер / IndexNow кладутся в
  * deploy-verification/ (не коммитятся) и копируются в корень site/.
  * Имена ограничены безопасным набором, чтобы исключить выход за пределы site/.
@@ -385,11 +413,12 @@ export function buildPage(group, locale, source, groups, base, brokenLinks, asse
       body: `<nav class="langs">${languageSwitch}</nav>\n<main>${body}</main>`,
       jsonLd: overrides.jsonLd || null,
       base,
+      gscVerification: overrides.gscVerification || "",
     }),
   };
 }
 
-export function renderHtml({ locale, title, description, url, alternates, imageUrl, body, jsonLd, base }) {
+export function renderHtml({ locale, title, description, url, alternates, imageUrl, body, jsonLd, base, gscVerification = "" }) {
   const links = [
     ...alternates.map((alt) => `<link rel="alternate" hreflang="${alt.locale}" href="${alt.url}">`),
     `<link rel="alternate" hreflang="x-default" href="${alternates.find((alt) => alt.locale === "en")?.url ?? url}">`,
@@ -401,6 +430,7 @@ export function renderHtml({ locale, title, description, url, alternates, imageU
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}">
+  ${gscVerification ? `<meta name="google-site-verification" content="${escapeHtml(gscVerification)}">` : ""}
   <link rel="canonical" href="${url}">
   ${links}
   <meta property="og:type" content="website">
@@ -444,11 +474,15 @@ Sitemap: ${base}sitemap.xml
 
 export function renderLlms(pages, base) {
   const links = pages
-    .filter((page) => /\/index\.html$/.test(page.url) || /\/install\.html$/.test(page.url))
+    .filter((page) => /\/index\.html$/.test(page.url) || /\/install\.html$/.test(page.url) || /\/evidence\.html$/.test(page.url))
     .map((page) => {
       const locale = locales.find((candidate) => page.url.includes(`/${candidate}/`)) ?? "en";
       const llmsLabels = { en: "English documentation", ru: "Russian documentation", zh: "Chinese documentation" };
-      const label = page.url.includes("/install.html") ? "One-command install" : llmsLabels[locale];
+      const label = page.url.includes("/install.html")
+        ? "One-command install"
+        : page.url.includes("/evidence.html")
+          ? "Evidence dashboard"
+          : llmsLabels[locale];
       return `- [${label}](${page.url})`;
     });
   return `# Agent Steward
@@ -462,15 +496,210 @@ Base URL: ${base}
 `;
 }
 
+/**
+ * ST-122.2: evidence-дашборд собирается ТОЛЬКО из артефактов reports/.
+ * Нет файла, нет generatedAt или битый JSON — сборка падает, а не печатает
+ * придуманные или вчерашние цифры под видом свежих.
+ */
+export const EVIDENCE_ARTIFACTS = ["weekly-compounding.json", "wave3a-per-model-gates.json"];
+
+function evidenceFail(message) {
+  throw new Error(`ST-122.2 evidence: ${message}`);
+}
+
+function assertEvidenceArtifactShape(weekly, perModel) {
+  if (!weekly || typeof weekly !== "object") evidenceFail("weekly-compounding.json не объект");
+  if (!weekly.generatedAt) evidenceFail("weekly-compounding.json без generatedAt — цифры без даты не публикуем");
+  if (!weekly.report || !Array.isArray(weekly.report.points)) evidenceFail("weekly-compounding.json без report.points[]");
+  if (!weekly.report.totals || typeof weekly.report.totals !== "object") evidenceFail("weekly-compounding.json без report.totals");
+  if (!perModel || typeof perModel !== "object") evidenceFail("wave3a-per-model-gates.json не объект");
+  if (!perModel.generatedAt) evidenceFail("wave3a-per-model-gates.json без generatedAt — цифры без даты не публикуем");
+  if (!Array.isArray(perModel.models)) evidenceFail("wave3a-per-model-gates.json без models[]");
+  if (!perModel.totals || typeof perModel.totals !== "object") evidenceFail("wave3a-per-model-gates.json без totals");
+}
+
+export function loadEvidenceArtifacts(reportsDir = path.join(root, "reports")) {
+  const readJson = (name) => {
+    const file = path.join(reportsDir, name);
+    if (!fs.existsSync(file)) evidenceFail(`нет артефакта reports/${name} — evidence-страница не собирается из воздуха`);
+    try {
+      return JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch (err) {
+      evidenceFail(`reports/${name} не парсится: ${err.message}`);
+      return null;
+    }
+  };
+  const weekly = readJson("weekly-compounding.json");
+  const perModel = readJson("wave3a-per-model-gates.json");
+  assertEvidenceArtifactShape(weekly, perModel);
+  return { weekly, perModel };
+}
+
+function fmtEvidenceInt(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString("en-US") : "—";
+}
+
+function fmtEvidenceUsd(value) {
+  return typeof value === "number" && Number.isFinite(value) ? `$${value.toFixed(4)}` : "—";
+}
+
+/** Rate с знаменателем: нет знаменателя — «нет данных», а не честные 0%. */
+function fmtEvidenceRate(rate, numerator, denominator) {
+  if (typeof denominator !== "number" || denominator <= 0 || typeof rate !== "number" || !Number.isFinite(rate)) {
+    return "— (нет данных)";
+  }
+  return `${(rate * 100).toFixed(1)}% (${fmtEvidenceInt(numerator)}/${fmtEvidenceInt(denominator)})`;
+}
+
+function evidencePassRate(pass, gates) {
+  return typeof gates === "number" && gates > 0 && typeof pass === "number" ? pass / gates : null;
+}
+
+/**
+ * Тело evidence-страницы. Все числа берутся из переданных артефактов;
+ * производные — только арифметика над ними (pass/gates, суммы), без констант.
+ */
+export function buildEvidenceBody({ weekly, perModel, base = defaultBase } = {}) {
+  assertEvidenceArtifactShape(weekly, perModel);
+  const report = weekly.report;
+  const totals = report.totals;
+  const siteBase = normalizeBase(base);
+  const repoBase = "https://github.com/DeadSno/agent-steward";
+  const artifactLink = (name) => `${repoBase}/blob/dev/reports/${name}`;
+  const uniqueChecks = totals.verificationCacheUnique;
+  const verificationCost = totals.verificationCostUsd;
+  const costPerUniqueCheck =
+    typeof uniqueChecks === "number" && uniqueChecks > 0 && typeof verificationCost === "number"
+      ? verificationCost / uniqueChecks
+      : null;
+  const windowInfo = report.sources?.ledgerConsistency;
+  const warnings = [...(Array.isArray(report.warnings) ? report.warnings : [])];
+  const perModelCostTotal = perModel.models.reduce(
+    (sum, model) => sum + (typeof model.costUsd === "number" && Number.isFinite(model.costUsd) ? model.costUsd : 0),
+    0,
+  );
+
+  const weeklyRows = report.points
+    .map((point) => {
+      const runsCell = `${fmtEvidenceInt(point.runs)} <small>(${fmtEvidenceInt(point.localRuns)} local / ${fmtEvidenceInt(point.cloudRuns)} cloud)</small>`;
+      const denominator =
+        typeof point.objectiveGates === "number" && point.objectiveGates > 0
+          ? `${fmtEvidenceInt(point.firstPassSignals)}/${fmtEvidenceInt(point.objectiveGates)}`
+          : "— (0/0)";
+      return (
+        `<tr><td>${escapeHtml(point.week ?? "—")}</td><td>${runsCell}</td>` +
+        `<td>${fmtEvidenceRate(point.firstPassRate, point.firstPassSignals, point.objectiveGates)}</td>` +
+        `<td>${denominator}</td><td>${fmtEvidenceUsd(point.savedUsd)}</td>` +
+        `<td>${fmtEvidenceUsd(point.verificationCostUsd)}</td><td>${fmtEvidenceUsd(point.netEconomyUsd)}</td></tr>`
+      );
+    })
+    .join("\n              ");
+
+  const totalsRate = evidencePassRate(totals.firstPassSignals, totals.objectiveGates);
+  // В totals артефакта cloudRuns нет — выводим честно как runs − localRuns.
+  const totalsCloudRuns =
+    typeof totals.runs === "number" && typeof totals.localRuns === "number" ? totals.runs - totals.localRuns : totals.cloudRuns;
+  const weeklyTotalsRow =
+    `<tr><td><strong>Итого</strong></td>` +
+    `<td><strong>${fmtEvidenceInt(totals.runs)}</strong> <small>(${fmtEvidenceInt(totals.localRuns)} local / ${fmtEvidenceInt(totalsCloudRuns)} cloud)</small></td>` +
+    `<td><strong>${fmtEvidenceRate(totalsRate, totals.firstPassSignals, totals.objectiveGates)}</strong></td>` +
+    `<td><strong>${typeof totals.objectiveGates === "number" && totals.objectiveGates > 0 ? `${fmtEvidenceInt(totals.firstPassSignals)}/${fmtEvidenceInt(totals.objectiveGates)}` : "— (0/0)"}</strong></td>` +
+    `<td><strong>${fmtEvidenceUsd(totals.savedUsd)}</strong></td>` +
+    `<td><strong>${fmtEvidenceUsd(totals.verificationCostUsd)}</strong></td>` +
+    `<td><strong>${fmtEvidenceUsd(totals.netEconomyUsd)}</strong></td></tr>`;
+
+  const modelRows = perModel.models
+    .map((model) => {
+      const classes =
+        model.taskClasses && typeof model.taskClasses === "object"
+          ? Object.entries(model.taskClasses)
+              .map(([name, count]) => `${name}: ${count}`)
+              .join(", ")
+          : "—";
+      return (
+        `<tr><td>${escapeHtml(model.model ?? "—")}<br><small>${escapeHtml(classes)}</small></td>` +
+        `<td>${fmtEvidenceInt(model.gates)}</td><td>${fmtEvidenceInt(model.pass)}</td><td>${fmtEvidenceInt(model.fail)}</td>` +
+        `<td>${fmtEvidenceInt(model.other)}</td>` +
+        `<td>${fmtEvidenceRate(evidencePassRate(model.pass, model.gates), model.pass, model.gates)}</td>` +
+        `<td>${fmtEvidenceInt(model.tokens)}</td><td>${fmtEvidenceUsd(model.costUsd)}</td></tr>`
+      );
+    })
+    .join("\n              ");
+
+  const modelTotalsRate = evidencePassRate(perModel.totals.pass, perModel.totals.gates);
+  const modelTotalsRow =
+    `<tr><td><strong>Итого</strong></td>` +
+    `<td><strong>${fmtEvidenceInt(perModel.totals.gates)}</strong></td>` +
+    `<td><strong>${fmtEvidenceInt(perModel.totals.pass)}</strong></td><td>—</td><td>—</td>` +
+    `<td><strong>${fmtEvidenceRate(modelTotalsRate, perModel.totals.pass, perModel.totals.gates)}</strong></td>` +
+    `<td><strong>${fmtEvidenceInt(perModel.totals.tokens)}</strong></td>` +
+    `<td><strong>${fmtEvidenceUsd(perModelCostTotal)}</strong></td></tr>`;
+
+  const warningsHtml = warnings.length
+    ? `<section><h2 id="evidence-warnings">Warnings from the artifact</h2><ul>${warnings
+        .map((warning) => `<li>${escapeHtml(warning)}</li>`)
+        .join("")}</ul></section>`
+    : "";
+
+  return `<main>
+<h1>Evidence dashboard</h1>
+<p>Every number on this page comes from a committed artifact under <code>reports/</code> and is rendered at docs-build time. If an artifact is missing or has no <code>generatedAt</code>, the build fails instead of publishing stale or invented figures. Rates with a zero denominator are shown as “no data”, never as 0%.</p>
+<section>
+<h2 id="evidence-artifacts">Artifacts</h2>
+<ul>
+<li><a href="${artifactLink("weekly-compounding.json")}">reports/weekly-compounding.json</a> — generatedAt <code>${escapeHtml(weekly.generatedAt)}</code>${weekly.baselineHead ? ` · baseline <code>${escapeHtml(weekly.baselineHead)}</code>` : ""}</li>
+<li><a href="${artifactLink("wave3a-per-model-gates.json")}">reports/wave3a-per-model-gates.json</a> — generatedAt <code>${escapeHtml(perModel.generatedAt)}</code></li>
+</ul>
+${windowInfo && windowInfo.from && windowInfo.to ? `<p>Ledger window: <code>${escapeHtml(windowInfo.from)}</code> … <code>${escapeHtml(windowInfo.to)}</code> (${fmtEvidenceInt(windowInfo.runs)} runs, ${fmtEvidenceInt(windowInfo.gateOutcomes)} gate outcomes, ${fmtEvidenceInt(windowInfo.gateOutcomesWithUsage)} with token usage).</p>` : ""}
+</section>
+<section>
+<h2 id="evidence-methodology">Methodology: saved / verification / net</h2>
+<ul>
+<li><strong>saved</strong> = tokens / 1000 × reference price from the artifact (${typeof report.referenceCostPer1kTokensUsd === "number" ? `$${report.referenceCostPer1kTokensUsd} per 1k tokens` : "reference price recorded in the artifact"}), counted only for runs that carry token usage and no recorded cost; the ledger joins runs and gate outcomes.</li>
+<li><strong>verification</strong> = cost of unique gate/eval checks. In this window: ${fmtEvidenceInt(uniqueChecks)} unique checks (cache hits ${fmtEvidenceInt(totals.verificationCacheHits)}, misses ${fmtEvidenceInt(totals.verificationCacheMisses)}) costing ${fmtEvidenceUsd(verificationCost)}${costPerUniqueCheck !== null ? `, i.e. ${fmtEvidenceUsd(costPerUniqueCheck)} per unique check` : ""}. Repeated checks hit the cache and are not charged again.</li>
+<li><strong>net</strong> = saved − total recorded cost − verification. The previous counter omitted verification and overstated the benefit; <code>netEconomyUsd</code> in the artifact already subtracts it. In this window: saved ${fmtEvidenceUsd(totals.savedUsd)} − spent ${fmtEvidenceUsd(totals.spentUsd)} − verification ${fmtEvidenceUsd(verificationCost)} = net ${fmtEvidenceUsd(totals.netEconomyUsd)}.</li>
+</ul>
+<p>Full methodology: <a href="${siteBase}en/savings.html">Savings &amp; methodology</a> · <a href="${repoBase}/blob/dev/docs/SAVINGS.md">docs/SAVINGS.md on GitHub</a>.</p>
+</section>
+<section>
+<h2 id="evidence-weekly">Weekly series (with denominators)</h2>
+<table>
+<thead><tr><th scope="col">Week</th><th scope="col">Runs</th><th scope="col">First-pass rate</th><th scope="col">Signals / Gates</th><th scope="col">Saved</th><th scope="col">Verification</th><th scope="col">Net</th></tr></thead>
+<tbody>
+              ${weeklyRows}
+              ${weeklyTotalsRow}
+</tbody>
+</table>
+</section>
+<section>
+<h2 id="evidence-per-model">Per-model gates</h2>
+<table>
+<thead><tr><th scope="col">Model</th><th scope="col">Gates</th><th scope="col">Pass</th><th scope="col">Fail</th><th scope="col">Other</th><th scope="col">Pass rate (pass/gates)</th><th scope="col">Tokens</th><th scope="col">Cost</th></tr></thead>
+<tbody>
+              ${modelRows}
+              ${modelTotalsRow}
+</tbody>
+</table>
+</section>
+${warningsHtml}
+<p><small>Generated by <code>npm run docs:build</code> from <code>reports/weekly-compounding.json</code> (<code>${escapeHtml(weekly.generatedAt)}</code>) and <code>reports/wave3a-per-model-gates.json</code> (<code>${escapeHtml(perModel.generatedAt)}</code>). Regenerate the artifacts, then rebuild the site — this page never edits numbers by hand.</small></p>
+</main>`;
+}
+
 /** Полная сборка: возвращает модель и записывает файлы в site/. */
 export function buildSite({
   base = defaultBase,
   out = outDir,
   cname = process.env.SITE_CNAME || "",
   verifyDir = path.join(root, "deploy-verification"),
+  reportsDir = path.join(root, "reports"),
+  gscVerification = process.env.SITE_GSC_VERIFICATION || "",
+  indexNowKey = process.env.SITE_INDEXNOW_KEY || "",
 } = {}) {
   const siteBase = normalizeBase(base);
   const domain = normalizeCname(cname);
+  const gscToken = normalizeGscVerification(gscVerification);
+  const indexNow = normalizeIndexNowKey(indexNowKey);
   const verification = collectVerificationFiles(verifyDir);
   const sources = collectSources();
   const groups = groupSources(sources);
@@ -499,7 +728,8 @@ export function buildSite({
     for (const locale of locales) {
       const source = group.pages.get(locale);
       if (!source) continue;
-      const overrides = group.key === "README" ? readmeMeta[locale] : {};
+      const overrides =
+        group.key === "README" ? { ...readmeMeta[locale], gscVerification: gscToken } : { gscVerification: gscToken };
       pages.push(buildPage(group, locale, source, groups, siteBase, brokenLinks, assets, overrides));
     }
   }
@@ -515,6 +745,7 @@ export function buildSite({
         title: "One-command install | Agent Steward",
         description: "Install agent-steward with a single npx command, verify with --dry-run, and read the exit codes.",
         body: installSection,
+        gscVerification: gscToken,
         jsonLd: {
           "@context": "https://schema.org",
           "@type": "SoftwareApplication",
@@ -531,6 +762,46 @@ export function buildSite({
     );
   }
 
+  // ST-122.2: evidence-дашборд из артефактов reports/ (en-only, как install.html).
+  const evidence = loadEvidenceArtifacts(reportsDir);
+  const evidenceUrl = `${siteBase}en/evidence.html`;
+  const evidenceTitle = "Evidence dashboard | Agent Steward";
+  const evidenceDescription =
+    "Weekly compounding and per-model gate evidence rendered from committed reports/ artifacts: saved, verification cost and net economy with denominators, linked to generatedAt.";
+  pages.push({
+    locale: "en",
+    url: evidenceUrl,
+    title: evidenceTitle,
+    description: evidenceDescription,
+    alternates: [{ locale: "en", url: evidenceUrl }],
+    html: renderHtml({
+      locale: "en",
+      title: evidenceTitle,
+      description: evidenceDescription,
+      url: evidenceUrl,
+      alternates: [{ locale: "en", url: evidenceUrl }],
+      imageUrl: `${siteBase}assets/social-preview.png`,
+      body: `<nav class="langs"><a href="${siteBase}en/index.html">English documentation</a></nav>\n${buildEvidenceBody({
+        weekly: evidence.weekly,
+        perModel: evidence.perModel,
+        base: siteBase,
+      })}`,
+      jsonLd: {
+        "@context": "https://schema.org",
+        "@type": "Dataset",
+        name: "Agent Steward evidence dashboard",
+        description: evidenceDescription,
+        url: evidenceUrl,
+        isBasedOn: [
+          { "@type": "CreativeWork", name: "reports/weekly-compounding.json", url: "https://github.com/DeadSno/agent-steward/blob/dev/reports/weekly-compounding.json" },
+          { "@type": "CreativeWork", name: "reports/wave3a-per-model-gates.json", url: "https://github.com/DeadSno/agent-steward/blob/dev/reports/wave3a-per-model-gates.json" },
+        ],
+      },
+      base: siteBase,
+      gscVerification: gscToken,
+    }),
+  });
+
   const landingUrl = siteBase;
   const landingHtml = renderHtml({
     locale: "en",
@@ -541,7 +812,7 @@ export function buildSite({
       .map((locale) => ({ locale, url: `${siteBase}${locale}/index.html` }))
       .filter((alt) => groups.get("README")?.pages.has(alt.locale)),
     imageUrl: `${siteBase}assets/social-preview.png`,
-    body: `<main><h1>Agent Steward</h1><p>Local-first agent orchestration framework and OpenCode scheduler.</p><p><a href="${siteBase}en/index.html">Read the English documentation</a> · <a href="${siteBase}en/install.html">One-command install</a></p></main>`,
+    body: `<main><h1>Agent Steward</h1><p>Local-first agent orchestration framework and OpenCode scheduler.</p><p><a href="${siteBase}en/index.html">Read the English documentation</a> · <a href="${siteBase}en/install.html">One-command install</a> · <a href="${siteBase}en/evidence.html">Evidence dashboard</a></p></main>`,
     jsonLd: {
       "@context": "https://schema.org",
       "@type": "SoftwareSourceCode",
@@ -553,6 +824,7 @@ export function buildSite({
       url: landingUrl,
     },
     base: siteBase,
+    gscVerification: gscToken,
   });
   pages.unshift({ locale: "en", url: landingUrl, title: "Agent Steward", description: "", alternates: [], html: landingHtml });
 
@@ -578,6 +850,8 @@ export function buildSite({
     const preview = path.join(docsDir, "social-preview.png");
     if (fs.existsSync(preview)) fs.copyFileSync(preview, path.join(out, "assets", "social-preview.png"));
     if (domain) fs.writeFileSync(path.join(out, "CNAME"), `${domain}\n`, "utf8");
+    // ST-69.7: IndexNow key file в корне сайта (<key>.txt — протокол IndexNow).
+    if (indexNow) fs.writeFileSync(path.join(out, `${indexNow}.txt`), `${indexNow}\n`, "utf8");
     for (const file of verification) fs.copyFileSync(file.abs, path.join(out, file.name));
   }
 
@@ -590,6 +864,9 @@ export function buildSite({
     assets,
     cname: domain,
     verificationFiles: verification.map((file) => file.name),
+    gscVerificationConfigured: Boolean(gscToken),
+    indexNowKeyFile: indexNow ? `${indexNow}.txt` : "",
+    evidenceArtifacts: EVIDENCE_ARTIFACTS,
   };
 }
 
@@ -603,6 +880,8 @@ if (invokedDirectly) {
     `ST-69: собрано ${model.pages.length} HTML-страниц, ${model.sources.length} md-источников, ` +
       `${model.assets.size} ассетов; sitemap.xml / robots.txt / llms.txt → ${path.join(root, "site")}` +
       (model.cname ? `; CNAME: ${model.cname}` : "") +
+      (model.gscVerificationConfigured ? "; GSC meta verification: настроена" : "") +
+      (model.indexNowKeyFile ? "; IndexNow key file: записан в корень site/" : "") +
       (model.verificationFiles.length ? `; файлы подтверждения: ${model.verificationFiles.join(", ")}` : ""),
   );
 }

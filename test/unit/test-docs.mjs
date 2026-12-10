@@ -1969,6 +1969,272 @@ check(
   );
 }
 
+// ST-122.2 (WAVE-3e): evidence-дашборд только из артефактов reports/ с generatedAt.
+{
+  const site = await import("../../scripts/build-site.mjs");
+  const fmtInt = (v) => (typeof v === "number" ? v.toLocaleString("en-US") : "—");
+  const fmtUsd = (v) => (typeof v === "number" ? `$${v.toFixed(4)}` : "—");
+
+  const evidence = site.loadEvidenceArtifacts();
+  check(
+    "ST-122.2: артефакты reports/ грузятся и несут generatedAt",
+    Boolean(evidence.weekly.generatedAt) &&
+      Boolean(evidence.perModel.generatedAt) &&
+      Array.isArray(evidence.weekly.report.points) &&
+      evidence.weekly.report.points.length > 0 &&
+      Array.isArray(evidence.perModel.models) &&
+      evidence.perModel.models.length > 0,
+  );
+
+  const body = site.buildEvidenceBody({ weekly: evidence.weekly, perModel: evidence.perModel, base: "https://example.com/" });
+  const totals = evidence.weekly.report.totals;
+  const lastPoint = evidence.weekly.report.points[evidence.weekly.report.points.length - 1];
+  const firstModel = evidence.perModel.models[0];
+  check(
+    "ST-122.2: страница ссылается на артефакты и показывает оба generatedAt",
+    body.includes("reports/weekly-compounding.json") &&
+      body.includes("reports/wave3a-per-model-gates.json") &&
+      body.includes(evidence.weekly.generatedAt) &&
+      body.includes(evidence.perModel.generatedAt),
+  );
+  check(
+    "ST-122.2: weekly-серия и итоги — со знаменателями, цифры из артефакта",
+    body.includes(lastPoint.week) &&
+      body.includes(`${fmtInt(lastPoint.firstPassSignals)}/${fmtInt(lastPoint.objectiveGates)}`) &&
+      body.includes(fmtUsd(totals.savedUsd)) &&
+      body.includes(fmtUsd(totals.netEconomyUsd)) &&
+      body.includes(fmtUsd(totals.verificationCostUsd)),
+  );
+  check(
+    "ST-122.2: неделя без знаменателя — «нет данных», а не 0%",
+    evidence.weekly.report.points.some((p) => p.objectiveGates === 0) &&
+      body.includes("— (нет данных)") &&
+      body.includes("— (0/0)"),
+  );
+  check(
+    "ST-122.2: методика saved/net/verification присутствует",
+    body.includes("saved") && body.includes("verification") && body.includes("net") && body.includes("unique checks"),
+  );
+  check(
+    "ST-122.2: per-model таблица несёт модель, gates и pass-rate с знаменателем",
+    body.includes(String(firstModel.model)) &&
+      body.includes(`${fmtInt(firstModel.pass)}/${fmtInt(firstModel.gates)}`) &&
+      body.includes(fmtInt(evidence.perModel.totals.gates)),
+  );
+
+  // XSS: имя модели из артефакта обязано экранироваться.
+  const evilWeekly = {
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    report: {
+      totals: { runs: 0, localRuns: 0, savedUsd: 0, spentUsd: 0, netEconomyUsd: 0, verificationCostUsd: 0, verificationCacheUnique: 0, verificationCacheHits: 0, verificationCacheMisses: 0, objectiveGates: 0, firstPassSignals: 0 },
+      points: [],
+      referenceCostPer1kTokensUsd: 0.01,
+    },
+  };
+  const evilPerModel = {
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    totals: { gates: 1, pass: 1, tokens: 0 },
+    models: [{ model: "<script>alert(1)</script>", gates: 1, pass: 1, fail: 0, other: 0, tokens: 0, costUsd: 0, taskClasses: {} }],
+  };
+  const evilBody = site.buildEvidenceBody({ weekly: evilWeekly, perModel: evilPerModel, base: "https://example.com/" });
+  check(
+    "ST-122.2: имя модели экранируется (нет сырого <script> из артефакта)",
+    !evilBody.includes("<script>alert(1)</script>") && evilBody.includes("&lt;script&gt;"),
+  );
+  check(
+    "ST-122.2: артефакт без generatedAt — сборка падает, а не печатает цифры",
+    (() => {
+      try {
+        site.buildEvidenceBody({ weekly: { report: evilWeekly.report }, perModel: evilPerModel, base: "https://example.com/" });
+        return false;
+      } catch {
+        return true;
+      }
+    })(),
+  );
+  check(
+    "ST-122.2: отсутствующий артефакт — loadEvidenceArtifacts падает честно",
+    (() => {
+      const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "st122-empty-"));
+      try {
+        site.loadEvidenceArtifacts(emptyDir);
+        return false;
+      } catch {
+        return true;
+      } finally {
+        fs.rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })(),
+  );
+
+  const model = site.buildSite({ out: null });
+  const evidencePage = model.pages.find((page) => page.url.endsWith("/en/evidence.html"));
+  check(
+    "ST-122.2: buildSite публикует en/evidence.html с Dataset JSON-LD",
+    Boolean(evidencePage) && evidencePage.html.includes('"@type": "Dataset"') && evidencePage.html.includes("Evidence dashboard"),
+  );
+  const llms = site.renderLlms(model.pages, model.base);
+  check(
+    "ST-122.2: llms.txt перечисляет evidence-дашборд",
+    llms.includes("/en/evidence.html") && llms.includes("Evidence dashboard"),
+  );
+}
+
+// ST-69.7 (WAVE-3e): GSC meta-токен и IndexNow key как CI vars, сабмит — вручную владельцем.
+{
+  const site = await import("../../scripts/build-site.mjs");
+  check(
+    "ST-69.7: normalizeGscVerification принимает токен и пустое значение",
+    site.normalizeGscVerification("abcDEF123_-") === "abcDEF123_-" && site.normalizeGscVerification("  ") === "",
+  );
+  check(
+    "ST-69.7: normalizeGscVerification отклоняет мусор с пробелами/кавычками",
+    (() => {
+      try {
+        site.normalizeGscVerification('bad "token"');
+        return false;
+      } catch {
+        return true;
+      }
+    })(),
+  );
+  check(
+    "ST-69.7: normalizeIndexNowKey нормализует hex в нижний регистр и отклоняет не-hex",
+    site.normalizeIndexNowKey("ABCDEF0123456789") === "abcdef0123456789" &&
+      (() => {
+        try {
+          site.normalizeIndexNowKey("zzzzzzzz");
+          return false;
+        } catch {
+          return true;
+        }
+      })() &&
+      (() => {
+        try {
+          site.normalizeIndexNowKey("abc");
+          return false;
+        } catch {
+          return true;
+        }
+      })(),
+  );
+  const htmlWithGsc = site.renderHtml({
+    locale: "en",
+    title: "t",
+    description: "d",
+    url: "https://example.com/",
+    alternates: [],
+    imageUrl: "https://example.com/i.png",
+    body: "<main>x</main>",
+    jsonLd: null,
+    base: "https://example.com/",
+    gscVerification: "token12345",
+  });
+  const htmlWithoutGsc = site.renderHtml({
+    locale: "en",
+    title: "t",
+    description: "d",
+    url: "https://example.com/",
+    alternates: [],
+    imageUrl: "https://example.com/i.png",
+    body: "<main>x</main>",
+    jsonLd: null,
+    base: "https://example.com/",
+  });
+  check(
+    "ST-69.7: GSC meta-тег рендерится только при заданном токене",
+    htmlWithGsc.includes('<meta name="google-site-verification" content="token12345">') &&
+      !htmlWithoutGsc.includes("google-site-verification"),
+  );
+
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "st697-site-"));
+  try {
+    const custom = site.buildSite({
+      base: "https://docs.example.com",
+      out,
+      cname: "docs.example.com",
+      gscVerification: "token12345",
+      indexNowKey: "ABCDEF0123456789",
+    });
+    check(
+      "ST-69.7: IndexNow key file записан в корень site/ под именем <key>.txt",
+      custom.indexNowKeyFile === "abcdef0123456789.txt" &&
+        fs.readFileSync(path.join(out, "abcdef0123456789.txt"), "utf8").trim() === "abcdef0123456789",
+    );
+    check(
+      "ST-69.7: GSC-токен попал во все страницы сборки, флаг модели выставлен",
+      custom.gscVerificationConfigured === true &&
+        custom.pages.every((page) => page.html.includes('name="google-site-verification"')),
+    );
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+
+  const workflow = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
+  check(
+    "ST-69.7: workflow передаёт SITE_GSC_VERIFICATION/SITE_INDEXNOW_KEY из vars (значения не в git)",
+    workflow.includes("SITE_GSC_VERIFICATION: ${{ vars.SITE_GSC_VERIFICATION }}") &&
+      workflow.includes("SITE_INDEXNOW_KEY: ${{ vars.SITE_INDEXNOW_KEY }}"),
+  );
+  check(
+    "ST-69.7: workflow smoke-проверяет en/evidence.html",
+    workflow.includes("en/evidence.html"),
+  );
+}
+
+// ST-136.3: good-first-issues черновики, лейблы, pin-пост и SITE-OPS runbook в .github.
+{
+  const ghDir = path.join(root, ".github");
+  const gfiTemplate = fs.readFileSync(
+    path.join(ghDir, "ISSUE_TEMPLATE", "good_first_issue.yml"),
+    "utf8",
+  );
+  check(
+    "ST-136.3: good_first_issue шаблон несёт лейблы и поля воспроизведения/критериев",
+    gfiTemplate.includes('"good first issue"') &&
+      gfiTemplate.includes('"help wanted"') &&
+      gfiTemplate.includes("Критерии готовности") &&
+      gfiTemplate.includes("Воспроизведение"),
+  );
+  const drafts = fs.readFileSync(path.join(ghDir, "GOOD_FIRST_ISSUES.md"), "utf8");
+  const draftCount = (drafts.match(/^## \d+\./gm) ?? []).length;
+  check(
+    "ST-136.3: 3–5 черновиков good first issues с repro и критериями готовности",
+    draftCount >= 3 &&
+      draftCount <= 5 &&
+      (drafts.match(/Критерии готовности/g) ?? []).length >= draftCount &&
+      (drafts.match(/Воспроизведение/g) ?? []).length >= draftCount &&
+      drafts.includes("area:dashboard") &&
+      drafts.includes("area:site") &&
+      drafts.includes("area:install"),
+  );
+  const labels = fs.readFileSync(path.join(ghDir, "labels.yml"), "utf8");
+  check(
+    "ST-136.3: labels.yml объявляет area:-лейблы и команды gh label create",
+    labels.includes('name: "area:dashboard"') &&
+      labels.includes('name: "area:site"') &&
+      labels.includes('name: "area:install"') &&
+      labels.includes("gh label create"),
+  );
+  const pin = fs.readFileSync(path.join(ghDir, "DISCUSSIONS_PIN.md"), "utf8");
+  check(
+    "ST-136.3: pin-пост Discussions — текст готов, публикация отмечена как ручная",
+    pin.includes("публикуется мейнтейнером вручную") &&
+      pin.includes("good first issue") &&
+      pin.includes("evidence.html"),
+  );
+  const siteOps = fs.readFileSync(path.join(ghDir, "SITE-OPS.md"), "utf8");
+  check(
+    "ST-69.7: SITE-OPS runbook покрывает DNS/GSC/IndexNow и переменные vars",
+    siteOps.includes("SITE_GSC_VERIFICATION") &&
+      siteOps.includes("SITE_INDEXNOW_KEY") &&
+      siteOps.includes("SITE_BASE") &&
+      siteOps.includes("SITE_CNAME") &&
+      siteOps.includes("indexnow.org/api/indexnow") &&
+      siteOps.includes("punycode"),
+  );
+}
+
 // ST-104.3: baseline-метрики обязаны нести дату и источник.
 const concept1043 = fs.readFileSync(path.join(docs, "CONCEPT.md"), "utf8");
 check(
