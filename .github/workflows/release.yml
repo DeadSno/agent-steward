@@ -69,6 +69,13 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: npm run test:parallel:zh
 
+      # WAVE-3b pt0: pre-tag пакетная проверка в самом verify — состав
+      # tarball (`files`, манифест) проверяется и на тег-пути, а не только
+      # при ручном workflow_dispatch (job dry-run ниже). `npm pack --dry-run`
+      # не обращается к реестру и ничего не публикует.
+      - name: Pack dry-run (pre-publish check)
+        run: npm pack --dry-run
+
   publish:
     name: Publish to npm
     needs: verify
