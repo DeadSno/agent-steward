@@ -1,0 +1,18 @@
+{
+  "artifact": "st95-per-model-53-gates",
+  "purpose": "Per-model/gate-class table of the ST-95 live eval window (53 objective gates), published as a repo artifact in WAVE-2f step 4b.",
+  "source": "WAVE-2e-report.md §0в (window W50) + ST-95 eval; verified against gate_outcomes snapshot 2026-12-09",
+  "generatedAt": "2026-12-10",
+  "baselineHead": "63e2815 (remote dev before WAVE-2f)",
+  "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+  "rows": [
+    { "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", "class": "triage", "gates": 18, "pass": 4, "tokens": 82800 },
+    { "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", "class": "read_only", "gates": 17, "pass": 13, "tokens": 120583 },
+    { "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", "class": "patch", "gates": 18, "pass": 18, "tokens": 91880 }
+  ],
+  "total": { "gates": 53, "pass": 35, "tokens": 295263 },
+  "notes": [
+    "Window W50 only; the +1 gate ollama/mimo-v2.6:9b (353 tokens, id 402) belongs to the wider W49+W50 snapshot (54 gates / 295616 tokens) and is excluded here by design.",
+    "Pass = objective gate verdict pass in gate_outcomes; no model self-report."
+  ]
+}

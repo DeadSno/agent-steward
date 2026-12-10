@@ -16,6 +16,8 @@
  * на машине без ключей облачный смоук непроверяем (зафиксировано в WAVE-2f-report).
  */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 
@@ -201,6 +203,29 @@ export class CursorCliInvoker extends BaseInvoker {
 }
 
 /**
+ * Windows npm-установка Claude Code кладёт в PATH только шимы
+ * (`claude.cmd`/`claude.ps1`), а `spawn(shell:false)` их не запускает (ENOENT/EINVAL).
+ * Настоящий бинарь — `bin/claude.exe` внутри пакета `@anthropic-ai/claude-code`.
+ * Ищем его по каталогам PATH в обеих npm-раскладках (глобальный префикс и
+ * `node_modules/.bin`); не найден — откат к голому `"claude"` (POSIX и оболочки, где он работает).
+ */
+function resolveClaudeExecutable(env: NodeJS.ProcessEnv): string {
+  if (process.platform !== "win32") return "claude";
+  const dirs = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const candidates = [
+      path.join(dir, "claude.exe"),
+      path.join(dir, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"),
+      path.join(dir, "..", "@anthropic-ai", "claude-code", "bin", "claude.exe"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return "claude";
+}
+
+/**
  * ST-131.1: Claude Code в headless-режиме (`-p`).
  * Контракт CLI не совпадает с общим `commonArgs`: prompt — позиционный аргумент
  * без `--`, reuse-сессия — `--resume <id>` (не `--session`), last — `--continue`.
@@ -228,7 +253,7 @@ export class ClaudeCodeInvoker extends BaseInvoker {
     }
     if (options.prompt) claudeArgs.push(options.prompt);
     return {
-      commandPath: override || this.command,
+      commandPath: override || resolveClaudeExecutable(env),
       args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...claudeArgs] : [...this.prefix, ...claudeArgs],
       env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
     };

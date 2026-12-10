@@ -286,6 +286,17 @@ check("ST-131.1: ClaudeCodeInvoker.buildCommand соответствует probe
   assert.equal(override.commandPath, "/fake/claude");
   assert.deepEqual(override.args, ["--print", "hi"]);
   assert.equal(override.env.AGENT_ARGS, "--print");
+  // Windows npm-раскладка: в PATH только шимы — резолвим настоящий bin/claude.exe.
+  if (process.platform === "win32") {
+    const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), "st131-claude-shim-"));
+    const exeDir = path.join(shimDir, "node_modules", "@anthropic-ai", "claude-code", "bin");
+    fs.mkdirSync(exeDir, { recursive: true });
+    const fakeExe = path.join(exeDir, "claude.exe");
+    fs.writeFileSync(fakeExe, "");
+    const resolved = invoker.buildCommand({ prompt: "hi", env: { PATH: shimDir } });
+    assert.equal(resolved.commandPath, fakeExe);
+    fs.rmSync(shimDir, { recursive: true, force: true });
+  }
 });
 
 // ST-131.3: timeout/kill в invoke — долгий дочерний процесс прерывается за бюджет,

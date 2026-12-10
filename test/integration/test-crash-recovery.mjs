@@ -493,5 +493,61 @@ assert(
   assert(!fs.existsSync(st128LockPath), "ST-128.10: stale lock мёртвого владельца снят при recovery");
 }
 
+// --- 11. WAVE-2f шаг 4d: разовая чистка зависших running (скрипт + dry-run) ---
+// Живая БД показала: history чист (runtime-recovery работает), но в durable-слое
+// висят runs/steps в running. Скрипт обязан НЕ трогать свежий running, в dry-run
+// ничего не писать, в --apply финализировать только старые строки штатными API.
+{
+  const wave2fDbRow = getDb().prepare("PRAGMA database_list").all().find((r) => r.name === "main");
+  const wave2fDbPath = wave2fDbRow?.file;
+  assert(typeof wave2fDbPath === "string" && wave2fDbPath.length > 0, "WAVE-2f 4d: путь тестовой БД получен");
+  const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const nowIso = new Date().toISOString();
+  const insRun = getDb().prepare(
+    "INSERT INTO runs (id, task_name, status, started_at, finished_at, error, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+  );
+  const insStep = getDb().prepare(
+    "INSERT INTO run_steps (id, run_id, step_name, position, status, attempt, idempotency_key, started_at, finished_at, error, output_json, created_at, updated_at) VALUES (?, ?, ?, 0, ?, 1, ?, ?, NULL, NULL, NULL, ?, ?)",
+  );
+  insRun.run("wave2f-old-run", "wave2f cleanup probe", "running", threeDaysAgo, null, null, threeDaysAgo, threeDaysAgo);
+  insStep.run("wave2f-old-step", "wave2f-old-run", "cleanup-probe", "running", "wave2f-old-step-key", threeDaysAgo, threeDaysAgo, threeDaysAgo);
+  insRun.run("wave2f-fresh-run", "wave2f cleanup probe", "running", nowIso, null, null, nowIso, nowIso);
+  insRun.run("wave2f-failed-run", "wave2f cleanup probe", "failed", threeDaysAgo, threeDaysAgo, "boom", threeDaysAgo, threeDaysAgo);
+  insStep.run("wave2f-orphan-step", "wave2f-failed-run", "orphan-probe", "running", "wave2f-orphan-step-key", threeDaysAgo, threeDaysAgo, threeDaysAgo);
+
+  const runCleanup = (extra) =>
+    spawnSync(process.execPath, ["scripts/cleanup-stuck-running.mjs", "--db", wave2fDbPath, ...extra], {
+      encoding: "utf8",
+      timeout: 60000,
+    });
+  const parseSummary = (stdout) => {
+    const lines = String(stdout).trim().split(/\r?\n/);
+    return JSON.parse(lines[lines.length - 1]);
+  };
+  const runStatus = (id) => getDb().prepare("SELECT status FROM runs WHERE id = ?").get(id)?.status;
+  const stepStatus = (id) => getDb().prepare("SELECT status FROM run_steps WHERE id = ?").get(id)?.status;
+
+  const dry = runCleanup([]);
+  assert(dry.status === 0, `WAVE-2f 4d: dry-run завершён с кодом 0 (${dry.stderr || ""})`);
+  const drySummary = parseSummary(dry.stdout);
+  assert(
+    drySummary.dryRun === true && drySummary.staleRuns === 1 && drySummary.staleSteps === 2 && drySummary.runsFinalized === 0,
+    `WAVE-2f 4d: dry-run нашёл 1 старый run и 2 шага, ничего не записал (${JSON.stringify(drySummary)})`,
+  );
+  assert(runStatus("wave2f-old-run") === "running", "WAVE-2f 4d: после dry-run старый run остался running");
+
+  const applied = runCleanup(["--apply"]);
+  assert(applied.status === 0, `WAVE-2f 4d: --apply завершён с кодом 0 (${applied.stderr || ""})`);
+  const applySummary = parseSummary(applied.stdout);
+  assert(
+    applySummary.runsFinalized === 1 && applySummary.stepsFinalized === 2,
+    `WAVE-2f 4d: --apply финализировал 1 run и 2 шага (${JSON.stringify(applySummary)})`,
+  );
+  assert(runStatus("wave2f-old-run") === "failed", "WAVE-2f 4d: старый run теперь failed");
+  assert(stepStatus("wave2f-old-step") === "failed", "WAVE-2f 4d: шаг старого run теперь failed");
+  assert(stepStatus("wave2f-orphan-step") === "failed", "WAVE-2f 4d: сиротский шаг под failed-run теперь failed");
+  assert(runStatus("wave2f-fresh-run") === "running", "WAVE-2f 4d: свежий running НЕ тронут");
+}
+
 closeDb();
 console.log("\nCrash Recovery test completed.");

@@ -63,7 +63,7 @@ npx -y agent-steward@latest install --dry-run
 node scripts/demo-dashboard.mjs
 ```
 
-Open `http://localhost:3782` to follow the demo data; the dashboard is the only GUI.
+Open `http://localhost:3782` to follow the demo data; the dashboard is the only GUI. A recorded run transcript (terminal + HTTP probe, not a GIF) is at [reports/demo-dashboard-transcript.md](reports/demo-dashboard-transcript.md).
 
 ### Language
 

@@ -10,7 +10,7 @@
  * таких нет, поле равно null (не 0).
  */
 import { classifyExecutionPlace } from "./analytics.js";
-import { computeSavings, SAVINGS_METHODOLOGY_URL, type SavingsRecord } from "./savings.js";
+import { computeSavings, SAVINGS_METHODOLOGY_URL, type SavingsRecord, type VerificationCheck } from "./savings.js";
 import { buildLedgerConsistency, ledgerSavingsRecords, type LedgerConsistencyReport } from "./savings-ledger.js";
 import { WEEKLY_EVAL_FIRST_PASS_FLOOR, acceptanceRate, isObjectiveGateOutcome } from "./self-analysis.js";
 
@@ -72,6 +72,10 @@ export interface WeeklyCompoundingInput {
   weeks?: number;
   now?: Date;
   referenceCostPer1kTokensUsd?: number;
+  /** WAVE-2f п.4a: цена одной уникальной верификации, USD (дефолт savings — 0.002). */
+  verificationCostPerCheckUsd?: number;
+  /** WAVE-2f п.4a: размер кэша верификаций (дефолт savings — 256). */
+  verificationCacheMaxEntries?: number;
 }
 
 /** Одна неделя временного ряда. */
@@ -95,6 +99,14 @@ export interface WeeklyCompoundingPoint {
   savedUsd: number;
   spentUsd: number;
   netEconomyUsd: number;
+  /** WAVE-2f п.4a: стоимость верификаций недели (уникальные проверки × цена), USD. */
+  verificationCostUsd: number;
+  /** WAVE-2f п.4a: хиты кэша верификаций недели (дубли gate+prompt+inputs). */
+  verificationCacheHits: number;
+  /** WAVE-2f п.4a: миссы кэша верификаций недели (уникальные проверки). */
+  verificationCacheMisses: number;
+  /** WAVE-2f п.4a: уникальных верификаций недели в кэше. */
+  verificationCacheUnique: number;
 }
 
 /** Изменение между соседними неделями; null, если база отсутствует. */
@@ -135,6 +147,10 @@ export interface WeeklyCompoundingReport {
     escalations: number;
     objectiveGates: number;
     firstPassSignals: number;
+    verificationCostUsd: number;
+    verificationCacheHits: number;
+    verificationCacheMisses: number;
+    verificationCacheUnique: number;
   };
   /** Направление тренда по неделям с данными. */
   trend: {
@@ -213,6 +229,10 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       savedUsd: 0,
       spentUsd: 0,
       netEconomyUsd: 0,
+      verificationCostUsd: 0,
+      verificationCacheHits: 0,
+      verificationCacheMisses: 0,
+      verificationCacheUnique: 0,
     };
   });
   const bucketFor = (timestamp: string): number => {
@@ -282,16 +302,33 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       : rows.reduce((sum, row) => sum + Math.max(0, Number(row.tokens ?? 0)), 0);
     point.tokensPerSecond = durationMs > 0 ? round(tokens / (durationMs / 1000), 1) : null;
 
+    // WAVE-2f п.4a: объективные гейты недели — это верификации; дубли
+    // gate+prompt+inputs обслуживает кэш (SC-1.1), поэтому стоимость
+    // верификации считается только по уникальным проверкам недели.
+    const objective = gates.filter((row) => isObjectiveGateOutcome(row as never));
+    const verificationChecks: VerificationCheck[] = objective.map((row) => ({
+      gate: row.gateHash ?? "",
+      prompt: row.promptHash ?? "",
+      inputs: {
+        taskType: row.taskType ?? "",
+        executor: row.executor ?? "",
+      },
+    }));
     const savings = computeSavings(input.runs ? ledgerRecords : ([...rows] as SavingsRecord[]), {
       topLimit: 1,
       escalatedRunIds,
       referenceCostPer1kTokensUsd: input.referenceCostPer1kTokensUsd,
+      verificationChecks,
+      verificationCostPerCheckUsd: input.verificationCostPerCheckUsd,
+      verificationCacheMaxEntries: input.verificationCacheMaxEntries,
     });
     point.savedUsd = savings.savedUsd;
     point.spentUsd = savings.totalCostUsd;
     point.netEconomyUsd = savings.netEconomyUsd;
-
-    const objective = gates.filter((row) => isObjectiveGateOutcome(row as never));
+    point.verificationCostUsd = savings.verificationCostUsd;
+    point.verificationCacheHits = savings.verificationCache.hits;
+    point.verificationCacheMisses = savings.verificationCache.misses;
+    point.verificationCacheUnique = savings.verificationCache.unique;
     const withSignal = objective.filter(
       (row) => typeof row.firstPass === "number" || typeof row.firstPass === "boolean",
     );
@@ -332,6 +369,10 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       escalations: acc.escalations + point.escalations,
       objectiveGates: acc.objectiveGates + point.objectiveGates,
       firstPassSignals: acc.firstPassSignals + point.firstPassSignals,
+      verificationCostUsd: round(acc.verificationCostUsd + point.verificationCostUsd, 4),
+      verificationCacheHits: acc.verificationCacheHits + point.verificationCacheHits,
+      verificationCacheMisses: acc.verificationCacheMisses + point.verificationCacheMisses,
+      verificationCacheUnique: acc.verificationCacheUnique + point.verificationCacheUnique,
     }),
     {
       runs: 0,
@@ -342,6 +383,10 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       escalations: 0,
       objectiveGates: 0,
       firstPassSignals: 0,
+      verificationCostUsd: 0,
+      verificationCacheHits: 0,
+      verificationCacheMisses: 0,
+      verificationCacheUnique: 0,
     },
   );
   const warnings: string[] = [];
@@ -421,6 +466,8 @@ export function formatWeeklyCompounding(report: WeeklyCompoundingReport): string
       `gate_outcomes=${report.sources.gateOutcomes}; saved/spent/net считаются по ${report.sources.savings}.`,
     `Итого: локальных ${report.totals.localRuns}/${report.totals.runs}, экономия $${report.totals.savedUsd.toFixed(2)}, ` +
       `затраты $${report.totals.spentUsd.toFixed(2)}, net $${report.totals.netEconomyUsd.toFixed(2)}; ` +
+      `verification $${report.totals.verificationCostUsd.toFixed(4)} (cache hits ${report.totals.verificationCacheHits}, ` +
+      `misses ${report.totals.verificationCacheMisses}, unique ${report.totals.verificationCacheUnique}); ` +
       `тренд success ${report.trend.localSuccessRate}, first_pass ${report.trend.firstPassRate}, экономия ${report.trend.savedUsd}.`,
     `Методика: ${report.methodologyUrl}`,
   );
