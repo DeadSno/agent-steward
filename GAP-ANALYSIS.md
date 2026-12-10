@@ -3,6 +3,7 @@
 > Дата среза: 2026-12-10. Baseline HEAD: `897c424` (тег `v0.1.0`, WAVE-2g;
 > предки `c2dbc48`, `84daa7b`, `d65957d`, `63e2815` подтверждены `git fetch`
 > в WAVE-2f п.0).
+> WAVE-3a (2026-12-10): очередь 0.1.1 заморожена по таблице скоупа (VISION-SCOPE §8); probe-контракты адаптера #2 и Automations overlay — см. WAVE-3a-report.md.
 > Скоуп: [VISION-SCOPE.md](./VISION-SCOPE.md). Тактика и очередь: [ROADMAP.md](./ROADMAP.md).
 > North Star: [docs/CONCEPT.md](./docs/CONCEPT.md) §13–14.
 
@@ -21,7 +22,7 @@
 | Поле `harness` в CLI и RPC | есть | `src/cli.ts`, `src/rpc.ts` — поле `harness` проброшено сквозняком (ST-131.2, WAVE-2f; значение `claude-code`) | — |
 | Timeout/kill в `AgentInvoker.invoke` | есть | ST-131.3 (WAVE-2f): SIGTERM→SIGKILL, exit 124; живой смоук — срабатывание за 517 мс | — |
 | Feed `capability_map` из OS-прогонов (ST-132.1) | есть | ST-132.1 (WAVE-2f): `recordGateVerdict` идемпотентен по `outcome_key` (+ флаг `ledgerAlreadyWritten`); `taskType` выводится из имени задачи (`normalizeTaskType`) | taskType-эвристика — известное ограничение (VISION-SCOPE §7) |
-| Weekly JSON: `verificationCost` и cache-hits | есть | `verificationCostUsd` проносится в weekly-выдачу; `reports/weekly-compounding.json` перерассчитан после чистки `running` (2026-12-10T09:04:08Z, цифры идентичны WAVE-2f: saved $2.9562, verification $0.668, hits 120/misses 334; источники history 20/runs 617/gateOutcomes 455/withUsage 54) | — |
+| Weekly JSON: `verificationCost` и cache-hits | есть | `verificationCostUsd` проносится в weekly-выдачу; `reports/weekly-compounding.json` перерассчитан после чистки `running` (2026-12-10T09:04:08Z, цифры идентичны WAVE-2f: saved $2.9562, verification $0.668, net $2.2882, hits 120/misses 334; источники history 20/runs 617/gateOutcomes 455/withUsage 54) | — |
 | Per-model таблица 53 гейтов как артефакт в репо | есть | `reports/st95-per-model-53-gates.json` (53 гейта, 35 pass, 295263 токенов, модель Qwen3-4B-GGUF:Q4_K_M; WAVE-2f п.4b) | — |
 | Демо связано из README | есть | `reports/demo-dashboard-transcript.md` (WAVE-2f п.4c, связан из README); `scripts/demo-dashboard.mjs` (`npm run demo`) | GIF/видео — ST-72.2 §3.5 |
 | Разовая чистка исторических зависших `running` | есть | `scripts/cleanup-stuck-running.mjs` (dry-run по умолчанию, порог 24 ч); живая БД: финализировано 136 runs + 158 steps (WAVE-2f п.4d); повторный dry-run 2026-12-10: staleRuns=0, staleSteps=0 | — |

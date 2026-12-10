@@ -24,7 +24,7 @@ Proof points that are safe to use:
 - Local web dashboard with 14-day analytics and CSV/JSON export.
 - Measured numbers (2026-12-10, `reports/weekly-compounding.json`): 54 of 455
   recorded gate outcomes carry cost/token usage; the compounding tracker saved
-  $2.9562 against $0.668 of verification spend (120 hits / 334 misses).
+  $2.9562 against $0.668 of verification spend (120 hits / 334 misses; net economy $2.2882 = $2.9562 - $0.668, netEconomyUsd in the same artifact).
 - Windows, macOS and Linux; Node.js >=22.22 (CI matrix: 22.22 / 24 / 26); MIT license.
 
 Do not use download counts, star counts, benchmarks or customer quotes unless a

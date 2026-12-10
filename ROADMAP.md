@@ -286,6 +286,13 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
   `test-invokers.mjs` контракт-тестами нового адаптера.
 - [ ] **automations-overlay** — vision-пакеты поверх ядра (overlay без модификации
   ядра): сначала дизайн-документ, затем реализация; в реестре впервые (WAVE-2g).
+- [ ] **ST-137** ⬜ **P2** — Продукт-находка WAVE-3a (аддендум п.5): `npx -y agent-steward@0.1.0`
+  на этой машине (win32, Node 26.4) не создаёт шим: `"agent-steward" is not recognized as
+  internal/external command` при живом `bin` в package.json (dist/cli.js). Repro: `npx -y
+  agent-steward@0.1.0 --version` из чистого каталога. Workaround: `npm install agent-steward@0.1.0`
+  в изолированный каталог + `node node_modules/agent-steward/dist/cli.js mcp`. Действие: разобраться,
+  это дефект упаковки (`bin`/`files`) или окружения npm; строка НЕ входит в замороженный скоуп
+  0.1.1 (VISION-SCOPE §8) — берётся отдельным решением.
 
 ---
 
