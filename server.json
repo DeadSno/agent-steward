@@ -6,12 +6,12 @@
     "url": "https://github.com/DeadSno/agent-steward",
     "source": "github"
   },
-  "version": "0.0.13",
+  "version": "0.1.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "agent-steward",
-      "version": "0.0.13",
+      "version": "0.1.0",
       "transport": {
         "type": "stdio"
       }

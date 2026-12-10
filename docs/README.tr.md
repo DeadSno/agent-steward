@@ -9,9 +9,9 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](../LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.0-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Yayınlanan sürüm: **0.0.12** (npm `latest` ve Resmi MCP Kaydı `isLatest`, `v0.0.12` etiketiyle 02.12.2026 tarihinde yayınlandı). Rozet canlı bir kayıt sorgusu değil, statik bir etikettir; sürümü yayın kontrol listesi tarafından güncellenir.
+> Yayınlanan sürüm: **0.1.0** (npm `latest` ve Resmi MCP Kaydı `isLatest`, `v0.1.0` etiketiyle 10.12.2026 tarihinde yayınlandı). Rozet canlı bir kayıt sorgusu değil, statik bir etikettir; sürümü yayın kontrol listesi tarafından güncellenir.
 
 ---
 

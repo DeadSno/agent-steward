@@ -9,9 +9,9 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](../LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.0-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> 已发布版本：**0.0.12**（npm `latest` 与官方 MCP Registry `isLatest`，02.12.2026 通过标签 `v0.0.12` 发布）。徽章为静态标签，并非实时查询注册表；版本号由发布清单更新。
+> 已发布版本：**0.1.0**（npm `latest` 与官方 MCP Registry `isLatest`，10.12.2026 通过标签 `v0.1.0` 发布）。徽章为静态标签，并非实时查询注册表；版本号由发布清单更新。
 
 ---
 
