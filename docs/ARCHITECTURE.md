@@ -214,7 +214,7 @@ profile gets the first free port from 3783 upward when it is created, recorded i
 dashboard response carries `x-plugin-profile`, so a second profile neither reuses
 another profile's server nor treats it as a zombie.
 
-`SCHEMA_VERSION` is currently **17**; migrations are additive and idempotent,
+`SCHEMA_VERSION` is currently **18**; migrations are additive and idempotent,
 applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 `idx_history_task_lower` / `idx_history_status_lower` for `getHistory()` filters.
 
@@ -754,7 +754,7 @@ the whole plugin directory (database, logs, locks, wrappers, prompts) with
 
 Schema evolution is additive: `applySchema` runs `CREATE TABLE IF NOT EXISTS` on every
 connection and adds missing columns after `PRAGMA table_info`, so upgrading the plugin
-never requires a manual migration. `SCHEMA_VERSION` (currently `17`) is stored in
+never requires a manual migration. `SCHEMA_VERSION` (currently `18`) is stored in
 `PRAGMA user_version`; incremental steps live in `MIGRATIONS`.
 
 ### Durable run state (Sprint 36.1)
@@ -1190,3 +1190,42 @@ after the agent with the user's privileges and are not filtered by tool policy.
 - Телеметрия: `core/otel`, `core/prometheus`, `core/structured-log`.
 - Пауза с инъекциями: `db/run-context` + `core/run-panel-api` → основа approval-гейта.
 - Retrieval для scaffolding: подход bag-of-words из `notification_embeddings`.
+
+## Automations overlay (ST-134.2/134.3/134.4, WAVE-3c)
+
+Host-автоматизации opencode (`tools.automation.*` — инструменты хост-сессии, не библиотеки плагина)
+можно отразить в steward через overlay: модуль `src/core/automations-overlay.ts` (чистая логика)
+и репозиторий `src/db/automations-overlay-repo.ts` (таблица `steward_automations_overlay`,
+миграция 18). Плагин НЕ вызывает host API сам: он строит payload'ы и планы, а исполняет их
+хост-сессия через порт `HostAutomationPort` (list/create/pause/resume/delete). Новых agent/RPC
+инструментов не добавляется.
+
+Утверждённый набор семантик (7 пунктов, WAVE-3a §3 — без отклонений):
+
+1. Режимы: `shadow` по умолчанию (harmless code-action только возвращает state, зеркальная
+   запись сразу ставится на паузу; хост не запускает steward-миссии) и `enforce` по явному
+   allowlist (хост владеет расписанием, steward-задача уходит в manual/event, host
+   prompt-action запускает миссию; steward сохраняет qualityGate и историю).
+2. Карта привязки в БД steward: задача, `host_id` (`aut_…`), хэши триггера+действия, режим,
+   владелец, `created_at`, tombstone-флаг. Имя хост-записи детерминировано:
+   `as::<task>::<triggerHash>` (полный sha256 канонического триггера).
+3. Владелец паузы = создатель. Steward ставит на паузу только steward-созданные `aut_id`.
+   Ручная пауза хоста на steward-объекте = drift: overlay помечает задачу paused+alert и НЕ
+   восстанавливает молча. Экстренная остановка — с любой стороны; resume — только владелец
+   или явное действие сопровождающего.
+4. Dedup: перед созданием — list() + поиск в карте + детерминированное имя + нормализованный
+   хэш триггера; совпадение = adopt, не дубль. В enforce идемпотентность слота:
+   ключ `task+triggerHash+slot (nextDueAt)`, курсор слота в host state и в карте steward;
+   повторная доставка того же слота не даёт второй запуск.
+5. Удаление: удаление steward-задачи удаляет host-запись по `aut_id` (проверка removed) и
+   оставляет tombstone (имя/хэш/дата), чтобы миграция не пересоздала её молча. Обратно:
+   исчезновение/done/expired host-записи помечает steward-задачу orphaned/paused в ожидании
+   решения пользователя; определение НЕ удаляется автоматически.
+6. Статусы: `lastOutcome` (fired|late|skipped|disabled|failed|expired), runCount/lastRunAt
+  отображаются в аннотации истории steward; `expires` берётся из horizon/notAfter задачи, если задан.
+7. Безопасность: секреты в action/промптах запрещены (сканер материала), shell-actions —
+   только по точному allowlist, shadow code-action не вызывает steward-инструменты.
+
+Регрессии: `test/unit/test-automations-overlay.mjs` (replay×3 идемпотентен, двойной импорт
+= adopt, матрица pause/resume по владельцу, удаление нативной записи → orphaned, budget kill
+слота без продвижения курсора, round-trip репозитория на временной БД).

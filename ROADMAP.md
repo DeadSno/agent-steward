@@ -279,7 +279,8 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 > **Закрыто в WAVE-3b (2026-12-10):** ST-122.5 (adapter #2 — CodexInvoker, коммит `f30a697`),
 > ST-138.1 (`1fac67d`), ST-135.1/135.2 (`9a86ba6`), ST-133.2/ST-133.3 — записи в
 > [CHANGELOG.md](./CHANGELOG.md); детали — [WAVE-3b-report.md](./WAVE-3b-report.md).
-> Открытая очередь 0.1.1 после пересчёта: ST-131.4, automations-overlay (на утверждении), ST-137 (promoted, см. ниже).
+> Открытая очередь 0.1.1 после закрытия WAVE-3c: ST-131.4, ST-135.3 (WAVE-3d), ST-137 (promoted, см. ниже).
+> Закрыто в WAVE-3c и перенесено в CHANGELOG: ST-139.1 (pt1), pt2 parity, automations-overlay ST-134.2/134.3/134.4 (pt3).
 > **Полный дамп на старт WAVE-3c (2026-12-10, п.0):** ST-139.1 (F1-R, P1) взят в scope WAVE-3c;
 > automations-overlay детализирован как ST-134.2/134.3/134.4 (scope WAVE-3c п.3);
 > ST-135.3 (routing proof) зарегистрирован здесь и выполняется в WAVE-3d следом за ST-131.4;
@@ -291,15 +292,6 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
   credentials: прогон на реальном облачном endpoint; exit-критерий горизонта
   «0.x — стабилизация» (VISION-SCOPE §2). Наследник облачной части ST-131.3;
   требует окружения с облачным ключом (на релизной машине его нет).
-- [ ] **automations-overlay** — vision-пакеты поверх ядра (overlay без модификации
-  ядра): сначала дизайн-документ, затем реализация; в реестре впервые (WAVE-2g).
-  **ST-134.1 probe (2026-12-10, `reports/probe-automations-host.json` +
-  `reports/probe-automations-opencode.json`):** host API `tools.automation.*`
-  (create/list/pause/resume/delete; триггеры at/every/cron/event; actions
-  prompt/code/shell; status active|paused|done; expires; runCount/lastOutcome/state)
-  подтверждён по каталогу и live `list` (пусто в проекте). Дизайн-записка overlay
-  (shadow/enforce, владелец паузы, dedup, удаление) — `WAVE-3a-report.md` §3;
-  **статус: на утверждение мейнтейнера, реализация не начата**.
 - [ ] **ST-137** ⬜ **P2** — Продукт-находка WAVE-3a (аддендум п.5): `npx -y agent-steward@0.1.0`
   на этой машине (win32, Node 26.4) не создаёт шим: `"agent-steward" is not recognized as
   internal/external command` при живом `bin` в package.json (dist/cli.js). Repro: `npx -y
@@ -308,13 +300,6 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
   это дефект упаковки (`bin`/`files`) или окружения npm. **Решение мейнтейнера
   (WAVE-3b п.5): promoted в scope 0.1.1** (влияет на quickstart); строка
   замороженного скоупа — VISION-SCOPE §8 #4.
-- [ ] **ST-139.1** ⬜ **P1** — route-sensitive исполнение шага миссии (F1-R, остаток живого
-  зонда WAVE-3b §1): `runMission` регистрирует один route-insensitive mission-wrapper
-  executor (`supports: executor !== null`, модель вшита в обёртку), поэтому на cloud-ступени
-  эскалации loop падает в PL-102, хотя решение и аудит ST-138.1 корректны. Действие
-  (scope WAVE-3c п.1): executor выбирается на ступени эскалации по аудит-решению
-  (local → cloud в рамках бюджета); регресс — stall-миссия на 9B реально завершается
-  cloud-ступенью и гейтом; строка VISION-SCOPE §8 #5.
 - [ ] **ST-135.3** ⬜ — routing proof по пересобранной в ST-135 capability_map: живой proof,
   что маршруты классов соответствуют профилям моделей и ledger-карте (наследник
   ST-135.1/135.2 WAVE-3b). Волна — WAVE-3d вместе с ST-131.4; строка VISION-SCOPE §8 #6.

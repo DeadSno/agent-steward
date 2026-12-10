@@ -241,6 +241,27 @@ Lifetime configuration is done in OpenCode's configuration, not in the plugin:
 for Claude behind an OpenAI-compatible proxy — `compatibility.cacheFormat:
 "anthropic"`. Details: <https://opencode.ai/docs/models.md#prompt-caching>.
 
+## Host automations overlay (ST-134.4, WAVE-3c)
+
+The optional automations overlay (`src/core/automations-overlay.ts`, binding map in
+`steward_automations_overlay`, schema migration 18) reflects steward tasks onto host
+automations without widening the plugin API surface:
+
+- The plugin never calls host automation tools itself — they exist only in the host
+  session. The plugin builds payloads/plans behind the `HostAutomationPort` interface
+  (list/create/pause/resume/delete); the host session executes them. No new agent or RPC
+  tools are added, so tool/RPC counts and the V1/V2 contracts are unchanged.
+- Modes: `shadow` (default; mirrored host record is created with a harmless code action
+  and immediately paused — the host runs no steward missions) and `enforce` (explicit
+  allowlist only; the host owns the schedule and launches the mission, steward keeps the
+  quality gate and history).
+- Ownership: only the creator pauses/resumes its records; manual host-side pauses on
+  steward-owned records surface as drift (task paused + alert), never silently restored.
+  Deleting a steward task deletes the host record and leaves a tombstone; a vanished host
+  record marks the steward task orphaned for a user decision instead of auto-deleting it.
+- Safety: secret material in actions/prompts is rejected, shell actions require an exact
+  allowlist match, and the shadow code action calls no steward tools.
+
 ## Related documents
 
 - Final state of V1/V2 compatibility: the "Dual export" section of this document

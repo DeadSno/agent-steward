@@ -45,7 +45,7 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 172 файлов test-*.mjs (158 npm-скриптов), полный регресс
+npm test               # 173 файлов test-*.mjs (158 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 172 файлов `test-*.mjs` (158 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 173 файлов `test-*.mjs` (158 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -750,6 +750,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-local-progress.mjs` | D03 (ST-129.1: локальный прогресс по /api/ps, CPU и GPU) |
 | `test/unit/test-local-ctx.mjs` | D03 (ST-129.2: ctx_overflow preflight, /api/show и /api/ps, авто-подъём num_ctx) |
 | `test/unit/test-model-profile.mjs` | D03 (ST-129.10: профиль модели, классы задач, отказ preflight, toolCallReliability) |
+| `test/unit/test-automations-overlay.mjs` | D03 (ST-134.2/134.3: overlay shadow/enforce, replay×3, двойной импорт, pause/resume-владелец, удаление нативной записи→orphaned, budget kill слота, репозиторий/миграция 18) |
 | `test/unit/test-prompt-budget.mjs` | D03 (ST-129.11: бюджет промпта, приоритетная компакция, fail-fast `ctx_overflow`, history-поля) |
 | `test/unit/test-degradation-ladder.mjs` | D03 (ST-129.16: лестница local-full→readonly→narrow→cloud, триггеры, счётчик попыток, cloud pack) |
 | `test/unit/test-local-model-setup.mjs` | D03 (ST-129.8: план setup, HF-fallback, Modelfile, GPU/CPU offload, dry-run) |

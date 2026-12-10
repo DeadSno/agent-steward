@@ -337,7 +337,7 @@ interface SchemaDb {
  * миграций. Увеличивайте при добавлении новой ступени в {@link MIGRATIONS}
  * и добавляйте соответствующую запись в массив.
  */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 /** Возвращает сохранённую версию схемы (0 у legacy-БД без user_version). */
 export function getSchemaVersion(db: SchemaDb): number {
@@ -838,6 +838,39 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
           ts,
         );
       }
+    },
+  },
+  {
+    // Ступень 18 — ST-134.2 (WAVE-3c): карта привязки overlay host-автоматизаций
+    // (семантика 2 WAVE-3a §3). Ключ (task_name, trigger_hash); tombstone —
+    // защита от молчаливого пересоздания после удаления (семантика 5).
+    // Идемпотентно: CREATE TABLE/INDEX IF NOT EXISTS.
+    to: 18,
+    migrate(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS steward_automations_overlay (
+          task_name TEXT NOT NULL,
+          trigger_hash TEXT NOT NULL,
+          action_hash TEXT NOT NULL DEFAULT '',
+          host_id TEXT,
+          host_name TEXT NOT NULL DEFAULT '',
+          mode TEXT NOT NULL DEFAULT 'shadow',
+          owner TEXT NOT NULL DEFAULT 'steward',
+          tombstone INTEGER NOT NULL DEFAULT 0,
+          orphaned INTEGER NOT NULL DEFAULT 0,
+          last_slot TEXT,
+          last_outcome TEXT,
+          run_count INTEGER NOT NULL DEFAULT 0,
+          last_run_at TEXT,
+          expires TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (task_name, trigger_hash)
+        )
+      `);
+      db.exec(
+        "CREATE INDEX IF NOT EXISTS idx_steward_automations_overlay_task ON steward_automations_overlay(task_name)",
+      );
     },
   },
 ];
