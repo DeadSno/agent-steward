@@ -1,0 +1,68 @@
+name: Good first issue
+description: Небольшая задача для первого вклада — с воспроизведением и критериями готовности
+title: "[good first issue] "
+labels: ["good first issue", "help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за интерес к проекту. Задача оформлена так, чтобы её можно было взять без знания кодовой базы:
+        ниже — воспроизведение, ожидаемое поведение и проверяемые критерии готовности.
+        Не вставляйте секреты, токены и приватные ключи.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Проблема
+      description: Что не работает или чего не хватает, одним-двумя предложениями.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Воспроизведение
+      description: Точные шаги, команды или сценарий, на которых видна проблема.
+      placeholder: |
+        1. ...
+        2. ...
+        3. Увидеть ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемое поведение
+      description: Что должно происходить после исправления.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Критерии готовности
+      description: Проверяемый список того, что должно быть сделано.
+      placeholder: |
+        - [ ] ...
+        - [ ] Тест/проверка: `npm ...` проходит
+    validations:
+      required: true
+
+  - type: input
+    id: files
+    attributes:
+      label: Предполагаемые файлы
+      description: Где, по предварительной оценке, вносятся правки (можно уточнить в PR).
+      placeholder: "docs/FAQ.md, docs/FAQ.ru.md, docs/FAQ.zh.md"
+    validations:
+      required: false
+
+  - type: textarea
+    id: verify
+    attributes:
+      label: Как проверить
+      description: Команды проверки из критериев готовности.
+      render: shell
+    validations:
+      required: false
