@@ -54,7 +54,7 @@ jobs:
         run: npm run build
 
       - name: Build GUI
-        run: npm run build:gui
+        run: npm run build:gui --if-present
 
       - name: Test
         run: npm run test:parallel
@@ -110,7 +110,7 @@ jobs:
         run: npm run build
 
       - name: Build GUI
-        run: npm run build:gui
+        run: npm run build:gui --if-present
 
       # P3-28: publishing uses npm Trusted Publishing (OIDC) only. Configure
       # the trusted publisher on npmjs.com for this repository and the
@@ -211,7 +211,7 @@ jobs:
         run: npm run build
 
       - name: Build GUI
-        run: npm run build:gui
+        run: npm run build:gui --if-present
 
       # `npm publish --dry-run` не годится для повторяемой ручной проверки: он
       # тоже ходит в реестр и падает, если версия уже опубликована. `npm pack
