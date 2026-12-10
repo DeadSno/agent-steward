@@ -188,7 +188,7 @@ export function classifyDegradationTrigger(input: {
   }
   if (
     input.stalled === true ||
-    /stall|watchdog|timeout|timed out|таймаут|завис|no first token|перв\w* токен/.test(text)
+    /stall|watchdog|timeout|timed out|таймаут|завис|no first token|перв\w* токен|st-128|ожидание ответа|нет ответа/.test(text)
   ) {
     return "stall";
   }

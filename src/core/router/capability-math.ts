@@ -333,12 +333,20 @@ export function emptyExploreUsage(): ExploreUsage {
  * ST-121.2: эскалация допустима только там, где локальная модель статистически
  * не тянет (`cloud`/`review`), либо где данных ещё нет и explore-бюджет не
  * исчерпан. Надёжный `local` и статические правила эскалацию не включают.
+ *
+ * ST-138.1 (WAVE-3b): infra-триггеры (stall/ctx_overflow/toolCallInvalid) и
+ * провал hard-гейта НЕ ветуются learning-слоем. Вызывающий код передаёт
+ * `override.force = true` для таких случаев; без override поведение ST-121.2
+ * неизменно. Learning по-прежнему ограничивает explore и первый маршрут
+ * (`decideLearningRoute`), но не блокирует эскалацию после жёсткого провала.
  */
 export function escalationAllowedByLearning(
   decision: CapabilityLearningDecision | null,
   usage: ExploreUsage,
   budget: ExploreBudgetConfig = {},
+  override?: { force?: boolean },
 ): boolean {
+  if (override?.force === true) return true;
   if (decision === null) return true;
   if (decision.source === "static" || decision.target === "cloud" || decision.target === "review") return true;
   if (decision.target === "local") return false;

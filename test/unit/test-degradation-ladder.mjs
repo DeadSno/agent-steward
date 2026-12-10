@@ -117,6 +117,14 @@ check("триггеры классифицируются: явные флаги 
   assert.equal(classifyDegradationTrigger({ stalled: true }), "stall");
   assert.equal(classifyDegradationTrigger({ error: "watchdog timeout" }), "stall");
   assert.equal(classifyDegradationTrigger({ error: "tests failed" }), "gate_fail");
+  // ST-138.1 (WAVE-3b): ST-128.10 watchdog-сообщение обёртки (рус.) — это stall,
+  // а не gate_fail (F1 WAVE-3a, прогоны 1233/1234 классифицировались неверно).
+  assert.equal(
+    classifyDegradationTrigger({
+      error: "ST-128.10: обёртка прервана на стадии «Ожидание ответа модели: ollama/mimo-v2.6:9b»",
+    }),
+    "stall",
+  );
 });
 
 check("явный ctxOverflow важнее счётчика tool-call", () => {

@@ -1876,11 +1876,50 @@ async function executeStepWithEscalation(
       const decision = escalateAfterGate(target, gateResult);
       // ST-121.2: эскалация только там, где локальная модель статистически не
       // тянет, либо в explore-режиме с неисчерпанным бюджетом.
-      const learningAllows = escalationAllowedByLearning(
+      // ST-138.1 (WAVE-3b): infra-триггер лестницы или провал hard-гейта —
+      // learning не ветирует эскалацию; он ограничивает только explore и
+      // первый выбор маршрута. До фикса надёжный `local` молча блокировал
+      // эскалацию после stall (F1 WAVE-3a: прогоны 1233/1234).
+      const infraTrigger =
+        degradationTrigger === "stall" ||
+        degradationTrigger === "ctx_overflow" ||
+        degradationTrigger === "toolCallInvalid";
+      const hardEscalation = infraTrigger || gateResult.verdict === "fail";
+      const rawLearningAllows = escalationAllowedByLearning(
         learningDecision,
         getExploreUsage(step.route.taskType),
         step.route.exploreBudget ?? { enabled: true },
       );
+      const learningAllows = escalationAllowedByLearning(
+        learningDecision,
+        getExploreUsage(step.route.taskType),
+        step.route.exploreBudget ?? { enabled: true },
+        { force: hardEscalation },
+      );
+      // ST-138.1: решение фиксируется в аудит ДО любого throw ниже — ступени
+      // и причина эскалации (включая вето/override) сохраняются всегда.
+      recordAudit({
+        action: "execution.escalation.decision",
+        targetType: "run",
+        target: runId,
+        actor: "execution-loop",
+        source: "executeStepWithEscalation",
+        details: {
+          step: step.stepName,
+          from: target,
+          to: decision.next,
+          action: decision.action,
+          decisionReason: decision.reason,
+          gateVerdict: gateResult.verdict,
+          degradationTrigger: degradationTrigger ?? null,
+          learningTarget: learningDecision?.target ?? null,
+          learningSource: learningDecision?.source ?? null,
+          learningAllows: rawLearningAllows,
+          hardOverride: hardEscalation && !rawLearningAllows,
+          escalations,
+          maxEscalations,
+        },
+      });
       const canEscalate =
         learningAllows &&
         (decision.action === "escalate-cloud" || decision.action === "escalate-review") &&
