@@ -39,7 +39,7 @@ Open the dashboard to watch it run: the agent prints the URL when the task is cr
 | Multi-repo | workspaces with path validation, per-workspace runs, matrix over one parent task |
 | Observability | SQLite history, metrics (duration, tokens, cost), JSONL run logs, Prometheus `/metrics`, OTLP export, local dashboard with 14-day analytics and CSV/JSON export |
 | Operations | dry-run preview, export/import, templates, notifications (webhook, Telegram, native OS toasts), quiet hours, encrypted secrets, audit log |
-| Interfaces | web dashboard, 34 agent tools, built-in agent skill |
+| Interfaces | web dashboard, 34 agent tools (MCP server lists 35 = 34 + batch_call), built-in agent skill |
 
 Everything runs on your machine. No SaaS, no telemetry, no accounts. There is exactly one GUI surface: the local web dashboard; CLI, MCP and agent tools are non-GUI entry points.
 
@@ -201,7 +201,7 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 
 ## Agent tools
 
-The agent gets the full feature set — 34 agent tools covering scheduling, pipelines, operations, observability and administration. The complete table with arguments and effects is in [docs/TOOLS.md](docs/TOOLS.md).
+The agent gets the full feature set — 34 agent tools (35 on the MCP surface: 34 + the batch_call transport helper) covering scheduling, pipelines, operations, observability and administration. The complete table with arguments and effects is in [docs/TOOLS.md](docs/TOOLS.md).
 
 The same registry backs the OpenCode plugin, the MCP server and the CLI bridge. Tool descriptions and schemas stay English by design; the interface locale does not change the tool contract.
 

@@ -108,7 +108,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   dataset   JSONL (prompt, diff, verdict gate) из gate-passed прогонов (ST-121.3)
   report    weekly: временные ряды local success rate, эскалаций и экономии (ST-121.4)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
-  mcp       поднять 34 инструмента как MCP-сервер на stdio
+  mcp       поднять 35 инструментов (34 агентских + batch_call) как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
 
 Опции:
