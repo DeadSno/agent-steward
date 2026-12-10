@@ -16,6 +16,8 @@ const RESTRICTED: Record<Exclude<HarnessName, "opencode">, ToolName[]> = {
   "dsh-headless": ["list_tasks", "get_history", "get_task_logs", "dry_run", "run_task_now", "emit_event"],
   acp: ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_metrics"],
   "cursor-cli": ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
+  // ST-131.3: permissions-паритет с cursor-cli — только read/dry-run steward-тулы.
+  "claude-code": ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
 };
 
 export class ToolPolicy {

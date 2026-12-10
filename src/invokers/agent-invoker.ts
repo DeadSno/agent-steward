@@ -3,13 +3,24 @@
  *
  * Инвокер отвечает только за сборку команды и запуск внешнего агента. Планировщик
  * (wrapper, quality gate, история) остаётся общим для всех harness-ов.
+ *
+ * ST-131.1 (WAVE-2f): probe-контракт adapter #1 (`claude-code`) зафиксирован живым
+ * прогоном 2026-12-10 — headless Claude Code 2.1.337 против локального Anthropic
+ * Messages endpoint Ollama 0.40.21 (`ANTHROPIC_BASE_URL=http://127.0.0.1:11434`,
+ * `ANTHROPIC_AUTH_TOKEN=ollama`, модель `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`):
+ * `claude -p --output-format json --permission-mode bypassPermissions --model <m> <prompt>`
+ * печатает в stdout ровно один JSON `{"type":"result","subtype":"success",...,
+ * "result":<text>,"usage":{"input_tokens":N,"output_tokens":M},"total_cost_usd":X}`;
+ * в stderr может быть строка warning (`unrecognized_model`) — stdout остаётся чистым.
+ * Облачный режим — тот же контракт, меняется только endpoint/auth из env процесса;
+ * на машине без ключей облачный смоук непроверяем (зафиксировано в WAVE-2f-report).
  */
 import { spawn } from "node:child_process";
 import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
-export const HARNESS_VALUES = ["opencode", "dsh-headless", "acp", "cursor-cli"] as const;
+export const HARNESS_VALUES = ["opencode", "dsh-headless", "acp", "cursor-cli", "claude-code"] as const;
 
 export type HarnessName = (typeof HARNESS_VALUES)[number];
 
@@ -21,6 +32,14 @@ export interface BuildCommandOptions {
   env?: NodeJS.ProcessEnv;
   /** D-2.1: локальный/docker/ssh runner; по умолчанию local, fail-open. */
   runner?: RunnerConfig;
+  /**
+   * ST-131.3: бюджет времени локального invoke в миллисекундах. По истечении
+   * дочерний процесс завершается (SIGTERM, затем SIGKILL через 2 с), результат —
+   * `timedOut: true` и `exitCode: 124`. Паритет с wrapper-семантикой ST-128.2.
+   * Применяется в локальном runner-пути; docker/ssh runner исполняет команду сам
+   * и по-прежнему ограничивается wrapper `timeoutSeconds`.
+   */
+  timeoutMs?: number;
 }
 
 export interface BuiltCommand {
@@ -34,6 +53,8 @@ export interface InvocationResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+  /** ST-131.3: true, когда invoke прерван по `timeoutMs` (exitCode тогда 124). */
+  timedOut?: boolean;
 }
 
 export interface AgentInvoker {
@@ -52,6 +73,10 @@ function commonArgs(options: BuildCommandOptions): string[] {
   }
   if (options.prompt) args.push("--", options.prompt);
   return args;
+}
+
+function splitEnvArgs(value: string | undefined): string[] {
+  return (value ?? "").split(/\s+/).filter(Boolean);
 }
 
 abstract class BaseInvoker implements AgentInvoker {
@@ -88,14 +113,53 @@ abstract class BaseInvoker implements AgentInvoker {
         const child = spawn(command, args, { cwd, env, shell: false, windowsHide: true });
         let stdout = "";
         let stderr = "";
+        let timedOut = false;
+        let timer: NodeJS.Timeout | undefined;
+        let killTimer: NodeJS.Timeout | undefined;
+        const clearTimers = (): void => {
+          if (timer) clearTimeout(timer);
+          if (killTimer) clearTimeout(killTimer);
+        };
+        // ST-131.3: timeout/kill как у OpenCode-wrapper пути (exitCode 124).
+        const timeoutMs = options.timeoutMs;
+        if (typeof timeoutMs === "number" && timeoutMs > 0) {
+          timer = setTimeout(() => {
+            timedOut = true;
+            try {
+              child.kill("SIGTERM");
+            } catch {
+              // процесс уже завершился между таймером и сигналом
+            }
+            killTimer = setTimeout(() => {
+              try {
+                child.kill("SIGKILL");
+              } catch {
+                // процесс уже завершился между таймерами
+              }
+            }, 2000);
+            killTimer.unref?.();
+          }, timeoutMs);
+          timer.unref?.();
+        }
         child.stdout?.on("data", (chunk) => {
           stdout += String(chunk);
         });
         child.stderr?.on("data", (chunk) => {
           stderr += String(chunk);
         });
-        child.on("error", reject);
-        child.on("close", (code) => resolve({ exitCode: code ?? 1, stdout, stderr }));
+        child.on("error", (err) => {
+          clearTimers();
+          reject(err);
+        });
+        child.on("close", (code) => {
+          clearTimers();
+          resolve({
+            exitCode: timedOut ? 124 : (code ?? 1),
+            stdout,
+            stderr,
+            ...(timedOut ? { timedOut: true } : {}),
+          });
+        });
       });
     return resolveRunner(options.runner)
       .runner.execute({ command: cmd.commandPath, args: cmd.args, workdir: cwd, env }, invoke)
@@ -103,6 +167,7 @@ abstract class BaseInvoker implements AgentInvoker {
         exitCode: result.exitCode,
         stdout: result.stdout ?? "",
         stderr: result.stderr ?? "",
+        ...((result as InvocationResult).timedOut ? { timedOut: true } : {}),
       }));
   }
 }
@@ -135,11 +200,47 @@ export class CursorCliInvoker extends BaseInvoker {
   protected readonly prefix = ["agent", "--print"];
 }
 
+/**
+ * ST-131.1: Claude Code в headless-режиме (`-p`).
+ * Контракт CLI не совпадает с общим `commonArgs`: prompt — позиционный аргумент
+ * без `--`, reuse-сессия — `--resume <id>` (не `--session`), last — `--continue`.
+ * `--permission-mode bypassPermissions` зеркалит unattended-семантику `opencode --auto`;
+ * steward-инструменты по-прежнему гейтятся `ToolPolicy` на стороне steward.
+ * Endpoint/auth (облако или локальный Ollama) берутся из env процесса — инвокер
+ * их не подменяет. Известное ограничение: OS-wrapper путь (bash/ps-шаблоны)
+ * дописывает общий хвост `--session/--model/-- prompt`, который для claude в
+ * reuse-режиме невалиден; корректный путь — mission/runner invoke (см. WAVE-2f-report).
+ */
+export class ClaudeCodeInvoker extends BaseInvoker {
+  readonly name = "claude-code" as const;
+  protected readonly command = "claude";
+  protected readonly prefix = ["-p", "--output-format", "json", "--permission-mode", "bypassPermissions"];
+
+  override buildCommand(options: BuildCommandOptions = {}): BuiltCommand {
+    const env = options.env ?? process.env;
+    const override = env.AGENT_COMMAND_PATH;
+    const claudeArgs: string[] = [];
+    if (options.model) claudeArgs.push("--model", options.model);
+    if (options.sessionMode === "reuse" && options.sessionId) {
+      claudeArgs.push("--resume", options.sessionId);
+    } else if (options.sessionMode === "last") {
+      claudeArgs.push("--continue");
+    }
+    if (options.prompt) claudeArgs.push(options.prompt);
+    return {
+      commandPath: override || this.command,
+      args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...claudeArgs] : [...this.prefix, ...claudeArgs],
+      env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
+    };
+  }
+}
+
 export const INVOKERS: Record<HarnessName, () => AgentInvoker> = {
   opencode: () => new OpencodeCliInvoker(),
   "dsh-headless": () => new DshHeadlessInvoker(),
   acp: () => new AcpInvoker(),
   "cursor-cli": () => new CursorCliInvoker(),
+  "claude-code": () => new ClaudeCodeInvoker(),
 };
 
 /** P-3.4: неизвестное/отсутствующее значение всегда деградирует в opencode. */

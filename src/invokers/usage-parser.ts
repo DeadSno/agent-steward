@@ -1,6 +1,9 @@
 /**
  * P-3.1: парсер usage из вывода любого инвокера.
  * Не зависит от формата логов OpenCode — работает с общим текстом.
+ * ST-131.3: JSON-ответ Claude Code (`--output-format json`) разбирается первой
+ * веткой — поля `usage.input_tokens/output_tokens` и `total_cost_usd` числовые;
+ * текстовый regex-путь остаётся fallback'ом для остальных харнессов.
  */
 export interface ParsedUsage {
   inputTokens: number;
@@ -15,8 +18,36 @@ const TOKEN_PATTERNS = [
   /total(?:\s+tokens)?[:\s=]+([\d,\s]+)/gi,
 ];
 
+function parseClaudeJsonUsage(text: string): ParsedUsage | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const root = parsed as Record<string, unknown>;
+  const usage = root.usage;
+  if (!usage || typeof usage !== "object") return null;
+  const usageRecord = usage as Record<string, unknown>;
+  const inputTokens = Number(usageRecord.input_tokens ?? 0) || 0;
+  const outputTokens = Number(usageRecord.output_tokens ?? 0) || 0;
+  const costUsd = typeof root.total_cost_usd === "number" ? root.total_cost_usd : null;
+  if (inputTokens === 0 && outputTokens === 0 && costUsd === null) return null;
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: inputTokens + outputTokens,
+    costUsd,
+  };
+}
+
 export function parseUsageFromText(text: string): ParsedUsage | null {
   if (!text || typeof text !== "string") return null;
+  const jsonUsage = parseClaudeJsonUsage(text);
+  if (jsonUsage) return jsonUsage;
   const matchNumber = (pattern: RegExp): number | null => {
     pattern.lastIndex = 0;
     const match = pattern.exec(text);

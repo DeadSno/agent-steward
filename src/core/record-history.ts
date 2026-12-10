@@ -23,6 +23,7 @@ import {
 } from "../db/history-repo.js";
 import { getDb, withTransaction } from "../db/index.js";
 import { recordGateVerdict } from "../db/capability-repo.js";
+import { normalizeTaskType } from "./router/rules.js";
 import { markInterruptedRunWithPartialEdits } from "../db/run-journal.js";
 import { deleteSetting, decrementCounterSetting } from "../db/settings-repo.js";
 import { getTask, listTasks } from "../db/tasks-repo.js";
@@ -439,12 +440,20 @@ export function recordRegisteredRun(
         options.gateType ?? (typeof context.metadata?.qualityGate === "string" ? context.metadata.qualityGate : null);
       const attempt = Math.max(1, Math.floor(step.attempt ?? 1));
       const firstPass = verdict === "pass" && step.attempt === 1;
+      // ST-132.1: OS-прогоны без явного taskType раньше все падали в единственную
+      // строку capability_map ('mission'). Производный тип из имени задачи
+      // разделяет строки карты. Контекст исполнения не трогаем (derive только
+      // на точке feed): planner-bypass по context.taskType не меняется.
+      const derivedTaskType = normalizeTaskType(taskName);
+      const effectiveRaw = options.taskType ?? context.taskType ?? derivedTaskType;
+      const effectiveTaskType =
+        typeof effectiveRaw === "string" && effectiveRaw.trim() ? effectiveRaw.trim() : "mission";
       writeGateOutcome({
         context,
         runId,
         stepId: step.id,
         stepName,
-        taskType: context.taskType ?? null,
+        taskType: effectiveTaskType,
         executor: options.executor ?? "registered-recorder",
         gateType,
         verdict,
@@ -458,8 +467,8 @@ export function recordRegisteredRun(
 
       // ST-58.1/58.2: registered-тик обучает capability_map тем же вызовом,
       // что и executeStepWithEscalation. Строка ledger уже записана выше с
-      // хэшами/provenance; recordGateOutcome внутри recordGateVerdict
-      // идемпотентен по outcome_key, поэтому дубля не будет. Нестабильные
+      // хэшами/provenance; recordGateVerdict идемпотентен по outcome_key
+      // целиком — включая capability_map и карантин (ST-132.1), дубля нет. Нестабильные
       // flake/infra_fail здесь невозможны ( рекордер даёт только pass/fail ),
       // но проверка явно сохраняет исключение из карты.
       if (verdict === "pass" || verdict === "fail") {
@@ -476,7 +485,7 @@ export function recordRegisteredRun(
             typeof options.timeMs === "number" && Number.isFinite(options.timeMs) && options.timeMs >= 0
               ? options.timeMs
               : undefined;
-          const taskType = (options.taskType ?? context.taskType ?? "mission").trim() || "mission";
+          const taskType = effectiveTaskType;
           const gateKey = gateType?.trim() || stepName;
           recordGateVerdict({
             outcomeKey: `${runId}:${stepName}:${verdict}:${attempt}`,

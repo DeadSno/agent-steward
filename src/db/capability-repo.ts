@@ -690,6 +690,10 @@ function activeQuarantine(entry: GateQuarantineEntry | undefined, nowMs: number)
  * {@link recordGateOutcome} с hash-цепочкой. Capability Map — агрегат, поэтому
  * `flake` (прошёл со 2-й попытки) и `infra_fail` в неё не попадают: шум и
  * инфраструктура не должны портить статистику исполнителя.
+ *
+ * ST-132.1: повтор того же `outcomeKey` — no-op для агрегатов: capability_map
+ * и карантин не пересчитываются, возвращается существующая строка ledger с
+ * `capabilityUpdated: false`. Двойной счёт одного исхода исключён на уровне записи.
  */
 export function recordGateVerdict(record: GateVerdictRecord, now: Date = new Date()): GateVerdictResult {
   if (record === null || typeof record !== "object") {
@@ -712,8 +716,27 @@ export function recordGateVerdict(record: GateVerdictRecord, now: Date = new Dat
   const nowMs = now.getTime();
 
   return withTransaction(() => {
+    // ST-132.1: идемпотентность по outcome_key ДО записи ledger. Сам
+    // recordGateOutcome идемпотентен, но без этого гарда каждый replay того же
+    // ключа повторно увеличивал capability_map и счётчик флаков карантина.
+    const outcomeKey = record.outcomeKey.trim();
+    const existingRow = getDb().prepare("SELECT id FROM gate_outcomes WHERE outcome_key = ?").get(outcomeKey) as
+      { id: number } | undefined;
+    if (existingRow) {
+      const state = readQuarantineState();
+      const active = activeQuarantine(state[gateKey], nowMs);
+      return {
+        ledgerId: existingRow.id,
+        verdict: record.verdict,
+        capabilityUpdated: false,
+        capability: getCapability(taskType),
+        quarantined: Boolean(active),
+        quarantineUntil: active,
+        warning: null,
+      };
+    }
     const ledger = recordGateOutcome({
-      outcomeKey: record.outcomeKey.trim(),
+      outcomeKey,
       missionId: record.missionId ?? null,
       runId: record.runId ?? null,
       stepId: record.stepId ?? null,

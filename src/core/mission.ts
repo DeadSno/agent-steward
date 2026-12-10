@@ -45,7 +45,7 @@ import {
   type SessionMode,
 } from "./session.js";
 import { writeBashWrapper } from "./wrappers/bash.js";
-import { resolveInvoker } from "../invokers/agent-invoker.js";
+import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "../invokers/agent-invoker.js";
 import { encodeRunnerAgentDefaults, normalizeRunnerConfig, type RunnerConfig } from "./runner.js";
 
 /**
@@ -232,6 +232,8 @@ export interface MissionSpec {
   dryRun?: boolean;
   /** EX-1.1: транспорт исполнения; omission/incomplete → local (fail-open). */
   runner?: RunnerConfig;
+  /** ST-131.2: харнесс исполнения; undefined = opencode (прежнее поведение). */
+  harness?: HarnessName;
 }
 
 /** Результат ad-hoc миссии. */
@@ -338,6 +340,10 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
   if (input.riskClass !== undefined && !isRiskClass(input.riskClass)) {
     throw new Error('Поле "riskClass" должно быть R0, R1, R2 или R3.');
   }
+  // ST-131.2: миссия не деградирует молча — неизвестный харнесс это ошибка входа.
+  if (input.harness !== undefined && !(HARNESS_VALUES as readonly string[]).includes(input.harness)) {
+    throw new Error(`Поле "harness" должно быть одним из: ${HARNESS_VALUES.join(", ")}.`);
+  }
   const riskClass = input.riskClass;
   let policy = rawPolicy;
   let allowedTools = normalizeTools(input.allowedTools, "allowedTools");
@@ -385,6 +391,7 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
     riskClass,
     dryRun: input.dryRun === true,
     runner: normalizeRunnerConfig(input.runner),
+    harness: input.harness,
   };
 }
 
@@ -410,6 +417,7 @@ export function createMissionContext(spec: MissionSpec): RunContext {
       mission: true,
       gate: spec.gate ?? null,
       timeoutSeconds: spec.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
+      harness: spec.harness ?? null,
     },
   });
 }
@@ -456,7 +464,7 @@ async function prepareWrapper(spec: MissionSpec, context: RunContext, taskName: 
     runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true ? runner : undefined;
   const runnerDefaults = bridgeRunner
     ? (() => {
-        const built = resolveInvoker("opencode").buildCommand({ env: {} });
+        const built = resolveInvoker(spec.harness ?? "opencode").buildCommand({ env: {} });
         return encodeRunnerAgentDefaults({
           runner: bridgeRunner,
           harness: { commandPath: built.commandPath, args: built.args },

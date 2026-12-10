@@ -693,6 +693,103 @@ assert(
     .reason === "score-below-floor",
   "ST-44.3: балл ниже порога не продвигает победителя",
 );
+// 21. ST-132.1: идемпотентный feed capability_map — replay не пересчитывает агрегаты,
+// два производных типа дают две строки, решение слоя 2 меняется после feed.
+const st132Before = capability.decideCapabilityRoute("os_feed_alpha");
+assert(st132Before.target === "explore", "ST-132.1: до feed решение слоя 2 — explore (нет данных)");
+
+const st132First = capability.recordGateVerdict(
+  {
+    outcomeKey: "st132-replay-1",
+    taskType: "os_feed_alpha",
+    gateKey: "st132-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  },
+  new Date(),
+);
+assert(st132First.capabilityUpdated === true, "ST-132.1: первый pass обновляет карту");
+assert(capability.getCapability("os_feed_alpha").runsTotal === 1, "ST-132.1: runs_total = 1 после первого feed");
+
+for (let i = 0; i < 2; i++) {
+  const replay = capability.recordGateVerdict(
+    {
+      outcomeKey: "st132-replay-1",
+      taskType: "os_feed_alpha",
+      gateKey: "st132-gate",
+      verdict: "pass",
+      attemptsToPass: 1,
+      firstPass: true,
+    },
+    new Date(),
+  );
+  assert(
+    replay.capabilityUpdated === false && replay.ledgerId === st132First.ledgerId,
+    "ST-132.1: replay того же outcome_key — no-op (ledgerId тот же)",
+  );
+}
+assert(
+  capability.getCapability("os_feed_alpha").runsTotal === 1,
+  "ST-132.1: replay не увеличил runs_total (двойной счёт исключён)",
+);
+
+capability.recordGateVerdict(
+  {
+    outcomeKey: "st132-beta-1",
+    taskType: "os_feed_beta",
+    gateKey: "st132-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  },
+  new Date(),
+);
+for (const key of ["st132-alpha-2", "st132-alpha-3", "st132-alpha-4", "st132-alpha-5"]) {
+  capability.recordGateVerdict(
+    {
+      outcomeKey: key,
+      taskType: "os_feed_alpha",
+      gateKey: "st132-gate",
+      verdict: "pass",
+      attemptsToPass: 1,
+      firstPass: true,
+    },
+    new Date(),
+  );
+}
+const st132Types = capability.listCapabilities().map((row) => row.taskType);
+assert(
+  st132Types.includes("os_feed_alpha") && st132Types.includes("os_feed_beta"),
+  "ST-132.1: две строки карты для двух типов feed (rows > 1)",
+);
+assert(
+  capability.getCapability("os_feed_alpha").runsTotal === 5,
+  "ST-132.1: alpha runs_total = 5 (replay-ключ посчитан ровно один раз)",
+);
+const st132After = capability.decideCapabilityRoute("os_feed_alpha");
+assert(
+  st132After.target === "local",
+  `ST-132.1: после feed решение слоя 2 — local (получен ${st132After.target})`,
+);
+
+const st132Flake = {
+  outcomeKey: "st132-flake-1",
+  taskType: "os_feed_alpha",
+  gateKey: "st132-flake-gate",
+  verdict: "flake",
+  attemptsToPass: 2,
+  firstPass: false,
+};
+capability.recordGateVerdict(st132Flake, new Date());
+capability.recordGateVerdict(st132Flake, new Date());
+capability.recordGateVerdict(st132Flake, new Date());
+const st132Quarantine = capability.listGateQuarantines().find((row) => row.gateKey === "st132-flake-gate");
+assert(
+  st132Quarantine && st132Quarantine.flakeCount === 1,
+  "ST-132.1: flake-replay ×3 засчитан один раз (flakeCount = 1)",
+);
+
 closeDb();
 
 console.log(process.exitCode ? "\nЕсть провалы." : "\nВсе проверки Capability Map пройдены.");

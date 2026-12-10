@@ -36,6 +36,7 @@ import { saveTaskDefinition, type TaskDefinition } from "./task-transfer.js";
 import { listWorkspaces } from "./workspaces.js";
 import { runMission, type MissionSpec } from "./core/mission.js";
 import { normalizeRunnerConfig, RUNNER_KINDS } from "./core/runner.js";
+import { HARNESS_VALUES } from "./invokers/agent-invoker.js";
 import { DEBUG_ENV, debugLog, parseDebugArgs, setDebugEnabled } from "./shared/debug.js";
 import {
   applyConfigEntry,
@@ -622,6 +623,7 @@ async function runAdHoc(args: string[]): Promise<number> {
     "--runner-image",
     "--runner-host",
     "--runner-user",
+    "--harness",
   ]);
   let prompt: string | undefined;
   for (let index = 0; index < args.length; index++) {
@@ -640,6 +642,7 @@ async function runAdHoc(args: string[]): Promise<number> {
         "[--allow-tools a,b] [--deny-tools a,b] [--session new|reuse|last] " +
         "[--session-id ses_...] [--runner local|docker|ssh] [--runner-image <img>] " +
         "[--runner-host <host>] [--runner-user <user>] [--runner-opt-out] " +
+        "[--harness <opencode|dsh-headless|acp|cursor-cli|claude-code>] " +
         "[--name <name>] [--dry-run] [--json]",
     );
     return 2;
@@ -669,6 +672,12 @@ async function runAdHoc(args: string[]): Promise<number> {
     console.error(`--runner должен быть ${RUNNER_KINDS.join(" | ")}.`);
     return 2;
   }
+  // ST-131.2: харнесс ad-hoc миссии; неизвестное значение — ошибка входа (exit 2).
+  const harnessRaw = flagValue(args, "--harness");
+  if (harnessRaw && !(HARNESS_VALUES as readonly string[]).includes(harnessRaw)) {
+    console.error(`--harness должен быть ${HARNESS_VALUES.join(" | ")}.`);
+    return 2;
+  }
   const runner = normalizeRunnerConfig({
     kind: runnerRaw,
     image: flagValue(args, "--runner-image"),
@@ -693,6 +702,7 @@ async function runAdHoc(args: string[]): Promise<number> {
     deniedTools: listFlag(args, "--deny-tools"),
     dryRun: args.includes("--dry-run"),
     runner,
+    harness: harnessRaw as MissionSpec["harness"],
   };
 
   initDb();

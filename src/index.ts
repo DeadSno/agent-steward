@@ -25,7 +25,7 @@ import { safeStringify } from "./text.js";
 import { getPluginDiagnostics, resolveTaskDefaultDirectory } from "./version.js";
 // DEEP-3: общее fail-open предупреждение о рассинхrone установки.
 import { buildInstallationWarning } from "./shared/installation-warning.js";
-import { resolveInvoker, type HarnessName } from "./invokers/agent-invoker.js";
+import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "./invokers/agent-invoker.js";
 import {
   encodeRunnerAgentDefaults,
   normalizeRunnerConfig,
@@ -5339,6 +5339,7 @@ const v2Plugin = Plugin.define({
           guards,
           tokenBudget,
           runner,
+          harness,
         } = input as {
           name: string;
           schedule?: string;
@@ -5374,6 +5375,7 @@ const v2Plugin = Plugin.define({
           guards?: TaskGuards;
           tokenBudget?: number;
           runner?: RunnerConfig;
+          harness?: string;
         };
         let effectiveRunAt: string | undefined;
         if (triggerType === "once") {
@@ -5393,6 +5395,13 @@ const v2Plugin = Plugin.define({
         }
         if (sessionMaxRuns !== undefined && (!Number.isInteger(sessionMaxRuns) || sessionMaxRuns < 0)) {
           return { success: false, message: t("tool.error.sessionMaxRuns", { name }) };
+        }
+        // ST-131.2: RPC обходит Zod-схему tools — проверяем harness явно.
+        if (harness !== undefined && !(HARNESS_VALUES as readonly string[]).includes(harness)) {
+          return {
+            success: false,
+            message: `Поле "harness" должно быть одним из: ${HARNESS_VALUES.join(", ")}.`,
+          };
         }
         const effectiveSessionId = effectiveSession === "reuse" ? generateSessionId() : undefined;
         try {
@@ -5443,7 +5452,8 @@ const v2Plugin = Plugin.define({
             undefined,
             undefined,
             undefined,
-            undefined,
+            // ST-131.2: harness из RPC (5-й пропущенный слот перед runner).
+            harness as HarnessName | undefined,
             normalizeRunnerConfig(runner),
           );
           const nextRun = computeTaskNextRun({

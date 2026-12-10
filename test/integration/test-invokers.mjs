@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   HARNESS_VALUES, HARNESS_NAMES, resolveInvoker, OpencodeCliInvoker, DshHeadlessInvoker,
-  AcpInvoker, CursorCliInvoker,
+  AcpInvoker, CursorCliInvoker, ClaudeCodeInvoker,
 } from "../../dist/invokers/agent-invoker.js";
 import {
   HARNESS_VALUES as PUBLIC_HARNESS_VALUES,
@@ -30,12 +30,13 @@ const checkAsync = async (name, fn) => {
   catch (err) { console.error(`FAIL ${name}: ${err.message}`); process.exitCode = 1; }
 };
 
-check("P-3.3: четыре инвокера доступны и переключаются", () => {
-  assert.deepEqual(HARNESS_NAMES.sort(), ["acp", "cursor-cli", "dsh-headless", "opencode"]);
+check("P-3.3/ST-131.1: пять инвокеров доступны и переключаются", () => {
+  assert.deepEqual(HARNESS_NAMES.sort(), ["acp", "claude-code", "cursor-cli", "dsh-headless", "opencode"]);
   assert.ok(resolveInvoker() instanceof OpencodeCliInvoker);
   assert.ok(resolveInvoker("dsh-headless") instanceof DshHeadlessInvoker);
   assert.ok(resolveInvoker("acp") instanceof AcpInvoker);
   assert.ok(resolveInvoker("cursor-cli") instanceof CursorCliInvoker);
+  assert.ok(resolveInvoker("claude-code") instanceof ClaudeCodeInvoker);
   assert.ok(resolveInvoker("unknown") instanceof OpencodeCliInvoker);
 });
 
@@ -90,6 +91,20 @@ check("P-3.1: UsageParser разбирает токены и стоимость"
   assert.equal(parseUsageFromText(""), null);
 });
 
+// ST-131.3: JSON-ответ Claude Code (--output-format json) — поля usage/total_cost_usd.
+check("ST-131.3: UsageParser разбирает JSON Claude Code", () => {
+  const json = JSON.stringify({
+    type: "result", subtype: "success", is_error: false, result: "OK131",
+    usage: { input_tokens: 13683, output_tokens: 225 }, total_cost_usd: 0.059232,
+  });
+  assert.deepEqual(parseUsageFromText(json), {
+    inputTokens: 13683, outputTokens: 225, totalTokens: 13908, costUsd: 0.059232,
+  });
+  // Не-JSON и битый JSON не должны падать и не должны давать ложный usage.
+  assert.equal(parseUsageFromText("{broken"), null);
+  assert.equal(parseUsageFromText('{"type":"result","usage":{}}'), null);
+});
+
 check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон", () => {
   const policy = ToolPolicy.forHarness("opencode");
   const config = policy.toHarnessConfig();
@@ -100,6 +115,15 @@ check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон"
   assert.ok(cursor.allowedTools.includes("list_tasks"));
   assert.ok(cursor.deniedTools.includes("delete_task"));
   assert.equal(cursor.allowedTools.length + cursor.deniedTools.length, 34);
+  // ST-131.3: permissions-паритет claude-code с cursor-cli (restricted-профиль).
+  const claude = ToolPolicy.forHarness("claude-code").toHarnessConfig();
+  assert.equal(claude.harness, "claude-code");
+  assert.equal(claude.profile, "restricted");
+  assert.deepEqual(claude.allowedTools, [...cursor.allowedTools].sort());
+  assert.equal(claude.allowedTools.length + claude.deniedTools.length, 34);
+  assert.ok(claude.deniedTools.includes("delete_task"));
+  assert.ok(ToolPolicy.forHarness("claude-code").isAllowed("dry_run"));
+  assert.ok(!ToolPolicy.forHarness("claude-code").isAllowed("delete_task"));
 });
 
 check("P-3.4: поле harness принимается схемами и обратно совместимо", () => {
@@ -235,6 +259,76 @@ await checkAsync("ST-65.45: invoke удаляет session-scoped env перед 
   } finally {
     if (previous === undefined) delete process.env.OPENCODE_SESSION_ID;
     else process.env.OPENCODE_SESSION_ID = previous;
+    fs.rmSync(probe, { force: true });
+  }
+});
+
+// ST-131.1: контракт Claude Code — prompt позиционный (без `--`), reuse = --resume,
+// last = --continue, префикс -p/--output-format json/--permission-mode bypassPermissions.
+check("ST-131.1: ClaudeCodeInvoker.buildCommand соответствует probe-контракту", () => {
+  const invoker = new ClaudeCodeInvoker();
+  const base = invoker.buildCommand({ prompt: "Reply OK", env: {} });
+  assert.equal(base.commandPath, "claude");
+  assert.deepEqual(base.args, ["-p", "--output-format", "json", "--permission-mode", "bypassPermissions", "Reply OK"]);
+  assert.ok(!base.args.includes("--"), "prompt не должен идти после --");
+  const withModel = invoker.buildCommand({ prompt: "hi", model: "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", env: {} });
+  assert.deepEqual(withModel.args.slice(5), ["--model", "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", "hi"]);
+  const reuse = invoker.buildCommand({ prompt: "hi", sessionMode: "reuse", sessionId: "abc-123", env: {} });
+  assert.deepEqual(reuse.args.slice(5), ["--resume", "abc-123", "hi"]);
+  assert.ok(!reuse.args.includes("--session"), "claude не принимает --session");
+  const last = invoker.buildCommand({ prompt: "hi", sessionMode: "last", env: {} });
+  assert.deepEqual(last.args.slice(5), ["--continue", "hi"]);
+  // env-override: AGENT_ARGS токены идут перед claude-аргументами.
+  const override = invoker.buildCommand({
+    prompt: "hi",
+    env: { AGENT_COMMAND_PATH: "/fake/claude", AGENT_ARGS: "--print" },
+  });
+  assert.equal(override.commandPath, "/fake/claude");
+  assert.deepEqual(override.args, ["--print", "hi"]);
+  assert.equal(override.env.AGENT_ARGS, "--print");
+});
+
+// ST-131.3: timeout/kill в invoke — долгий дочерний процесс прерывается за бюджет,
+// результат timedOut + exitCode 124 (паритет с wrapper/ST-128.2).
+await checkAsync("ST-131.3: invoke timeoutMs убивает зависший процесс (124)", async () => {
+  const probe = path.join(os.tmpdir(), `st131-timeout-${process.pid}.mjs`);
+  fs.writeFileSync(probe, "setTimeout(() => {}, 30000);");
+  try {
+    const started = Date.now();
+    const result = await new ClaudeCodeInvoker().invoke({
+      prompt: "hang",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 300,
+    });
+    const elapsed = Date.now() - started;
+    assert.equal(result.timedOut, true, JSON.stringify(result));
+    assert.equal(result.exitCode, 124);
+    assert.ok(elapsed < 10000, `timeout сработал поздно: ${elapsed}ms`);
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+});
+
+// ST-131.3: fake claude (JSON в stdout, как живой probe) — invoke + usage-парсер сквозняком.
+await checkAsync("ST-131.3: invoke fake-claude JSON разбирается UsageParser", async () => {
+  const probe = path.join(os.tmpdir(), `st131-fake-claude-${process.pid}.mjs`);
+  fs.writeFileSync(
+    probe,
+    'process.stdout.write(JSON.stringify({type:"result",subtype:"success",is_error:false,result:"OK131",' +
+      'usage:{input_tokens:13683,output_tokens:225},total_cost_usd:0.059232}));',
+  );
+  try {
+    const result = await new ClaudeCodeInvoker().invoke({
+      prompt: "Reply with exactly: OK131",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+    });
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(parseUsageFromText(result.stdout), {
+      inputTokens: 13683, outputTokens: 225, totalTokens: 13908, costUsd: 0.059232,
+    });
+  } finally {
     fs.rmSync(probe, { force: true });
   }
 });
