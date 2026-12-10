@@ -246,16 +246,38 @@ async function main() {
     }`
   );
 
-  let nextIndex = 0;
-  const workers = Array.from({ length: Math.min(options.concurrency, total) }, async () => {
-    while (true) {
-      const index = nextIndex++;
-      if (index >= total) return;
-      await runSuite(suites[index], index);
-    }
+  // QA-CI-DIST (WAVE-3c follow-up): сюиты с `npm pack` из корня репозитория
+  // запускают `prepare` → `npm run build` → build-atomic может заменить dist/
+  // посреди параллельного прогона, и стартующая сюита ловит ERR_MODULE_NOT_FOUND
+  // на случайном файле (CI attempt 1 на 5e54b92: dev 48602838885 —
+  // dist/core/native-scheduler.js, main 48602851197 — dist/history.js, только
+  // ubuntu/Node 22.22: npm на Node 22 выполняет prepare даже с --ignore-scripts,
+  // см. QA-D316-34/36 в test-portability-exports). Такие сюиты идут барьером
+  // после пула, строго по одной: в этот момент никто dist не импортирует.
+  const EXCLUSIVE_SUITE = /(?:test-portability-exports|test-package-exports|test-prod-install)\.mjs$/;
+  const regularIndexes = [];
+  const exclusiveIndexes = [];
+  suites.forEach((suite, index) => {
+    (EXCLUSIVE_SUITE.test(suite) ? exclusiveIndexes : regularIndexes).push(index);
   });
 
+  let nextIndex = 0;
+  const workers = Array.from(
+    { length: Math.min(options.concurrency, regularIndexes.length) },
+    async () => {
+      while (true) {
+        const slot = nextIndex++;
+        if (slot >= regularIndexes.length) return;
+        const index = regularIndexes[slot];
+        await runSuite(suites[index], index);
+      }
+    }
+  );
+
   await Promise.all(workers);
+  for (const index of exclusiveIndexes) {
+    await runSuite(suites[index], index);
+  }
   removeTempDir(parallelRoot);
 
   const durationMs = Date.now() - startedAt;

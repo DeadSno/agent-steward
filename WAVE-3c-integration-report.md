@@ -100,6 +100,18 @@ owner паузы = создатель, drift хоста без молчалив�
   resume-путь, без цикла эскалации) и дескриптор route/model игнорируется на resume —
   **P3** каждый. Действие: кандидат в 0.1.2 при появлении scope.
 - RPC `RunMissionInput` по-прежнему без поля `harness` (до-WAVE-3c разрыв) — **P3**.
+- QA-CI-DIST: параллельный прогон (`scripts/run-tests.mjs`) гонял pack-сюиты
+  (`test-portability-exports`, `test-package-exports`, `test-prod-install`) в общем
+  пуле; их `npm pack` из корня запускает `prepare` → `build-atomic` заменяет `dist/`
+  во время параллельных импортов — стартующая сюита ловит `ERR_MODULE_NOT_FOUND`
+  на случайном файле (tip `5e54b92`, attempt 1: dev run 48602838885 —
+  `dist/core/native-scheduler.js` у `test-tool-specs`, main run 48602851197 —
+  `dist/history.js` у `test-surface-contract`; только ubuntu/Node 22.22, где npm
+  выполняет `prepare` даже с `--ignore-scripts`, см. QA-D316-34/36) — **P1**
+  (красный CI при зелёном коде). Действие: исправлено в коммите с этим отчётом —
+  pack-сюиты выполняются барьером после пула строго по одной; локально через
+  раннер `--only=test-portability-exports` и `--only=test-surface-contract`
+  зелёные, doc-gate 321/321, `lint:strict` 0.
 
 ## 4. TEST-PLAN pin `edb9b70` — решение: ПОДТВЕРДИТЬ, оставить как есть
 
@@ -128,6 +140,12 @@ VISION-SCOPE §8.
   jobs `conclusion=cancelled` при пустых steps (capacity-очередь macOS,
   инфра, не код); macos Node26 прошёл уже в попытке 1. Прецедент WAVE-3b:
   main потребовал 4 попытки по той же причине.
+- Tip `5e54b92` (docs-only, запись run ID выше): attempt 1 — **failure** на обеих
+  ветках (dev run 48602838885, main run 48602851197): ubuntu/Node 22.22 упал на
+  гонке QA-CI-DIST (§3), macos/Node 24 — `cancelled` (capacity-очередь). Attempt 2
+  (`rerun --failed`) был запущен, но финальная проверка выполняется на новом tip
+  с фиксом раннера (pack-сюиты — барьером по одной). Регрессии кода в tip нет:
+  кодовый HEAD `0abbba3` уже проходил полный CI обеих веток (выше).
 - Этот коммит (docs-only, запись run ID) пушится в dev и ff в main;
   его CI проверяется после пуша — run ID выше относятся к `0abbba3`
   (кодовый HEAD интеграции) и повторно не переписываются.
