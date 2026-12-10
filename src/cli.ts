@@ -15,12 +15,14 @@
  *   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]  # S-6 scaffolding из рецепта
  *   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]  # ST-52 установка одной командой
  *   agent-steward ab report --input <file.jsonl> [--doc <file>] [--json]  # ST-129.6 A/B-матрица
+ *   agent-steward --version|-v|version [--json]                            # ST-137 версия пакета (npx-smoke)
  *
  * Exit-коды: 0 — успех, 1 — ошибки валидации/применения, 2 — неверные аргументы.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { closeDb, initDb } from "./db/index.js";
 import { listTasks } from "./db/tasks-repo.js";
@@ -88,6 +90,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward dataset export [--out <jsonl>] [--days <n>] [--task <name>] [--model <model>] [--limit <n>] [--strict] [--json]
   agent-steward report weekly [--weeks <n>] [--out <md>] [--json]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
+  agent-steward --version|-v|version [--json]
   agent-steward mcp
   agent-steward serve [--port <number>]
 
@@ -130,7 +133,22 @@ const USAGE = `agent-steward — планировщик agent jobs
   --line        1 (V1, ключ plugin) или 2 (V2, ключ plugins) для install
   --config      путь к opencode.jsonc для install (по умолчанию ./opencode.jsonc)
   --debug       подробные диагностические логи в stderr (без секретов)
+  -v, --version показать версию пакета и выйти (ST-137; также version)
 `;
+
+/** ST-137: версия из package.json пакета (dist/cli.js -> ../package.json). */
+function readPackageVersion(): string {
+  try {
+    const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+    const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
+    if (parsed && typeof parsed === "object" && typeof (parsed as { version?: unknown }).version === "string") {
+      return (parsed as { version: string }).version;
+    }
+  } catch {
+    // Не маскируем: вызывающий код напечатает unknown, тест свежести упадёт честно.
+  }
+  return "unknown";
+}
 
 interface PrintedIssue {
   path: string;
@@ -1144,6 +1162,17 @@ async function main(rawArgv: string[]): Promise<number> {
   if (group === "--help" || group === "-h" || group === "help" || !group) {
     console.log(USAGE);
     return group ? 0 : 2;
+  }
+  // ST-137: npx-smoke `agent-steward --version` должен завершаться 0, а не
+  // «Неизвестная команда» (exit 2): shim на Windows к этому моменту уже создан npm.
+  if (group === "--version" || group === "-v" || group === "version") {
+    const version = readPackageVersion();
+    if (command === "--json" || rest.includes("--json")) {
+      console.log(JSON.stringify({ name: "agent-steward", version }));
+    } else {
+      console.log(`agent-steward ${version}`);
+    }
+    return 0;
   }
   if (group === "run") {
     return runAdHoc([command, ...rest].filter((value): value is string => Boolean(value)));
