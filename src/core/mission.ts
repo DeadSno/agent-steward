@@ -46,6 +46,8 @@ import {
 } from "./session.js";
 import { writeBashWrapper } from "./wrappers/bash.js";
 import { defaultBudgetSettings, evaluateInflightBudgetGate } from "./budget.js";
+import { formatCtxBlockReason, preflightLocalContext } from "./local-ctx.js";
+import { LOCAL_TASK_CLASSES, inferTaskClassFromTools, type LocalTaskClass } from "./model-profile.js";
 import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "../invokers/agent-invoker.js";
 import { encodeRunnerAgentDefaults, normalizeRunnerConfig, type RunnerConfig } from "./runner.js";
 
@@ -665,6 +667,20 @@ export function resolveMissionCloudModel(spec: Pick<MissionSpec, "cloudModel">):
 }
 
 /**
+ * WAVE-3c pt2: класс задачи миссии для профильного preflight — тот же вывод,
+ * что у зарегистрированных задач: явный класс из `LOCAL_TASK_CLASSES`, иначе
+ * по белому списку инструментов (`inferTaskClassFromTools`, fallback patch).
+ * Никогда не выводится из имени миссии (ST-135).
+ */
+export function resolveMissionTaskClass(spec: Pick<MissionSpec, "taskType" | "allowedTools">): LocalTaskClass {
+  const declared = spec.taskType?.trim().toLowerCase();
+  if (declared && (LOCAL_TASK_CLASSES as readonly string[]).includes(declared)) {
+    return declared as LocalTaskClass;
+  }
+  return inferTaskClassFromTools(spec.allowedTools);
+}
+
+/**
  * PL-92: исполнитель миссии-обёртки. Экспортируется, чтобы фасад resume мог
  * воссоздать его из дескриптора, сохранённого в `runs.metadata_json`.
  *
@@ -713,6 +729,21 @@ export async function runMission(input: MissionSpec, dependencies: MissionDepend
   const taskName = spec.taskName ?? newMissionName();
   spec.taskName = taskName;
   const context = createMissionContext(spec);
+  // WAVE-3c pt2: паритет профильного preflight с registered-путём
+  // (`prepareBudgetedLocalPrompt`): неподдержанный класс задачи для локальной
+  // модели и переполнение контекста блокируют миссию ДО плана и dryRun-ветки,
+  // т.е. dry и live дают одинаковый вердикт (ST-130.1-стиль). Не-локальные
+  // модели (cloud/test) проходят как `not_local`; недоступность Ollama не
+  // блокирует (`unknown`), отказ профиля виден и без сети.
+  const fit = await preflightLocalContext({
+    model: spec.model,
+    prompt: spec.prompt,
+    env: process.env,
+    taskClass: resolveMissionTaskClass(spec),
+  });
+  if (fit.status === "overflow" || fit.status === "unsupported") {
+    throw new Error(formatCtxBlockReason(fit));
+  }
   const plan = await buildExecutionPlan(context);
   const description = describeExecutionPlan(plan);
 

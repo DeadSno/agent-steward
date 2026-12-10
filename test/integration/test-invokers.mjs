@@ -341,8 +341,23 @@ check("ST-133.2: CodexInvoker.buildCommand соответствует probe-ко
   const oss = invoker.buildCommand({ prompt: "hi", model: "mimo-v2.6:9b", oss: true, localProvider: "ollama", env: {} });
   const ossIdx = oss.args.indexOf("--oss");
   assert.ok(ossIdx >= 0 && oss.args[ossIdx + 1] === "--local-provider" && oss.args[ossIdx + 2] === "ollama");
-  const ossEnv = invoker.buildCommand({ prompt: "hi", env: { AGENT_CODEX_LOCAL_PROVIDER: "ollama" } });
+  const ossEnv = invoker.buildCommand({ prompt: "hi", model: "mimo-v2.6:9b", env: { AGENT_CODEX_LOCAL_PROVIDER: "ollama" } });
   assert.ok(ossEnv.args.includes("--oss") && ossEnv.args.includes("ollama"));
+  // WAVE-3c pt2 fail-closed: локальный режим без явной модели отклоняется
+  // до построения команды (иначе codex тянет gpt-oss:20b по умолчанию).
+  assert.throws(
+    () => invoker.buildCommand({ prompt: "hi", oss: true, env: {} }),
+    /явную модель/,
+    "oss без модели должен падать fail-closed",
+  );
+  assert.throws(
+    () => invoker.buildCommand({ prompt: "hi", env: { AGENT_CODEX_LOCAL_PROVIDER: "ollama" } }),
+    /gpt-oss:20b/,
+    "env-oss без модели должен падать fail-closed",
+  );
+  // cloud-режим без модели по-прежнему допустим (модель хоста по умолчанию).
+  const cloudNoModel = invoker.buildCommand({ prompt: "hi", env: {} });
+  assert.ok(!cloudNoModel.args.includes("--oss") && !cloudNoModel.args.includes("--model"));
   const reuse = invoker.buildCommand({ prompt: "hi", sessionMode: "reuse", sessionId: "abc-123", env: {} });
   assert.deepEqual(reuse.args.slice(3), ["resume", "abc-123", "hi"]);
   const last = invoker.buildCommand({ prompt: "hi", sessionMode: "last", env: {} });

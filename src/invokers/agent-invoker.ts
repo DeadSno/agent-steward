@@ -319,7 +319,17 @@ export class CodexInvoker extends BaseInvoker {
     const override = env.AGENT_COMMAND_PATH;
     const codexArgs: string[] = [];
     const localProvider = options.localProvider ?? env.AGENT_CODEX_LOCAL_PROVIDER;
-    if (options.oss === true || localProvider) {
+    const localMode = options.oss === true || Boolean(localProvider);
+    // WAVE-3c pt2 (ST-82.2-стиль, fail-closed): локальный Codex без явной
+    // модели молча тянет дефолт gpt-oss:20b (12.85 ГБ, смоук WAVE-3b) —
+    // такой режим отклоняем до построения команды, а не после загрузки.
+    if (localMode && !options.model?.trim()) {
+      throw new Error(
+        "CodexInvoker: локальный режим (--oss) требует явную модель (--model); без неё Codex скачает " +
+          "gpt-oss:20b по умолчанию. Укажите модель миссии/задачи явно.",
+      );
+    }
+    if (localMode) {
       codexArgs.push("--oss");
       if (localProvider) codexArgs.push("--local-provider", localProvider);
     }

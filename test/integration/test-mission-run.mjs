@@ -17,6 +17,7 @@ const {
   extractPreFlightLogLines,
   createMissionWrapperExecutor,
   resolveMissionCloudModel,
+  resolveMissionTaskClass,
 } = await import("../../dist/core/mission.js");
 const audit1391 = await import("../../dist/core/audit.js");
 const { createRegisteredRunContext, createAdHocRunContext } = await import("../../dist/core/execution.js");
@@ -574,6 +575,87 @@ initDb(dbPath);
     "ST-139.1: budget_blocked записан в аудит",
     audit1391.readAuditLog({ action: "execution.escalation.budget_blocked", target: blocked1391.runId }).total >= 1,
   );
+}
+
+// 10. WAVE-3c pt2: паритет профильного preflight mission ↔ registered.
+// Класс выводится как у registered (явный → инструменты, fallback patch),
+// отказ профиля ST-129.10 блокирует и dryRun, и live одинаково.
+{
+  check("pt2parity: явный класс patch сохраняется", resolveMissionTaskClass({ taskType: "patch" }) === "patch");
+  check(
+    "pt2parity: write-инструменты → patch",
+    resolveMissionTaskClass({ taskType: "mission", allowedTools: ["write"] }) === "patch",
+  );
+  check(
+    "pt2parity: read-инструменты → read-only",
+    resolveMissionTaskClass({ taskType: "mission", allowedTools: ["read", "grep"] }) === "read-only",
+  );
+  check("pt2parity: без инструментов fallback patch", resolveMissionTaskClass({}) === "patch");
+
+  let dryBlocked = "";
+  try {
+    await runMission(
+      {
+        prompt: "почини баг",
+        taskName: "ad-hoc-pt2-dry",
+        cwd: root,
+        model: "ollama/qwen3-light:latest",
+        allowedTools: ["write"],
+        dryRun: true,
+      },
+      { executor: { id: "fake-pt2", supports: () => true, execute: async () => ({ output: "no" }) } },
+    );
+  } catch (err) {
+    dryBlocked = String(err);
+  }
+  check("pt2parity: dryRun на triage-only модели с patch отклонён (ST-129.10)", dryBlocked.includes("ST-129.10"), dryBlocked);
+
+  let liveBlocked = "";
+  try {
+    await runMission(
+      {
+        prompt: "почини баг",
+        taskName: "ad-hoc-pt2-live",
+        cwd: root,
+        model: "ollama/qwen3-light:latest",
+        allowedTools: ["write"],
+      },
+      { executor: { id: "fake-pt2", supports: () => true, execute: async () => ({ output: "no" }) } },
+    );
+  } catch (err) {
+    liveBlocked = String(err);
+  }
+  check("pt2parity: live миссия отклонена так же, как dryRun", liveBlocked.includes("ST-129.10"), liveBlocked);
+  check(
+    "pt2parity: отклонённая миссия не создала run в ledger",
+    listRuns("ad-hoc-pt2-live").length === 0,
+  );
+
+  const cloudPass = await runMission(
+    {
+      prompt: "почини баг",
+      taskName: "ad-hoc-pt2-cloud",
+      cwd: root,
+      model: "test/model",
+      allowedTools: ["write"],
+      dryRun: true,
+    },
+    { executor: { id: "fake-pt2", supports: () => true, execute: async () => ({ output: "no" }) } },
+  );
+  check("pt2parity: не-локальная модель проходит preflight (not_local)", cloudPass.success === true && cloudPass.status === "planned");
+
+  const mimoPass = await runMission(
+    {
+      prompt: "почини баг",
+      taskName: "ad-hoc-pt2-mimo",
+      cwd: root,
+      model: "ollama/mimo-v2.6:9b",
+      allowedTools: ["write"],
+      dryRun: true,
+    },
+    { executor: { id: "fake-pt2", supports: () => true, execute: async () => ({ output: "no" }) } },
+  );
+  check("pt2parity: 9B (patch в профиле) проходит preflight", mimoPass.success === true && mimoPass.status === "planned");
 }
 
 closeDb();
