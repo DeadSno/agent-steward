@@ -762,7 +762,9 @@ check("ARCH-1.3:evidence_path записан в ledger", bridgeOutcome?.evidence
 
 // ST-58.1/58.2: registered-мост теперь обучает capability_map тем же verdict-пути
 // что и executeStepWithEscalation. Ledger-строка не должна дублироваться.
-const capabilityAfterPass = capability.getCapability("mission");
+// ST-132.1: taskType registered-прогонов деривится из имени задачи
+// ("registered-ledger-task" → "registered_ledger_task"), а не fallback "mission".
+const capabilityAfterPass = capability.getCapability("registered_ledger_task");
 check(
   "ST-58.1:registered pass обновил capability_map",
   capabilityAfterPass?.runsTotal === 1 &&
@@ -792,7 +794,7 @@ check(
     failedBridge?.verdict === "fail" &&
     repo.listGateOutcomes().some((o) => o.runId === failedRunId && o.verdict === "fail"),
 );
-const capabilityAfterFail = capability.getCapability("mission");
+const capabilityAfterFail = capability.getCapability("registered_ledger_task");
 check(
   "ST-58.2: fail увеличил runs_total, но не runs_passed (executor-статистика не испорчена)",
   capabilityAfterFail?.runsTotal === 2 &&
@@ -1739,7 +1741,7 @@ const st58VerifyScript = [
   'import * as cap from "./dist/db/capability-repo.js";',
   "initDb(process.env.OPENCODE_SCHEDULER_DB);",
   'const outcomes = repo.listGateOutcomes().map((o) => ({ key: o.outcomeKey, verdict: o.verdict, executor: o.executor, trigger: o.triggerKind }));',
-  'const capability = cap.getCapability("mission");',
+  'const capability = cap.getCapability("st58_cli_task");',
   'console.log(JSON.stringify({ outcomes, capability: capability ? { runsTotal: capability.runsTotal, runsPassed: capability.runsPassed, avgCostUsd: capability.avgCostUsd, avgTimeMs: capability.avgTimeMs, model: capability.model } : null }));',
   "closeDb();",
 ].join("\n");

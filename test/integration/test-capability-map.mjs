@@ -790,6 +790,42 @@ assert(
   "ST-132.1: flake-replay ×3 засчитан один раз (flakeCount = 1)",
 );
 
+// Registered-паттерн (ST-58): сначала writeGateOutcome пишет ledger-строку,
+// затем recordGateVerdict с ledgerAlreadyWritten — capability ОБНОВЛЯЕТСЯ
+// (строка не replay). Повтор того же ключа без флага — no-op.
+recordGateOutcome({ outcomeKey: "st132-registered-1", verdict: "pass" });
+const st132Registered = capability.recordGateVerdict(
+  {
+    outcomeKey: "st132-registered-1",
+    taskType: "os_feed_beta",
+    gateKey: "st132-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+    ledgerAlreadyWritten: true,
+  },
+  new Date(),
+);
+assert(
+  st132Registered.capabilityUpdated === true && capability.getCapability("os_feed_beta").runsTotal === 2,
+  "ST-132.1: registered-паттерн (ledger уже записан) обновляет capability ровно один раз",
+);
+const st132RegisteredReplay = capability.recordGateVerdict(
+  {
+    outcomeKey: "st132-registered-1",
+    taskType: "os_feed_beta",
+    gateKey: "st132-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  },
+  new Date(),
+);
+assert(
+  st132RegisteredReplay.capabilityUpdated === false && capability.getCapability("os_feed_beta").runsTotal === 2,
+  "ST-132.1: тот же ключ без ledgerAlreadyWritten — replay no-op, без двойного счёта",
+);
+
 closeDb();
 
 console.log(process.exitCode ? "\nЕсть провалы." : "\nВсе проверки Capability Map пройдены.");

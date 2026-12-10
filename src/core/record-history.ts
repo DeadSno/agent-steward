@@ -467,10 +467,12 @@ export function recordRegisteredRun(
 
       // ST-58.1/58.2: registered-тик обучает capability_map тем же вызовом,
       // что и executeStepWithEscalation. Строка ledger уже записана выше с
-      // хэшами/provenance; recordGateVerdict идемпотентен по outcome_key
-      // целиком — включая capability_map и карантин (ST-132.1), дубля нет. Нестабильные
-      // flake/infra_fail здесь невозможны ( рекордер даёт только pass/fail ),
-      // но проверка явно сохраняет исключение из карты.
+      // хэшами/provenance; recordGateVerdict вызван с ledgerAlreadyWritten —
+      // существующая строка не считается replay (ST-132.1), capability
+      // обновляется ровно один раз на это событие. Повторный recordRegisteredRun
+      // сюда не доходит: шаг уже завершён выше (finishStep по завершённому —
+      // InvalidTransition). Нестабильные flake/infra_fail здесь невозможны
+      // (рекордер даёт только pass/fail), но проверка явно сохраняет исключение из карты.
       if (verdict === "pass" || verdict === "fail") {
         try {
           const costUsd =
@@ -489,6 +491,7 @@ export function recordRegisteredRun(
           const gateKey = gateType?.trim() || stepName;
           recordGateVerdict({
             outcomeKey: `${runId}:${stepName}:${verdict}:${attempt}`,
+            ledgerAlreadyWritten: true,
             taskType,
             gateKey,
             verdict,

@@ -648,6 +648,16 @@ export interface GateVerdictRecord {
   model?: string;
   evidencePath?: string;
   gateHash?: string;
+  /**
+   * ST-132.1: вызывающий уже записал ledger-строку с этим `outcomeKey` в рамках
+   * ТОГО ЖЕ логического события (registered-recorder: сначала `writeGateOutcome`
+   * с executor/hashes/provenance, затем этот вызов ради capability_map).
+   * Тогда существующая строка — не replay: capability обновляется сейчас, а
+   * повторный вызов без флага остаётся no-op. Ставить флаг может только код,
+   * который сам только что записал строку; replay самого события вызывающая
+   * сторона обязана отсекать раньше (registered-путь — завершённым шагом).
+   */
+  ledgerAlreadyWritten?: boolean;
 }
 
 /** Результат записи вердикта: что попало в ledger, карту и карантин. */
@@ -694,6 +704,9 @@ function activeQuarantine(entry: GateQuarantineEntry | undefined, nowMs: number)
  * ST-132.1: повтор того же `outcomeKey` — no-op для агрегатов: capability_map
  * и карантин не пересчитываются, возвращается существующая строка ledger с
  * `capabilityUpdated: false`. Двойной счёт одного исхода исключён на уровне записи.
+ * Исключение — registered-recorder: он сначала пишет ledger-строку сам
+ * (`writeGateOutcome` с provenance), затем зовёт этот метод ради карты с
+ * `ledgerAlreadyWritten: true`; существующая строка тогда не replay.
  */
 export function recordGateVerdict(record: GateVerdictRecord, now: Date = new Date()): GateVerdictResult {
   if (record === null || typeof record !== "object") {
@@ -722,7 +735,7 @@ export function recordGateVerdict(record: GateVerdictRecord, now: Date = new Dat
     const outcomeKey = record.outcomeKey.trim();
     const existingRow = getDb().prepare("SELECT id FROM gate_outcomes WHERE outcome_key = ?").get(outcomeKey) as
       { id: number } | undefined;
-    if (existingRow) {
+    if (existingRow && !record.ledgerAlreadyWritten) {
       const state = readQuarantineState();
       const active = activeQuarantine(state[gateKey], nowMs);
       return {
