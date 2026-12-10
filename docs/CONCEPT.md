@@ -345,6 +345,9 @@ Existing functionality (scheduler, DAG, matrices, Quality Gates, GUI, audit) —
 - **Stage 2:** extraction of the mission runtime, independent of the OS scheduler, and an execution layer abstraction (Agent Executor Interface).
 - **Stage 3:** a universal orchestration framework, compatible with any agent via MCP or standard APIs; interoperability — through stable formats (pipeline YAML, SQLite ledger) and MCP, not through conformance to others' layer schemas.
 
+The 1.0.0 scope horizon and the v0.1.0 release definition of done are fixed in [VISION-SCOPE.md](../VISION-SCOPE.md);
+the current-state snapshot against that scope is [GAP-ANALYSIS.md](../GAP-ANALYSIS.md) (baseline 2026-12-10, HEAD `63e2815`).
+
 ## 14. Product for people (not for sale)
 
 - **User sovereignty.** Data is local and exportable; routing is overridable; training is disableable; no accounts, SaaS, or telemetry.
