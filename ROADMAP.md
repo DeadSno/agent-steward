@@ -279,27 +279,24 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 > **Закрыто в WAVE-3b (2026-12-10):** ST-122.5 (adapter #2 — CodexInvoker, коммит `f30a697`),
 > ST-138.1 (`1fac67d`), ST-135.1/135.2 (`9a86ba6`), ST-133.2/ST-133.3 — записи в
 > [CHANGELOG.md](./CHANGELOG.md); детали — [WAVE-3b-report.md](./WAVE-3b-report.md).
-> Открытая очередь 0.1.1 после закрытия WAVE-3c: ST-131.4, ST-135.3 (WAVE-3d), ST-137 (promoted, см. ниже).
+> Открытая очередь 0.1.1: только ST-131.4 и ST-135.3 (обе — WAVE-3d).
 > Закрыто в WAVE-3c и перенесено в CHANGELOG: ST-139.1 (pt1), pt2 parity, automations-overlay ST-134.2/134.3/134.4 (pt3).
+> **Интеграция WAVE-3e (follow-up WAVE-3c; проверено #1 по тестам/артефактам, коммиты агента #2):**
+> ST-122.2 (`c413de8`), ST-136.2 (`3e40ddc`), ST-136.3 (`10f0f8f`), ST-69.7 код-подготовка
+> (`c413de8`; ручная отправка DNS/GSC/IndexNow остаётся мейнтейнеру), ST-137 (`d781daa`) —
+> записи в CHANGELOG; verification matrix — WAVE-3c-integration-report.md. Расхождений
+> с WAVE-3e-report.md не найдено, чужие closures молча не правились.
 > **Полный дамп на старт WAVE-3c (2026-12-10, п.0):** ST-139.1 (F1-R, P1) взят в scope WAVE-3c;
 > automations-overlay детализирован как ST-134.2/134.3/134.4 (scope WAVE-3c п.3);
 > ST-135.3 (routing proof) зарегистрирован здесь и выполняется в WAVE-3d следом за ST-131.4;
-> ST-122.2, ST-136.2, ST-136.3, ST-69.7 — явные решения: вне 0.1.1 (0.1.2/ручной триггер; у
-> ST-136.2/136.3 отдельной строки в репозитории не было — закрыты как часть серии ST-136).
+> ST-122.2, ST-136.2, ST-136.3, ST-69.7 на старт WAVE-3c были вне 0.1.1; **закрыты кодом
+> в WAVE-3e** (агент #2, проверено #1) — см. интеграционную запись выше и VISION-SCOPE §8.
 > Замороженная таблица и статусы каждой строки — VISION-SCOPE §8.
 
 - [ ] **ST-131.4** — живой облачный смоук adapter #1 (Claude Code) с реальными
   credentials: прогон на реальном облачном endpoint; exit-критерий горизонта
   «0.x — стабилизация» (VISION-SCOPE §2). Наследник облачной части ST-131.3;
   требует окружения с облачным ключом (на релизной машине его нет).
-- [ ] **ST-137** ⬜ **P2** — Продукт-находка WAVE-3a (аддендум п.5): `npx -y agent-steward@0.1.0`
-  на этой машине (win32, Node 26.4) не создаёт шим: `"agent-steward" is not recognized as
-  internal/external command` при живом `bin` в package.json (dist/cli.js). Repro: `npx -y
-  agent-steward@0.1.0 --version` из чистого каталога. Workaround: `npm install agent-steward@0.1.0`
-  в изолированный каталог + `node node_modules/agent-steward/dist/cli.js mcp`. Действие: разобраться,
-  это дефект упаковки (`bin`/`files`) или окружения npm. **Решение мейнтейнера
-  (WAVE-3b п.5): promoted в scope 0.1.1** (влияет на quickstart); строка
-  замороженного скоупа — VISION-SCOPE §8 #4.
 - [ ] **ST-135.3** ⬜ — routing proof по пересобранной в ST-135 capability_map: живой proof,
   что маршруты классов соответствуют профилям моделей и ledger-карте (наследник
   ST-135.1/135.2 WAVE-3b). Волна — WAVE-3d вместе с ST-131.4; строка VISION-SCOPE §8 #6.
