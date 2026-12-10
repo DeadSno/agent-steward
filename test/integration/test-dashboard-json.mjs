@@ -20,6 +20,8 @@ const {
   closeDashboardServer,
   getDashboardPort,
   isDashboardRunning,
+  sortHistoryRecords,
+  HISTORY_SORT_FIELDS,
 } = await import("../../dist/server.js");
 const { insertHistory } = await import("../../dist/db/history-repo.js");
 const { incrementMetrics } = await import("../../dist/db/metrics-repo.js");
@@ -181,6 +183,175 @@ assert(historyPartial.body.total === 3 && historyPartial.body.records.every((r) 
 
 const historyPage = await readJsonResponse(await fetch(base + "/api/history?limit=5"));
 assert(historyPage.body.total === 12 && historyPage.body.records.length === 5, "limit=5 режет выдачу, но total остаётся полным");
+
+// ST-136.2: сортировка колонок + пагинация истории на сервере (без RPC-контракта).
+assert(
+  Array.isArray(HISTORY_SORT_FIELDS) && HISTORY_SORT_FIELDS.includes("startedAt") && HISTORY_SORT_FIELDS.includes("tokens"),
+  "ST-136.2: белый список полей сортировки истории экспортируется"
+);
+{
+  const sample = [
+    { taskName: "b", status: "success", startedAt: "2026-01-02T00:00:00.000Z", durationMs: 20, tokens: 5 },
+    { taskName: "a", status: "error", startedAt: "2026-01-01T00:00:00.000Z", durationMs: 10 },
+    { taskName: "c", status: "success", startedAt: "2026-01-03T00:00:00.000Z", durationMs: 30, tokens: 1 },
+  ];
+  const byTokensDesc = sortHistoryRecords(sample, "tokens", "desc");
+  assert(
+    byTokensDesc[0].tokens === 5 && byTokensDesc[1].tokens === 1 && byTokensDesc[2].tokens === undefined,
+    "ST-136.2: sortHistoryRecords tokens desc ставит отсутствующие токены в хвост"
+  );
+  const byTokensAsc = sortHistoryRecords(sample, "tokens", "asc");
+  assert(
+    byTokensAsc[0].tokens === 1 && byTokensAsc[2].tokens === undefined,
+    "ST-136.2: sortHistoryRecords tokens asc тоже ставит отсутствующие токены в хвост"
+  );
+  const byNameAsc = sortHistoryRecords(sample, "taskName", "asc");
+  assert(byNameAsc.map((r) => r.taskName).join(",") === "a,b,c", "ST-136.2: sortHistoryRecords по имени asc");
+  assert(sample[0].taskName === "b", "ST-136.2: sortHistoryRecords не мутирует исходный массив");
+}
+
+// Дополнительные записи с моделью/токенами/ценой и одной записью без них (хвост сортировки).
+const gammaBase = seedStart + 20 * 60_000;
+insertHistory({
+  taskName: "gamma",
+  status: "success",
+  startedAt: new Date(gammaBase).toISOString(),
+  finishedAt: new Date(gammaBase).toISOString(),
+  durationMs: 5000,
+  tokens: 300,
+  costUsd: 0.03,
+  model: "model-b",
+});
+insertHistory({
+  taskName: "gamma",
+  status: "error",
+  startedAt: new Date(gammaBase + 60_000).toISOString(),
+  finishedAt: new Date(gammaBase + 60_000).toISOString(),
+  durationMs: 1000,
+  tokens: 100,
+  costUsd: 0.01,
+  model: "model-a",
+});
+insertHistory({
+  taskName: "gamma",
+  status: "success",
+  startedAt: new Date(gammaBase + 120_000).toISOString(),
+  finishedAt: new Date(gammaBase + 120_000).toISOString(),
+  durationMs: 3000,
+});
+// insertHistory обновляет и таблицу метрик: снимок metricsApi сделан выше,
+// поэтому сдвигаем его на те же +3 (2 success, 1 error) — иначе поздний
+// /api/summary честно не совпадёт со старым снимком, и это не маскировка,
+// а фиксация момента вставки между двумя запросами.
+metricsApi.body.total += 3;
+metricsApi.body.success += 2;
+metricsApi.body.error += 1;
+
+const gammaDurAsc = await readJsonResponse(
+  await fetch(base + "/api/history?taskName=gamma&sort=durationMs&order=asc")
+);
+assert(
+  gammaDurAsc.status === 200 &&
+    gammaDurAsc.body.records.map((r) => r.durationMs).join(",") === "1000,3000,5000" &&
+    gammaDurAsc.body.sort === "durationMs" &&
+    gammaDurAsc.body.order === "asc",
+  "ST-136.2: ?sort=durationMs&order=asc сортирует на сервере"
+);
+const gammaDurDesc = await readJsonResponse(
+  await fetch(base + "/api/history?taskName=gamma&sortBy=durationMs&order=desc")
+);
+assert(
+  gammaDurDesc.body.records.map((r) => r.durationMs).join(",") === "5000,3000,1000",
+  "ST-136.2: алиас sortBy работает, order=desc разворачивает порядок"
+);
+const gammaTokensDesc = await readJsonResponse(
+  await fetch(base + "/api/history?taskName=gamma&sort=tokens&order=desc")
+);
+assert(
+  gammaTokensDesc.body.records[0].tokens === 300 &&
+    gammaTokensDesc.body.records[1].tokens === 100 &&
+    gammaTokensDesc.body.records[2].tokens === undefined,
+  "ST-136.2: сортировка по токенам ставит запись без токенов последней"
+);
+const gammaModelAsc = await readJsonResponse(
+  await fetch(base + "/api/history?taskName=gamma&sort=model&order=asc")
+);
+assert(
+  gammaModelAsc.body.records[0].model === "model-a" &&
+    gammaModelAsc.body.records[1].model === "model-b" &&
+    gammaModelAsc.body.records[2].model === undefined,
+  "ST-136.2: сортировка по модели asc, отсутствующая модель — последней"
+);
+const gammaStartedAsc = await readJsonResponse(
+  await fetch(base + "/api/history?taskName=gamma&sort=startedAt&order=asc")
+);
+assert(
+  gammaStartedAsc.body.records[0].durationMs === 5000,
+  "ST-136.2: сортировка по времени asc отдаёт самую старую запись первой"
+);
+
+const gammaPage2 = await readJsonResponse(
+  await fetch(base + "/api/history?taskName=gamma&sort=startedAt&order=asc&limit=2&page=2")
+);
+assert(
+  gammaPage2.body.total === 3 &&
+    gammaPage2.body.records.length === 1 &&
+    gammaPage2.body.page === 2 &&
+    gammaPage2.body.pages === 2 &&
+    gammaPage2.body.offset === 2 &&
+    gammaPage2.body.hasMore === false &&
+    gammaPage2.body.records[0].durationMs === 3000,
+  "ST-136.2: page=2&limit=2 возвращает вторую страницу и метаданные пагинации"
+);
+const gammaOffset = await readJsonResponse(
+  await fetch(base + "/api/history?taskName=gamma&sort=durationMs&order=asc&limit=1&offset=1")
+);
+assert(
+  gammaOffset.body.records.length === 1 &&
+    gammaOffset.body.records[0].durationMs === 3000 &&
+    gammaOffset.body.offset === 1 &&
+    gammaOffset.body.page === 2 &&
+    gammaOffset.body.hasMore === true,
+  "ST-136.2: offset работает как альтернатива page"
+);
+const gammaBeyond = await readJsonResponse(
+  await fetch(base + "/api/history?taskName=gamma&page=99&limit=2")
+);
+assert(
+  gammaBeyond.body.records.length === 0 && gammaBeyond.body.total === 3 && gammaBeyond.body.pages === 2 && gammaBeyond.body.hasMore === false,
+  "ST-136.2: страница за пределами выборки — пустой records при честном total/pages"
+);
+const successPage = await readJsonResponse(
+  await fetch(base + "/api/history?status=success&limit=2&page=1&sort=durationMs&order=desc")
+);
+assert(
+  successPage.body.total === 9 && successPage.body.records.length === 2 && successPage.body.hasMore === true,
+  "ST-136.2: фильтр status сочетается с пагинацией (total=9 после gamma)"
+);
+
+const badSort = await readJsonResponse(await fetch(base + "/api/history?sort=evilField"));
+assert(badSort.status === 400 && String(badSort.body.error).includes("startedAt"), "ST-136.2: недопустимое поле сортировки -> 400 со списком допустимых");
+const badOrder = await readJsonResponse(await fetch(base + "/api/history?sort=taskName&order=sideways"));
+assert(badOrder.status === 400, "ST-136.2: недопустимое направление сортировки -> 400");
+const badPage = await readJsonResponse(await fetch(base + "/api/history?page=0"));
+assert(badPage.status === 400, "ST-136.2: page=0 -> 400");
+const badOffset = await readJsonResponse(await fetch(base + "/api/history?offset=-1"));
+assert(badOffset.status === 400, "ST-136.2: offset=-1 -> 400");
+
+assert(
+  html.includes("data-hsort=") &&
+    html.includes("['startedAt',") &&
+    html.includes("loadHistoryPage") &&
+    html.includes('id="history-page-size"') &&
+    html.includes("history-prev") &&
+    html.includes("history-next"),
+  "ST-136.2: UI истории содержит кнопки сортировки колонок, пагинацию и селектор размера страницы"
+);
+assert(
+  html.includes('data-tsort="name"') && html.includes('data-tsort="priority"') && html.includes("compareTasksForSort"),
+  "ST-136.2: UI таблицы задач содержит сортировку колонок заголовками"
+);
+assert(!html.includes("history-toggle"), "ST-136.2: старый toggle «показать все» заменён серверной пагинацией");
 
 const favicon = await fetch(base + "/favicon.ico");
 assert(favicon.status === 204, "GET /favicon.ico -> 204 без 404 в консоли");
