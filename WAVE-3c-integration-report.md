@@ -118,8 +118,19 @@ VISION-SCOPE §8.
 
 - Полный `npm test` локально: EXIT 0 (до интеграционных docs-правок; после них —
   doc-gate/test-plan/surface повторены, см. коммит интеграции).
-- Dev CI run ID: заполняется follow-up коммитом после watch.
-- Main CI run ID (после ff): заполняется follow-up коммитом после watch.
+- Dev CI (на коммите интеграции `0abbba3`): run **48590306599**, attempt 2 —
+  **success** (все jobs). Попытка 1 упала только на macos/Node26:
+  `test/unit/test-secrets.mjs` 162/163 — чеки параллельных `setSecret`
+  (гонка блокировок); локально сьют 66/66 EXIT 0, изменения #1 secrets не
+  касаются — классифицировано как flake, `gh run rerun --failed` → зелёно.
+- Main CI (после ff `dev:main` до того же `0abbba3`): run **48593766832**,
+  attempt 3 — **success** (все jobs). Попытки 1 и 2: macos Node24 и Node22.22
+  jobs `conclusion=cancelled` при пустых steps (capacity-очередь macOS,
+  инфра, не код); macos Node26 прошёл уже в попытке 1. Прецедент WAVE-3b:
+  main потребовал 4 попытки по той же причине.
+- Этот коммит (docs-only, запись run ID) пушится в dev и ff в main;
+  его CI проверяется после пуша — run ID выше относятся к `0abbba3`
+  (кодовый HEAD интеграции) и повторно не переписываются.
 
 ## 7. Handoff агенту #2
 
