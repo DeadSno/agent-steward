@@ -210,6 +210,8 @@ does not consume compute.
 
 Objects: **mission** — a unit of work; **task** — a mission template + trigger (optional); **launch** — a durable execution of a mission.
 
+The same lifecycle as an event storm — actors, domain events from `MissionRequested` to `MissionPassed`/`MissionFailed`, and the escalation/budget hotspots — is mapped in [EVENT-STORMING](./EVENT-STORMING.md).
+
 Local-first means **control plane and routing**; inference is a hybrid.
 Privacy = data/audit/management are local, not "no cloud tokens at all."
 

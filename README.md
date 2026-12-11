@@ -179,6 +179,7 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 - [docs/FAQ.md](docs/FAQ.md) — closed-OpenCode behavior, logon mode, secrets, notifications and recovery.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — process model, modules, backends, data model.
 - [docs/CONCEPT.md](docs/CONCEPT.md) — north-star concept: verifiable local-first orchestration.
+- [docs/EVENT-STORMING.md](docs/EVENT-STORMING.md) — event storming of the mission lifecycle: actors, domain events, escalation and budget refusals.
 
 **Operations**
 
