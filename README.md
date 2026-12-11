@@ -15,7 +15,9 @@ Translations: [English](README.md) · [Русский](docs/README.ru.md) · [�
 
 **Watch → [Discussions](https://github.com/DeadSno/agent-steward/discussions) → [Issues](https://github.com/DeadSno/agent-steward/issues)** — watch the repo for releases, ask questions in Discussions, and report bugs via Issues.
 
----
+![Dashboard tour (demo data): stats and DAG, tasks and history, analytics, local-model economics](docs/demo/dashboard-tour.gif)
+
+_Dashboard tour captured 2026-12-11 from `scripts/demo-dashboard.mjs` seeded demo data (no real tasks touched)._
 
 ## 60-second quickstart
 
