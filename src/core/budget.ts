@@ -341,10 +341,13 @@ export function evaluateRunBudgetGate(
   const global = evaluateBudgetGate(records, settings, now);
   const task = evaluateTaskTokenBudgetGate(records, taskName, tokenBudget, now);
   if (!global.allowed) {
+    // ST-143.2: причина отказа несёт и прогноз расхода (forecastSpend ниже в
+    // модуле), а не только spent/limit — оператор видит траекторию, а не факт.
+    const forecast = forecastSpend(records, 7, now);
     return {
       allowed: false,
       reason: global.reason,
-      message: formatBudgetSkipMessage(global),
+      message: `${formatBudgetSkipMessage(global)} 7-day spend forecast: $${forecast.projectedUsd.toFixed(2)} (confidence ${forecast.confidence}).`,
       global,
       task,
     };

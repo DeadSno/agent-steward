@@ -745,6 +745,20 @@ check(
   "B-1.1(a): дневной USD-лимит блокирует общий гейт с причиной",
   !overDay.allowed && overDay.reason === "day_exceeded" && overDay.message.includes("run skipped"),
 );
+check(
+  "ST-143.2: причина отказа глобального гейта содержит прогноз с уверенностью",
+  overDay.message.includes("7-day spend forecast") && overDay.message.includes("confidence"),
+  overDay.message,
+);
+check(
+  "ST-143.2: bash-обёртка содержит budget-gate ДО блока создания worktree (паритет с .cmd)",
+  (() => {
+    const bashSource = fs.readFileSync("src/core/wrappers/bash.ts", "utf8");
+    const gateAt = bashSource.indexOf("--budget-gate");
+    const worktreeAt = bashSource.indexOf("# W-1 (0.0.6)");
+    return gateAt !== -1 && worktreeAt !== -1 && gateAt < worktreeAt && bashSource.includes("BUDGET_GATE_STATUS");
+  })(),
+);
 const overWeek = evaluateRunBudgetGate(
   [spentToday],
   { enabled: true, dailyUsd: 0, weeklyUsd: 1 },
