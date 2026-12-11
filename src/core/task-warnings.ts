@@ -1,7 +1,52 @@
 import { loadSettings } from "../settings.js";
 import { sanitizeName } from "../types.js";
 import { t } from "../i18n.js";
+import { isLocalModelRef } from "./local-progress.js";
+import { inferTaskClassFromTools, profileRefusal, resolveModelProfile } from "./model-profile.js";
 import { readWrapperTemplateStamp, WRAPPER_TEMPLATE_ID } from "./ps-wrapper.js";
+import { resolveTaskToolPolicy } from "./tool-call-guard.js";
+
+export interface ModelToolClassWarningInput {
+  model?: string | null;
+  allowedTools?: readonly string[] | null;
+  deniedTools?: readonly string[] | null;
+}
+
+/**
+ * ST-141.2: паритет schedule/update с dry_run. Раньше задача с локальной
+ * моделью и `allowedTools` вне классов её профиля создавалась молча
+ * (`warnings=[]`), а несоответствие всплывало только в `dry_run` как
+ * `invalid` (ST-129.10) и срезка инструментов (ST-129.12). Та же тройка
+ * `inferTaskClassFromTools` + `profileRefusal` + `resolveTaskToolPolicy`,
+ * что и в `resolveDryRunLocalVerdict`, но синхронно и без preflight.
+ * Облачные модели не предупреждаем: профиль для них не применяется.
+ */
+export function modelToolClassWarnings(input: ModelToolClassWarningInput): string[] {
+  if (!isLocalModelRef(input.model)) return [];
+  const allowedTools = input.allowedTools ? [...input.allowedTools] : undefined;
+  const taskClass = inferTaskClassFromTools(allowedTools);
+  const profile = resolveModelProfile(input.model);
+  const warnings: string[] = [];
+  const refusal = profileRefusal(profile, taskClass);
+  if (refusal) {
+    warnings.push(
+      `ST-141.2: ${refusal} Задача будет недопустима при запуске (паритет с dry_run, ST-129.10); ` +
+        "сузьте allowedTools до поддержанных классов или выберите другую модель.",
+    );
+  }
+  const policy = resolveTaskToolPolicy({
+    taskClass,
+    model: input.model ?? undefined,
+    allowedTools,
+    deniedTools: input.deniedTools ? [...input.deniedTools] : undefined,
+  });
+  if (policy.capped) {
+    warnings.push(
+      `ST-141.2: ${policy.reason} (ST-129.12); при запуске инструменты будут снижены до пресета ${policy.preset}.`,
+    );
+  }
+  return warnings;
+}
 
 /**
  * ST-128.7/ST-128.9: предупреждения, которые пользователь должен увидеть сразу
@@ -9,8 +54,13 @@ import { readWrapperTemplateStamp, WRAPPER_TEMPLATE_ID } from "./ps-wrapper.js";
  * - worktree:false при maxConcurrent>1 конфликтует с PL-106;
  * - sidecar-отпечаток .cmd показывает, что обёртка собрана другим шаблоном.
  */
-export async function taskCreationWarnings(name: string, worktree: boolean | undefined): Promise<string[]> {
+export async function taskCreationWarnings(
+  name: string,
+  worktree: boolean | undefined,
+  modelTools?: ModelToolClassWarningInput,
+): Promise<string[]> {
   const warnings: string[] = [];
+  if (modelTools) warnings.push(...modelToolClassWarnings(modelTools));
   if (worktree === false) {
     try {
       const max = (await loadSettings()).maxConcurrent;

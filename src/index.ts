@@ -820,7 +820,11 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   });
   // ST-65.2: QV-1-заглушка в ОС — не реальное расписание; показываем явно.
   const osStub = describeOsStub(triggerType);
-  const extraWarnings = await taskCreationWarnings(name, worktree);
+  const extraWarnings = await taskCreationWarnings(name, worktree, {
+    model: effectiveModel,
+    allowedTools,
+    deniedTools,
+  });
   return {
     content: JSON.stringify({
       success: true,
@@ -1906,7 +1910,14 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
 
     // Спринт 27.5.2: после пересоздания задачи сообщаем ближайший запуск,
     // рассчитанный из нового определения, не дожидаясь ОС.
-    const extraWarnings = [...staleStampWarnings, ...(await taskCreationWarnings(name, input.worktree))];
+    const extraWarnings = [
+      ...staleStampWarnings,
+      ...(await taskCreationWarnings(name, input.worktree, {
+        model: effectiveModel,
+        allowedTools: nextAllowedTools,
+        deniedTools: nextDeniedTools,
+      })),
+    ];
     return {
       success: true,
       paused: wasPaused,

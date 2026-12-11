@@ -11,7 +11,9 @@ const pluginDir = path.join(tempRoot, "opencode", "windows-scheduler");
 fs.mkdirSync(path.join(pluginDir, "wrappers"), { recursive: true });
 
 const { initDb, closeDb } = await import("../../dist/db/index.js");
-const { taskCreationWarnings, prepareFilesError } = await import("../../dist/core/task-warnings.js");
+const { taskCreationWarnings, prepareFilesError, modelToolClassWarnings } = await import(
+  "../../dist/core/task-warnings.js"
+);
 const { WRAPPER_TEMPLATE_ID } = await import("../../dist/core/ps-wrapper.js");
 const { sanitizeName } = await import("../../dist/types.js");
 
@@ -61,6 +63,36 @@ check(
 );
 const plain = prepareFilesError(new Error("permission denied in config"), "log", "lock");
 check("ST-128.4: не-EBUSY → штатное сообщение prepareFiles", !plain.includes("ST-128.4"));
+
+// ST-141.2: schedule/update предупреждают паритетно с dry_run, а не молчат.
+const HF_MODEL = "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M";
+const patchOn4B = modelToolClassWarnings({ model: HF_MODEL, allowedTools: ["read", "grep", "glob", "edit"] });
+check(
+  "ST-141.2: 4B + edit (patch вне builtin [triage,summary,read-only]) → ST-129.10 на создании",
+  patchOn4B.some((w) => w.includes("ST-141.2") && w.includes("ST-129.10")),
+);
+check(
+  "ST-141.2: 4B + edit → предупреждение о срезке ST-129.12",
+  patchOn4B.some((w) => w.includes("ST-129.12")),
+);
+check(
+  "ST-141.2: 4B + read-only инструменты → без предупреждений",
+  modelToolClassWarnings({ model: HF_MODEL, allowedTools: ["read", "grep", "glob"] }).length === 0,
+);
+check(
+  "ST-141.2: mimo-v2.6:9b + edit (patch поддерживается) → без предупреждений",
+  modelToolClassWarnings({ model: "ollama/mimo-v2.6:9b", allowedTools: ["edit"] }).length === 0,
+);
+check(
+  "ST-141.2: облачная модель + edit → без предупреждений (профиль не применяется)",
+  modelToolClassWarnings({ model: "anthropic/claude-sonnet-4-5", allowedTools: ["edit"] }).length === 0,
+);
+check(
+  "ST-141.2: taskCreationWarnings пробрасывает modelTools",
+  (await taskCreationWarnings("Probe 1412", undefined, { model: HF_MODEL, allowedTools: ["edit"] })).some((w) =>
+    w.includes("ST-141.2"),
+  ),
+);
 
 closeDb();
 console.log(failed === 0 ? "\nTask warnings: OK" : `\nTask warnings: ${failed} failed`);
