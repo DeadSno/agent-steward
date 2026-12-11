@@ -4,6 +4,7 @@
  * временем повтора, а не теряться в skipped/start_failed без продолжения.
  * Запуск: node test-mcp-event.mjs (после npm run build).
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +21,7 @@ const {
   EVENT_DEFERRED_RETRY_MS,
   emitEventSuccess,
   emitEventPartial,
+  eventCheckoutDeferralNote,
 } = await import("../../dist/index.js");
 const { checkoutLockPath } = await import("../../dist/core/scheduler/run-now.js");
 const { LOCK_DIR } = await import("../../dist/types.js");
@@ -66,6 +68,19 @@ check(
 check(
   "ST-65.38: частичная доставка помечается partial",
   emitEventPartial(2, 1, 1) === true,
+  null
+);
+check(
+  "ST-114.4: worktree-подписчик получает явную ноту про неизолирующий checkout-lock",
+  eventCheckoutDeferralNote({ name: "wt-probe", worktree: true, owner: "ST70-PR-BODIES" }).includes("ST-114.4") &&
+    eventCheckoutDeferralNote({ name: "wt-probe", worktree: true }).includes("worktree:true") &&
+    eventCheckoutDeferralNote({ name: "wt-probe", worktree: true, owner: "ST70-PR-BODIES" }).includes("ST70-PR-BODIES"),
+  null
+);
+check(
+  "ST-114.4: без worktree ноты нет (обычный deferred не шумит)",
+  eventCheckoutDeferralNote({ name: "plain-probe" }) === "" &&
+    eventCheckoutDeferralNote({ name: "plain-probe", worktree: false }) === "",
   null
 );
 
@@ -118,6 +133,43 @@ try {
 } finally {
   fs.rmSync(lockPath, { force: true });
   await handlers.delete_task({ name: "st65-event-probe" });
+}
+
+// ST-114.4: подписчик с worktree:true под занятым основным чек-аутом всё
+// равно откладывается — причина и сообщение обязаны явно говорить, что
+// worktree не изолировал запуск (checkout-lock по корню репозитория).
+const wtCheckoutRoot = path.join(tempRoot, "checkout-st1144");
+fs.mkdirSync(wtCheckoutRoot, { recursive: true });
+execFileSync("git", ["init", "-q"], { cwd: wtCheckoutRoot });
+const wtCreated = JSON.parse(
+  (await handlers.schedule_task({
+    name: "st1144-event-probe",
+    prompt: "[ST-114.4] read-only worktree event probe",
+    triggerType: "mcp-event",
+    mcpEvent: { event: "st1144.probe.event" },
+    workingDirectory: wtCheckoutRoot,
+    worktree: true,
+    allowedTools: ["read", "grep"],
+  })).content
+);
+check("ST-114.4: worktree-подписчик создан", wtCreated.success === true, wtCreated);
+const wtLockPath = checkoutLockPath(wtCheckoutRoot);
+fs.writeFileSync(wtLockPath, `${process.pid}-${new Date().toISOString()}-owner=ST1144-OWNER`, "utf8");
+try {
+  const wtResult = await emitEventCore("st1144.probe.event", { marker: "st1144" });
+  const wtReason = String(wtResult.deferredRuns?.[0]?.reason ?? wtResult.skipped?.[0]?.reason ?? "");
+  check(
+    "ST-114.4: worktree-подписчик отложен основным чек-аутом и предупреждён",
+    wtResult.code === "skipped" &&
+      wtResult.deferredRuns.length === 1 &&
+      wtReason.includes("ST-114.4") &&
+      wtReason.includes("ST1144-OWNER") &&
+      wtResult.message.includes("ST-114.4"),
+    wtResult
+  );
+} finally {
+  fs.rmSync(wtLockPath, { force: true });
+  await handlers.delete_task({ name: "st1144-event-probe" });
 }
 
 // ST-96.3: повтор события с тем же eventId, уже отложенного из-за PL-121,
@@ -192,10 +244,10 @@ check(
 const source = fs.readFileSync(path.resolve("src/index.ts"), "utf8");
 check(
   "ST-65.47: обе ветви (PL-121 и PL-106) добавляют deferred",
-  source.includes("deferredRuns.push(eventDeferredRun(def.name, activeLock.reason))") &&
-    source.includes("deferredRuns.push(eventDeferredRun(def.name, skippedRun.reason))") &&
+  source.includes("deferredRuns.push(eventDeferredRun(def.name, deferralReason))") &&
     source.includes("if (isCheckoutBusyError(error))") &&
-    source.includes("deferredRuns.push(eventDeferredRun(def.name, error))"),
+    source.includes("deferredRuns.push(eventDeferredRun(def.name, `${error}${checkoutNote}`))") &&
+    source.includes("eventCheckoutDeferralNote({"),
   "src/index.ts wiring"
 );
 

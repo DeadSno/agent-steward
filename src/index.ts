@@ -3997,6 +3997,24 @@ export function eventDeferredRun(name: string, reason: string): EmitEventDeferre
   return { name, reason, retryAfterMs: EVENT_DEFERRED_RETRY_MS };
 }
 
+/**
+ * ST-114.4: подписчик с `worktree:true` всё равно сериализуется за основным
+ * чек-аутом — checkout-lock PL-121 ключуется по корню репозитория
+ * (`workingDirectory`), а не по worktree. Доставка в этом случае отложена
+ * (deferredRuns), а не изолирована: честно говорим об этом в причине и в
+ * сообщении emit_event, чтобы `worktree:true` не читался как обещание
+ * параллельного запуска.
+ */
+export function eventCheckoutDeferralNote(input: { name: string; worktree?: boolean; owner?: string | null }): string {
+  if (input.worktree !== true) return "";
+  const ownerNote = input.owner ? ` (владелец лока: «${input.owner}»)` : "";
+  return (
+    ` ST-114.4: «${input.name}» задан worktree:true, но запуск всё равно сериализуется` +
+    ` за основным чек-аутом${ownerNote} — checkout-lock PL-121 ключуется по корню репозитория,` +
+    ` а не по worktree; доставка отложена (deferredRuns), а не изолирована.`
+  );
+}
+
 /** PL-106/PL-121 — занятый чек-аут, а не ошибка самой задачи. */
 export function isCheckoutBusyError(error: string): boolean {
   return /PL-106|PL-121|уже запущена другая задача/i.test(error);
@@ -4048,6 +4066,7 @@ export async function emitEventCore(
   const deferred: string[] = [];
   const deferredRuns: EmitEventDeferredRun[] = [];
   const deduplicated: string[] = [];
+  const checkoutDeferralNames: string[] = [];
   // ST-45.3: идентификатор доставки для идемпотентности.
   const payloadRecord =
     payload && typeof payload === "object" && !Array.isArray(payload)
@@ -4098,10 +4117,17 @@ export async function emitEventCore(
         continue;
       }
       if (pendingKey) recordDeferredEventDelivery(pendingKey);
-      skipped.push({ name: def.name, reason: activeLock.reason });
+      const checkoutNote = eventCheckoutDeferralNote({
+        name: def.name,
+        worktree: def.worktree,
+        owner: activeLock.owner,
+      });
+      if (checkoutNote) checkoutDeferralNames.push(def.name);
+      const deferralReason = `${activeLock.reason}${checkoutNote}`;
+      skipped.push({ name: def.name, reason: deferralReason });
       // ST-65.43: событие не теряется — клиент получает ожидаемое время повтора.
-      deferredRuns.push(eventDeferredRun(def.name, activeLock.reason));
-      console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${activeLock.reason}`);
+      deferredRuns.push(eventDeferredRun(def.name, deferralReason));
+      console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${deferralReason}`);
       continue;
     }
     try {
@@ -4149,10 +4175,13 @@ export async function emitEventCore(
           continue;
         }
         if (pendingKey) recordDeferredEventDelivery(pendingKey);
-        skipped.push({ name: def.name, reason: skippedRun.reason });
+        const checkoutNote = eventCheckoutDeferralNote({ name: def.name, worktree: def.worktree });
+        if (checkoutNote) checkoutDeferralNames.push(def.name);
+        const deferralReason = `${skippedRun.reason}${checkoutNote}`;
+        skipped.push({ name: def.name, reason: deferralReason });
         // ST-65.43: PL-121 из истории тоже означает отложенную доставку.
-        deferredRuns.push(eventDeferredRun(def.name, skippedRun.reason));
-        console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${skippedRun.reason}`);
+        deferredRuns.push(eventDeferredRun(def.name, deferralReason));
+        console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${deferralReason}`);
       } else {
         triggered.push(def.name);
         // ST-45.3: фиксируем доставку, чтобы повторная доставка с тем же
@@ -4180,7 +4209,9 @@ export async function emitEventCore(
         // ST-96.3: PL-106/PL-121 из исключения тоже оставляет событие в
         // очереди ожидания, чтобы повтор с тем же eventId не плодил запуски.
         if (pendingKey) recordDeferredEventDelivery(pendingKey);
-        deferredRuns.push(eventDeferredRun(def.name, error));
+        const checkoutNote = eventCheckoutDeferralNote({ name: def.name, worktree: def.worktree });
+        if (checkoutNote) checkoutDeferralNames.push(def.name);
+        deferredRuns.push(eventDeferredRun(def.name, `${error}${checkoutNote}`));
       }
       console.error(`[agent-steward] emit_event: не удалось запустить ${def.name}: ${error}`);
     }
@@ -4220,6 +4251,10 @@ export async function emitEventCore(
   const deferredRunNote = deferredRuns.length
     ? ` ST-65.43: отложено ${deferredRuns.length} событий(я) из-за занятого чек-аута; повтор через ~${Math.ceil(EVENT_DEFERRED_RETRY_MS / 1000)} с.`
     : "";
+  // ST-114.4: worktree-подписчик, отложенный основным чек-аутом, — не изоляция.
+  const checkoutDeferralNote = checkoutDeferralNames.length
+    ? ` ST-114.4: worktree не изолирует подписчика от checkout-lock основного каталога: ${checkoutDeferralNames.join(", ")}.`
+    : "";
   // ST-65.26: одна shutdown-ошибка на ответ — клиенту достаточно кода и
   // состояния ворот, остальные подписчики всё равно не стартовали по той же
   // причине. Поле аддитивное, старые читатели content не ломаются.
@@ -4237,14 +4272,16 @@ export async function emitEventCore(
           shutdownNote +
           partialNote +
           deferredRunNote +
+          checkoutDeferralNote +
           dedupNote
         : code === "skipped"
-          ? t("tool.event.skipped", { count: skipped.length }) + deferredRunNote + dedupNote
+          ? t("tool.event.skipped", { count: skipped.length }) + deferredRunNote + checkoutDeferralNote + dedupNote
           : t("tool.event.triggered", { count: triggered.length }) +
             skipNote +
             deferredNote +
             partialNote +
             deferredRunNote +
+            checkoutDeferralNote +
             dedupNote;
   return {
     success,
