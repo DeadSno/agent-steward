@@ -159,7 +159,7 @@ check("ST-86.1: Prettier отдельным слоем, ESLint без прави
   for (const rule of ["semi", "quotes", "indent", "comma-dangle"]) {
     assert.ok(!new RegExp(`"${rule}"\\s*:`).test(config), `ESLint всё ещё задаёт ${rule}`);
   }
-  assert.equal(pkg.devDependencies.prettier, "3.10.1");
+  assert.equal(pkg.devDependencies.prettier, "3.10.2");
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, ".prettierrc.json"), "utf8")), {
     semi: true,
     singleQuote: false,

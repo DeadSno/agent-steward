@@ -10,7 +10,7 @@ Translations: [English](COMPATIBILITY.md) · [Русский](COMPATIBILITY.ru.m
 
 | Линия | Минимум | Проверяем | Статус | Точка входа |
 |---|---|---|---|---|
-| **V1** (`1.x`) | `1.18.29` | `1.19.6` (последняя в ветке `1.19.x`; в dev-зависимостях закреплена `1.19.5`) | поддерживается с `1.5.6` | `plugin` в конфиге, SDK `@opencode-ai/plugin` |
+| **V1** (`1.x`) | `1.18.29` | `1.19.6` (последняя в ветке `1.19.x`; в dev-зависимостях закреплена `1.19.6`) | поддерживается с `1.5.6` | `plugin` в конфиге, SDK `@opencode-ai/plugin` |
 | **V2** (`2.x`) | `2.2.7` | `2.2.7` и `2.3.0` (CI job `compat-v2`) | поддерживается с `1.0.0` | `plugins` в конфиге, SDK `@opencode/plugin` |
 
 ## Матрица поверхности V1 / V2
@@ -134,7 +134,7 @@ SQLite, recovery и регистрацию инструментов.
 |---|---|---|
 | V2, сборка и runtime | `dependencies["@opencode/plugin"]` | `^2.2.7` |
 | V2, схемы инструментов | `dependencies["@opencode/schema"]` | `^2.2.7` |
-| V1, типы адаптера | `devDependencies["@opencode-ai/plugin"]` | `1.19.5` (pinned) |
+| V1, типы адаптера | `devDependencies["@opencode-ai/plugin"]` | `1.19.6` (pinned) |
 
 `peerDependencies` намеренно не объявляются: plugin API — не runtime-зависимость
 пакета, его предоставляет сам OpenCode. Пин V1 в `devDependencies` нужен, чтобы
@@ -193,7 +193,7 @@ CI проверяет матрицу 22.22 / 24 / 26 на Windows, Ubuntu и mac
 
 ## Контракт V1
 
-Всё ниже — из `@opencode-ai/plugin@1.19.5` (версия, закреплённая в `devDependencies`; последняя опубликованная V1 — `1.19.6`).
+Всё ниже — из `@opencode-ai/plugin@1.19.6` (версия, закреплённая в `devDependencies`; последняя опубликованная V1 — `1.19.6`).
 
 **Экспорты пакета:** `.`, `./tool`, `./tui`, `./v2/*`. Subpath `/gui` и `/rpc`
 отсутствуют — GUI-панель и RPC-методы в V1 недоступны.
@@ -215,7 +215,7 @@ type PluginModule = { id?: string; server: Plugin; tui?: never }
 `provider`, а также группа `experimental.*`.
 
 **Инструменты:** `tool({ description, args, execute })`, где `args` — raw shape
-Zod-объекта. `@opencode-ai/plugin@1.19.5` зависит от `zod@4.1.8`, а пакет — от
+Zod-объекта. `@opencode-ai/plugin@1.19.6` зависит от `zod@4.1.8`, а пакет — от
 `zod@^4.6.7`: мажор совпадает, отдельная копия zod для V1 не нужна. `execute`
 получает `(args, context)` и возвращает `string` либо `{ title, output, metadata, attachments }`.
 

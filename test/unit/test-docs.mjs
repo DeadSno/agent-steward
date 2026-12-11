@@ -165,8 +165,8 @@ check(
   pkg.dependencies?.["@opencode/plugin"] === "^2.2.7"
 );
 check(
-  "package.json: @opencode-ai/plugin запинен 1.19.5",
-  pkg.devDependencies?.["@opencode-ai/plugin"] === "1.19.5"
+  "package.json: @opencode-ai/plugin запинен 1.19.6",
+  pkg.devDependencies?.["@opencode-ai/plugin"] === "1.19.6"
 );
 check(
   "package.json: peerDependencies не объявляют plugin API",

@@ -42,7 +42,7 @@ body:
     id: opencode-version
     attributes:
       label: Версия OpenCode
-      placeholder: "V2 2.3.0 / V1 1.19.5"
+      placeholder: "V2 2.3.0 / V1 1.19.6"
     validations:
       required: true
 
