@@ -66,7 +66,7 @@ project: agent-steward
 
 - В `dist/*.js` **ноль** value-импортов `@opencode-ai/plugin` (v1 — только devDependency,
   тип-импорты допустимы в `.d.ts`). v1 `tool()` — identity, инлайнится локально.
-- `npm run build && npm run build:gui`; `grep -r "@opencode-ai/plugin" dist src`;
+- `npm run build`; `grep -r "@opencode-ai/plugin" dist src`;
   `node test/integration/test-package-exports.mjs`, `node test/integration/test-dual-entry.mjs`, `node test/integration/test-v1-integration.mjs`,
   `node test/integration/test-prod-install.mjs` (чистая установка tarball с `--omit=dev` + import точки входа),
   `npm pack --dry-run` (не должно быть `dist/**/*.test.*`).

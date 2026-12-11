@@ -20,13 +20,13 @@ project: agent-steward
 ### 2. Сборка и качество
 - `npm run build` — tsc без ошибок, `dist/` свежий (тесты идут против `dist/`).
 - `npm run lint` — без ошибок.
-- `npm run build:gui` — GUI-бандл пересобран; `dist/gui-experimental.cjs` — это stub,
-  рабочий бандл — корневой `gui-experimental.cjs` (не редактировать руками).
+- GUI/TUI-рендереров нет (CUT-1/CUT-2): дашборд — `src/server.ts`, скрипта `build:gui` нет;
+  `legacy/gui-experimental.cjs` — legacy-артефакт (не редактировать руками).
 
 ### 3. Тесты
-- `npm test` или `npm run test:parallel` — зелёный (~130 `test-*.mjs`).
-- `npm run test:en`, `npm run test:zh`, `npm run test:i18n` — паритет `ru/en/zh`.
-- `node test/unit/test-docs.mjs` — счётчики tools/RPC, версия схемы (`SCHEMA_VERSION=16`), ключи конфига.
+- `npm test` или `npm run test:parallel` — зелёный (164 сюиты `test-*.mjs`).
+- `npm run test:en`, `npm run test:zh`, `npm run test:tr`, `npm run test:i18n` — паритет `ru/en/zh/tr`.
+- `node test/unit/test-docs.mjs` — счётчики tools/RPC, версия схемы (`SCHEMA_VERSION=18`), ключи конфига.
 - `node test/integration/test-workflows.mjs` — permissions/guards в `.github/workflows`.
 - `node test/integration/test-package-exports.mjs` + `npm pack --dry-run` — все цели `exports` есть в тарболе,
   включая `./rpc`.
@@ -43,7 +43,7 @@ project: agent-steward
 - **Локальный `npm publish` запрещён.** Релиз только через `git tag vX.Y.Z` →
   `.github/workflows/release.yml` (verify → OIDC publish с `--provenance`).
 - `workflow_dispatch` = dry-run `npm pack` — безопасно для проверки тарбола.
-- `prepublishOnly` уже вызывает build + build:gui; не обходить его ручной сборкой.
+- `prepublishOnly` уже вызывает build; не обходить его ручной сборкой.
 
 ## Формат вывода
 
@@ -51,5 +51,5 @@ project: agent-steward
 `<что>: <файл и проверка> — <P0|P1|P2>. Действие: <что сделать>`.
 
 - P0 — сборка/тесты красные, секрет в staged, тарбол битый → чинить до тега.
-- P1 — docs/версии рассинхронизированы, missing тест, GUI-бандл устарел → в этом батче.
+- P1 — docs/версии рассинхронизированы, missing тест, дашборд (`src/server.ts`) не пересобран → в этом батче.
 - P2 — косметика README → отдельным ID в бэклог.
