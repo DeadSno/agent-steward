@@ -11,10 +11,12 @@ import {
   formatProtectedModelWarning,
   formatVramPressureWarning,
   isProtectedModel,
+  localSingleFlight,
   resolveLocalVramPolicy,
+  type LocalQueueStats,
   type LocalVramPolicy,
 } from "./local-vram.js";
-import type { OllamaRunningModel } from "./local-progress.js";
+import { parseOllamaPs, type OllamaRunningModel } from "./local-progress.js";
 import { resolveLocalCtxPolicy } from "./local-ctx.js";
 
 export interface LocalModelStatus {
@@ -43,6 +45,12 @@ export interface LocalModelsStatus {
   passRates: LocalPassRate[];
   tokensPerSecond: number | null;
   error: string | null;
+  /** ST-143.5: снимок внутрипроцессной очереди single-flight (этот процесс). */
+  queue: LocalQueueStats;
+  /** ST-143.5: защищённые от вытеснения модели из политики. */
+  protectedModels: string[];
+  /** ST-143.5: резиденты раннера Ollama из уже полученного `/api/ps` (межпроцессно). */
+  runnerModels: string[];
 }
 
 export interface LocalModelsStatusInput {
@@ -54,6 +62,7 @@ export interface LocalModelsStatusInput {
   baseUrl?: string;
   now?: number;
   error?: string | null;
+  queue?: LocalQueueStats;
 }
 
 function finiteNumber(value: unknown): number | null {
@@ -141,6 +150,11 @@ export function buildLocalModelsStatus(input: LocalModelsStatusInput): LocalMode
     passRates: summarizeLocalPassRates(input.gateOutcomes ?? []),
     tokensPerSecond: estimateLocalTokensPerSecond(input.history ?? []),
     error: input.error ?? null,
+    // ST-143.5: видимость без новых проб — снимок очереди этого процесса,
+    // защищённые модели из политики, резиденты из уже полученного ps.
+    queue: input.queue ?? localSingleFlight.stats(),
+    protectedModels: [...policy.protectedModels],
+    runnerModels: models.map((model) => model.name),
   };
 }
 
@@ -164,8 +178,9 @@ export async function loadLocalModelsStatus(
       signal: AbortSignal.timeout(policy.timeoutMs),
     });
     if (!psResponse.ok) throw new Error(`/api/ps вернул HTTP ${psResponse.status}`);
-    const psRaw = (await psResponse.json()) as { models?: OllamaRunningModel[] };
-    const ps = Array.isArray(psRaw.models) ? psRaw.models : [];
+    // ST-143.5: нормализуем snake_case живого ответа (`size_vram` и т.д.)
+    // тем же парсером, что watchdog; сырой каст терял sizeVram.
+    const ps = parseOllamaPs(await psResponse.json());
     const show: Record<string, { numCtx: number | null }> = {};
     for (const running of ps) {
       const name = running.name || running.model || "";
@@ -218,11 +233,15 @@ export function formatLocalModelsStatus(status: LocalModelsStatus): string {
   const rates = status.passRates
     .map((rate) => `${rate.taskType} ${Math.round(rate.passRate * 100)}% (${rate.runs})`)
     .join("; ");
+  const queueLine = status.queue
+    ? `ST-143.5: очередь single-flight активно ${status.queue.active}, ожидают ${status.queue.pending} (max ${status.queue.maxConcurrent}); раннер: ${(status.runnerModels ?? status.models.map((model) => model.name)).length} мод.; защищены: ${(status.protectedModels ?? []).join(", ") || "—"}`
+    : null;
   return [
     `ST-129.9: локальные модели ${status.available ? "доступны" : "недоступны"}`,
     models,
     `токен/с: ${status.tokensPerSecond ?? "—"}`,
     `pass-rate: ${rates || "—"}`,
+    ...(queueLine ? [queueLine] : []),
     ...status.warnings,
   ].join("\n");
 }

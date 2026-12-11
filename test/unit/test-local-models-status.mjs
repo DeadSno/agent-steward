@@ -94,6 +94,36 @@ check("formatLocalModelsStatus содержит ключевые поля", () =
   assert.match(text, /triage 50%/);
 });
 
+check("ST-143.5: builder отдаёт очередь, защищённые и резидентов раннера", () => {
+  const status = mod.buildLocalModelsStatus({
+    ps: [
+      { name: "mimo-v2.6:9b", size: 10000, sizeVram: 10000, contextLength: 8192, expiresAt: null },
+      { name: "qwen3:4b", size: 3000, sizeVram: 3000, contextLength: 4096, expiresAt: null },
+    ],
+    policy,
+    now: Date.parse("2026-12-08T00:00:00Z"),
+  });
+  assert.deepEqual(status.runnerModels, ["mimo-v2.6:9b", "qwen3:4b"]);
+  assert.deepEqual(status.protectedModels, ["mimo-v2.6:9b"]);
+  assert.equal(typeof status.queue.active, "number");
+  assert.equal(typeof status.queue.pending, "number");
+  assert.equal(status.queue.maxConcurrent, 1);
+  assert.match(mod.formatLocalModelsStatus(status), /очередь single-flight/);
+  assert.match(mod.formatLocalModelsStatus(status), /защищены: mimo-v2\.6:9b/);
+});
+
+check("ST-143.5: при ошибке Ollama очередь и защищённые всё равно видны, раннер пуст", () => {
+  const status = mod.buildLocalModelsStatus({
+    ps: [],
+    policy,
+    error: "ST-129.9: Ollama недоступна.",
+    now: Date.parse("2026-12-08T00:00:00Z"),
+  });
+  assert.deepEqual(status.runnerModels, []);
+  assert.deepEqual(status.protectedModels, ["mimo-v2.6:9b"]);
+  assert.equal(status.queue.pending, 0);
+});
+
 check("loadLocalModelsStatus fail-open при сетевой ошибке", async () => {
   const status = await mod.loadLocalModelsStatus({
     fetchImpl: async () => {
@@ -105,5 +135,31 @@ check("loadLocalModelsStatus fail-open при сетевой ошибке", asyn
   assert.deepEqual(status.models, []);
   assert.match(status.error ?? "", /ECONNREFUSED/);
 });
+
+await (async () => {
+  const status = await mod.loadLocalModelsStatus({
+    fetchImpl: async (url) => {
+      const href = String(url);
+      if (href.includes("/api/ps")) {
+        return {
+          ok: true,
+          json: async () => ({
+            models: [{ name: "qwen3:4b", size: 1000, size_vram: 900, expires_at: "2099-01-01T00:00:00Z" }],
+          }),
+        };
+      }
+      if (href.includes("/api/show")) {
+        return { ok: true, json: async () => ({ parameters: "num_ctx 4096" }) };
+      }
+      throw new Error(`unexpected url ${href}`);
+    },
+    now: Date.parse("2026-12-08T00:00:00Z"),
+  });
+  check("ST-143.5: load нормализует size_vram из /api/ps и отдаёт runner/queue", () => {
+    assert.equal(status.models[0]?.sizeVram, 900);
+    assert.deepEqual(status.runnerModels, ["qwen3:4b"]);
+    assert.equal(typeof status.queue.pending, "number");
+  });
+})();
 
 console.log(`\n${passed} checks passed`);

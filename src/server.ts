@@ -3286,6 +3286,25 @@ function renderPage(nonce: string): string {
         headers: { 'X-Scheduler-Client': 'dashboard' }
       });
       renderLocalEconomics(await readJson(res));
+      // ST-143.5: видимость очереди/раннера — отдельный status-запрос по кнопке
+      // обновления аналитики (не горячий путь запусков), fail-silent при недоступности.
+      try {
+        var lmRes = await fetch('/api/local-models', {
+          cache: 'no-store',
+          headers: { 'X-Scheduler-Client': 'dashboard' }
+        });
+        var lmStatus = await readJson(lmRes);
+        var lmKpis = document.getElementById('lm-kpis');
+        if (lmKpis && lmStatus && lmStatus.queue) {
+          var lmProtected = (lmStatus.protectedModels || []).join(', ');
+          lmKpis.innerHTML +=
+            '<span>Очередь: активно <b>' + lmStatus.queue.active + '</b>, ожидают <b>' + lmStatus.queue.pending + '</b></span>' +
+            '<span>Раннер: <b>' + ((lmStatus.runnerModels || []).length) + '</b> мод.</span>' +
+            (lmProtected ? '<span>Защищены: <b>' + esc(lmProtected) + '</b></span>' : '');
+        }
+      } catch (lmErr) {
+        console.error('Статус очереди локальных моделей недоступен:', lmErr);
+      }
     } catch (err) {
       console.error('Экономика локальных моделей недоступна:', err);
     }
