@@ -6,13 +6,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   HARNESS_VALUES, HARNESS_NAMES, resolveInvoker, OpencodeCliInvoker, DshHeadlessInvoker,
-  AcpInvoker, CursorCliInvoker, ClaudeCodeInvoker, CodexInvoker,
+  AcpInvoker, CursorCliInvoker, ClaudeCodeInvoker, CodexInvoker, GeminiInvoker,
 } from "../../dist/invokers/agent-invoker.js";
 import {
   HARNESS_VALUES as PUBLIC_HARNESS_VALUES,
   resolveInvoker as publicResolveInvoker,
 } from "../../dist/core-entry.js";
-import { parseUsageFromText, parseCodexJsonlUsage } from "../../dist/invokers/usage-parser.js";
+import { parseUsageFromText, parseCodexJsonlUsage, parseGeminiJsonUsage } from "../../dist/invokers/usage-parser.js";
 import { ToolPolicy } from "../../dist/invokers/tool-policy.js";
 import { scheduleTaskSchema, updateTaskSchema } from "../../dist/index.js";
 import { buildBashWrapperScript } from "../../dist/core/wrappers/bash.js";
@@ -30,14 +30,15 @@ const checkAsync = async (name, fn) => {
   catch (err) { console.error(`FAIL ${name}: ${err.message}`); process.exitCode = 1; }
 };
 
-check("P-3.3/ST-131.1/ST-133.2: шесть инвокеров доступны и переключаются", () => {
-  assert.deepEqual(HARNESS_NAMES.sort(), ["acp", "claude-code", "codex", "cursor-cli", "dsh-headless", "opencode"]);
+check("P-3.3/ST-131.1/ST-133.2/ST-122.4: семь инвокеров доступны и переключаются", () => {
+  assert.deepEqual(HARNESS_NAMES.sort(), ["acp", "claude-code", "codex", "cursor-cli", "dsh-headless", "gemini", "opencode"]);
   assert.ok(resolveInvoker() instanceof OpencodeCliInvoker);
   assert.ok(resolveInvoker("dsh-headless") instanceof DshHeadlessInvoker);
   assert.ok(resolveInvoker("acp") instanceof AcpInvoker);
   assert.ok(resolveInvoker("cursor-cli") instanceof CursorCliInvoker);
   assert.ok(resolveInvoker("claude-code") instanceof ClaudeCodeInvoker);
   assert.ok(resolveInvoker("codex") instanceof CodexInvoker);
+  assert.ok(resolveInvoker("gemini") instanceof GeminiInvoker);
   assert.ok(resolveInvoker("unknown") instanceof OpencodeCliInvoker);
 });
 
@@ -124,6 +125,31 @@ check("ST-133.2: UsageParser разбирает Codex JSONL (turn.completed)", (
   assert.equal(parseCodexJsonlUsage(""), null);
 });
 
+// ST-122.4: JSON Gemini CLI (--output-format json): usage в stats.models.*.tokens.
+check("ST-122.4: UsageParser разбирает Gemini JSON (stats.models.tokens)", () => {
+  const json = JSON.stringify({
+    response: "ok",
+    stats: { models: { "gemini-2.5-flash": { tokens: { prompt: 8965, candidates: 10, cached: 0, thoughts: 30 } } } },
+  });
+  const expected = { inputTokens: 8965, outputTokens: 10, totalTokens: 8975, costUsd: null };
+  assert.deepEqual(parseGeminiJsonUsage(json), expected);
+  assert.deepEqual(parseUsageFromText(json), expected);
+  // Несколько моделей суммируются.
+  const multi = JSON.stringify({
+    response: "ok",
+    stats: {
+      models: {
+        a: { tokens: { prompt: 100, candidates: 5 } },
+        b: { tokens: { prompt: 50, candidates: 7 } },
+      },
+    },
+  });
+  assert.deepEqual(parseGeminiJsonUsage(multi), { inputTokens: 150, outputTokens: 12, totalTokens: 162, costUsd: null });
+  assert.equal(parseGeminiJsonUsage("not json"), null);
+  assert.equal(parseGeminiJsonUsage(""), null);
+  assert.equal(parseGeminiJsonUsage('{"response":"ok","stats":{}}'), null);
+});
+
 check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон", () => {
   const policy = ToolPolicy.forHarness("opencode");
   const config = policy.toHarnessConfig();
@@ -152,6 +178,15 @@ check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон"
   assert.ok(codex.deniedTools.includes("delete_task"));
   assert.ok(ToolPolicy.forHarness("codex").isAllowed("dry_run"));
   assert.ok(!ToolPolicy.forHarness("codex").isAllowed("delete_task"));
+  // ST-122.4: permissions-паритет gemini с cursor-cli (restricted-профиль).
+  const gemini = ToolPolicy.forHarness("gemini").toHarnessConfig();
+  assert.equal(gemini.harness, "gemini");
+  assert.equal(gemini.profile, "restricted");
+  assert.deepEqual(gemini.allowedTools, [...cursor.allowedTools].sort());
+  assert.equal(gemini.allowedTools.length + gemini.deniedTools.length, 34);
+  assert.ok(gemini.deniedTools.includes("delete_task"));
+  assert.ok(ToolPolicy.forHarness("gemini").isAllowed("dry_run"));
+  assert.ok(!ToolPolicy.forHarness("gemini").isAllowed("delete_task"));
 });
 
 check("P-3.4: поле harness принимается схемами и обратно совместимо", () => {
@@ -380,6 +415,41 @@ check("ST-133.2: CodexInvoker.buildCommand соответствует probe-ко
     const exeDir = path.join(shimDir, "node_modules", "@openai", "codex-win32-x64", "vendor", "x86_64-pc-windows-msvc", "bin");
     fs.mkdirSync(exeDir, { recursive: true });
     const fakeExe = path.join(exeDir, "codex.exe");
+    fs.writeFileSync(fakeExe, "");
+    const resolved = invoker.buildCommand({ prompt: "hi", env: { PATH: shimDir } });
+    assert.equal(resolved.commandPath, fakeExe);
+    fs.rmSync(shimDir, { recursive: true, force: true });
+  }
+});
+
+// ST-122.4: контракт Gemini CLI — prompt как значение -p (без --), reuse = --resume <id>,
+// last = --resume latest, --output-format json + --approval-mode yolo (unattended).
+check("ST-122.4: GeminiInvoker.buildCommand соответствует headless-контракту CLI", () => {
+  const invoker = new GeminiInvoker();
+  const base = invoker.buildCommand({ prompt: "Reply OK", env: {} });
+  assert.equal(base.commandPath, "gemini");
+  assert.deepEqual(base.args, ["--output-format", "json", "--approval-mode", "yolo", "-p", "Reply OK"]);
+  assert.ok(!base.args.includes("--"), "prompt идёт значением -p, без --");
+  const withModel = invoker.buildCommand({ prompt: "hi", model: "gemini-2.5-flash", env: {} });
+  assert.deepEqual(withModel.args.slice(4), ["--model", "gemini-2.5-flash", "-p", "hi"]);
+  const reuse = invoker.buildCommand({ prompt: "hi", sessionMode: "reuse", sessionId: "abc-123", env: {} });
+  assert.deepEqual(reuse.args.slice(4), ["--resume", "abc-123", "-p", "hi"]);
+  const last = invoker.buildCommand({ prompt: "hi", sessionMode: "last", env: {} });
+  assert.deepEqual(last.args.slice(4), ["--resume", "latest", "-p", "hi"]);
+  // env-override: AGENT_ARGS токены идут перед аргументами команды.
+  const override = invoker.buildCommand({
+    prompt: "hi",
+    env: { AGENT_COMMAND_PATH: "/fake/gemini", AGENT_ARGS: "--print" },
+  });
+  assert.equal(override.commandPath, "/fake/gemini");
+  assert.deepEqual(override.args, ["--print", "-p", "hi"]);
+  assert.equal(override.env.AGENT_ARGS, "--print");
+  // Windows npm-раскладка: резолвим gemini.exe из node_modules/@google/gemini-cli.
+  if (process.platform === "win32") {
+    const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), "st1224-gemini-shim-"));
+    const exeDir = path.join(shimDir, "node_modules", "@google", "gemini-cli");
+    fs.mkdirSync(exeDir, { recursive: true });
+    const fakeExe = path.join(exeDir, "gemini.exe");
     fs.writeFileSync(fakeExe, "");
     const resolved = invoker.buildCommand({ prompt: "hi", env: { PATH: shimDir } });
     assert.equal(resolved.commandPath, fakeExe);

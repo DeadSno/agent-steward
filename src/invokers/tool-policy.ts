@@ -20,6 +20,8 @@ const RESTRICTED: Record<Exclude<HarnessName, "opencode">, ToolName[]> = {
   "claude-code": ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
   // ST-133.2 (WAVE-3b): permissions-паритет с claude-code/cursor-cli.
   codex: ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
+  // ST-122.4: permissions-паритет с claude-code/codex/cursor-cli.
+  gemini: ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
 };
 
 export class ToolPolicy {
