@@ -25,7 +25,9 @@ model, the modules, the data model and the extension points.
 - [Extension points](#extension-points)
 
 The target execution loop — registration, OS trigger, run wrapper, Quality Gate and
-ledger — is described in [docs/PIPELINE.md](./PIPELINE.md).
+ledger — is described in [docs/PIPELINE.md](./PIPELINE.md). The key decisions behind
+this design (OS-owned scheduling, fail-closed gates, the Node 22.22.0 floor) are
+recorded as ADRs with a C4 model in [docs/ADR.md](./ADR.md).
 
 ## Design principles
 
