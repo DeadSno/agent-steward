@@ -13,6 +13,12 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 
 > 已发布版本：**0.1.0**（npm `latest` 与官方 MCP Registry `isLatest`，10.12.2026 通过标签 `v0.1.0` 发布）。徽章为静态标签，并非实时查询注册表；版本号由发布清单更新。
 
+**Watch → [讨论](https://github.com/DeadSno/agent-steward/discussions) → [Issue](https://github.com/DeadSno/agent-steward/issues)** — 关注仓库以获取版本发布，在讨论区提问，并通过 Issue 报告错误。
+
+![仪表板导览（演示数据）：统计与 DAG、任务与历史、分析、本地模型经济性](./demo/dashboard-tour.gif)
+
+_仪表板导览于 2026-12-11 使用 `scripts/demo-dashboard.mjs` 的种子演示数据录制（未触及真实任务）。_
+
 ---
 
 ## 快速开始

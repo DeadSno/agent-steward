@@ -13,6 +13,12 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 
 > Yayınlanan sürüm: **0.1.0** (npm `latest` ve Resmi MCP Kaydı `isLatest`, `v0.1.0` etiketiyle 10.12.2026 tarihinde yayınlandı). Rozet canlı bir kayıt sorgusu değil, statik bir etikettir; sürümü yayın kontrol listesi tarafından güncellenir.
 
+**Watch → [Tartışmalar](https://github.com/DeadSno/agent-steward/discussions) → [Sorunlar](https://github.com/DeadSno/agent-steward/issues)** — sürümler için depoyu takip edin, sorularınızı Tartışmalar'da sorun ve hataları Sorunlar üzerinden bildirin.
+
+![Panel turu (demo verileri): istatistikler ve DAG, görevler ve geçmiş, analizler, yerel model ekonomisi](./demo/dashboard-tour.gif)
+
+_Panel turu 2026-12-11 tarihinde `scripts/demo-dashboard.mjs` tohum demo verileriyle kaydedildi (gerçek görevlere dokunulmadı)._
+
 ---
 
 ## 60 saniyelik hızlı başlangıç

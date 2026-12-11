@@ -11,8 +11,10 @@
 Публиковать после релиза 0.1.1, чтобы команды вида `npx -y agent-steward@latest …`
 в воспроизведениях разрешались в версию с фиксами, на которые ссылаются задачи.
 (На 2026-12-11: `npm latest` — 0.1.0, тег `v0.1.1` не создан; публикация черновиков —
-только после релизного решения мейнтейнера. Черновик 3 заменён 11.12.2026: исходный,
-про engines-пол, закрыт фиксом ST-142.2.)
+только после релизного решения мейнтейнера. Черновик 3 заменён дважды: исходный,
+про engines-пол, закрыт фиксом ST-142.2; второй вариант, про CTA/GIF в локализованных
+README, выполнен основным агентом 11.12.2026 — вместо него черновик 3 теперь про
+переводы ADR/CONFORMANCE/EVENT-STORMING.)
 
 Общие правила для всех задач: ветка `dev`, без тегов и `npm publish`, проверки —
 `npm run build`, целевая сюита, `npm test` перед PR (см. `.github/pull_request_template.md`).
@@ -86,36 +88,39 @@ node <dir>\node_modules\agent-steward\dist\cli.js --version
 
 ---
 
-## 3. Документация: CTA-строка и demo-GIF в локализованных README (ru/zh/tr)
+## 3. Документация: переводы ADR, CONFORMANCE и EVENT-STORMING (ru/zh/tr)
 
 - **Labels:** `good first issue`, `help wanted`, `documentation`
 - **Шаблон:** [good_first_issue.yml](ISSUE_TEMPLATE/good_first_issue.yml)
 
 ### Воспроизведение
 
-Английский `README.md` содержит CTA-строку «Watch → Discussions → Issues» со ссылками
-на обсуждения и issues (ST-74.2) и встраивание demo-тура
-`docs/demo/dashboard-tour.gif` (ST-72.2). В локализованных README после блока
-«Опубликованная версия» сразу идёт `---`: ни CTA-строки, ни GIF нет (проверено
-2026-12-11 grep по `docs/README.ru.md`, `docs/README.zh.md`, `docs/README.tr.md`).
+Новые архитектурные документы существуют только по-английски:
+`docs/ADR.md` (ST-123.1), `docs/CONFORMANCE.md` (ST-122.3),
+`docs/EVENT-STORMING.md` (ST-123.2) — локализованных пар
+`docs/ADR.ru.md`/`zh`/`tr`, `docs/CONFORMANCE.*`, `docs/EVENT-STORMING.*` нет
+(проверено 2026-12-11 glob по `docs/`), тогда как ядро документации
+(ARCHITECTURE, FEATURES, CONCEPT, COMPATIBILITY и др.) переведено на все четыре
+локали. Читатели ru/zh/tr не находят эти документы в своих локалях.
 
 ### Ожидаемое поведение
 
-В каждом из трёх локализованных README после блока опубликованной версии появляются
-переведённые аналоги CTA-строки (те же ссылки на Discussions и Issues) и встраивание
-GIF с относительным путём `./demo/dashboard-tour.gif` (относительно `docs/`) и
-переведённой подписью про источник тура (demo-данные `scripts/demo-dashboard.mjs`,
-дата захвата). Английский README не меняется.
+Хотя бы один документ из трёх полностью переведён на одну локализованную
+версию одним PR (допустимы отдельные PR по документам/локалям): заголовки,
+текст и таблицы переведены; идентификаторы, команды, пути, литералы аудита и
+mermaid-блоки сохранены дословно; относительные ссылки ведут на существующие
+файлы. Английские оригиналы не меняются.
 
 ### Критерии готовности
 
-- [ ] CTA-строка и GIF есть во всех трёх локализованных README; ссылки идентичны английским.
-- [ ] Путь к GIF разрешается из `docs/` (гейт DOCS-008 в `test/unit/test-docs.mjs` зелёный).
-- [ ] `node test/unit/test-docs.mjs` зелёный целиком.
+- [ ] Создан хотя бы один локализованный файл (`docs/ADR|CONFORMANCE|EVENT-STORMING.<ru|zh|tr>.md`), полностью и без пропущенных разделов.
+- [ ] Код, команды и mermaid-диаграммы в переводе идентичны оригиналу.
+- [ ] `node test/unit/test-docs.mjs` зелёный целиком (гейт DOCS-008 проверяет ссылки).
 
 ### Файлы
 
-`docs/README.ru.md`, `docs/README.zh.md`, `docs/README.tr.md`
+`docs/ADR.md`, `docs/CONFORMANCE.md`, `docs/EVENT-STORMING.md` (оригиналы);
+новые: `docs/ADR.ru.md` / `.zh.md` / `.tr.md`, `docs/CONFORMANCE.*`, `docs/EVENT-STORMING.*`
 
 ---
 
@@ -170,8 +175,8 @@ gh issue create --title "[good first issue] Дашборд: сортировка
   --label "good first issue" --label "help wanted" --label enhancement --label "area:dashboard" \
   --body-file <файл-с-текстом-задачи-2>
 
-# 3. Документация: CTA-строка и demo-GIF в локализованных README (ru/zh/tr)
-gh issue create --title "[good first issue] Документация: CTA и demo-GIF в README ru/zh/tr" \
+# 3. Документация: переводы ADR/CONFORMANCE/EVENT-STORMING (ru/zh/tr)
+gh issue create --title "[good first issue] Документация: перевод ADR/CONFORMANCE/EVENT-STORMING" \
   --label "good first issue" --label "help wanted" --label documentation \
   --body-file <файл-с-текстом-задачи-3>
 
