@@ -207,3 +207,6 @@ repeat-proof (см. строку 15). Финал WAVE-3d2 (2026-12-11): стро
   самим собой — P1-находка и продолжение main-агентом по лестнице эскалации.
 - **Гигиена релиза волны:** без новых тегов и без `npm publish`; CHANGELOG/ROADMAP
   синхронны в том же коммите, что и волна; `npm test` EXIT 0 до push.
+- **Push-handoff (WAVE-3g):** CI per-SHA без cancel; push `dev` → зелёный CI на SHA →
+  fast-forward `main` → зелёный CI `main` на том же SHA; отменённые прогоны — не
+  доказательство, rerun запрещён (полная редакция — ROADMAP §4 п. 21).

@@ -371,6 +371,17 @@ for (const [id, job] of Object.entries(ciDoc?.jobs ?? {})) {
   );
 }
 
+// WAVE-3g pt0: CI-конкуррентность per-SHA без cancel-in-progress. Отменённые
+// прогоны WAVE-3d2 (48728255487/48728263617/48728269665) — следствие старой
+// группы по ref с cancel:true; регрессия запрещена структурно.
+{
+  const conc = ciDoc?.concurrency ?? {};
+  check(
+    String(conc.group ?? "").includes("github.sha") && conc["cancel-in-progress"] === false,
+    "WAVE-3g pt0: ci.yml concurrency per-SHA (github.sha) без cancel-in-progress",
+  );
+}
+
 if (failed > 0) {
   console.error(`\nПровалено проверок: ${failed} из ${checks}`);
   process.exit(1);

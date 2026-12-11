@@ -6,9 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+# WAVE-3g pt0 (ST-140.2 урок): группа per-SHA без cancel-in-progress —
+# повторные dispatch одного sha не отменяют друг друга (отменённые прогоны
+# WAVE-3d2 48728255487/48728263617/48728269665 не были доказательством);
+# каждый SHA доводится до терминального статуса, rerun по-прежнему запрещён.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
