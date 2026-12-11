@@ -1165,7 +1165,8 @@ check(
     emitSource.includes("runs.push({ name: def.name, ...runInfo })") &&
     emitSource.includes("...(osStub ? { osStub } : {})") &&
     emitSource.includes("...(osStub ? [osStub.note] : [])") &&
-    emitSource.includes("skipped.push({ name: def.name, reason: activeLock.reason })") &&
+    emitSource.includes("skipped.push({ name: def.name, reason: deferralReason })") &&
+    emitSource.includes("const deferralReason = `${activeLock.reason}${checkoutNote}`") &&
     emitSource.includes("run.skipped === true") &&
     emitSource.includes('? "skipped"') &&
     emitSource.includes('tool.event.skipped')
