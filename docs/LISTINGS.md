@@ -5,7 +5,9 @@ claim below is verifiable in `README.md`, `package.json` or the source tree.
 Do not add download counts, benchmarks or customer names unless they have a
 dated source in the repository.
 
-Re-verified: 11.12.2026. These texts are final for the **0.1.1** release.
+Re-verified: 11.12.2026 (PROMO-0.1.1: citations synced to the WAVE-3g
+artifacts; catalog thresholds rechecked against the live GitHub API on
+2026-12-11 — 5 stars, see the catalog sections below). These texts are final for the **0.1.1** release.
 The repository still reports `0.1.0` until the maintainer bumps, tags `v0.1.1`
 and publishes; submit nothing below until both `npm view agent-steward version`
 and the Official MCP Registry report `0.1.1`. No submission was sent from the
@@ -23,7 +25,7 @@ manually, in the order given in the submission checklist.
 | Glama | Open: <https://glama.ai/mcp/servers> → **Add MCP Server**; `glama.json` is already in the repository root | Claim/submit, then check quality and security grades |
 | awesome-mcp-servers | PR-only: <https://github.com/punkpeye/awesome-mcp-servers> | PR package below; prerequisite: claimed Glama listing + Glama backlink in our README |
 | openorchestrators.org | PR-only: <https://github.com/Agent-Analytics/awesome-multi-agent-orchestrators> (site <https://openorchestrators.org>) | PR package below, but not submittable yet: needs ≥10 stars and a custom-domain website (see its section) |
-| awesome-agent-orchestrators | PR-only: <https://github.com/andyrewlee/awesome-agent-orchestrators> | PR package below; at the 5-star minimum (recheck at submit time) |
+| awesome-agent-orchestrators | PR-only: <https://github.com/andyrewlee/awesome-agent-orchestrators> | PR package below; at the 5-star minimum (live API recheck 2026-12-11: 5 stars; recheck at submit time) |
 
 ## Common fields
 
@@ -60,17 +62,30 @@ Catalogs ask for a fixed-length description; do not paste numbers into the
 fields above. If a catalog or PR body has room for evidence, add exactly this
 block, denominators included:
 
-- Net economy (`reports/weekly-compounding.json`, generatedAt
-  `2026-12-10T12:47:22.050Z`, ledger window 2026-10-19…2026-12-14):
-  net $2.2842 = saved $2.9562 − verification $0.6720 (120 hits / 336 misses;
-  54 of 459 gate outcomes carry usage).
-- Routing proof, WAVE-3d/ST-135.3 (`reports/wave3d-routing-lift.json`,
-  generatedAt `2026-12-11T04:50:00.820Z`, window 2026-11-21…2026-12-10,
-  459 gate outcomes): weekly first-pass W47 6/6 (1.0000), W48 76/192 (0.3958),
-  W49 68/189 (0.3598), W50 35/72 (0.4861); by typed class patch 18/18 (1.0000),
-  read_only 13/17 (0.7647), triage 4/18 (0.2222), mission 0/6 (0.0000).
-  Escalation lift is **not** claimed: 0/459 outcomes escalated, and all rows
-  predate the capability-map rebuild, so no lift percentage exists on this data.
+- Net economy (`reports/wave3g-weekly-compounding.json`, generatedAt
+  `2026-12-11T11:48:15.856Z`, ledger window 2026-10-19…2026-12-14):
+  net $2.2822 = saved $2.9562 − verification $0.6740 (120 hits / 337 misses;
+  54 of 462 gate outcomes carry usage).
+- Routing proof, WAVE-3g pt3/ST-135.3 (`reports/wave3g-routing-lift.json`,
+  generatedAt `2026-12-11T11:48:08.300Z`, window
+  2026-11-21T04:34:25.170Z…2026-12-11T11:48:01.160Z,
+  462 gate outcomes): weekly first-pass W47 6/6 (1.0000), W48 76/192 (0.3958),
+  W49 68/189 (0.3598), W50 37/75 (0.4933); by typed class patch 18/18 (1.0000),
+  read_only 13/17 (0.7647), triage 4/18 (0.2222), mission 2/9 (0.2222).
+  Escalation lift is **not** claimed: escalation 1/462 by audit decision
+  (`attemptsToPass > 1` 0/462), and only 7 rows postdate the capability-map
+  rebuild, so no lift percentage exists on this data until lift is remeasured
+  on funded cloud. No mission-reliability claim beyond the recorded mission
+  denominator above.
+- Live mission, WAVE-3g pt2 (`reports/wave3g-stall-cloud-mission.json`, run
+  `e3ef6b2a-fe15-4869-bb75-b38b6e775b1e`): a stall→cloud mission on the local 9B
+  completed on the cloud step behind a hard gate (passed `node check.mjs` on
+  the cloud result). The gate catches cloud bugs: attempts 1–6 in
+  `reports/waves/WAVE-3g-report.md` include a mission-path stdin hang found at
+  the cloud step (attempt 1) and buggy cloud code rejected by the hard gate
+  (attempt 6); attempt 7 then passed with an explicit self-check. The funded
+  adapter #1 `pong` is a manual maintainer tail (DeepSeek top-up), not a
+  shipped fact.
 
 ## Smithery
 
@@ -175,9 +190,9 @@ Status: PR-only at
 against its `CONTRIBUTING.md`. **Not submittable yet** — two eligibility
 requirements fail today, and the entry text below is ready for when both pass:
 
-- **At least 10 GitHub stars** on the public repository. Live check
-  2026-12-11 (`gh repo view DeadSno/agent-steward`): **5 stars**. Recheck at
-  submit time; do not submit below 10.
+- **At least 10 GitHub stars** on the public repository. Live API recheck
+  2026-12-11 (PROMO-0.1.1: `GET api.github.com/repos/DeadSno/agent-steward`
+  and `gh repo view`): **5 stars**. Recheck at submit time; do not submit below 10.
 - **A dedicated project website on its own/custom domain.** A `github.io`
   site explicitly does not qualify, and the site must serve project content,
   not redirect to the repository. Today the docs live at
@@ -211,8 +226,9 @@ Ready-to-paste entry (once the custom domain is live, use it as the website link
 Status: PR-only at
 <https://github.com/andyrewlee/awesome-agent-orchestrators>. Rules re-checked
 2026-12-11 against its `CONTRIBUTING.md`: open-source with a pointable
-repository, **at least 5 GitHub stars** (live check 2026-12-11: exactly 5 —
-recheck at submit time), signs of life, one entry per PR, alphabetical
+repository, **at least 5 GitHub stars** (live API recheck 2026-12-11
+PROMO-0.1.1: `GET api.github.com/repos/DeadSno/agent-steward` — exactly 5,
+at the minimum; recheck at submit time), signs of life, one entry per PR, alphabetical
 (case-insensitive) inside the section, entry starts capitalized, ends with a
 period, says what it does and which agents it supports; the list is linted
 with awesome-lint and must pass. No submission has been sent.
@@ -256,5 +272,10 @@ Ready-to-paste entry (repository style: dash, linked name, dash, capitalized sen
 - No implication that the project publishes to a catalog automatically.
 - No rate without its denominator, no money total without artifact,
   `generatedAt` and window (see Measured proof above).
-- No routing-lift or escalation-lift percentage: on the cited ledger the
-  escalation count is 0/459, so no lift is measurable there.
+- No routing-lift or escalation-lift percentage until lift is remeasured on
+  funded cloud: on the cited ledger escalation is 1/462 by audit decision
+  (`attemptsToPass > 1` 0/462), so no lift is measurable there.
+- No mission-reliability claim beyond the recorded mission denominator
+  (mission 2/9 in the wave3g routing artifact); one live end-to-end pass is
+  not a reliability rate. The funded adapter #1 `pong` is a manual
+  maintainer tail (DeepSeek top-up), not a shipped fact.

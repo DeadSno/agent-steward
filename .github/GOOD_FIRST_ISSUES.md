@@ -1,7 +1,11 @@
 # Good first issues — финальные тексты для публикации (ST-136.3)
 
 Этот файл — подготовленные тексты задач, финализированные 2026-12-11 под витрину
-0.1.1 (WAVE-3f-prep). Публикация выполняется мейнтейнером вручную
+0.1.1 (PROMO-0.1.1: витринные цитаты синхронизированы с WAVE-3g-артефактами —
+`reports/wave3g-weekly-compounding.json`, generatedAt `2026-12-11T11:48:15.856Z`;
+задачи ниже чисел экономии не цитируют, а canonical-источник evidence-сборки
+в задаче 4 не меняется — его читает `scripts/build-site.mjs`).
+Публикация выполняется мейнтейнером вручную
 (Issues → New issue → шаблон «Good first issue» или `gh issue create`, команды — в конце файла),
 после чего лейблы из списка ниже должны существовать в репозитории (см. `.github/labels.yml`).
 Публиковать после релиза 0.1.1, чтобы команды вида `npx -y agent-steward@latest …`
@@ -138,7 +142,7 @@ URL evidence-страницы в `sitemap.xml` получает `<lastmod>` — 
 
 ### Критерии готовности
 
-- [ ] После `npm run docs:build` в `site/sitemap.xml` у `en/evidence.html` есть `<lastmod>`, равный дате `generatedAt` из `reports/weekly-compounding.json`.
+- [ ] После `npm run docs:build` в `site/sitemap.xml` у `en/evidence.html` есть `<lastmod>`, равный дате `generatedAt` canonical weekly-артефакта evidence-сборки (`EVIDENCE_ARTIFACTS` в `scripts/build-site.mjs`).
 - [ ] Остальные записи sitemap без изменений, дублей нет.
 - [ ] `node test/unit/test-docs.mjs` зелёный (добавлена проверка lastmod).
 
