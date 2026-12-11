@@ -27,6 +27,15 @@ jobs:
         # из devDependencies. Проверяем нижнюю границу engines — 22.22.0 (node:sqlite).
         # Проверяем три линии LTS/current: 22.22, 24 и 26.
         node: ["22.22.0", "24", "26"]
+        # ST-142.6: macOS runners queue 15-46 min for extra Node lines and
+        # GitHub cancels the waiting jobs (runs 48822731495/48831764183/
+        # 48834921348). Keep macOS on the supported engine floor only;
+        # Windows/Linux still cover 22.22/24/26.
+        exclude:
+          - os: macos-latest
+            node: "24"
+          - os: macos-latest
+            node: "26"
 
     steps:
       - name: Checkout

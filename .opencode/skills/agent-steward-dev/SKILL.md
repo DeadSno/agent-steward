@@ -51,7 +51,8 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 - Не редактировать вручную `dist/`, `gui-experimental.cjs`, `legacy/gui-experimental.cjs`.
 - Публикация: только `git tag vX.Y.Z` → `.github/workflows/release.yml`; локально —
   `npm pack --dry-run`. `npm publish` из рабочей машины не делать.
-- CI: 3 ОС × Node 22.22/24/26, lint, en/zh/tr, `compat-v1`, `compat-v2`, `shim-smoke`, `lockfile-drift`.
+- CI: Windows/Linux × Node 22.22/24/26 + macOS × 22.22 (ST-142.6: младшая линия на macOS,
+  остальные отменятся очередью раннеров), lint, en/zh/tr, `compat-v1`, `compat-v2`, `shim-smoke`, `lockfile-drift`.
 
 ## Важная оговорка про доки
 
