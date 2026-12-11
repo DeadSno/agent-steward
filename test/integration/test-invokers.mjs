@@ -444,15 +444,18 @@ check("ST-122.4: GeminiInvoker.buildCommand соответствует headless-
   assert.equal(override.commandPath, "/fake/gemini");
   assert.deepEqual(override.args, ["--print", "-p", "hi"]);
   assert.equal(override.env.AGENT_ARGS, "--print");
-  // Windows npm-раскладка: резолвим gemini.exe из node_modules/@google/gemini-cli.
+  // Windows npm-раскладка (проверено живой установкой 0.73.0): настоящий вход —
+  // bundle/gemini.js, запуск через node; .cmd-шим spawn(shell:false) не тянет.
   if (process.platform === "win32") {
     const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), "st1224-gemini-shim-"));
-    const exeDir = path.join(shimDir, "node_modules", "@google", "gemini-cli");
-    fs.mkdirSync(exeDir, { recursive: true });
-    const fakeExe = path.join(exeDir, "gemini.exe");
-    fs.writeFileSync(fakeExe, "");
+    const bundleDir = path.join(shimDir, "node_modules", "@google", "gemini-cli", "bundle");
+    fs.mkdirSync(bundleDir, { recursive: true });
+    const fakeBundle = path.join(bundleDir, "gemini.js");
+    fs.writeFileSync(fakeBundle, "// fake bundle for resolver test\n");
     const resolved = invoker.buildCommand({ prompt: "hi", env: { PATH: shimDir } });
-    assert.equal(resolved.commandPath, fakeExe);
+    assert.equal(resolved.commandPath, "node");
+    assert.equal(resolved.args[0], fakeBundle);
+    assert.deepEqual(resolved.args.slice(1), ["--output-format", "json", "--approval-mode", "yolo", "-p", "hi"]);
     fs.rmSync(shimDir, { recursive: true, force: true });
   }
 });

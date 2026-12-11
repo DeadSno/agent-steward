@@ -24,9 +24,11 @@
  * ST-122.4: adapter #3 (`gemini`, Gemini CLI) — контракт зафиксирован по
  * upstream-документации google-gemini/gemini-cli 11.12.2026 (headless:
  * `gemini -p <prompt> --output-format json --approval-mode yolo`;
- * usage в `stats.models.<m>.tokens.{prompt,candidates}`). Бинарь на
- * dev-машине отсутствует — живой смоук отложен до установки (как Codex
- * до WAVE-3b), buildCommand/usage/policy покрыты тестами на fake-бинаре.
+ * usage в `stats.models.<m>.tokens.{prompt,candidates}`). 2026-12-11 бинарь
+ * установлен на dev-машину (`npm i -g @google/gemini-cli` 0.73.0): живой
+ * запуск через bundle-резолв доходит до CLI (без ключа — структурированная
+ * ошибка авторизации в JSON); аутентифицированный смоук ждёт
+ * `GEMINI_API_KEY`/`GOOGLE_API_KEY` (на машине отсутствует).
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -371,27 +373,28 @@ export class CodexInvoker extends BaseInvoker {
 }
 
 /**
- * Windows npm-установка Gemini CLI (`@google/gemini-cli`) кладёт в PATH шимы
- * (`.cmd`/`.ps1`), которые `spawn(shell:false)` не запускает. Раскладка
- * настоящего бинаря внутри пакета на dev-машине не проверена (бинарь не
- * установлен, ST-122.4) — ищем консервативно: `gemini.exe` в каталоге PATH и
- * в `node_modules/@google/gemini-cli/`; не найден — откат к голому `"gemini"`.
+ * Windows npm-установка Gemini CLI (`@google/gemini-cli` 0.73.0, проверено
+ * 2026-12-11 живой установкой) кладёт в PATH только шимы (`.cmd`/`.ps1`),
+ * которые `spawn(shell:false)` не запускает; настоящего `.exe` нет — точка
+ * входа пакета: `node_modules/@google/gemini-cli/bundle/gemini.js` (её и
+ * дёргает `.cmd`-шим через node). Ищем bundle в глобальном префиксе
+ * (каталоги PATH) и запускаем через `node`; не найден — откат к голому
+ * `"gemini"` (POSIX spawn найдёт симлинк с shebang сам).
  */
-function resolveGeminiExecutable(env: NodeJS.ProcessEnv): string {
-  if (process.platform !== "win32") return "gemini";
+function resolveGeminiBundlePath(env: NodeJS.ProcessEnv): string | undefined {
+  if (process.platform !== "win32") return undefined;
   // WAVE-3d pt2 P3: см. resolveClaudeExecutable (fallback env.Path).
   const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     const candidates = [
-      path.join(dir, "gemini.exe"),
-      path.join(dir, "node_modules", "@google", "gemini-cli", "gemini.exe"),
-      path.join(dir, "..", "@google", "gemini-cli", "gemini.exe"),
+      path.join(dir, "node_modules", "@google", "gemini-cli", "bundle", "gemini.js"),
+      path.join(dir, "@google", "gemini-cli", "bundle", "gemini.js"),
     ];
     for (const candidate of candidates) {
       if (existsSync(candidate)) return candidate;
     }
   }
-  return "gemini";
+  return undefined;
 }
 
 /**
@@ -401,8 +404,9 @@ function resolveGeminiExecutable(env: NodeJS.ProcessEnv): string {
  * один объект `{response, stats:{models:{<m>:{tokens:{prompt,candidates,...}}}}}`;
  * `--approval-mode yolo` зеркалит unattended-семантику `bypassPermissions`
  * claude-code (без него headless отклоняет tool-вызовы). steward-инструменты
- * по-прежнему гейтятся `ToolPolicy` на стороне steward. Живой смоук отложен
- * до установки бинаря на dev-машине (зафиксировано в шапке модуля).
+ * по-прежнему гейтятся `ToolPolicy` на стороне steward. Windows: настоящий
+ * бинарь — `bundle/gemini.js`, запуск через `node`
+ * (`resolveGeminiBundlePath`, раскладка проверена живой установкой).
  */
 export class GeminiInvoker extends BaseInvoker {
   readonly name = "gemini" as const;
@@ -420,9 +424,12 @@ export class GeminiInvoker extends BaseInvoker {
       geminiArgs.push("--resume", "latest");
     }
     if (options.prompt) geminiArgs.push("-p", options.prompt);
+    const bundle = override ? undefined : resolveGeminiBundlePath(env);
     return {
-      commandPath: override || resolveGeminiExecutable(env),
-      args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...geminiArgs] : [...this.prefix, ...geminiArgs],
+      commandPath: override || (bundle ? "node" : "gemini"),
+      args: override
+        ? [...splitEnvArgs(env.AGENT_ARGS), ...geminiArgs]
+        : [...(bundle ? [bundle] : []), ...this.prefix, ...geminiArgs],
       env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
     };
   }
