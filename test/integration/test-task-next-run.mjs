@@ -31,6 +31,10 @@ function section(title) {
   console.log(`\n## ${title}`);
 }
 
+// ST-142.4: plugin.setup() возвращает shutdown-handler и стартует дашборд;
+// без его вызова процесс не завершается на свободном порту 3782 (CI-таймаут 900 с).
+let shutdown;
+
 try {
   // --- A. computeTaskNextRun / taskViewNextRun (unit) ---
   section("A. computeTaskNextRun: once/cron/paused");
@@ -194,7 +198,7 @@ try {
     skill: { transform: (fn) => fn({ add: () => {} }) },
     rpc: { register: () => {} },
   };
-  await plugin.setup(ctx);
+  shutdown = await plugin.setup(ctx);
 
   const listTool = tools.get("list_tasks");
   check("list_tasks зарегистрирован", Boolean(listTool));
@@ -243,6 +247,11 @@ try {
   console.error("\nНеожиданная ошибка:", error);
   process.exitCode = 1;
 } finally {
+  try {
+    await shutdown?.();
+  } catch {
+    // best-effort: shutdown уже закрыл БД; exitCode выставлен выше
+  }
   try {
     closeDb();
   } catch {
