@@ -194,6 +194,7 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 **Execution and evidence**
 
 - [docs/OPEN-SPEC.md](docs/OPEN-SPEC.md) — open specification of the execution contract.
+- [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — external-contract 1.0 conformance kit: structural descriptor checks and the compatible-implementations table.
 - [docs/ROUTER.md](docs/ROUTER.md) — routing, escalation and capability map.
 - [docs/RECIPES.md](docs/RECIPES.md), [docs/VERIFIED-CHAT.md](docs/VERIFIED-CHAT.md), [docs/SCAFFOLD.md](docs/SCAFFOLD.md) — gate-passed recipes, verified answers and one-command scaffolding.
 - [docs/CROSS-RUN-MEMORY.md](docs/CROSS-RUN-MEMORY.md) — durable structured memory with TTL, decay and prompt-injection guards.

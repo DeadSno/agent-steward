@@ -91,3 +91,8 @@ The open spec describes intent. It is not a quality gate and does not assert
 that any gate passed. Actual gate outcomes, first-pass rates and token savings
 are reported separately by the reliability scorecard (S-3) — see
 [RELIABILITY.md](RELIABILITY.md#methodology) for its own methodology.
+
+Structural conformance of the external contract descriptor that carries this
+projection is checked by the [conformance kit](./CONFORMANCE.md)
+(`node scripts/conformance-external.mjs --self`); that kit verifies descriptor
+shape only, not runtime behavior.

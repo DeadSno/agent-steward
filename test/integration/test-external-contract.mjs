@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 // Изолируем каталог плагина ДО динамических импортов dist (PLUGIN_DIR на импорте).
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agent-steward-ad12-"));
@@ -166,6 +167,26 @@ for (const entry of golden.descriptor.entries) {
     assert.match(external.trace, new RegExp(`источник ${external.plan.source}`));
   });
 }
+
+check("ST-122.3: conformance kit принимает собственный дескриптор (--self)", () => {
+  const result = spawnSync(process.execPath, [path.join(root, "scripts", "conformance-external.mjs"), "--self"], {
+    encoding: "utf8",
+    timeout: 60000,
+  });
+  assert.equal(result.status, 0, `${result.stdout ?? ""}${result.stderr ?? ""}`);
+  assert.match(result.stdout, /conformance-external: \d+\/\d+ checks passed/);
+});
+
+check("ST-122.3: conformance kit отклоняет битый дескриптор (exit 1)", () => {
+  const broken = path.join(tempRoot, "broken-descriptor.json");
+  fs.writeFileSync(broken, JSON.stringify({ format: "wrong" }));
+  const result = spawnSync(process.execPath, [path.join(root, "scripts", "conformance-external.mjs"), "--descriptor", broken], {
+    encoding: "utf8",
+    timeout: 60000,
+  });
+  assert.equal(result.status, 1, `${result.stdout ?? ""}${result.stderr ?? ""}`);
+  assert.match(result.stdout, /FAIL format is agent-steward\.external-contract/);
+});
 
 console.log(`AD-1.2 checks: ${checks}`);
 if (process.exitCode) console.error("FAIL: внешний контракт изменился или план разошёлся с ad-hoc");
