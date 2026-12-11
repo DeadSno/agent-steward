@@ -1,0 +1,362 @@
+{
+  "generatedAt": "2026-12-11T04:50:00.820Z",
+  "task": "WAVE-3d ST-135.3 routing proof (ledger lift, no synthetic)",
+  "source": {
+    "db": "scheduler.db",
+    "note": "Копия живой scheduler.db (OPENCODE_SCHEDULER_HOME copy в TEMP); живой ledger не мутировался. Replay routeStep только читает (peek explore usage), consume не выполняется.",
+    "gateOutcomes": 459,
+    "window": {
+      "from": "2026-11-21T04:34:25.170Z",
+      "to": "2026-12-10T12:22:47.654Z"
+    },
+    "capabilityMap": [
+      {
+        "task_type": "mission",
+        "model": "ollama/mimo-v2.6:9b",
+        "runs_total": 406,
+        "runs_passed": 150,
+        "first_pass_count": 150,
+        "success_rate": 0.3694581280788177
+      },
+      {
+        "task_type": "patch",
+        "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+        "runs_total": 18,
+        "runs_passed": 18,
+        "first_pass_count": 18,
+        "success_rate": 1
+      },
+      {
+        "task_type": "read_only",
+        "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+        "runs_total": 17,
+        "runs_passed": 13,
+        "first_pass_count": 13,
+        "success_rate": 0.7647058823529411
+      },
+      {
+        "task_type": "triage",
+        "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+        "runs_total": 18,
+        "runs_passed": 4,
+        "first_pass_count": 4,
+        "success_rate": 0.2222222222222222
+      }
+    ],
+    "exploreUsageSnapshot": {
+      "patch": {
+        "runs": 1,
+        "tokens": 727,
+        "windowStart": "2026-12-09T00:00:00.000Z"
+      }
+    }
+  },
+  "weeklySeries": [
+    {
+      "week": "2026-W47",
+      "outcomes": 6,
+      "firstPass": 6,
+      "firstPassRate": 1,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "week": "2026-W48",
+      "outcomes": 192,
+      "firstPass": 76,
+      "firstPassRate": 0.3958333333333333,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "week": "2026-W49",
+      "outcomes": 189,
+      "firstPass": 68,
+      "firstPassRate": 0.35978835978835977,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "week": "2026-W50",
+      "outcomes": 72,
+      "firstPass": 35,
+      "firstPassRate": 0.4861111111111111,
+      "escalations": 0,
+      "escalationRate": 0
+    }
+  ],
+  "weeklySeriesWeeksWithOutcomes": 4,
+  "perClass": [
+    {
+      "taskType": "(null: pre-ST-135 legacy)",
+      "outcomes": 400,
+      "firstPass": 150,
+      "firstPassRate": 0.375,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "taskType": "mission",
+      "outcomes": 6,
+      "firstPass": 0,
+      "firstPassRate": 0,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "taskType": "patch",
+      "outcomes": 18,
+      "firstPass": 18,
+      "firstPassRate": 1,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "taskType": "read_only",
+      "outcomes": 17,
+      "firstPass": 13,
+      "firstPassRate": 0.7647058823529411,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "taskType": "triage",
+      "outcomes": 18,
+      "firstPass": 4,
+      "firstPassRate": 0.2222222222222222,
+      "escalations": 0,
+      "escalationRate": 0
+    }
+  ],
+  "banditRecordedCount": 53,
+  "banditOutcomes": [
+    {
+      "taskType": "triage",
+      "routeReason": "explore-bandit-greedy",
+      "outcomes": 18,
+      "firstPass": 4,
+      "firstPassRate": 0.2222222222222222,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "taskType": "read_only",
+      "routeReason": "explore-bandit-sample",
+      "outcomes": 17,
+      "firstPass": 13,
+      "firstPassRate": 0.7647058823529411,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "taskType": "patch",
+      "routeReason": "explore-bandit-greedy",
+      "outcomes": 18,
+      "firstPass": 18,
+      "firstPassRate": 1,
+      "escalations": 0,
+      "escalationRate": 0
+    }
+  ],
+  "routeSourceOutcomes": [
+    {
+      "routeSource": "(null)",
+      "outcomes": 403,
+      "firstPass": 150,
+      "firstPassRate": 0.37220843672456577,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "routeSource": "static",
+      "outcomes": 3,
+      "firstPass": 0,
+      "firstPassRate": 0,
+      "escalations": 0,
+      "escalationRate": 0
+    },
+    {
+      "routeSource": "capability",
+      "outcomes": 53,
+      "firstPass": 35,
+      "firstPassRate": 0.660377358490566,
+      "escalations": 0,
+      "escalationRate": 0
+    }
+  ],
+  "escalation": {
+    "definition": "attempts_to_pass > 1 в gate_outcomes (факт лестницы в ledger); отдельно — строки аудита execution.escalation.decision в копии (retention аудита короток)",
+    "attemptsToPassGt1": 0,
+    "denominator": 459,
+    "auditDecisionRowsInCopy": 0
+  },
+  "routingAB": [
+    {
+      "taskType": "build",
+      "evidence": "no map evidence (explore path)",
+      "off": {
+        "target": "explore",
+        "executor": null,
+        "source": "capability",
+        "reason": "no-data"
+      },
+      "on": {
+        "target": "cloud",
+        "executor": "cloud",
+        "source": "capability",
+        "reason": "explore-bandit-sample",
+        "bandit": {
+          "action": null,
+          "target": "cloud",
+          "reason": "explore-bandit-sample"
+        }
+      },
+      "changed": true
+    },
+    {
+      "taskType": "doc",
+      "evidence": "no map evidence (explore path)",
+      "off": {
+        "target": "explore",
+        "executor": null,
+        "source": "capability",
+        "reason": "no-data"
+      },
+      "on": {
+        "target": "local",
+        "executor": "local",
+        "source": "capability",
+        "reason": "explore-bandit-greedy",
+        "bandit": {
+          "action": null,
+          "target": "local",
+          "reason": "explore-bandit-greedy"
+        }
+      },
+      "changed": true
+    },
+    {
+      "taskType": "mission",
+      "evidence": "capability_map",
+      "off": {
+        "target": "local",
+        "executor": "local",
+        "source": "static",
+        "reason": "static-rule"
+      },
+      "on": {
+        "target": "local",
+        "executor": "local",
+        "source": "static",
+        "reason": "static-rule",
+        "bandit": null
+      },
+      "changed": false
+    },
+    {
+      "taskType": "patch",
+      "evidence": "capability_map",
+      "off": {
+        "target": "local",
+        "executor": "local",
+        "source": "capability",
+        "reason": "local-reliable"
+      },
+      "on": {
+        "target": "local",
+        "executor": "local",
+        "source": "capability",
+        "reason": "local-reliable",
+        "bandit": null
+      },
+      "changed": false
+    },
+    {
+      "taskType": "probe",
+      "evidence": "no map evidence (explore path)",
+      "off": {
+        "target": "explore",
+        "executor": null,
+        "source": "capability",
+        "reason": "no-data"
+      },
+      "on": {
+        "target": "local",
+        "executor": "local",
+        "source": "capability",
+        "reason": "explore-bandit-greedy",
+        "bandit": {
+          "action": null,
+          "target": "local",
+          "reason": "explore-bandit-greedy"
+        }
+      },
+      "changed": true
+    },
+    {
+      "taskType": "read_only",
+      "evidence": "capability_map",
+      "off": {
+        "target": "review",
+        "executor": null,
+        "source": "capability",
+        "reason": "review"
+      },
+      "on": {
+        "target": "review",
+        "executor": null,
+        "source": "capability",
+        "reason": "review",
+        "bandit": null
+      },
+      "changed": false
+    },
+    {
+      "taskType": "summary",
+      "evidence": "no map evidence (explore path)",
+      "off": {
+        "target": "explore",
+        "executor": null,
+        "source": "capability",
+        "reason": "no-data"
+      },
+      "on": {
+        "target": "local",
+        "executor": "local",
+        "source": "capability",
+        "reason": "explore-bandit-greedy",
+        "bandit": {
+          "action": null,
+          "target": "local",
+          "reason": "explore-bandit-greedy"
+        }
+      },
+      "changed": true
+    },
+    {
+      "taskType": "triage",
+      "evidence": "capability_map",
+      "off": {
+        "target": "cloud",
+        "executor": "cloud",
+        "source": "capability",
+        "reason": "escalate"
+      },
+      "on": {
+        "target": "cloud",
+        "executor": "cloud",
+        "source": "capability",
+        "reason": "escalate",
+        "bandit": null
+      },
+      "changed": false
+    }
+  ],
+  "conclusions": [
+    "Weekly-серия: 4 ISO-недель с исходами (знаменатели в weeklySeries); недели без исходов в ledger отсутствуют как точки, а не нули.",
+    "Escalation lift не измерим: attempts_to_pass>1 — 0 во всех классах и неделях (знаменатель указан в каждой строке); синтетика не подмешивается.",
+    "Bandit-действие в ST-95 образце (53 capability-строки) детерминировано классом: greedy/sample неразделимы с task_type, lift действия отдельно не атрибутируется.",
+    "Routing on/off (replay): строки routingAB — целевое распределение маршрутов при включённом/выключенном explore-бюджете по пересобранной capability_map; это решения роутера, а не исходы.",
+    "Все строки ledger предшествуют пересборке capability_map ST-135 (2026-12-10): исходов «после rebuild» в ledger ещё нет; proof строится на replay решений + записанных bandit-исходах."
+  ]
+}
