@@ -66,7 +66,7 @@ Quality Gate. Принципы (CONCEPT §13–14, ROADMAP-STRATEGY):
    doc-gate (`node test/unit/test-docs.mjs`) зелёный.
 3. Adapter #1 (Claude Code): живой смоук локального endpoint + контракт-тесты обоих
    режимов (cloud-mode на записанном fixture); живой облачный смоук — exit-критерий
-   0.1.1 (поправка 2026-12-10, см. §7). Доказательства: [WAVE-2f-report.md](./WAVE-2f-report.md)
+   0.1.1 (поправка 2026-12-10, см. §7). Доказательства: [WAVE-2f-report.md](./reports/waves/WAVE-2f-report.md)
    (локальный смоук PASS — usage 13813/263, $0.060512; зонд 13683/225; timeout exit 124)
    и `test/integration/test-invokers.mjs` (контракт обоих режимов).
 4. Тег `v0.1.0` создан; `.github/workflows/release.yml` публикует пакет (OIDC/provenance);
@@ -111,7 +111,7 @@ Quality Gate. Принципы (CONCEPT §13–14, ROADMAP-STRATEGY):
   `isLatest` = 0.1.0 (09:39:48Z), GitHub Release создан. Очередь 0.1.1 открыта —
   ROADMAP §3.7 (живой облачный смоук adapter #1, adapter #2, automations-overlay);
   новых тегов до 0.1.1 нет. Листинги и посты готовятся вручную мейнтейнером
-  (docs/LISTINGS.md, docs/POSTS.md). Детали — [WAVE-2g-report.md](./WAVE-2g-report.md).
+  (docs/LISTINGS.md, docs/POSTS.md). Детали — [WAVE-2g-report.md](./reports/waves/WAVE-2g-report.md).
 
 ## 8. Очередь 0.1.1 заморожена по таблице scope (WAVE-3a, 2026-12-10)
 

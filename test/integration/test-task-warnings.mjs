@@ -10,10 +10,10 @@ process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-s
 const pluginDir = path.join(tempRoot, "opencode", "windows-scheduler");
 fs.mkdirSync(path.join(pluginDir, "wrappers"), { recursive: true });
 
-const { initDb, closeDb } = await import("./dist/db/index.js");
-const { taskCreationWarnings, prepareFilesError } = await import("./dist/core/task-warnings.js");
-const { WRAPPER_TEMPLATE_ID } = await import("./dist/core/ps-wrapper.js");
-const { sanitizeName } = await import("./dist/types.js");
+const { initDb, closeDb } = await import("../../dist/db/index.js");
+const { taskCreationWarnings, prepareFilesError } = await import("../../dist/core/task-warnings.js");
+const { WRAPPER_TEMPLATE_ID } = await import("../../dist/core/ps-wrapper.js");
+const { sanitizeName } = await import("../../dist/types.js");
 
 let failed = 0;
 const check = (name, cond) => {

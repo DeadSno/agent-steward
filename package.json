@@ -269,7 +269,8 @@
     "pretest:parallel": "npm run build",
     "test:parallel:en": "node scripts/run-tests.mjs --locale=en",
     "test:parallel:zh": "node scripts/run-tests.mjs --locale=zh",
-    "test:task-logs": "node test/integration/test-task-logs.mjs"
+    "test:task-logs": "node test/integration/test-task-logs.mjs",
+    "test:task-warnings": "node test/integration/test-task-warnings.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

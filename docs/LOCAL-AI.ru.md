@@ -192,7 +192,7 @@ npm run bench:local -- --model qwen3:4b --runs 5 --out bench.json
 
 ## Бенчмарк стабильности (ST-95.1, 09.12.2026)
 
-**ID:** W2D-ST95-20261209. **Источник:** живая БД `scheduler.db` → `gate_outcomes`, запрос 2026-12-09T13:30Z; IDs прогонов — в `WAVE-2d-report.md`.
+**ID:** W2D-ST95-20261209. **Источник:** живая БД `scheduler.db` → `gate_outcomes`, запрос 2026-12-09T13:30Z; IDs прогонов — в `reports/waves/WAVE-2d-report.md`.
 
 **Модель и окно:** `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`, Windows x64 / Node v26.4.0 / локальный Ollama; окно 2026-12-09T06:47:10.751Z…13:18:55.479Z (UTC). Все цифры таблицы — из одного окна; данные аудита 08.12.2026 и другие периоды не смешиваются.
 

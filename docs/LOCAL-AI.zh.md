@@ -199,7 +199,7 @@ Options: `--base-url`, `--model`, `--runs` (1..50), `--timeout` (1000..600000),
 
 ## 稳定性基准（ST-95.1，2026-12-09）
 
-**ID：** W2D-ST95-20261209。**来源：** 实时 `scheduler.db` → `gate_outcomes`，查询时间 2026-12-09T13:30Z；各次运行 ID 见 `WAVE-2d-report.md`。
+**ID：** W2D-ST95-20261209。**来源：** 实时 `scheduler.db` → `gate_outcomes`，查询时间 2026-12-09T13:30Z；各次运行 ID 见 `reports/waves/WAVE-2d-report.md`。
 
 **模型与窗口：** `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`，Windows x64 / Node v26.4.0 / 本地 Ollama；实验窗口 2026-12-09T06:47:10.751Z…13:18:55.479Z（UTC）。表中所有数字均来自该窗口；不混入 2026-12-08 审计快照或其他时期的数据。
 

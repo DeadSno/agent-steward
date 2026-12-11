@@ -525,7 +525,7 @@ with `available: false`).
 ## Stability benchmark (ST-95.1, 2026-12-09)
 
 **ID:** W2D-ST95-20261209. **Source:** live `scheduler.db` → `gate_outcomes`,
-queried 2026-12-09T13:30Z; raw run IDs are listed in `WAVE-2d-report.md`.
+queried 2026-12-09T13:30Z; raw run IDs are listed in `reports/waves/WAVE-2d-report.md`.
 
 **Model and window:** `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`, Windows x64 /
 Node v26.4.0 / local Ollama; experiment window

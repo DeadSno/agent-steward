@@ -222,7 +222,7 @@ Rapor, kalabalıklaştırma sonuçlarına uygun, sürümlü bir JSON zarfıdır 
 
 ## Kararlılık benchmarkı (ST-95.1, 2026-12-09)
 
-**ID:** W2D-ST95-20261209. **Kaynak:** canlı `scheduler.db` → `gate_outcomes`, sorgu 2026-12-09T13:30Z; çalıştırma ID'leri `WAVE-2d-report.md` içinde.
+**ID:** W2D-ST95-20261209. **Kaynak:** canlı `scheduler.db` → `gate_outcomes`, sorgu 2026-12-09T13:30Z; çalıştırma ID'leri `reports/waves/WAVE-2d-report.md` içinde.
 
 **Model ve pencere:** `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`, Windows x64 / Node v26.4.0 / yerel Ollama; deney penceresi 2026-12-09T06:47:10.751Z…13:18:55.479Z (UTC). Tablodaki tüm rakamlar bu tek penceredendir; 2026-12-08 denetim anlık görüntüsü veya diğer dönemler karıştırılmaz.
 

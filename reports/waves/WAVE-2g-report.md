@@ -135,13 +135,13 @@ provenance и конфликтовала бы с CI-публикацией то�
   `isLatest: true`, status `active`, publishedAt 2026-12-10T09:39:48Z
   (проверено API реестра 2026-12-10; публикацию выполнил job `publish-mcp`
   релизного run, mcp-publisher по GitHub OIDC).
-- [docs/LISTINGS.md](./docs/LISTINGS.md) обновлён под 0.1.0: шапка
+- [docs/LISTINGS.md](../../docs/LISTINGS.md) обновлён под 0.1.0: шапка
   (0.1.0, ветка `dev`, тег `v0.1.0`, 10.12.2026), статус Official MCP Registry —
   Listed `v0.1.0`, `isLatest` с 2026-12-10; PulseMCP — импорт `v0.1.0`.
   Сабмиты листингов (Glama, awesome-mcp-servers, openorchestrators,
   awesome-agent-orchestrators, mcp.so) — **вручную мейнтейнером**, из
   репозитория не отправлялись; статусы в файле не выдаются за выполненные.
-- [docs/POSTS.md](./docs/POSTS.md) обновлён: версия 0.1.0 в Telegram-драфте;
+- [docs/POSTS.md](../../docs/POSTS.md) обновлён: версия 0.1.0 в Telegram-драфте;
   Node.js `>=22.22` (+ CI-матрица 22.22/24/26) вместо ошибочного «26.4+»
   (engines пакета — `>=22.22.0`); добавлен proof point с цифрами и
   знаменателями от 2026-12-10 из `reports/weekly-compounding.json`
