@@ -7,7 +7,14 @@ muhasebe gerçeği değildir: tutar tahmin olarak etiketlenir ve bu sayfaya bağ
 
 ## Metodoloji
 
-Karşı olgusal, çalıştırma geçmişinden (`SQLite` içindeki `history`) oluşturulur.
+Karşı olgusal, kalıcı defterden (`SQLite` içindeki `runs` + `gate_outcomes`) oluşturulur; çalıştırma geçmişi (`history`) yalnızca çalıştırma sayıları ve görev adları için kullanılır.
+
+**B-2 — kalıcı kaynak (2026-12-09, canlı `agent-steward` veritabanı; AUDIT-1.5 anlık görüntüsü 2026-12-08).** Saklama politikası (`DEFAULT_RETENTION_DAYS = 30`, `DEFAULT_MAX_RECORDS = 5000`, `src/core/retention.ts`) yalnızca `history`'yi temizler. 2026-12-09'da canlı veritabanı `history=17`, `runs=559`, `gate_outcomes=402` idi; yalnızca geçmişe dayanan tahmin eksiktir. ANALYTICS, haftalık özet ve yerel model pano kartındaki `saved$`, `spent$`, `netEconomyUsd`, `gate_outcomes` (`tokens`, `cost_usd`, `model_version`, `route_reason`) ile birleştirilen `runs`'tan gelir. Bir çalıştırma bir tahmin kaydıdır; tüm kapılarının token ve maliyeti toplanır; `route_reason` değeri `/escalat/i` ile eşleşen kapılar hariç tutulur. Eski token/maliyet içermeyen kayıtlar **uydurulmaz** — hesaba katılmaz. Üç tüketicinin penceresi aynıdır; `sources.ledgerConsistency` o pencere için `history / runs / gate_outcomes` sayımlarını gösterir.
+
+```
+ledgerSavingsRecords(runs, gateOutcomes, { days }) → SavingsRecord[]
+buildLedgerConsistency({ runs, gateOutcomes, history, days }) → report
+```
 
 1. Analiz penceresindeki kayıtlar alınır; tamamlanmamış olanlar
    (`status = "running"`) hariç.

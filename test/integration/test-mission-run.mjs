@@ -9,7 +9,17 @@ process.env.OPENCODE_SCHEDULER_DB = dbPath;
 
 const { initDb, closeDb, getDb } = await import("../../dist/db/index.js");
 const { listRuns, listRunSteps, createRun } = await import("../../dist/db/runs-repo.js");
-const { runMission, normalizeMissionSpec, formatLogRunMarker, extractLastRunLog, extractPreFlightLogLines } = await import("../../dist/core/mission.js");
+const {
+  runMission,
+  normalizeMissionSpec,
+  formatLogRunMarker,
+  extractLastRunLog,
+  extractPreFlightLogLines,
+  createMissionWrapperExecutor,
+  resolveMissionCloudModel,
+  resolveMissionTaskClass,
+} = await import("../../dist/core/mission.js");
+const audit1391 = await import("../../dist/core/audit.js");
 const { createRegisteredRunContext, createAdHocRunContext } = await import("../../dist/core/execution.js");
 const { compilePermissionPolicy, RISK_CLASSES } = await import("../../dist/core/permissions.js");
 
@@ -410,6 +420,286 @@ initDb(dbPath);
       registeredScope.riskClass === "R1" &&
       JSON.stringify(adHocScope.compiledPolicy) === JSON.stringify(registeredScope.compiledPolicy),
   );
+}
+
+// 9. ST-139.1 (WAVE-3c, F1-R): route-sensitive исполнение шага миссии —
+// stall на local реально доходит до cloud-исполнителя и гейта на его
+// результате; cloud в рамках tokenBudget либо аудитируется отказом.
+{
+  const norm1391 = normalizeMissionSpec({
+    prompt: "x",
+    cwd: root,
+    cloudModel: " provider/cloud-1 ",
+    tokenBudget: 5000,
+  });
+  check(
+    "ST-139.1: cloudModel/tokenBudget нормализуются",
+    norm1391.cloudModel === "provider/cloud-1" && norm1391.tokenBudget === 5000,
+  );
+  await assert.rejects(() => runMission({ prompt: "x", tokenBudget: 0 }), /tokenBudget/);
+  await assert.rejects(() => runMission({ prompt: "x", tokenBudget: 1.5 }), /tokenBudget/);
+  check("ST-139.1: невалидный tokenBudget отклоняется", true);
+
+  const savedCloudEnv = process.env.AGENT_STEWARD_CLOUD_MODEL;
+  delete process.env.AGENT_STEWARD_CLOUD_MODEL;
+  check("ST-139.1: cloudModel по умолчанию не задан", resolveMissionCloudModel({}) === undefined);
+  process.env.AGENT_STEWARD_CLOUD_MODEL = "env/cloud-1";
+  check(
+    "ST-139.1: env AGENT_STEWARD_CLOUD_MODEL — fallback",
+    resolveMissionCloudModel({}) === "env/cloud-1" &&
+      resolveMissionCloudModel({ cloudModel: "spec/cloud-1" }) === "spec/cloud-1",
+  );
+  if (savedCloudEnv === undefined) delete process.env.AGENT_STEWARD_CLOUD_MODEL;
+  else process.env.AGENT_STEWARD_CLOUD_MODEL = savedCloudEnv;
+
+  const localWrapper1391 = createMissionWrapperExecutor("/tmp/w-local.cmd", { cwd: root }, { route: "local", model: "ollama/mimo-v2.6:9b" });
+  const cloudWrapper1391 = createMissionWrapperExecutor("/tmp/w-cloud.cmd", { cwd: root }, { route: "cloud", model: null });
+  check(
+    "ST-139.1: route-варианты wrapper-исполнителя различаются id и supports",
+    localWrapper1391.id === "mission-wrapper-local" &&
+      cloudWrapper1391.id === "mission-wrapper-cloud" &&
+      localWrapper1391.supports({ executor: "local" }) &&
+      !localWrapper1391.supports({ executor: "cloud" }) &&
+      cloudWrapper1391.supports({ executor: "cloud" }) &&
+      !cloudWrapper1391.supports({ executor: "local" }),
+  );
+  check(
+    "ST-139.1: дескриптор несёт route/model",
+    localWrapper1391.descriptor?.route === "local" &&
+      localWrapper1391.descriptor?.model === "ollama/mimo-v2.6:9b" &&
+      cloudWrapper1391.descriptor?.route === "cloud" &&
+      cloudWrapper1391.descriptor?.model === null,
+  );
+  const legacyWrapper1391 = createMissionWrapperExecutor("/tmp/w.cmd", { cwd: root });
+  check(
+    "ST-139.1: без route — прежний единый исполнитель (resume-совместимость)",
+    legacyWrapper1391.id === "mission-wrapper" && legacyWrapper1391.supports({ executor: "cloud" }),
+  );
+
+  const stallText1391 =
+    "ST-128.10: обёртка прервана на стадии «Ожидание ответа модели: ollama/mimo-v2.6:9b»";
+  let localCalls1391 = 0;
+  let cloudCalls1391 = 0;
+  const routeGate1391 = ({ step }) =>
+    step.route.executor === "cloud"
+      ? { ok: true }
+      : { ok: false, verdict: "fail", reason: "local gate fail" };
+  const escalated1391 = await runMission(
+    {
+      prompt: "миссия с stall на 9B",
+      taskName: "ad-hoc-st1391",
+      cwd: root,
+      taskType: "mission",
+      model: "test/model",
+      riskClass: "R0",
+    },
+    {
+      gate: routeGate1391,
+      executors: [
+        {
+          id: "fake-local-1391",
+          supports: (route) => route.executor === "local",
+          execute: async () => {
+            localCalls1391 += 1;
+            return { output: "", error: stallText1391 };
+          },
+        },
+        {
+          id: "fake-cloud-1391",
+          supports: (route) => route.executor === "cloud",
+          execute: async () => {
+            cloudCalls1391 += 1;
+            return { output: "cloud-result-1391" };
+          },
+        },
+      ],
+    },
+  );
+  check("ST-139.1: stall-миссия завершается cloud-ступенью", escalated1391.success === true, String(escalated1391.error));
+  check("ST-139.1: cloud-исполнитель реально вызван", cloudCalls1391 === 1, `cloudCalls=${cloudCalls1391}`);
+  check("ST-139.1: local пробовался до эскалации", localCalls1391 >= 1, `localCalls=${localCalls1391}`);
+  const decision1391 = audit1391.readAuditLog({
+    action: "execution.escalation.decision",
+    target: escalated1391.runId,
+  });
+  const rows1391 = (decision1391.records ?? []).map((row) =>
+    typeof row?.details === "string" ? JSON.parse(row.details) : row?.details,
+  );
+  check(
+    "ST-139.1: аудит решения несёт executorId → nextExecutorId (cloud)",
+    rows1391.some(
+      (details) => details?.executorId === "fake-local-1391" && details?.nextExecutorId === "fake-cloud-1391",
+    ),
+    JSON.stringify(rows1391),
+  );
+
+  // Бюджет: накопленный расход local выше tokenBudget — cloud не запускается.
+  let cloudBlockedCalls1391 = 0;
+  const blocked1391 = await runMission(
+    {
+      prompt: "миссия с дорогим local",
+      taskName: "ad-hoc-st1391-budget",
+      cwd: root,
+      taskType: "mission",
+      model: "test/model",
+      riskClass: "R0",
+      tokenBudget: 100,
+    },
+    {
+      gate: routeGate1391,
+      executors: [
+        {
+          id: "fake-local-1391b",
+          supports: (route) => route.executor === "local",
+          execute: async () => ({ output: "", error: stallText1391, usage: { tokens: 5000, costUsd: 0 } }),
+        },
+        {
+          id: "fake-cloud-1391b",
+          supports: (route) => route.executor === "cloud",
+          execute: async () => {
+            cloudBlockedCalls1391 += 1;
+            return { output: "should-not-run" };
+          },
+        },
+      ],
+    },
+  );
+  check("ST-139.1: сверх бюджета миссия не проходит", blocked1391.success === false, String(blocked1391.error));
+  check("ST-139.1: cloud при превышении бюджета НЕ вызван", cloudBlockedCalls1391 === 0);
+  check(
+    "ST-139.1: отказ облака по бюджету назван в ошибке",
+    String(blocked1391.error).includes("бюджетом"),
+    String(blocked1391.error),
+  );
+  check(
+    "ST-139.1: budget_blocked записан в аудит",
+    audit1391.readAuditLog({ action: "execution.escalation.budget_blocked", target: blocked1391.runId }).total >= 1,
+  );
+}
+
+// 10. WAVE-3c pt2: паритет профильного preflight mission ↔ registered.
+// Класс выводится как у registered (явный → инструменты, fallback patch),
+// отказ профиля ST-129.10 блокирует и dryRun, и live одинаково.
+{
+  check("pt2parity: явный класс patch сохраняется", resolveMissionTaskClass({ taskType: "patch" }) === "patch");
+  check(
+    "pt2parity: write-инструменты → patch",
+    resolveMissionTaskClass({ taskType: "mission", allowedTools: ["write"] }) === "patch",
+  );
+  check(
+    "pt2parity: read-инструменты → read-only",
+    resolveMissionTaskClass({ taskType: "mission", allowedTools: ["read", "grep"] }) === "read-only",
+  );
+  check("pt2parity: без инструментов fallback patch", resolveMissionTaskClass({}) === "patch");
+
+  let dryBlocked = "";
+  try {
+    await runMission(
+      {
+        prompt: "почини баг",
+        taskName: "ad-hoc-pt2-dry",
+        cwd: root,
+        model: "ollama/qwen3-light:latest",
+        allowedTools: ["write"],
+        dryRun: true,
+      },
+      { executor: { id: "fake-pt2", supports: () => true, execute: async () => ({ output: "no" }) } },
+    );
+  } catch (err) {
+    dryBlocked = String(err);
+  }
+  check("pt2parity: dryRun на triage-only модели с patch отклонён (ST-129.10)", dryBlocked.includes("ST-129.10"), dryBlocked);
+
+  let liveBlocked = "";
+  try {
+    await runMission(
+      {
+        prompt: "почини баг",
+        taskName: "ad-hoc-pt2-live",
+        cwd: root,
+        model: "ollama/qwen3-light:latest",
+        allowedTools: ["write"],
+      },
+      { executor: { id: "fake-pt2", supports: () => true, execute: async () => ({ output: "no" }) } },
+    );
+  } catch (err) {
+    liveBlocked = String(err);
+  }
+  check("pt2parity: live миссия отклонена так же, как dryRun", liveBlocked.includes("ST-129.10"), liveBlocked);
+  check(
+    "pt2parity: отклонённая миссия не создала run в ledger",
+    listRuns("ad-hoc-pt2-live").length === 0,
+  );
+
+  const cloudPass = await runMission(
+    {
+      prompt: "почини баг",
+      taskName: "ad-hoc-pt2-cloud",
+      cwd: root,
+      model: "test/model",
+      allowedTools: ["write"],
+      dryRun: true,
+    },
+    { executor: { id: "fake-pt2", supports: () => true, execute: async () => ({ output: "no" }) } },
+  );
+  check("pt2parity: не-локальная модель проходит preflight (not_local)", cloudPass.success === true && cloudPass.status === "planned");
+
+  const mimoPass = await runMission(
+    {
+      prompt: "почини баг",
+      taskName: "ad-hoc-pt2-mimo",
+      cwd: root,
+      model: "ollama/mimo-v2.6:9b",
+      allowedTools: ["write"],
+      dryRun: true,
+    },
+    { executor: { id: "fake-pt2", supports: () => true, execute: async () => ({ output: "no" }) } },
+  );
+  check("pt2parity: 9B (patch в профиле) проходит preflight", mimoPass.success === true && mimoPass.status === "planned");
+}
+
+// 11. F1-R2 (WAVE-3d pt3): именованный регресс spawn-квотинга win32-обёртки.
+// Обёртка лежит в каталоге С ПРОБЕЛОМ; runWrapperProcess обязан запускать её
+// через cmd /d /c с сырым путём (без встроенных кавычек и без /s, 5749cbd +
+// WAVE-3d pt3: /s снимал закавычивание и резал путь по пробелу). На
+// не-Windows .cmd не исполняется — чек тривиален.
+{
+  let ok = process.platform !== "win32";
+  let detail = "";
+  if (process.platform === "win32") {
+    const spacedDir = path.join(root, "dir with spaces f1r2");
+    fs.mkdirSync(spacedDir, { recursive: true });
+    const spacedWrapper = path.join(spacedDir, "wrap.cmd");
+    fs.writeFileSync(spacedWrapper, "@echo off\r\necho F1R2-OK\r\nexit /b 0\r\n", "utf8");
+    const executor = createMissionWrapperExecutor(spacedWrapper, { cwd: root, timeoutSeconds: 30 });
+    const res = await executor.execute({});
+    ok = !res.error && String(res.output ?? "").includes("F1R2-OK");
+    detail = JSON.stringify(res);
+  }
+  check("F1-R2: wrapper по пути с пробелами запускается (cmd /d /c, без встроенных кавычек и /s)", ok, detail);
+}
+
+// 12. WAVE-3g pt2: stdin обёртки — ignore, не открытая pipe. Фейк читает stdin
+// до EOF: при pipe без записи он висит до внешнего таймаута (живой cloud-
+// ступень 2c58b9f4: 150 с ожидания вместо pong за 3 с), при ignore — завершается.
+{
+  let ok = process.platform !== "win32";
+  let detail = "";
+  if (process.platform === "win32") {
+    const readerScript = path.join(root, "stdin-eof-reader.mjs");
+    fs.writeFileSync(
+      readerScript,
+      "process.stdin.on('data', () => {});\nprocess.stdin.on('end', () => process.stdout.write('STDIN-EOF-OK\\n'));\n",
+      "utf8",
+    );
+    const eofWrapper = path.join(root, "wrap-stdin-eof.cmd");
+    fs.writeFileSync(eofWrapper, `@echo off\r\nnode "${readerScript}"\r\nexit /b %ERRORLEVEL%\r\n`, "utf8");
+    const executor = createMissionWrapperExecutor(eofWrapper, { cwd: root, timeoutSeconds: 20 });
+    const res = await executor.execute({});
+    ok = !res.error && String(res.output ?? "").includes("STDIN-EOF-OK");
+    detail = JSON.stringify(res);
+  }
+  check("WAVE-3g pt2: wrapper-stdin закрыт (stdio ignore) — фейк дочитывает stdin до EOF", ok, detail);
 }
 
 closeDb();

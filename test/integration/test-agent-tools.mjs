@@ -34,11 +34,15 @@ const {
   findNewRunningRunSince,
   shouldReapStaleRun,
   shouldReapTimedOutRun,
+  shouldDeferLocalSilenceReap,
+  localModelSilenceLimitSec,
+  describeLocalReapDefer,
   describeReapedRunIdle,
   describeStaleRunOutcome,
   deriveHookStatusesFromStructuredRecords,
   deriveHookStatusesFromLogText,
   describeEventShutdownFailure,
+  describeRunNowFailure,
   PluginShutdownError,
   startStaleRunReaper,
   describeOsStub,
@@ -366,6 +370,10 @@ check(
     dist.includes("runId: runInfo.runId") &&
     dist.includes("status: runInfo.status") &&
     dist.includes("runIdDeferred: true")
+);
+check(
+  "ST-128.8: run_task_now отдаёт путь к логу в ответе",
+  dist.includes("logFileForResponse") && dist.includes("logFile: logFileForResponse"),
 );
 check(
   "ST-65.35: findNewRunSince отдаёт startedAt новой записи",
@@ -953,18 +961,145 @@ check(
     orphanOutcome.reason.includes("лог не обновлялся 160"),
   orphanOutcome
 );
+// ST-141.3: реапер не должен убивать живой локальный запуск по тишине лога,
+// пока не исчерпан grace фаз ожидания (очередь/загрузка/первый токен).
+// Воспроизведено 11.12.2026: DOCAUD-4B/9B умирали PL-138 на 184–191 с при
+// живом владельце и внешнем Ollama, занятом параллельными сессиями.
+const localOllama4B = "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M";
+const localDeferNote = describeLocalReapDefer({
+  taskName: "DOCAUD-4B-20261211",
+  model: localOllama4B,
+  silenceSec: 191,
+  staleSeconds: 180,
+});
+const localOrphanAfterGrace = describeStaleRunOutcome({
+  startedAt: timedStart,
+  logMtimeMs: Date.parse(timedStart),
+  nowMs: Date.parse(timedStart) + 600_000,
+  timeoutSeconds: 900,
+  staleSeconds: 180,
+  model: localOllama4B,
+  owner: "DOCAUD-4B-20261211",
+});
+check(
+  "ST-141.3: живой локальный запуск откладывается до grace 3× порога, мёртвый владелец/timeout/облако — нет",
+  localModelSilenceLimitSec(180) === 540 &&
+    shouldDeferLocalSilenceReap({
+      timedOut: false,
+      ownerAlive: true,
+      model: localOllama4B,
+      silenceSec: 191,
+      staleSeconds: 180,
+    }) === true &&
+    shouldDeferLocalSilenceReap({
+      timedOut: false,
+      ownerAlive: true,
+      model: localOllama4B,
+      silenceSec: 539,
+      staleSeconds: 180,
+    }) === true &&
+    shouldDeferLocalSilenceReap({
+      timedOut: false,
+      ownerAlive: true,
+      model: localOllama4B,
+      silenceSec: 540,
+      staleSeconds: 180,
+    }) === false &&
+    shouldDeferLocalSilenceReap({
+      timedOut: false,
+      ownerAlive: false,
+      model: localOllama4B,
+      silenceSec: 191,
+      staleSeconds: 180,
+    }) === false &&
+    shouldDeferLocalSilenceReap({
+      timedOut: true,
+      ownerAlive: true,
+      model: localOllama4B,
+      silenceSec: 191,
+      staleSeconds: 180,
+    }) === false &&
+    shouldDeferLocalSilenceReap({
+      timedOut: false,
+      ownerAlive: true,
+      model: "anthropic/claude-sonnet-4-5",
+      silenceSec: 191,
+      staleSeconds: 180,
+    }) === false &&
+    localDeferNote.includes("ST-141.3") &&
+    localDeferNote.includes("DOCAUD-4B-20261211") &&
+    localDeferNote.includes(localOllama4B) &&
+    localOrphanAfterGrace.status === "error" &&
+    localOrphanAfterGrace.reason.includes("PL-138: осиротевший запуск") &&
+    localOrphanAfterGrace.reason.includes("ST-141.3") &&
+    localOrphanAfterGrace.reason.includes(localOllama4B) &&
+    localOrphanAfterGrace.reason.includes("540"),
+  { localDeferNote, localOrphanAfterGrace }
+);
+// ST-128.2: reaper-таймаут обязан сохранить delegationFailure, exit-код и
+// хвост лога — раньше история показывала status:"timeout" без кода отказа.
+const reaperTimeoutWithTail = describeStaleRunOutcome({
+  startedAt: timedStart,
+  logMtimeMs: Date.parse(timedStart) + 70_000,
+  nowMs: Date.parse(timedStart) + 107_000,
+  timeoutSeconds: 90,
+  staleSeconds: 180,
+  logTail: "Ожидание ответа модели\nST102-OS-PROBE: запуск\nТаймаут: задача ST102-OS-PROBE",
+  model: "ollama/qwen3-light:latest",
+  owner: "ST102-OS-PROBE",
+});
+const reaperFailure = readDelegationFailure(reaperTimeoutWithTail.reason);
+check(
+  "ST-128.2: reaper-таймаут пишет delegationFailure reason=timeout, exitCode=124 и хвост лога",
+  reaperTimeoutWithTail.status === "timeout" &&
+    reaperFailure?.reason === "timeout" &&
+    reaperFailure?.exitCode === 124 &&
+    reaperFailure?.model === "ollama/qwen3-light:latest" &&
+    reaperFailure?.owner === "ST102-OS-PROBE" &&
+    /Таймаут: задача ST102-OS-PROBE/.test(reaperFailure?.detail ?? "") &&
+    /хвост лога:.*Ожидание ответа модели/.test(reaperFailure?.detail ?? ""),
+  reaperFailure,
+);
+// ST-113.3: run_task_now обязан вернуть code/hint/retryable вместо голой строки.
+const runNowShutdownError = new PluginShutdownError(
+  "Плагин выгружается",
+  "Повторите после перезапуска",
+  { shuttingDown: true, reason: "plugin unload", startedAt: new Date().toISOString(), pid: process.pid, activeCount: 0, unloadCompleted: true, lastAutoReset: null },
+);
+const runNowFailure = describeRunNowFailure(runNowShutdownError);
+check(
+  "ST-113.3: ошибка run_task_now содержит code/hint/retryable и состояние ворот",
+  runNowFailure.code === "PLUGIN_SHUTTING_DOWN" &&
+    runNowFailure.hint === "Повторите после перезапуска" &&
+    runNowFailure.retryable === true &&
+    runNowFailure.shutdown?.state?.shuttingDown === true &&
+    describeRunNowFailure(new Error("обычная ошибка")).code === undefined,
+  runNowFailure,
+);
 const reaperSource = fs.readFileSync(new URL("../../dist/index.js", import.meta.url), "utf8");
+// ST-88.1/ST-128.2: диагностика вынесена в отдельный доменный модуль.
+const reaperDiagnosticsSource = fs.readFileSync(
+  new URL("../../dist/core/reaper-diagnostics.js", import.meta.url),
+  "utf8",
+);
 check(
   "ST-65.23: дозор применяет timeoutSeconds и фактический простой в причине",
-  reaperSource.includes("shouldReapTimedOutRun(") &&
-    reaperSource.includes("describeReapedRunIdle(") &&
-    reaperSource.includes("describeStaleRunOutcome(") &&
+  reaperDiagnosticsSource.includes("shouldReapTimedOutRun(") &&
+    reaperDiagnosticsSource.includes("describeReapedRunIdle(") &&
+    reaperDiagnosticsSource.includes("describeStaleRunOutcome(") &&
     reaperSource.includes("outcome.status") &&
     !reaperSource.includes("лог не обновлялся ${staleSec} с")
 );
 check(
   "ST-107.3: реапер передаёт definition.model в finishRun",
   reaperSource.includes("staleDefinition?.model") && reaperSource.includes("finishRun("),
+);
+check(
+  "ST-128.2: реапер передаёт хвост лога и код отказа в describeStaleRunOutcome",
+  reaperSource.includes("readReaperLogTail(") &&
+    reaperSource.includes("logTail: await readReaperLogTail(rec.taskName)") &&
+    reaperDiagnosticsSource.includes("formatDelegationFailure(") &&
+    reaperDiagnosticsSource.includes("exitCode: 124"),
 );
 const reaper = startStaleRunReaper(60_000);
 check("ST-65.7: фоновый дозор запускается и останавливается", typeof reaper.dispose === "function");
@@ -1030,7 +1165,8 @@ check(
     emitSource.includes("runs.push({ name: def.name, ...runInfo })") &&
     emitSource.includes("...(osStub ? { osStub } : {})") &&
     emitSource.includes("...(osStub ? [osStub.note] : [])") &&
-    emitSource.includes("skipped.push({ name: def.name, reason: activeLock.reason })") &&
+    emitSource.includes("skipped.push({ name: def.name, reason: deferralReason })") &&
+    emitSource.includes("const deferralReason = `${activeLock.reason}${checkoutNote}`") &&
     emitSource.includes("run.skipped === true") &&
     emitSource.includes('? "skipped"') &&
     emitSource.includes('tool.event.skipped')
@@ -2878,7 +3014,7 @@ check(
   check(
     "ST-101.2: fallback-план не молчит и выбирает действие по причине",
     redoPlan?.action === "redo-in-main" &&
-      transportPlan?.action === "retry-transport" &&
+      transportPlan?.action === "redo-in-main" &&
       artifactPlan?.action === "collect-artifact" &&
       artifactPlan.artifactExpected.length === 2 &&
       planDelegationFallback(null) === null,

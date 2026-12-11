@@ -3,13 +3,47 @@
  *
  * Инвокер отвечает только за сборку команды и запуск внешнего агента. Планировщик
  * (wrapper, quality gate, история) остаётся общим для всех harness-ов.
+ *
+ * ST-131.1 (WAVE-2f): probe-контракт adapter #1 (`claude-code`) зафиксирован живым
+ * прогоном 2026-12-10 — headless Claude Code 2.1.337 против локального Anthropic
+ * Messages endpoint Ollama 0.40.21 (`ANTHROPIC_BASE_URL=http://127.0.0.1:11434`,
+ * `ANTHROPIC_AUTH_TOKEN=ollama`, модель `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`):
+ * `claude -p --output-format json --permission-mode bypassPermissions --model <m> <prompt>`
+ * печатает в stdout ровно один JSON `{"type":"result","subtype":"success",...,
+ * "result":<text>,"usage":{"input_tokens":N,"output_tokens":M},"total_cost_usd":X}`;
+ * в stderr может быть строка warning (`unrecognized_model`) — stdout остаётся чистым.
+ * Облачный режим — тот же контракт, меняется только endpoint/auth из env процесса;
+ * на машине без ключей облачный смоук непроверяем (зафиксировано в WAVE-2f-report).
+ *
+ * ST-133.2 (WAVE-3b): adapter #2 (`codex`) зеркалит этот контракт — живой
+ * локальный смоук 2026-12-10 (`codex exec --oss --local-provider ollama
+ * -m mimo-v2.6:9b --json`, exit 0, usage в `turn.completed`;
+ * reports/probe-codex-local-smoke-3b.json). В oss-режиме модель обязательна
+ * явно: без неё codex тянет дефолтный gpt-oss:20b (12.85 ГБ).
+ *
+ * ST-122.4: adapter #3 (`gemini`, Gemini CLI) — контракт зафиксирован по
+ * upstream-документации google-gemini/gemini-cli 11.12.2026 (headless:
+ * `gemini -p <prompt> --output-format json --approval-mode yolo`;
+ * usage в `stats.models.<m>.tokens.{prompt,candidates}`). Бинарь на
+ * dev-машине отсутствует — живой смоук отложен до установки (как Codex
+ * до WAVE-3b), buildCommand/usage/policy покрыты тестами на fake-бинаре.
  */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
-export const HARNESS_VALUES = ["opencode", "dsh-headless", "acp", "cursor-cli"] as const;
+export const HARNESS_VALUES = [
+  "opencode",
+  "dsh-headless",
+  "acp",
+  "cursor-cli",
+  "claude-code",
+  "codex",
+  "gemini",
+] as const;
 
 export type HarnessName = (typeof HARNESS_VALUES)[number];
 
@@ -21,6 +55,23 @@ export interface BuildCommandOptions {
   env?: NodeJS.ProcessEnv;
   /** D-2.1: локальный/docker/ssh runner; по умолчанию local, fail-open. */
   runner?: RunnerConfig;
+  /**
+   * ST-131.3: бюджет времени локального invoke в миллисекундах. По истечении
+   * дочерний процесс завершается (SIGTERM, затем SIGKILL через 2 с), результат —
+   * `timedOut: true` и `exitCode: 124`. Паритет с wrapper-семантикой ST-128.2.
+   * Применяется в локальном runner-пути; docker/ssh runner исполняет команду сам
+   * и по-прежнему ограничивается wrapper `timeoutSeconds`.
+   */
+  timeoutMs?: number;
+  /**
+   * ST-133.2 (WAVE-3b): локальный режим Codex (`codex exec --oss`).
+   * oss=true или localProvider задают `--oss --local-provider <ollama|lmstudio>`;
+   * env AGENT_CODEX_LOCAL_PROVIDER — fallback, если поля не заданы.
+   * В oss-режиме модель обязательна явно: без неё codex тянет дефолт провайдера
+   * (живой смоук 2026-12-10: gpt-oss:20b, 12.85 ГБ).
+   */
+  oss?: boolean;
+  localProvider?: string;
 }
 
 export interface BuiltCommand {
@@ -34,6 +85,8 @@ export interface InvocationResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+  /** ST-131.3: true, когда invoke прерван по `timeoutMs` (exitCode тогда 124). */
+  timedOut?: boolean;
 }
 
 export interface AgentInvoker {
@@ -52,6 +105,10 @@ function commonArgs(options: BuildCommandOptions): string[] {
   }
   if (options.prompt) args.push("--", options.prompt);
   return args;
+}
+
+function splitEnvArgs(value: string | undefined): string[] {
+  return (value ?? "").split(/\s+/).filter(Boolean);
 }
 
 abstract class BaseInvoker implements AgentInvoker {
@@ -86,16 +143,59 @@ abstract class BaseInvoker implements AgentInvoker {
         // QA-CONSOLE-1: windowsHide — no-op на POSIX, но убирает мигание
         // консоли при запуске дочернего агента на Windows.
         const child = spawn(command, args, { cwd, env, shell: false, windowsHide: true });
+        // WAVE-3g pt1: промпт идёт аргументом, stdin не используется — закрываем pipe сразу.
+        // Иначе CLI, читающие stdin до EOF (opencode run), висят до тайм-аута (exit 124).
+        child.stdin?.on("error", () => undefined);
+        child.stdin?.end();
         let stdout = "";
         let stderr = "";
+        let timedOut = false;
+        let timer: NodeJS.Timeout | undefined;
+        let killTimer: NodeJS.Timeout | undefined;
+        const clearTimers = (): void => {
+          if (timer) clearTimeout(timer);
+          if (killTimer) clearTimeout(killTimer);
+        };
+        // ST-131.3: timeout/kill как у OpenCode-wrapper пути (exitCode 124).
+        const timeoutMs = options.timeoutMs;
+        if (typeof timeoutMs === "number" && timeoutMs > 0) {
+          timer = setTimeout(() => {
+            timedOut = true;
+            try {
+              child.kill("SIGTERM");
+            } catch {
+              // процесс уже завершился между таймером и сигналом
+            }
+            killTimer = setTimeout(() => {
+              try {
+                child.kill("SIGKILL");
+              } catch {
+                // процесс уже завершился между таймерами
+              }
+            }, 2000);
+            killTimer.unref?.();
+          }, timeoutMs);
+          timer.unref?.();
+        }
         child.stdout?.on("data", (chunk) => {
           stdout += String(chunk);
         });
         child.stderr?.on("data", (chunk) => {
           stderr += String(chunk);
         });
-        child.on("error", reject);
-        child.on("close", (code) => resolve({ exitCode: code ?? 1, stdout, stderr }));
+        child.on("error", (err) => {
+          clearTimers();
+          reject(err);
+        });
+        child.on("close", (code) => {
+          clearTimers();
+          resolve({
+            exitCode: timedOut ? 124 : (code ?? 1),
+            stdout,
+            stderr,
+            ...(timedOut ? { timedOut: true } : {}),
+          });
+        });
       });
     return resolveRunner(options.runner)
       .runner.execute({ command: cmd.commandPath, args: cmd.args, workdir: cwd, env }, invoke)
@@ -103,6 +203,7 @@ abstract class BaseInvoker implements AgentInvoker {
         exitCode: result.exitCode,
         stdout: result.stdout ?? "",
         stderr: result.stderr ?? "",
+        ...((result as InvocationResult).timedOut ? { timedOut: true } : {}),
       }));
   }
 }
@@ -135,11 +236,206 @@ export class CursorCliInvoker extends BaseInvoker {
   protected readonly prefix = ["agent", "--print"];
 }
 
+/**
+ * Windows npm-установка Claude Code кладёт в PATH только шимы
+ * (`claude.cmd`/`claude.ps1`), а `spawn(shell:false)` их не запускает (ENOENT/EINVAL).
+ * Настоящий бинарь — `bin/claude.exe` внутри пакета `@anthropic-ai/claude-code`.
+ * Ищем его по каталогам PATH в обеих npm-раскладках (глобальный префикс и
+ * `node_modules/.bin`); не найден — откат к голому `"claude"` (POSIX и оболочки, где он работает).
+ */
+function resolveClaudeExecutable(env: NodeJS.ProcessEnv): string {
+  if (process.platform !== "win32") return "claude";
+  // WAVE-3d pt2 P3: plain-object spread сохраняет регистр ключа ("Path" на
+  // Windows), а не "PATH" — без fallback резолвер не находит бинарь (ENOENT).
+  const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const candidates = [
+      path.join(dir, "claude.exe"),
+      path.join(dir, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"),
+      path.join(dir, "..", "@anthropic-ai", "claude-code", "bin", "claude.exe"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return "claude";
+}
+
+/**
+ * ST-131.1: Claude Code в headless-режиме (`-p`).
+ * Контракт CLI не совпадает с общим `commonArgs`: prompt — позиционный аргумент
+ * без `--`, reuse-сессия — `--resume <id>` (не `--session`), last — `--continue`.
+ * `--permission-mode bypassPermissions` зеркалит unattended-семантику `opencode --auto`;
+ * steward-инструменты по-прежнему гейтятся `ToolPolicy` на стороне steward.
+ * Endpoint/auth (облако или локальный Ollama) берутся из env процесса — инвокер
+ * их не подменяет. Известное ограничение: OS-wrapper путь (bash/ps-шаблоны)
+ * дописывает общий хвост `--session/--model/-- prompt`, который для claude в
+ * reuse-режиме невалиден; корректный путь — mission/runner invoke (см. WAVE-2f-report).
+ */
+export class ClaudeCodeInvoker extends BaseInvoker {
+  readonly name = "claude-code" as const;
+  protected readonly command = "claude";
+  protected readonly prefix = ["-p", "--output-format", "json", "--permission-mode", "bypassPermissions"];
+
+  override buildCommand(options: BuildCommandOptions = {}): BuiltCommand {
+    const env = options.env ?? process.env;
+    const override = env.AGENT_COMMAND_PATH;
+    const claudeArgs: string[] = [];
+    if (options.model) claudeArgs.push("--model", options.model);
+    if (options.sessionMode === "reuse" && options.sessionId) {
+      claudeArgs.push("--resume", options.sessionId);
+    } else if (options.sessionMode === "last") {
+      claudeArgs.push("--continue");
+    }
+    if (options.prompt) claudeArgs.push(options.prompt);
+    return {
+      commandPath: override || resolveClaudeExecutable(env),
+      args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...claudeArgs] : [...this.prefix, ...claudeArgs],
+      env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
+    };
+  }
+}
+
+/**
+ * Windows npm-установка Codex (`@openai/codex`) кладёт в PATH только шимы
+ * (`codex.cmd`/`codex.ps1`), а `spawn(shell:false)` их не запускает.
+ * Настоящий бинарь — `vendor/<triple>/bin/codex.exe` внутри платформного
+ * пакета `@openai/codex-win32-x64` (живой смоук 2026-12-10, codex-cli 0.175.0).
+ */
+function resolveCodexExecutable(env: NodeJS.ProcessEnv): string {
+  if (process.platform !== "win32") return "codex";
+  // WAVE-3d pt2 P3: см. resolveClaudeExecutable (fallback env.Path).
+  const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
+  const triple = "x86_64-pc-windows-msvc";
+  for (const dir of dirs) {
+    const candidates = [
+      path.join(dir, "codex.exe"),
+      path.join(dir, "node_modules", "@openai", "codex-win32-x64", "vendor", triple, "bin", "codex.exe"),
+      path.join(dir, "..", "@openai", "codex-win32-x64", "vendor", triple, "bin", "codex.exe"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return "codex";
+}
+
+/**
+ * ST-133.2 (WAVE-3b): Codex CLI в headless-режиме (`codex exec --json`).
+ * Контракт зеркалит claude-code (ST-131.1): prompt — позиционный аргумент
+ * без `--`; reuse-сессия — подкоманда `resume <id>`, last — `resume --last`.
+ * `--dangerously-bypass-approvals-and-sandbox` зеркалит unattended-семантику
+ * `bypassPermissions` claude-code: живой смоук 2026-12-10 показал, что exec
+ * в неинтерактивном режиме отклоняет approval-запросы без этого флага;
+ * steward-инструменты по-прежнему гейтятся `ToolPolicy` на стороне steward.
+ * Локальный режим: `--oss --local-provider <ollama|lmstudio>` из options
+ * (или env AGENT_CODEX_LOCAL_PROVIDER); модель в oss-режиме обязательна явно.
+ */
+export class CodexInvoker extends BaseInvoker {
+  readonly name = "codex" as const;
+  protected readonly command = "codex";
+  protected readonly prefix = ["exec", "--json", "--dangerously-bypass-approvals-and-sandbox"];
+
+  override buildCommand(options: BuildCommandOptions = {}): BuiltCommand {
+    const env = options.env ?? process.env;
+    const override = env.AGENT_COMMAND_PATH;
+    const codexArgs: string[] = [];
+    const localProvider = options.localProvider ?? env.AGENT_CODEX_LOCAL_PROVIDER;
+    const localMode = options.oss === true || Boolean(localProvider);
+    // WAVE-3c pt2 (ST-82.2-стиль, fail-closed): локальный Codex без явной
+    // модели молча тянет дефолт gpt-oss:20b (12.85 ГБ, смоук WAVE-3b) —
+    // такой режим отклоняем до построения команды, а не после загрузки.
+    if (localMode && !options.model?.trim()) {
+      throw new Error(
+        "CodexInvoker: локальный режим (--oss) требует явную модель (--model); без неё Codex скачает " +
+          "gpt-oss:20b по умолчанию. Укажите модель миссии/задачи явно.",
+      );
+    }
+    if (localMode) {
+      codexArgs.push("--oss");
+      if (localProvider) codexArgs.push("--local-provider", localProvider);
+    }
+    if (options.model) codexArgs.push("--model", options.model);
+    if (options.sessionMode === "reuse" && options.sessionId) {
+      codexArgs.push("resume", options.sessionId);
+    } else if (options.sessionMode === "last") {
+      codexArgs.push("resume", "--last");
+    }
+    if (options.prompt) codexArgs.push(options.prompt);
+    return {
+      commandPath: override || resolveCodexExecutable(env),
+      args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...codexArgs] : [...this.prefix, ...codexArgs],
+      env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
+    };
+  }
+}
+
+/**
+ * Windows npm-установка Gemini CLI (`@google/gemini-cli`) кладёт в PATH шимы
+ * (`.cmd`/`.ps1`), которые `spawn(shell:false)` не запускает. Раскладка
+ * настоящего бинаря внутри пакета на dev-машине не проверена (бинарь не
+ * установлен, ST-122.4) — ищем консервативно: `gemini.exe` в каталоге PATH и
+ * в `node_modules/@google/gemini-cli/`; не найден — откат к голому `"gemini"`.
+ */
+function resolveGeminiExecutable(env: NodeJS.ProcessEnv): string {
+  if (process.platform !== "win32") return "gemini";
+  // WAVE-3d pt2 P3: см. resolveClaudeExecutable (fallback env.Path).
+  const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const candidates = [
+      path.join(dir, "gemini.exe"),
+      path.join(dir, "node_modules", "@google", "gemini-cli", "gemini.exe"),
+      path.join(dir, "..", "@google", "gemini-cli", "gemini.exe"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return "gemini";
+}
+
+/**
+ * ST-122.4: Gemini CLI в headless-режиме. Контракт upstream (11.12.2026):
+ * prompt — значение `-p` (не позиционный, не после `--`); reuse-сессия —
+ * `--resume <id>`, last — `--resume latest`; `--output-format json` печатает
+ * один объект `{response, stats:{models:{<m>:{tokens:{prompt,candidates,...}}}}}`;
+ * `--approval-mode yolo` зеркалит unattended-семантику `bypassPermissions`
+ * claude-code (без него headless отклоняет tool-вызовы). steward-инструменты
+ * по-прежнему гейтятся `ToolPolicy` на стороне steward. Живой смоук отложен
+ * до установки бинаря на dev-машине (зафиксировано в шапке модуля).
+ */
+export class GeminiInvoker extends BaseInvoker {
+  readonly name = "gemini" as const;
+  protected readonly command = "gemini";
+  protected readonly prefix = ["--output-format", "json", "--approval-mode", "yolo"];
+
+  override buildCommand(options: BuildCommandOptions = {}): BuiltCommand {
+    const env = options.env ?? process.env;
+    const override = env.AGENT_COMMAND_PATH;
+    const geminiArgs: string[] = [];
+    if (options.model) geminiArgs.push("--model", options.model);
+    if (options.sessionMode === "reuse" && options.sessionId) {
+      geminiArgs.push("--resume", options.sessionId);
+    } else if (options.sessionMode === "last") {
+      geminiArgs.push("--resume", "latest");
+    }
+    if (options.prompt) geminiArgs.push("-p", options.prompt);
+    return {
+      commandPath: override || resolveGeminiExecutable(env),
+      args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...geminiArgs] : [...this.prefix, ...geminiArgs],
+      env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
+    };
+  }
+}
+
 export const INVOKERS: Record<HarnessName, () => AgentInvoker> = {
   opencode: () => new OpencodeCliInvoker(),
   "dsh-headless": () => new DshHeadlessInvoker(),
   acp: () => new AcpInvoker(),
   "cursor-cli": () => new CursorCliInvoker(),
+  "claude-code": () => new ClaudeCodeInvoker(),
+  codex: () => new CodexInvoker(),
+  gemini: () => new GeminiInvoker(),
 };
 
 /** P-3.4: неизвестное/отсутствующее значение всегда деградирует в opencode. */

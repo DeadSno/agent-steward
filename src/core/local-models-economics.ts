@@ -9,7 +9,8 @@
  * пресетам, тренд по дням и срезы за 7/30 дней.
  */
 import { classifyExecutionPlace, recordDate, type AnalyticsRecord } from "./analytics.js";
-import { CLOUD_REFERENCE_COST_PER_1K_TOKENS_USD } from "./savings.js";
+import { CLOUD_REFERENCE_COST_PER_1K_TOKENS_USD, SAVINGS_METHODOLOGY_URL, type SavingsRecord } from "./savings.js";
+import type { LedgerConsistencyReport } from "./savings-ledger.js";
 import { classifyDegradationTrigger, type DegradationTrigger } from "./degradation-ladder.js";
 import { inferTaskClassFromTools } from "./model-profile.js";
 
@@ -89,6 +90,12 @@ export interface LocalModelsEconomicsReport {
   generatedAt: string;
   windowDays: number;
   referenceCostPer1kTokensUsd: number;
+  /** B-2: источник токенов для «saved$» — урезанная история или прочный ledger. */
+  savingsSource: "history" | "gate_outcomes.ledger";
+  /** Методика рядом с оценкой (та же, что в ANALYTICS и weekly). */
+  methodologyUrl: string;
+  /** B-2: согласованность history / runs / gate_outcomes за то же окно. */
+  ledgerConsistency?: LedgerConsistencyReport;
   totals: {
     localRuns: number;
     cloudRuns: number;
@@ -118,6 +125,12 @@ export interface BuildLocalModelsEconomicsInput {
   now?: Date;
   /** Эталонная облачная цена за 1k токенов; по умолчанию 0.01 USD (как в savings). */
   referenceCostPer1kTokensUsd?: number;
+  /** B-2: строки runs — только для согласованности с ledger. */
+  runs?: readonly { id?: string | null; status?: string | null; startedAt?: string | null }[];
+  /** B-2: записи для «saved$» из runs + gate_outcomes вместо урезанной истории. */
+  savingsRecords?: readonly SavingsRecord[];
+  /** B-2: отчёт о согласованности источников за то же окно. */
+  ledgerConsistency?: LedgerConsistencyReport;
 }
 
 function utcDayKey(time: number): string {
@@ -228,12 +241,15 @@ export function buildLocalModelsEconomics(input: BuildLocalModelsEconomicsInput 
     // чтобы оценка «сэкономлено» не вычитала синтетическую стоимость из analytics.
     const spent = positiveNumber(record.costUsd);
     const counterfactual = (tokens / 1000) * reference;
-    const recordSaved = Math.max(0, counterfactual - spent);
+    // B-2: при ledger-источнике история участвует только в счётчиках прогонов,
+    // а не в деньгах — иначе урезанные строки дали бы заниженную оценку.
+    const recordSaved = input.savingsRecords ? 0 : Math.max(0, counterfactual - spent);
+    const recordSpent = input.savingsRecords ? 0 : spent;
     const durationMs = positiveNumber(record.durationMs);
 
     localRuns += 1;
     localTokens += tokens;
-    localSpentUsd += spent;
+    localSpentUsd += recordSpent;
     savedUsd += recordSaved;
     if (tokens > 0 && durationMs > 0) measuredRuns += 1;
     localDurationMs += durationMs;
@@ -248,7 +264,7 @@ export function buildLocalModelsEconomics(input: BuildLocalModelsEconomicsInput 
     };
     model.runs += 1;
     model.tokens += tokens;
-    model.spentUsd += spent;
+    model.spentUsd += recordSpent;
     model.savedUsd += recordSaved;
     model.durationMs += durationMs;
     byModel.set(modelName, model);
@@ -271,7 +287,7 @@ export function buildLocalModelsEconomics(input: BuildLocalModelsEconomicsInput 
       if (date < window.startKey) continue;
       window.localRuns += 1;
       window.tokens += tokens;
-      window.spentUsd += spent;
+      window.spentUsd += recordSpent;
       window.savedUsd += recordSaved;
       window.durationMs += durationMs;
     }
@@ -280,6 +296,50 @@ export function buildLocalModelsEconomics(input: BuildLocalModelsEconomicsInput 
       failureRuns += 1;
       const trigger = classifyDegradationTrigger({ error: record.error ?? "" });
       failures.set(trigger, (failures.get(trigger) ?? 0) + 1);
+    }
+  }
+
+  // B-2: деньги считаются по прочному ledger-у (runs + gate_outcomes), а не по
+  //history, которую чистит ретеншн. Та же методика, что в ANALYTICS и weekly.
+  if (input.savingsRecords) {
+    for (const record of input.savingsRecords) {
+      if (String(record.status ?? "") === "running" || record.escalated === true) continue;
+      const parsed = Date.parse(String(record.startedAt ?? ""));
+      if (!Number.isFinite(parsed)) continue;
+      const date = utcDayKey(parsed);
+      if (date < startKey) continue;
+      const tokens = positiveNumber(record.tokens);
+      if (tokens <= 0) continue;
+      const spent = positiveNumber(record.costUsd);
+      const saved = Math.max(0, (tokens / 1000) * reference - spent);
+      const modelName = String(record.model ?? "").trim() || "(default)";
+
+      localSpentUsd += spent;
+      savedUsd += saved;
+      const model = byModel.get(modelName) ?? {
+        runs: 0,
+        tokens: 0,
+        spentUsd: 0,
+        savedUsd: 0,
+        durationMs: 0,
+      };
+      model.spentUsd += spent;
+      model.savedUsd += saved;
+      byModel.set(modelName, model);
+
+      if (date >= trendStartKey) {
+        const point = trend.get(date);
+        if (point) {
+          point.savedUsd += saved;
+          point.tokens += tokens;
+        }
+      }
+      for (const window of windows) {
+        if (date < window.startKey) continue;
+        window.spentUsd += spent;
+        window.savedUsd += saved;
+        window.tokens += tokens;
+      }
     }
   }
 
@@ -361,11 +421,15 @@ export function buildLocalModelsEconomics(input: BuildLocalModelsEconomicsInput 
     const top = failureRows[0];
     warnings.push(`ST-129.19: ${failureRuns} локальных провалов, чаще всего ${top.trigger} (${top.count}).`);
   }
+  if (input.ledgerConsistency) warnings.push(...input.ledgerConsistency.warnings);
 
   return {
     generatedAt: new Date(now.getTime()).toISOString(),
     windowDays: days,
     referenceCostPer1kTokensUsd: reference,
+    savingsSource: input.savingsRecords ? "gate_outcomes.ledger" : "history",
+    methodologyUrl: SAVINGS_METHODOLOGY_URL,
+    ledgerConsistency: input.ledgerConsistency,
     totals: {
       localRuns,
       cloudRuns,

@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { PLUGIN_DIR } from "../types.js";
 import { safeStringify } from "../text.js";
 import { isProcessAlive } from "./lock.js";
+import { spawnWait } from "./async-shell.js";
 
 /**
  * Зашифрованное хранилище секретов (Спринт 26).
@@ -223,6 +224,39 @@ function chmodPrivate(file: string): void {
   }
   try {
     fs.chmodSync(file, 0o600);
+  } catch {
+    // ACL на некоторых ФС не поддерживают chmod — не критично.
+  }
+}
+
+/**
+ * ST-142.1: async-аналог restrictWindowsAcl на spawnWait (async-shell).
+ * Синхронный setSecret/loadKey сохранены: хранилище спроектировано вокруг
+ * синхронного файлового лока (см. шапку модуля), async-вариант — для уже
+ * асинхронных серверных путей. Поведение при ошибке то же: один warn за процесс.
+ */
+export async function restrictWindowsAclAsync(file: string): Promise<void> {
+  try {
+    const status = await spawnWait("icacls", [file, "/inheritance:r", "/grant:r", `${currentWindowsUser()}:F`], {
+      timeout: 5000,
+    });
+    if (status === 0) return;
+    throw new Error(`icacls завершился с кодом ${status}`);
+  } catch (err) {
+    if (windowsAclWarned) return;
+    windowsAclWarned = true;
+    warn("не удалось ограничить ACL файла секретов; ключ может быть доступен другим локальным пользователям", err);
+  }
+}
+
+/** ST-142.1: async-аналог chmodPrivate (Windows → icacls async, POSIX → chmod). */
+export async function chmodPrivateAsync(file: string): Promise<void> {
+  if (process.platform === "win32") {
+    await restrictWindowsAclAsync(file);
+    return;
+  }
+  try {
+    await fs.promises.chmod(file, 0o600);
   } catch {
     // ACL на некоторых ФС не поддерживают chmod — не критично.
   }

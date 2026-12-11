@@ -23,7 +23,7 @@ import path from "node:path";
 import { execFileText } from "./async-shell.js";
 import { loadTaskDefinitions } from "../task-transfer.js";
 import { getHistory } from "../db/history-repo.js";
-import { STRUCTURED_OUTPUT_CONTRACT } from "../delegation-contract.js";
+import { delegationReportHint, STRUCTURED_OUTPUT_CONTRACT } from "../delegation-contract.js";
 import { getWorkspace } from "../workspaces.js";
 import { expandMatrixTask } from "./matrix.js";
 import {
@@ -37,7 +37,12 @@ import { checkGitTrigger } from "./git-trigger.js";
 import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostReason } from "./opencode-models.js";
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
-import { formatCtxBlockReason, inferTaskClassFromTools, preflightLocalContext } from "./local-ctx.js";
+import {
+  formatCtxBlockReason,
+  inferTaskClassFromTools,
+  preflightLocalContext,
+  type LocalTaskClass,
+} from "./local-ctx.js";
 import { applyPromptBudget, promptBudgetFromProfile } from "./prompt-budget.js";
 import { formatToolPolicySummary, resolveTaskToolPolicy, type TaskToolPolicy } from "./tool-call-guard.js";
 import {
@@ -52,7 +57,7 @@ import { extractScopePaths } from "./scheduler/run-now.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
   normalizeRunnerConfig,
-  resolveNodeExecutable,
+  resolveNodeExecutableAsync,
   runnerModelRequirementIssue,
   RUNNER_BRIDGE_PATH,
 } from "./runner.js";
@@ -209,6 +214,8 @@ export interface DryRunTaskItem {
   invalid?: boolean;
   /** ST-99.2: человекочитаемая причина невалидности (дублирует warning). */
   invalidReason?: string;
+  /** ST-130.1: блокировка локальным профилем/контекстом (как в живом preflight). */
+  localBlocked?: boolean;
 }
 
 /** ST-96.2: минимальный срез истории запуска, достаточный для выбора модели. */
@@ -700,7 +707,8 @@ export function weakLocalModelMissingGateWarning(
     "пустой или мета-ответ (`I'm ready to help…`) будет записан как success. " +
     "Добавьте answerExpect с " +
     STRUCTURED_OUTPUT_CONTRACT +
-    " или content gate, либо используйте модель сильнее."
+    " или content gate, либо используйте модель сильнее. " +
+    `ST-114.1/ST-116.2: ${delegationReportHint()}`
   );
 }
 
@@ -906,11 +914,16 @@ export const REQUIRED_LINT_CHECKS: readonly string[] = ["npm run lint", "npm run
 // `:`/`-`). Регистр и пробелы между токенами не важны.
 const PLAIN_LINT_RE = /\bnpm\s+run\s+lint(?![\w:-])/i;
 const LINT_BASELINE_RE = /\bnpm\s+run\s+lint:baseline(?![\w:-])/i;
+// ST-114.5: `lint:strict` = eslint --max-warnings=0 + prettier --check, то есть
+// строго сильнее обычного `lint`; одного его достаточно для PL-66.
+const LINT_STRICT_RE = /\bnpm\s+run\s+lint:strict(?![\w:-])/i;
 
 /**
- * PL-66: возвращает предупреждение, если `qualityGate` не содержит обе
- * обязательные линтер-проверки. Fail-open: SCOPE без `.ts`-модулей — тишина
- * (линтер нужен именно при правке исходников, как в ARCH-3).
+ * PL-66 / ST-114.5: возвращает предупреждение, если `qualityGate` не содержит
+ * обязательные линтер-проверки. `npm run lint:strict` принимается как
+ * самодостаточная замена обоих чеков (strict строже обычного lint).
+ * Fail-open: SCOPE без `.ts`-модулей — тишина (линтер нужен именно при правке
+ * исходников, как в ARCH-3).
  */
 export function qualityGateLintWarning(
   qualityGate: string | null | undefined,
@@ -918,6 +931,8 @@ export function qualityGateLintWarning(
 ): string | null {
   if (!changedModules || changedModules.length === 0) return null;
   const gate = typeof qualityGate === "string" ? qualityGate : "";
+  // ST-114.5: строгий линт покрывает и обычный lint, и baseline-проверку.
+  if (LINT_STRICT_RE.test(gate)) return null;
   const missing = REQUIRED_LINT_CHECKS.filter((check) =>
     check === "npm run lint" ? !PLAIN_LINT_RE.test(gate) : !LINT_BASELINE_RE.test(gate),
   );
@@ -925,8 +940,34 @@ export function qualityGateLintWarning(
   return (
     "PL-66: qualityGate не содержит обязательную линтер-проверку — " +
     `${missing.join(", ")}. ` +
-    "Добавьте `npm run lint && npm run lint:baseline` в qualityGate (и в подсказки dry_run), " +
+    "Добавьте `npm run lint && npm run lint:baseline` (или `npm run lint:strict` вместо обоих) " +
+    "в qualityGate (и в подсказки dry_run), " +
     "иначе ESLint-error дойдёт до GitHub Actions, как @typescript-eslint/array-type в run #312."
+  );
+}
+
+/**
+ * ST-128.3: на Windows `beforeScript`/`afterScript` материализуются как `.cmd`
+ * и исполняются cmd.exe, поэтому PowerShell-синтаксис (`$var`, `Get-*`,
+ * `Write-Host`, `if (...) { }`) в них не работает. Чистая функция: проверяем
+ * только синтаксис, ничего не исполняем.
+ */
+const POWERSHELL_SCRIPT_RE =
+  /\$[A-Za-z_]\w*\b|\b(?:Write-Host|Write-Output|Write-Error|Write-Warning|Get-[\w-]+|Set-[\w-]+|New-[\w-]+|Test-[\w-]+|Select-[\w-]+|Where-[\w-]+|ForEach-Object|ConvertTo-Json|ConvertFrom-Json|Invoke-[\w-]+|Start-Process)\b|\bif\s*\([^)]*\)\s*\{|\bforeach\s*\([^)]*\)/i;
+
+export function windowsScriptSyntaxHint(
+  beforeScript: string | null | undefined,
+  afterScript: string | null | undefined,
+): string | null {
+  const scripts = [beforeScript, afterScript].filter(
+    (script): script is string => typeof script === "string" && script.trim().length > 0,
+  );
+  if (!scripts.some((script) => POWERSHELL_SCRIPT_RE.test(script))) return null;
+  return (
+    "ST-128.3: beforeScript/afterScript на Windows материализуются как .cmd и исполняются cmd.exe — " +
+    "PowerShell-синтаксис ($var, Get-…, Write-Host, `if (...) { }`) в них не работает. " +
+    'Используйте cmd-синтаксис или явно `powershell -NoProfile -Command "..."` ' +
+    "(для .ps1 — `powershell -NoProfile -File script.ps1`)."
   );
 }
 
@@ -1212,6 +1253,27 @@ function findChainDagOverlap(def: TaskDefinition, allDefs: TaskDefinition[]): st
 }
 
 /**
+ * ST-128.7: dry_run должен честно предсказывать PL-126, если у задачи включён
+ * worktree, а workingDirectory не является git-чекаутом. В живых зондах
+ * не-git %TEMP% получал skipped только после реального запуска.
+ */
+export async function worktreeFeasibilityWarning(def: TaskDefinition, cwd: string): Promise<string | null> {
+  if (def.worktree !== true || !cwd) return null;
+  try {
+    const answer = (
+      await execFileText("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"], { timeout: 3000 })
+    ).trim();
+    if (answer === "true") return null;
+  } catch {
+    // Не git, недоступный git или таймаут — worktree создать не удастся.
+  }
+  return (
+    `PL-126: workingDirectory "${cwd}" не является git worktree — запуск с worktree:true будет пропущен. ` +
+    "Укажите git-чекаут или явно передайте worktree:false."
+  );
+}
+
+/**
  * PL-8.1: рабочая директория могла уйти вперёд с момента постановки задачи —
  * Quality Gate тогда проверяет уже другой код (расхождение счётчиков и т.п.).
  * Сравниваем время HEAD-коммита с createdAt задачи. Fail-open: нет git, нет
@@ -1420,6 +1482,45 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
 }
 
 /**
+ * ST-130.1: один и тот же вердикт по классу задачи и профилю модели для
+ * dry_run и живого preflight. Живой путь вызывает тот же `preflightLocalContext`
+ * через `prepareBudgetedLocalPrompt()`; здесь вычисляется только решение,
+ * которое dry_run обязан показать как `invalid` (а не как безобидный warning).
+ * Явный `taskClass` позволяет тестировать матрицу классов без подмены allowedTools.
+ */
+export async function resolveDryRunLocalVerdict(input: {
+  model?: string | null;
+  prompt?: string | null;
+  allowedTools?: string[] | null;
+  deniedTools?: string[] | null;
+  taskClass?: LocalTaskClass;
+  env?: Record<string, string | undefined>;
+}): Promise<{
+  taskClass: LocalTaskClass;
+  toolPolicy: TaskToolPolicy;
+  blockReason: string | null;
+  status: string;
+  fit: Awaited<ReturnType<typeof preflightLocalContext>>;
+}> {
+  const taskClass = input.taskClass ?? inferTaskClassFromTools(input.allowedTools);
+  const toolPolicy = resolveTaskToolPolicy({
+    taskClass,
+    model: input.model,
+    allowedTools: input.allowedTools ?? undefined,
+    deniedTools: input.deniedTools ?? undefined,
+  });
+  const ctxFit = await preflightLocalContext({
+    model: input.model,
+    prompt: input.prompt ?? "",
+    env: input.env ?? process.env,
+    taskClass,
+  });
+  const blockReason =
+    ctxFit.status === "overflow" || ctxFit.status === "unsupported" ? formatCtxBlockReason(ctxFit) : null;
+  return { taskClass, toolPolicy, blockReason, status: ctxFit.status, fit: ctxFit };
+}
+
+/**
  * Симулирует конвейер задачи: сама задача + все зависимости (dependsOn)
  * в топологическом порядке. Возвращает отчёт без реального запуска.
  */
@@ -1610,6 +1711,9 @@ export async function simulatePipeline(
     // уже другой код. Предупреждаем и советуем зафиксировать commit.
     const drift = await workingDirectoryDriftWarning(def, cwd);
     if (drift) taskWarnings.push(drift);
+    // ST-128.7: worktree:true в не-git workingDirectory всегда даёт PL-126 при запуске.
+    const worktreeWarn = await worktreeFeasibilityWarning(def, cwd);
+    if (worktreeWarn) taskWarnings.push(worktreeWarn);
 
     // PL-26/PL-30: trigger отражает реальный triggerType задачи и совпадает
     // с triggerDetails.type. Режим входа в симуляцию вынесен в entryMode,
@@ -1644,23 +1748,23 @@ export async function simulatePipeline(
     }
     // ST-129.2: dry_run показывает расчёт контекста до запуска. Сеть не
     // обязательна: при недоступной Ollama проверка молча пропускается.
-    const taskClass = inferTaskClassFromTools(def.allowedTools);
-    const toolPolicy = resolveTaskToolPolicy({
+    const {
       taskClass,
+      toolPolicy,
+      blockReason: localBlockReason,
+      fit: ctxFit,
+    } = await resolveDryRunLocalVerdict({
       model: def.model,
+      prompt: def.prompt,
       allowedTools: def.allowedTools,
       deniedTools: def.deniedTools,
     });
     if (toolPolicy.capped) taskWarnings.push(formatToolPolicySummary(toolPolicy));
-    const ctxFit = await preflightLocalContext({
-      model: def.model,
-      prompt: def.prompt ?? "",
-      env: process.env,
-      taskClass,
-    });
-    if (ctxFit.status === "overflow" || ctxFit.status === "unsupported") {
-      taskWarnings.push(formatCtxBlockReason(ctxFit));
-    }
+    // ST-130.1: тот же вердикт, что и у живого preflight. Раньше dry_run
+    // показывал отказ только предупреждением и оставлял `success:true`, поэтому
+    // 1.7B с классом `patch` выглядел запускаемым, а `run_task_now` его отклонял.
+    // Несовпадение классов и ctx-переполнение блокируют запуск в обоих путях.
+    if (localBlockReason) taskWarnings.push(localBlockReason);
     if (ctxFit.profile) {
       const budgeted = applyPromptBudget({
         prompt: def.prompt ?? "",
@@ -1690,7 +1794,7 @@ export async function simulatePipeline(
     }
     const bridge = runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true;
     const prefix = bridge
-      ? `${resolveNodeExecutable()} "${RUNNER_BRIDGE_PATH}" <runner-token>`
+      ? `${await resolveNodeExecutableAsync()} "${RUNNER_BRIDGE_PATH}" <runner-token>`
       : [built.commandPath, ...built.args].join(" ");
     // ST-99.2: для невалидной задачи не показываем command «opencode run --auto ""»
     // и не предлагаем её к запуску — вместо этого пустая команда + флаг invalid.
@@ -1823,6 +1927,11 @@ export async function simulatePipeline(
     // в гейте — тот же путь, которым array-type error дошёл до CI run #312.
     const lintWarning = isReadOnlyTaskDefinition(def) ? null : qualityGateLintWarning(def.qualityGate, changedModules);
     if (lintWarning) taskWarnings.push(lintWarning);
+
+    // ST-128.3: хуки материализуются как .cmd; PowerShell-синтаксис в них
+    // ломается молча — показываем подсказку ещё на этапе dry_run.
+    const scriptSyntaxHint = windowsScriptSyntaxHint(def.beforeScript, def.afterScript);
+    if (scriptSyntaxHint) taskWarnings.push(scriptSyntaxHint);
 
     // PL-117: гейт с test-docs.mjs обязан иметь в SCOPE проверяемые им файлы;
     // дубли ID в доступной ROADMAP ловим до запуска дочернего агента. PL-122:
@@ -1964,6 +2073,9 @@ export async function simulatePipeline(
         modelContext,
       ),
       ...(emptyPromptInvalid ? { invalid: true, invalidReason: t("dryRun.emptyPrompt") } : {}),
+      ...(localBlockReason && !emptyPromptInvalid
+        ? { invalid: true, invalidReason: localBlockReason, localBlocked: true }
+        : {}),
     });
 
     if (taskWarnings.length > 0) {

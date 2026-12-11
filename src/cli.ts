@@ -15,12 +15,14 @@
  *   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]  # S-6 scaffolding из рецепта
  *   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]  # ST-52 установка одной командой
  *   agent-steward ab report --input <file.jsonl> [--doc <file>] [--json]  # ST-129.6 A/B-матрица
+ *   agent-steward --version|-v|version [--json]                            # ST-137 версия пакета (npx-smoke)
  *
  * Exit-коды: 0 — успех, 1 — ошибки валидации/применения, 2 — неверные аргументы.
  */
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { closeDb, initDb } from "./db/index.js";
 import { listTasks } from "./db/tasks-repo.js";
@@ -36,6 +38,7 @@ import { saveTaskDefinition, type TaskDefinition } from "./task-transfer.js";
 import { listWorkspaces } from "./workspaces.js";
 import { runMission, type MissionSpec } from "./core/mission.js";
 import { normalizeRunnerConfig, RUNNER_KINDS } from "./core/runner.js";
+import { HARNESS_VALUES } from "./invokers/agent-invoker.js";
 import { DEBUG_ENV, debugLog, parseDebugArgs, setDebugEnabled } from "./shared/debug.js";
 import {
   applyConfigEntry,
@@ -60,7 +63,7 @@ import {
   replaceAbTable,
   summarizeAbRecords,
 } from "./core/ab-local.js";
-import { listAllGateOutcomes } from "./db/runs-repo.js";
+import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
 import { getHistoryForAnalytics } from "./db/history-repo.js";
 import { buildDatasetExport, formatDatasetExportSummary, toDatasetJsonl } from "./core/dataset-export.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
@@ -87,6 +90,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward dataset export [--out <jsonl>] [--days <n>] [--task <name>] [--model <model>] [--limit <n>] [--strict] [--json]
   agent-steward report weekly [--weeks <n>] [--out <md>] [--json]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
+  agent-steward --version|-v|version [--json]
   agent-steward mcp
   agent-steward serve [--port <number>]
 
@@ -107,7 +111,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   dataset   JSONL (prompt, diff, verdict gate) из gate-passed прогонов (ST-121.3)
   report    weekly: временные ряды local success rate, эскалаций и экономии (ST-121.4)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
-  mcp       поднять 34 инструмента как MCP-сервер на stdio
+  mcp       поднять 35 инструментов (34 агентских + batch_call) как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
 
 Опции:
@@ -129,7 +133,22 @@ const USAGE = `agent-steward — планировщик agent jobs
   --line        1 (V1, ключ plugin) или 2 (V2, ключ plugins) для install
   --config      путь к opencode.jsonc для install (по умолчанию ./opencode.jsonc)
   --debug       подробные диагностические логи в stderr (без секретов)
+  -v, --version показать версию пакета и выйти (ST-137; также version)
 `;
+
+/** ST-137: версия из package.json пакета (dist/cli.js -> ../package.json). */
+function readPackageVersion(): string {
+  try {
+    const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+    const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
+    if (parsed && typeof parsed === "object" && typeof (parsed as { version?: unknown }).version === "string") {
+      return (parsed as { version: string }).version;
+    }
+  } catch {
+    // Не маскируем: вызывающий код напечатает unknown, тест свежести упадёт честно.
+  }
+  return "unknown";
+}
 
 interface PrintedIssue {
   path: string;
@@ -611,6 +630,8 @@ async function runAdHoc(args: string[]): Promise<number> {
     "--gate",
     "--task-type",
     "--model",
+    "--cloud-model",
+    "--token-budget",
     "--timeout",
     "--policy",
     "--allow-tools",
@@ -622,6 +643,7 @@ async function runAdHoc(args: string[]): Promise<number> {
     "--runner-image",
     "--runner-host",
     "--runner-user",
+    "--harness",
   ]);
   let prompt: string | undefined;
   for (let index = 0; index < args.length; index++) {
@@ -636,10 +658,11 @@ async function runAdHoc(args: string[]): Promise<number> {
   if (!prompt?.trim()) {
     console.error(
       "agent-steward run <prompt> [--cwd <dir>] [--gate <cmd>] [--task-type <type>] " +
-        "[--model <model>] [--timeout <sec>] [--policy hybrid|secure|legacy] " +
+        "[--model <model>] [--cloud-model <model>] [--token-budget <n>] [--timeout <sec>] [--policy hybrid|secure|legacy] " +
         "[--allow-tools a,b] [--deny-tools a,b] [--session new|reuse|last] " +
         "[--session-id ses_...] [--runner local|docker|ssh] [--runner-image <img>] " +
         "[--runner-host <host>] [--runner-user <user>] [--runner-opt-out] " +
+        "[--harness <opencode|dsh-headless|acp|cursor-cli|claude-code|codex|gemini>] " +
         "[--name <name>] [--dry-run] [--json]",
     );
     return 2;
@@ -650,6 +673,13 @@ async function runAdHoc(args: string[]): Promise<number> {
   const timeoutSeconds = timeoutRaw === undefined ? undefined : Number(timeoutRaw);
   if (timeoutSeconds !== undefined && (!Number.isInteger(timeoutSeconds) || timeoutSeconds <= 0)) {
     console.error("--timeout должен быть целым положительным числом секунд.");
+    return 2;
+  }
+  // ST-139.1: бюджет токенов миссии (гейтит cloud-эскалацию).
+  const tokenBudgetRaw = flagValue(args, "--token-budget");
+  const tokenBudget = tokenBudgetRaw === undefined ? undefined : Number(tokenBudgetRaw);
+  if (tokenBudget !== undefined && (!Number.isInteger(tokenBudget) || tokenBudget <= 0)) {
+    console.error("--token-budget должен быть целым положительным числом.");
     return 2;
   }
   const policyRaw = flagValue(args, "--policy");
@@ -669,6 +699,12 @@ async function runAdHoc(args: string[]): Promise<number> {
     console.error(`--runner должен быть ${RUNNER_KINDS.join(" | ")}.`);
     return 2;
   }
+  // ST-131.2: харнесс ad-hoc миссии; неизвестное значение — ошибка входа (exit 2).
+  const harnessRaw = flagValue(args, "--harness");
+  if (harnessRaw && !(HARNESS_VALUES as readonly string[]).includes(harnessRaw)) {
+    console.error(`--harness должен быть ${HARNESS_VALUES.join(" | ")}.`);
+    return 2;
+  }
   const runner = normalizeRunnerConfig({
     kind: runnerRaw,
     image: flagValue(args, "--runner-image"),
@@ -683,6 +719,8 @@ async function runAdHoc(args: string[]): Promise<number> {
     taskName: flagValue(args, "--name"),
     taskType: flagValue(args, "--task-type"),
     model: flagValue(args, "--model"),
+    cloudModel: flagValue(args, "--cloud-model"),
+    tokenBudget,
     session: sessionRaw as MissionSpec["session"],
     sessionId: flagValue(args, "--session-id"),
     timeoutSeconds,
@@ -693,6 +731,7 @@ async function runAdHoc(args: string[]): Promise<number> {
     deniedTools: listFlag(args, "--deny-tools"),
     dryRun: args.includes("--dry-run"),
     runner,
+    harness: harnessRaw as MissionSpec["harness"],
   };
 
   initDb();
@@ -734,11 +773,41 @@ async function runAdHoc(args: string[]): Promise<number> {
 }
 
 /**
+ * ST-114.3: запуск npm-установщика без блокировки event loop: прежний
+ * `spawnSync` с `stdio:"inherit"` вешал процесс CLI на всё время npm install.
+ * Семантика прежняя — тот же вывод в терминал и shell на Windows; наружу
+ * возвращаются только статус и ошибка, вызывающий решает про exit code.
+ */
+function spawnInherited(
+  command: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv },
+): Promise<{ status: number | null; error?: Error }> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(command, args, {
+        cwd: options.cwd,
+        env: options.env,
+        stdio: "inherit",
+        shell: process.platform === "win32",
+      });
+    } catch (err) {
+      resolve({ status: null, error: err instanceof Error ? err : new Error(String(err)) });
+      return;
+    }
+    child.once("error", (err) => resolve({ status: null, error: err }));
+    child.once("close", (code) => resolve({ status: code }));
+  });
+}
+
+/**
  * ST-52: `agent-steward install` — одна команда вместо ручного редактирования
  * конфига. Dry-run не делает сети и не пишет файлы; exit 2 — неверные аргументы,
  * exit 1 — неподдерживаемая версия Node или провал npm, exit 0 — успех.
+ * ST-114.3: npm запускается асинхронно (`spawnInherited`).
  */
-function runInstall(args: string[]): number {
+async function runInstall(args: string[]): Promise<number> {
   const json = args.includes("--json");
   const dryRun = args.includes("--dry-run");
   const lineArg = flagValue(args, "--line");
@@ -790,11 +859,9 @@ function runInstall(args: string[]): number {
     return 0;
   }
 
-  const npmRun = spawnSync(plan.command[0], plan.command.slice(1), {
+  const npmRun = await spawnInherited(plan.command[0], plan.command.slice(1), {
     cwd,
     env: { ...process.env, ...plan.env },
-    stdio: "inherit",
-    shell: process.platform === "win32",
   });
   if (npmRun.error || npmRun.status !== 0) {
     const error = npmRun.error?.message ?? `npm завершился с кодом ${npmRun.status ?? "unknown"}`;
@@ -1076,19 +1143,22 @@ function runReport(args: string[]): number {
   const out = flagValue(rest, "--out");
   let history: ReturnType<typeof getHistoryForAnalytics> = [];
   let gateOutcomes: ReturnType<typeof listAllGateOutcomes> = [];
+  let runs: ReturnType<typeof listRuns> = [];
   let opened = false;
   try {
     initDb();
     opened = true;
     history = getHistoryForAnalytics((weeks ?? 8) * 7 + 7);
     gateOutcomes = listAllGateOutcomes();
+    // B-2: runs нужны weekly для оценки saved$ по ledger, а не по урезанной истории.
+    runs = listRuns(undefined, 10_000);
   } catch (err) {
     console.error(`report weekly: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   } finally {
     if (opened) closeDb();
   }
-  const report = buildWeeklyCompounding({ history, gateOutcomes, weeks });
+  const report = buildWeeklyCompounding({ history, gateOutcomes, runs, weeks });
   const text = formatWeeklyCompounding(report);
   if (out) {
     const target = path.resolve(out);
@@ -1120,6 +1190,17 @@ async function main(rawArgv: string[]): Promise<number> {
   if (group === "--help" || group === "-h" || group === "help" || !group) {
     console.log(USAGE);
     return group ? 0 : 2;
+  }
+  // ST-137: npx-smoke `agent-steward --version` должен завершаться 0, а не
+  // «Неизвестная команда» (exit 2): shim на Windows к этому моменту уже создан npm.
+  if (group === "--version" || group === "-v" || group === "version") {
+    const version = readPackageVersion();
+    if (command === "--json" || rest.includes("--json")) {
+      console.log(JSON.stringify({ name: "agent-steward", version }));
+    } else {
+      console.log(`agent-steward ${version}`);
+    }
+    return 0;
   }
   if (group === "run") {
     return runAdHoc([command, ...rest].filter((value): value is string => Boolean(value)));

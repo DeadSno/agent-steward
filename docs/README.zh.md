@@ -2,16 +2,22 @@
 
 Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
 
-> 本地优先的 AI agent 任务编排框架，当前通过 OpenCode V1（≥ 1.18.29）/V2 插件提供入口 —— cron、一次性运行、DAG 流水线、矩阵构建、质量门禁、SQLite 历史记录和本地 Web 仪表盘。同一内核也可通过 MCP、CLI 和 standalone 模式使用。支持 Windows、macOS 和 Linux。免费开源（MIT）。
+> 本地优先的 AI agent 任务编排框架 —— 面向 coding agent 的本地监督器 —— 当前通过 OpenCode V1（≥ 1.18.29）/V2 插件提供入口 —— cron、一次性运行、DAG 流水线、矩阵构建、质量门禁、SQLite 历史记录和一个本地 Web 仪表盘。同一内核也可通过 MCP、CLI 和 standalone 模式使用。支持 Windows、macOS 和 Linux。免费开源（MIT）。
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](../LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.0-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> 已发布版本：**0.0.12**（npm `latest` 与官方 MCP Registry `isLatest`，02.12.2026 通过标签 `v0.0.12` 发布）。徽章为静态标签，并非实时查询注册表；版本号由发布清单更新。
+> 已发布版本：**0.1.0**（npm `latest` 与官方 MCP Registry `isLatest`，10.12.2026 通过标签 `v0.1.0` 发布）。徽章为静态标签，并非实时查询注册表；版本号由发布清单更新。
+
+**Watch → [讨论](https://github.com/DeadSno/agent-steward/discussions) → [Issue](https://github.com/DeadSno/agent-steward/issues)** — 关注仓库以获取版本发布，在讨论区提问，并通过 Issue 报告错误。
+
+![仪表板导览（演示数据）：统计与 DAG、任务与历史、分析、本地模型经济性](./demo/dashboard-tour.gif)
+
+_仪表板导览于 2026-12-11 使用 `scripts/demo-dashboard.mjs` 的种子演示数据录制（未触及真实任务）。_
 
 ---
 
@@ -34,9 +40,31 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 - **可观测性** —— SQLite 历史、指标、日志和本地 Web 仪表盘。
 - **无需打开 OpenCode 也能运行** —— cron 与一次性任务注册到操作系统原生调度器（Windows 任务计划程序、launchd、crontab），重启后依然有效。文件、git 和 MCP 事件触发器在插件进程内监听，因此需要 OpenCode 处于运行状态。
 
-一切都运行在你的机器上。没有 SaaS、没有遥测、没有账号。
+一切都运行在你的机器上。没有 SaaS、没有遥测、没有账号。唯一的 GUI 界面是本地 Web 仪表盘；CLI、MCP 和 agent 工具都是非 GUI 入口。
 
-不想安装 OpenCode 也想看看效果？`node scripts/demo-dashboard.mjs` 会用演示数据在 http://localhost:3782 启动仪表盘。
+## 诚实的数字与演示（2026-12-09）
+
+来源：2026-12-09 的本地 SQLite `gate_outcomes`/`history` 快照（审计快照 2026-12-08）；方法见 [SAVINGS.md](SAVINGS.md#methodology) 和 [LOCAL-AI.md](LOCAL-AI.md)。需要 Node.js ≥ 22.22（`engines.node >=22.22.0`），因为 `node:sqlite` 和 chokidar 6 依赖它。
+
+| 说法 | 诚实的值 | 测量方法 |
+|---|---|---|
+| 客观门禁 | ~400 | 2026-12-08 ledger 快照中的 397 个判定；不采用模型自报 |
+| first-pass 信号 | ≈ 37.8% | 同一样本中 150 pass / 397 判定；旧行没有独立 `firstPass` 字段，因此这是 pass-rate 代理值，不是经过认证的 first-pass 指标 |
+| 浪费 | 集中在 `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` | 同一窗口内按模型分组的客观门禁失败；不外推 |
+| Saved | 每个窗口几分钱 | [SAVINGS.md](SAVINGS.md#methodology) 中的反事实 `tokens/1000 × $0.01` 参考；是估算，不是入账美元 |
+
+我们发布机制和比率，**不承诺美元节省**。
+
+Adapter #1（Claude Code）：本地模式已通过真实冒烟测试验证；云端模式由契约测试覆盖；真实云端冒烟是 0.1.1 的退出标准。任务类别（`taskType`）由工具策略/配置档推导，不再按任务名称（ST-135）。Adapter #2（Codex CLI）：本地 `--oss` 模式（Ollama/LM Studio）已通过真实冒烟测试；oss 模式必须显式指定模型。
+
+演示序列 —— install → pipeline → local step → gate → escalation → savings —— 无需安装 OpenCode：
+
+```bash
+npx -y agent-steward@latest install --dry-run
+node scripts/demo-dashboard.mjs
+```
+
+打开 `http://localhost:3782` 查看演示数据；仪表盘是唯一的 GUI。
 
 ## 功能
 
@@ -317,7 +345,7 @@ src/
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 162 test suites, 600+ checks
+npm test             # 164 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

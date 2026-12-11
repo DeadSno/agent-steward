@@ -879,6 +879,14 @@ export type StepExecutorDescriptor =
       wrapperPath: string;
       cwd: string;
       timeoutSeconds: number;
+      /**
+       * ST-139.1 (WAVE-3c): маршрут, который обслуживает именно эта обёртка.
+       * Старые дескрипторы без поля восстанавливаются прежним route-insensitive
+       * исполнителем (resume-путь не эскалирует, см. WAVE-3c-report).
+       */
+      route?: "local" | "cloud";
+      /** ST-139.1: модель, вшитая в обёртку; null — модель по умолчанию хоста. */
+      model?: string | null;
     };
 
 /** PL-92: самодостаточное описание для возобновления прерванного запуска. */
@@ -1564,6 +1572,7 @@ function recordCapabilityGateVerdict(
   plan: ExecutionPlan,
   outcome: EscalationOutcome,
   attempt: number,
+  usage: RunUsage,
 ): CapabilityLearningDecision | null {
   const reasons = outcome.reasons.filter((reason) => reason.length > 0).join("; ");
   const stable = outcome.verdict === "pass" || outcome.verdict === "fail";
@@ -1592,6 +1601,9 @@ function recordCapabilityGateVerdict(
     runId,
     stepName: step.stepName,
     gateType: gateKeyFor(plan, step),
+    // B-1: экономика пишется в тот же ledger-ряд, что и вердикт гейта.
+    tokens: usage.tokens,
+    costUsd: usage.costUsd,
     ...(reasons ? { reason: reasons } : {}),
   });
   return learning;
@@ -1817,7 +1829,7 @@ async function executeStepWithEscalation(
       outcome = { ...outcome, passed: false, verdict: "fail", reasons: [patchFailure] };
     }
 
-    const learningDecision = recordCapabilityGateVerdict(runId, step, plan, outcome, escalations + 1);
+    const learningDecision = recordCapabilityGateVerdict(runId, step, plan, outcome, escalations + 1, usage);
     onOutcome(outcome);
 
     if (!gateResult.passed) {
@@ -1872,10 +1884,25 @@ async function executeStepWithEscalation(
       const decision = escalateAfterGate(target, gateResult);
       // ST-121.2: эскалация только там, где локальная модель статистически не
       // тянет, либо в explore-режиме с неисчерпанным бюджетом.
+      // ST-138.1 (WAVE-3b): infra-триггер лестницы или провал hard-гейта —
+      // learning не ветирует эскалацию; он ограничивает только explore и
+      // первый выбор маршрута. До фикса надёжный `local` молча блокировал
+      // эскалацию после stall (F1 WAVE-3a: прогоны 1233/1234).
+      const infraTrigger =
+        degradationTrigger === "stall" ||
+        degradationTrigger === "ctx_overflow" ||
+        degradationTrigger === "toolCallInvalid";
+      const hardEscalation = infraTrigger || gateResult.verdict === "fail";
+      const rawLearningAllows = escalationAllowedByLearning(
+        learningDecision,
+        getExploreUsage(step.route.taskType),
+        step.route.exploreBudget ?? { enabled: true },
+      );
       const learningAllows = escalationAllowedByLearning(
         learningDecision,
         getExploreUsage(step.route.taskType),
         step.route.exploreBudget ?? { enabled: true },
+        { force: hardEscalation },
       );
       const canEscalate =
         learningAllows &&
@@ -1883,6 +1910,34 @@ async function executeStepWithEscalation(
         escalations < maxEscalations &&
         decision.next !== target;
       const nextExecutor = canEscalate ? pick(routeForTarget(step.route, decision.next)) : undefined;
+      // ST-138.1: решение фиксируется в аудит ДО любого throw ниже — ступени
+      // и причина эскалации (включая вето/override) сохраняются всегда.
+      // ST-139.1: executorId/nextExecutorId — доказательство route-sensitive
+      // исполнения: на ступени cloud исполнитель обязан измениться.
+      recordAudit({
+        action: "execution.escalation.decision",
+        targetType: "run",
+        target: runId,
+        actor: "execution-loop",
+        source: "executeStepWithEscalation",
+        details: {
+          step: step.stepName,
+          from: target,
+          to: decision.next,
+          action: decision.action,
+          decisionReason: decision.reason,
+          gateVerdict: gateResult.verdict,
+          degradationTrigger: degradationTrigger ?? null,
+          learningTarget: learningDecision?.target ?? null,
+          learningSource: learningDecision?.source ?? null,
+          learningAllows: rawLearningAllows,
+          hardOverride: hardEscalation && !rawLearningAllows,
+          escalations,
+          maxEscalations,
+          executorId: executor.id,
+          nextExecutorId: nextExecutor?.id ?? null,
+        },
+      });
       // PL-102: обёртка миссии поддерживает и local, и cloud маршрут одним и
       // тем же исполнителем. Повторно дёргать его под другим target — это
       // дублирование дорогого прогона без смены модели/возможностей.
@@ -1892,6 +1947,38 @@ async function executeStepWithEscalation(
             `(PL-102: эскалация на ${decision.next} не выполнена — исполнитель ` +
             `"${executor.id}" не меняется при смене маршрута; нужен отдельный executor для cloud)`,
         );
+      }
+      // ST-139.1 (WAVE-3c п.1): cloud-ступень — только в рамках бюджета.
+      // Монитор (если задан вызывающим; миссия строит его из tokenBudget)
+      // проверяется ДО смены target: превышение фиксируется аудитом и
+      // эскалация честно завершается, а не запускает дорогой cloud-прогон.
+      if (canEscalate && nextExecutor && decision.next === "cloud" && options.inflightBudget) {
+        const budgetDecision = options.inflightBudget.evaluate(usage);
+        if (!budgetDecision.allowed) {
+          recordAudit({
+            action: "execution.escalation.budget_blocked",
+            targetType: "run",
+            target: runId,
+            actor: "execution-loop",
+            source: "executeStepWithEscalation",
+            details: {
+              step: step.stepName,
+              from: target,
+              to: decision.next,
+              reason: budgetDecision.reason,
+              limit: budgetDecision.limit,
+              used: budgetDecision.used,
+              tokens: usage.tokens,
+              costUsd: usage.costUsd,
+              executorId: executor.id,
+              nextExecutorId: nextExecutor.id,
+            },
+          });
+          throw new Error(
+            `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
+              `(ST-139.1: эскалация на cloud заблокирована бюджетом: ${budgetDecision.message})`,
+          );
+        }
       }
       if (nextExecutor && decision.next !== "review") {
         // ST-129.5: собираем пак до перехода, чтобы следующая ступень получила
@@ -2560,6 +2647,9 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         attempt: execution.attempt,
         firstPass: escalationState.outcome?.firstPass ?? execution.attempt === 1,
         evidencePath: options.evidencePath ?? null,
+        // B-1: экономика прогона пишется вместе с вердиктом (не в hash-цепочке).
+        tokens: runUsage.tokens,
+        costUsd: runUsage.costUsd,
       });
       // ST-121.2: штатный (без эскалации) путь тоже обучает capability-карту
       // из того же gate_outcome. В эскалации обучение уже сделано выше —
@@ -2635,6 +2725,9 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         attempt: failedAttempt,
         firstPass: false,
         evidencePath: options.evidencePath ?? null,
+        // B-1: экономика прогона пишется вместе с вердиктом (не в hash-цепочке).
+        tokens: runUsage.tokens,
+        costUsd: runUsage.costUsd,
       });
       if (!options.escalation?.enabled) {
         try {

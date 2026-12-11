@@ -5,7 +5,7 @@
 // Проверяются оба пакета: корневой agent-steward и legacy-шим.
 // Для корневого GUI-бандла допускается SKIP, если он ещё не собран:
 // его генерирует prepublishOnly -> build:gui.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -152,5 +152,47 @@ check(
     "dist/rpc.d.ts,dist/rpc.js",
   collectExportTargets(rootManifest.exports?.["./rpc"]).join(","),
 );
+
+// 4. ST-137: npx-shim на Windows (`npx -y agent-steward --version`).
+//    npm создаёт шимы только для bin-цели, присутствующей в тарболе, и только
+//    если у неё есть shebang; а сама команда `--version` обязана завершаться 0.
+{
+  const binTarget = rootManifest.bin?.["agent-steward"];
+  check("ST-137: package.json#bin.agent-steward объявлен", typeof binTarget === "string" && binTarget.length > 0, String(binTarget));
+  const cliPath = path.join(root, String(binTarget ?? "dist/cli.js"));
+  const cliExists = fs.existsSync(cliPath);
+  check("ST-137: bin-цель dist/cli.js собрана", cliExists, String(binTarget));
+  if (cliExists) {
+    const firstLine = fs.readFileSync(cliPath, "utf8").split(/\r?\n/, 1)[0];
+    check("ST-137: dist/cli.js начинается с shebang", firstLine === "#!/usr/bin/env node", firstLine);
+  }
+  const linked = isLinkedDist(root);
+  if (!linked && typeof binTarget === "string") {
+    const packed = packedFiles(root);
+    check("ST-137: bin-цель есть в npm-тарболе", packed.has(binTarget.replace(/\\/g, "/")), binTarget);
+  } else {
+    console.log("SKIP ST-137: linked dist — проверка тарбола остаётся за CI (QA-D319-2)");
+  }
+  if (cliExists) {
+    const run = (args) =>
+      spawnSync(process.execPath, [cliPath, ...args], { cwd: root, encoding: "utf8" });
+    const versionRun = run(["--version"]);
+    check(
+      "ST-137: `node dist/cli.js --version` exit 0 и печатает версию пакета",
+      versionRun.status === 0 &&
+        versionRun.stdout.trim() === `agent-steward ${rootManifest.version}`,
+      `status=${versionRun.status} stdout=${JSON.stringify(versionRun.stdout.trim())}`,
+    );
+    const shortRun = run(["-v"]);
+    check("ST-137: `node dist/cli.js -v` exit 0", shortRun.status === 0, `status=${shortRun.status}`);
+    const jsonRun = run(["--version", "--json"]);
+    let jsonOk = false;
+    try {
+      const parsed = JSON.parse(jsonRun.stdout);
+      jsonOk = jsonRun.status === 0 && parsed?.name === "agent-steward" && parsed?.version === rootManifest.version;
+    } catch {}
+    check("ST-137: `--version --json` печатает {name,version}", jsonOk, `status=${jsonRun.status}`);
+  }
+}
 
 process.exit(failed ? 1 : 0);

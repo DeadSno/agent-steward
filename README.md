@@ -2,18 +2,22 @@
 
 Translations: [English](README.md) · [Русский](docs/README.ru.md) · [中文](docs/README.zh.md) · [Türkçe](docs/README.tr.md).
 
-> Local-first agent orchestration framework with an OpenCode V1 (≥ 1.18.29)/V2 plugin as its current entry point — cron, one-shot runs, DAG pipelines, matrix builds, quality gates, SQLite history and a local web dashboard. The same core is also available via MCP, CLI and standalone mode. Runs on Windows, macOS and Linux. Free and open source (MIT).
+> Local-first agent orchestration framework — a local-first supervisor for coding agents — with an OpenCode V1 (≥ 1.18.29)/V2 plugin as its current entry point — cron, one-shot runs, DAG pipelines, matrix builds, quality gates, SQLite history and one local web dashboard. The same core is also available via MCP, CLI and standalone mode. Runs on Windows, macOS and Linux. Free and open source (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.0-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Published version: **0.0.12** (npm `latest` and Official MCP Registry `isLatest`, published 02.12.2026 by tag `v0.0.12`). The badge is a static label, not a live registry query; its version is updated by the release checklist.
+> Published version: **0.1.0** (npm `latest` and Official MCP Registry `isLatest`, published 10.12.2026 by tag `v0.1.0`). The badge is a static label, not a live registry query; its version is updated by the release checklist.
 
----
+**Watch → [Discussions](https://github.com/DeadSno/agent-steward/discussions) → [Issues](https://github.com/DeadSno/agent-steward/issues)** — watch the repo for releases, ask questions in Discussions, and report bugs via Issues.
+
+![Dashboard tour (demo data): stats and DAG, tasks and history, analytics, local-model economics](docs/demo/dashboard-tour.gif)
+
+_Dashboard tour captured 2026-12-11 from `scripts/demo-dashboard.mjs` seeded demo data (no real tasks touched)._
 
 ## 60-second quickstart
 
@@ -39,9 +43,35 @@ Open the dashboard to watch it run: the agent prints the URL when the task is cr
 | Multi-repo | workspaces with path validation, per-workspace runs, matrix over one parent task |
 | Observability | SQLite history, metrics (duration, tokens, cost), JSONL run logs, Prometheus `/metrics`, OTLP export, local dashboard with 14-day analytics and CSV/JSON export |
 | Operations | dry-run preview, export/import, templates, notifications (webhook, Telegram, native OS toasts), quiet hours, encrypted secrets, audit log |
-| Interfaces | web dashboard, 34 agent tools, built-in agent skill |
+| Interfaces | web dashboard, 34 agent tools (MCP server lists 35 = 34 + batch_call), built-in agent skill |
 
-Everything runs on your machine. No SaaS, no telemetry, no accounts.
+Everything runs on your machine. No SaaS, no telemetry, no accounts. There is exactly one GUI surface: the local web dashboard; CLI, MCP and agent tools are non-GUI entry points.
+
+## Honest numbers and demo (2026-12-09)
+
+Source: local SQLite `gate_outcomes`/`history` snapshot taken 2026-12-09 (audit snapshot 2026-12-08); methodology in [docs/SAVINGS.md](docs/SAVINGS.md#methodology) and [docs/LOCAL-AI.md](docs/LOCAL-AI.md). Requires Node.js ≥ 22.22 (`engines.node >=22.22.0`), because `node:sqlite` and chokidar 6 need it.
+
+| Claim | Honest value | How it is measured |
+|---|---|---|
+| Objective gates | ~400 | 397 verdicts in the 2026-12-08 ledger snapshot; no model self-report |
+| First-pass signal | ≈ 37.8% | 150 pass / 397 verdicts in the same snapshot; older rows have no separate `firstPass`, so this is a pass-rate proxy, not a certified first-pass metric |
+| Waste | concentrated in `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` | objective gate failures grouped by model in the same window; no extrapolation |
+| Saved | cents per window | counterfactual `tokens/1000 × $0.01` reference in [docs/SAVINGS.md](docs/SAVINGS.md#methodology); an estimate, not booked dollars |
+
+We publish the mechanism and the rate, **not** a dollar-savings promise.
+
+Weekly compounding (2026-12-11 snapshot, reports/wave3g-weekly-compounding.json, generatedAt 2026-12-11T11:48:15.856Z, ledger window 2026-10-19…2026-12-14): net economy **$2.2822** (saved $2.9562 - verification $0.6740; 54 of 462 gate outcomes with usage; 120 hits / 337 misses). This dated snapshot supersedes the cents-per-window estimate above for that window; it is a tracker total, not a promise. The canonical 2026-12-10 artifact (reports/weekly-compounding.json, net $2.2842, 459 outcomes) is left untouched until the post-acceptance citation promotion.
+
+Adapter #1 (Claude Code): the local mode is verified by a live smoke test; the cloud mode is covered by contract tests and a live cloud smoke through the secrets-store (2026-12-11, WAVE-3g: a real-endpoint call completed — rejected only by the account's $0.00 balance, so a funded pong awaits a maintainer top-up: an operator tail, not code); the end-to-end stall→cloud mission on the local 9B model completed on the cloud step behind a hard gate (WAVE-3g pt2, run e3ef6b2a). Task classes are derived from tool-policy/profile (ST-135), not from task names. Adapter #2 (Codex CLI, ST-133.2/3): local `--oss` mode (Ollama/LM Studio) verified by a live smoke test; an explicit model is required in oss mode.
+
+Demo sequence — install → pipeline → local step → gate → escalation → savings — runs without installing OpenCode:
+
+```bash
+npx -y agent-steward@latest install --dry-run
+node scripts/demo-dashboard.mjs
+```
+
+Open `http://localhost:3782` to follow the demo data; the dashboard is the only GUI. A recorded run transcript (terminal + HTTP probe, not a GIF) is at [reports/demo-dashboard-transcript.md](reports/demo-dashboard-transcript.md).
 
 ### Language
 
@@ -151,6 +181,7 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 - [docs/FAQ.md](docs/FAQ.md) — closed-OpenCode behavior, logon mode, secrets, notifications and recovery.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — process model, modules, backends, data model.
 - [docs/CONCEPT.md](docs/CONCEPT.md) — north-star concept: verifiable local-first orchestration.
+- [docs/EVENT-STORMING.md](docs/EVENT-STORMING.md) — event storming of the mission lifecycle: actors, domain events, escalation and budget refusals.
 
 **Operations**
 
@@ -165,6 +196,7 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 **Execution and evidence**
 
 - [docs/OPEN-SPEC.md](docs/OPEN-SPEC.md) — open specification of the execution contract.
+- [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — external-contract 1.0 conformance kit: structural descriptor checks and the compatible-implementations table.
 - [docs/ROUTER.md](docs/ROUTER.md) — routing, escalation and capability map.
 - [docs/RECIPES.md](docs/RECIPES.md), [docs/VERIFIED-CHAT.md](docs/VERIFIED-CHAT.md), [docs/SCAFFOLD.md](docs/SCAFFOLD.md) — gate-passed recipes, verified answers and one-command scaffolding.
 - [docs/CROSS-RUN-MEMORY.md](docs/CROSS-RUN-MEMORY.md) — durable structured memory with TTL, decay and prompt-injection guards.
@@ -177,7 +209,7 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 
 ## Agent tools
 
-The agent gets the full feature set — 34 agent tools covering scheduling, pipelines, operations, observability and administration. The complete table with arguments and effects is in [docs/TOOLS.md](docs/TOOLS.md).
+The agent gets the full feature set — 34 agent tools (35 on the MCP surface: 34 + the batch_call transport helper) covering scheduling, pipelines, operations, observability and administration. The complete table with arguments and effects is in [docs/TOOLS.md](docs/TOOLS.md).
 
 The same registry backs the OpenCode plugin, the MCP server and the CLI bridge. Tool descriptions and schemas stay English by design; the interface locale does not change the tool contract.
 
@@ -209,7 +241,7 @@ The full list — Windows “Access is denied”, Telegram, desktop notification
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 162 test suites, 600+ checks
+npm test             # 164 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

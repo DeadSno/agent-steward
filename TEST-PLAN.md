@@ -45,16 +45,16 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 172 файлов test-*.mjs (158 npm-скриптов), полный регресс
+npm test               # 175 файлов test-*.mjs (160 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
-- Текущая схема БД: `SCHEMA_VERSION = 16` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` — ST-129.7).
+- Текущая схема БД: `SCHEMA_VERSION = 18` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` (ST-129.7), шаг 16 → 17 пересобирает `capability_map` replay-ем из иммутабельного ledger (ST-135, WAVE-3b), шаг 17 → 18 добавляет карту привязки overlay host-автоматизаций `steward_automations_overlay` (ST-134.2, WAVE-3c)).
 - GUI: OpenCode → боковая панель «Планировщик Windows». После пересборки панель перезагрузить.
 - MCP: 34 инструмента доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`); артефакты GUI — `gui-experimental.cjs` (создаётся `npm run build:gui`).
-- Актуальная ветка плана: `dev` (34 инструмента, 158 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (34 инструмента, 160 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
@@ -64,10 +64,10 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 34 | Приложение B |
 | RPC-методов | 63 | Приложение A |
 | HTTP-эндпоинтов | 19 | Приложение C |
-| Файлов test-*.mjs | 173 | test/unit, test/integration |
-| npm-скриптов test* | 158 | package.json |
-| Покрытие в §5 | 173 | TEST-PLAN §5 |
-| SCHEMA_VERSION | 16 | src/db/schema.ts |
+| Файлов test-*.mjs | 175 | test/unit, test/integration |
+| npm-скриптов test* | 160 | package.json |
+| Покрытие в §5 | 175 | TEST-PLAN §5 |
+| SCHEMA_VERSION | 18 | src/db/schema.ts |
 <!-- counters:end -->
 
 ### 0.4 Эталонная задача для ручных проверок
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 172 файлов `test-*.mjs` (158 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 175 файлов `test-*.mjs` (160 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -722,6 +722,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/integration/test-windows-list-dedup.mjs` | D01 (дедупликация вывода schtasks /list) |
 | `test/integration/test-schedule-v2.mjs` | D01.1 |
 | `test/integration/test-one-shot.mjs` | D01.4 |
+| `test/integration/test-task-next-run.mjs` | D01.4 |
 | `test/integration/test-window-v3.mjs` | D01.1 (окна, дни) |
 | `test/integration/test-cron-to-schtasks.mjs` | D01.2 |
 | `test/integration/test-mac-launchctl.mjs` | D01.3 |
@@ -738,6 +739,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/integration/test-windows-oem.mjs` | D01 (декодирование консоли OEMCP, T-06) |
 | `test/integration/test-agent-tools.mjs` | D02, D04 |
 | `test/integration/test-task-status.mjs` | D02 |
+| `test/integration/test-task-warnings.mjs` | D02 (ST-128.4/128.7/128.9 taskCreationWarnings) |
 | `test/integration/test-task-name-limit.mjs` | D02.1.15 |
 | `test/integration/test-task-name-collision.mjs` | D02.1.5 |
 | `test/integration/test-path-safety.mjs` | D02 (path-safety: writePromptFile / lockFilePath) |
@@ -750,6 +752,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-local-progress.mjs` | D03 (ST-129.1: локальный прогресс по /api/ps, CPU и GPU) |
 | `test/unit/test-local-ctx.mjs` | D03 (ST-129.2: ctx_overflow preflight, /api/show и /api/ps, авто-подъём num_ctx) |
 | `test/unit/test-model-profile.mjs` | D03 (ST-129.10: профиль модели, классы задач, отказ preflight, toolCallReliability) |
+| `test/unit/test-automations-overlay.mjs` | D03 (ST-134.2/134.3: overlay shadow/enforce, replay×3, двойной импорт, pause/resume-владелец, удаление нативной записи→orphaned, budget kill слота, репозиторий/миграция 18) |
 | `test/unit/test-prompt-budget.mjs` | D03 (ST-129.11: бюджет промпта, приоритетная компакция, fail-fast `ctx_overflow`, history-поля) |
 | `test/unit/test-degradation-ladder.mjs` | D03 (ST-129.16: лестница local-full→readonly→narrow→cloud, триггеры, счётчик попыток, cloud pack) |
 | `test/unit/test-local-model-setup.mjs` | D03 (ST-129.8: план setup, HF-fallback, Modelfile, GPU/CPU offload, dry-run) |

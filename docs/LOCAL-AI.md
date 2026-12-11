@@ -470,7 +470,12 @@ agent-steward ab report --input ab-local.jsonl --json
 <!-- ST-129.6:ab-table:start -->
 | Модель | Класс задачи | Прогонов | Pass | Fail | Error | Pass rate | Avg gate, ms | P95 gate, ms | toolCallInvalid | Токены | $ |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| — | — | 0 | 0 | 0 | 0 | 0% | — | — | 0 | 0 | 0 |
+| ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M | patch | 1 | 1 | 0 | 0 | 100% | 66 | 66 | 0 | 0 | 0 |
+| ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M | read-only | 1 | 1 | 0 | 0 | 100% | 64 | 64 | 0 | 0 | 0 |
+| ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M | triage | 1 | 1 | 0 | 0 | 100% | 68 | 68 | 0 | 0 | 0 |
+| ollama/mimo-v2.6:9b | patch | 1 | 1 | 0 | 0 | 100% | 86 | 86 | 0 | 0 | 0 |
+| ollama/mimo-v2.6:9b | read-only | 1 | 1 | 0 | 0 | 100% | 72 | 72 | 0 | 0 | 0 |
+| ollama/mimo-v2.6:9b | triage | 1 | 1 | 0 | 0 | 100% | 84 | 84 | 0 | 0 | 0 |
 <!-- ST-129.6:ab-table:end -->
 
 ## Benchmarking a machine
@@ -516,6 +521,43 @@ crowdsourcing results:
 Exit codes: `0` when at least 70% of responses are schema-valid, `1` otherwise,
 `2` when the endpoint or model is unavailable (the JSON report is still written
 with `available: false`).
+
+## Stability benchmark (ST-95.1, 2026-12-09)
+
+**ID:** W2D-ST95-20261209. **Source:** live `scheduler.db` → `gate_outcomes`,
+queried 2026-12-09T13:30Z; raw run IDs are listed in `reports/waves/WAVE-2d-report.md`.
+
+**Model and window:** `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`, Windows x64 /
+Node v26.4.0 / local Ollama; experiment window
+2026-12-09T06:47:10.751Z…2026-12-09T13:18:55.479Z (UTC). All rows in the
+table are drawn from that one window; no figures from the 2026-12-08 audit
+snapshot or from other periods are mixed in.
+
+**Method:** denominator = gate rows with an explicit `firstPass` field (53 of
+53 new rows); `pass` = `verdict='pass'`; `first_pass` = pass with
+`firstPass=1` and attempt 1. Escalation and degradation were disabled in the
+measurement harness, so each run contributed one objective gate. Tokens and
+`cost_usd` come from the same ledger row (B-1).
+
+| Task class | Gates | Pass | first_pass_rate | Tokens |
+|---|---:|---:|---:|---:|
+| triage | 18 | 4 | 22.2% | 82,800 |
+| read_only | 17 | 13 | 76.5% | 120,583 |
+| patch | 18 | 18 | 100% | 91,880 |
+| **All** | **53** | **35** | **66.0%** | **295,263** |
+
+Each figure: `gate_outcomes` in the window above, read 2026-12-09T13:30Z.
+Observed `cost_usd` is `$0.00` (local inference); the counterfactual
+`tokens/1000 × $0.01` is `$2.95` for this sample — an estimate under
+[SAVINGS.md](SAVINGS.md#methodology), **not** booked dollar savings. The
+historical ~397-gate sample cited in the README is a different window and is
+not compared here.
+
+**Limits:** the classes ran sequentially in non-overlapping sub-ranges
+(triage 06:47–06:55Z, read_only 06:57–13:07Z, patch 13:07–13:18Z). The table is
+descriptive of one session on one machine, not a controlled class comparison;
+there is no cross-model or cross-period claim. The A/B matrix below is a
+separate 13:19–13:25Z gate-latency check and is not pooled into these rates.
 
 ## Shadow mode
 

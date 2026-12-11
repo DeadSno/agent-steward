@@ -6,13 +6,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   HARNESS_VALUES, HARNESS_NAMES, resolveInvoker, OpencodeCliInvoker, DshHeadlessInvoker,
-  AcpInvoker, CursorCliInvoker,
+  AcpInvoker, CursorCliInvoker, ClaudeCodeInvoker, CodexInvoker, GeminiInvoker,
 } from "../../dist/invokers/agent-invoker.js";
 import {
   HARNESS_VALUES as PUBLIC_HARNESS_VALUES,
   resolveInvoker as publicResolveInvoker,
 } from "../../dist/core-entry.js";
-import { parseUsageFromText } from "../../dist/invokers/usage-parser.js";
+import { parseUsageFromText, parseCodexJsonlUsage, parseGeminiJsonUsage } from "../../dist/invokers/usage-parser.js";
 import { ToolPolicy } from "../../dist/invokers/tool-policy.js";
 import { scheduleTaskSchema, updateTaskSchema } from "../../dist/index.js";
 import { buildBashWrapperScript } from "../../dist/core/wrappers/bash.js";
@@ -30,12 +30,15 @@ const checkAsync = async (name, fn) => {
   catch (err) { console.error(`FAIL ${name}: ${err.message}`); process.exitCode = 1; }
 };
 
-check("P-3.3: четыре инвокера доступны и переключаются", () => {
-  assert.deepEqual(HARNESS_NAMES.sort(), ["acp", "cursor-cli", "dsh-headless", "opencode"]);
+check("P-3.3/ST-131.1/ST-133.2/ST-122.4: семь инвокеров доступны и переключаются", () => {
+  assert.deepEqual(HARNESS_NAMES.sort(), ["acp", "claude-code", "codex", "cursor-cli", "dsh-headless", "gemini", "opencode"]);
   assert.ok(resolveInvoker() instanceof OpencodeCliInvoker);
   assert.ok(resolveInvoker("dsh-headless") instanceof DshHeadlessInvoker);
   assert.ok(resolveInvoker("acp") instanceof AcpInvoker);
   assert.ok(resolveInvoker("cursor-cli") instanceof CursorCliInvoker);
+  assert.ok(resolveInvoker("claude-code") instanceof ClaudeCodeInvoker);
+  assert.ok(resolveInvoker("codex") instanceof CodexInvoker);
+  assert.ok(resolveInvoker("gemini") instanceof GeminiInvoker);
   assert.ok(resolveInvoker("unknown") instanceof OpencodeCliInvoker);
 });
 
@@ -90,6 +93,63 @@ check("P-3.1: UsageParser разбирает токены и стоимость"
   assert.equal(parseUsageFromText(""), null);
 });
 
+// ST-131.3: JSON-ответ Claude Code (--output-format json) — поля usage/total_cost_usd.
+check("ST-131.3: UsageParser разбирает JSON Claude Code", () => {
+  const json = JSON.stringify({
+    type: "result", subtype: "success", is_error: false, result: "OK131",
+    usage: { input_tokens: 13683, output_tokens: 225 }, total_cost_usd: 0.059232,
+  });
+  assert.deepEqual(parseUsageFromText(json), {
+    inputTokens: 13683, outputTokens: 225, totalTokens: 13908, costUsd: 0.059232,
+  });
+  // Не-JSON и битый JSON не должны падать и не должны давать ложный usage.
+  assert.equal(parseUsageFromText("{broken"), null);
+  assert.equal(parseUsageFromText('{"type":"result","usage":{}}'), null);
+});
+
+// ST-133.2: JSONL-поток Codex (--json): usage берётся из последнего turn.completed.
+check("ST-133.2: UsageParser разбирает Codex JSONL (turn.completed)", () => {
+  const jsonl = [
+    JSON.stringify({ type: "thread.started", thread_id: "01a26001-f256-7372-bcf0-11d2d16abcb3" }),
+    JSON.stringify({ type: "turn.started" }),
+    JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "pong" } }),
+    JSON.stringify({
+      type: "turn.completed",
+      usage: { input_tokens: 11603, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 4, reasoning_output_tokens: 0 },
+    }),
+  ].join("\n");
+  const expected = { inputTokens: 11603, outputTokens: 4, totalTokens: 11607, costUsd: null };
+  assert.deepEqual(parseCodexJsonlUsage(jsonl), expected);
+  assert.deepEqual(parseUsageFromText(jsonl), expected);
+  assert.equal(parseCodexJsonlUsage("not jsonl at all"), null);
+  assert.equal(parseCodexJsonlUsage(""), null);
+});
+
+// ST-122.4: JSON Gemini CLI (--output-format json): usage в stats.models.*.tokens.
+check("ST-122.4: UsageParser разбирает Gemini JSON (stats.models.tokens)", () => {
+  const json = JSON.stringify({
+    response: "ok",
+    stats: { models: { "gemini-2.5-flash": { tokens: { prompt: 8965, candidates: 10, cached: 0, thoughts: 30 } } } },
+  });
+  const expected = { inputTokens: 8965, outputTokens: 10, totalTokens: 8975, costUsd: null };
+  assert.deepEqual(parseGeminiJsonUsage(json), expected);
+  assert.deepEqual(parseUsageFromText(json), expected);
+  // Несколько моделей суммируются.
+  const multi = JSON.stringify({
+    response: "ok",
+    stats: {
+      models: {
+        a: { tokens: { prompt: 100, candidates: 5 } },
+        b: { tokens: { prompt: 50, candidates: 7 } },
+      },
+    },
+  });
+  assert.deepEqual(parseGeminiJsonUsage(multi), { inputTokens: 150, outputTokens: 12, totalTokens: 162, costUsd: null });
+  assert.equal(parseGeminiJsonUsage("not json"), null);
+  assert.equal(parseGeminiJsonUsage(""), null);
+  assert.equal(parseGeminiJsonUsage('{"response":"ok","stats":{}}'), null);
+});
+
 check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон", () => {
   const policy = ToolPolicy.forHarness("opencode");
   const config = policy.toHarnessConfig();
@@ -100,6 +160,33 @@ check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон"
   assert.ok(cursor.allowedTools.includes("list_tasks"));
   assert.ok(cursor.deniedTools.includes("delete_task"));
   assert.equal(cursor.allowedTools.length + cursor.deniedTools.length, 34);
+  // ST-131.3: permissions-паритет claude-code с cursor-cli (restricted-профиль).
+  const claude = ToolPolicy.forHarness("claude-code").toHarnessConfig();
+  assert.equal(claude.harness, "claude-code");
+  assert.equal(claude.profile, "restricted");
+  assert.deepEqual(claude.allowedTools, [...cursor.allowedTools].sort());
+  assert.equal(claude.allowedTools.length + claude.deniedTools.length, 34);
+  assert.ok(claude.deniedTools.includes("delete_task"));
+  assert.ok(ToolPolicy.forHarness("claude-code").isAllowed("dry_run"));
+  assert.ok(!ToolPolicy.forHarness("claude-code").isAllowed("delete_task"));
+  // ST-133.2: permissions-паритет codex с cursor-cli (restricted-профиль).
+  const codex = ToolPolicy.forHarness("codex").toHarnessConfig();
+  assert.equal(codex.harness, "codex");
+  assert.equal(codex.profile, "restricted");
+  assert.deepEqual(codex.allowedTools, [...cursor.allowedTools].sort());
+  assert.equal(codex.allowedTools.length + codex.deniedTools.length, 34);
+  assert.ok(codex.deniedTools.includes("delete_task"));
+  assert.ok(ToolPolicy.forHarness("codex").isAllowed("dry_run"));
+  assert.ok(!ToolPolicy.forHarness("codex").isAllowed("delete_task"));
+  // ST-122.4: permissions-паритет gemini с cursor-cli (restricted-профиль).
+  const gemini = ToolPolicy.forHarness("gemini").toHarnessConfig();
+  assert.equal(gemini.harness, "gemini");
+  assert.equal(gemini.profile, "restricted");
+  assert.deepEqual(gemini.allowedTools, [...cursor.allowedTools].sort());
+  assert.equal(gemini.allowedTools.length + gemini.deniedTools.length, 34);
+  assert.ok(gemini.deniedTools.includes("delete_task"));
+  assert.ok(ToolPolicy.forHarness("gemini").isAllowed("dry_run"));
+  assert.ok(!ToolPolicy.forHarness("gemini").isAllowed("delete_task"));
 });
 
 check("P-3.4: поле harness принимается схемами и обратно совместимо", () => {
@@ -235,6 +322,206 @@ await checkAsync("ST-65.45: invoke удаляет session-scoped env перед 
   } finally {
     if (previous === undefined) delete process.env.OPENCODE_SESSION_ID;
     else process.env.OPENCODE_SESSION_ID = previous;
+    fs.rmSync(probe, { force: true });
+  }
+});
+
+// ST-131.1: контракт Claude Code — prompt позиционный (без `--`), reuse = --resume,
+// last = --continue, префикс -p/--output-format json/--permission-mode bypassPermissions.
+check("ST-131.1: ClaudeCodeInvoker.buildCommand соответствует probe-контракту", () => {
+  const invoker = new ClaudeCodeInvoker();
+  const base = invoker.buildCommand({ prompt: "Reply OK", env: {} });
+  assert.equal(base.commandPath, "claude");
+  assert.deepEqual(base.args, ["-p", "--output-format", "json", "--permission-mode", "bypassPermissions", "Reply OK"]);
+  assert.ok(!base.args.includes("--"), "prompt не должен идти после --");
+  const withModel = invoker.buildCommand({ prompt: "hi", model: "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", env: {} });
+  assert.deepEqual(withModel.args.slice(5), ["--model", "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", "hi"]);
+  const reuse = invoker.buildCommand({ prompt: "hi", sessionMode: "reuse", sessionId: "abc-123", env: {} });
+  assert.deepEqual(reuse.args.slice(5), ["--resume", "abc-123", "hi"]);
+  assert.ok(!reuse.args.includes("--session"), "claude не принимает --session");
+  const last = invoker.buildCommand({ prompt: "hi", sessionMode: "last", env: {} });
+  assert.deepEqual(last.args.slice(5), ["--continue", "hi"]);
+  // env-override: AGENT_ARGS токены идут перед claude-аргументами.
+  const override = invoker.buildCommand({
+    prompt: "hi",
+    env: { AGENT_COMMAND_PATH: "/fake/claude", AGENT_ARGS: "--print" },
+  });
+  assert.equal(override.commandPath, "/fake/claude");
+  assert.deepEqual(override.args, ["--print", "hi"]);
+  assert.equal(override.env.AGENT_ARGS, "--print");
+  // Windows npm-раскладка: в PATH только шимы — резолвим настоящий bin/claude.exe.
+  if (process.platform === "win32") {
+    const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), "st131-claude-shim-"));
+    const exeDir = path.join(shimDir, "node_modules", "@anthropic-ai", "claude-code", "bin");
+    fs.mkdirSync(exeDir, { recursive: true });
+    const fakeExe = path.join(exeDir, "claude.exe");
+    fs.writeFileSync(fakeExe, "");
+    const resolved = invoker.buildCommand({ prompt: "hi", env: { PATH: shimDir } });
+    assert.equal(resolved.commandPath, fakeExe);
+    // WAVE-3d pt2 P3: plain-object spread несёт ключ "Path", не "PATH" — резолвер
+    // обязан находить бинарь по резервному регистру (иначе ENOENT на Windows).
+    const resolvedPathCase = invoker.buildCommand({ prompt: "hi", env: { Path: shimDir } });
+    assert.equal(resolvedPathCase.commandPath, fakeExe);
+    fs.rmSync(shimDir, { recursive: true, force: true });
+  }
+});
+
+// ST-133.2: контракт Codex — exec неинтерактивно, prompt позиционный (без `--`),
+// reuse = resume <id>, last = resume --last, --json JSONL + bypass approvals.
+check("ST-133.2: CodexInvoker.buildCommand соответствует probe-контракту", () => {
+  const invoker = new CodexInvoker();
+  const base = invoker.buildCommand({ prompt: "Reply OK", env: {} });
+  assert.equal(base.commandPath, "codex");
+  assert.deepEqual(base.args, ["exec", "--json", "--dangerously-bypass-approvals-and-sandbox", "Reply OK"]);
+  assert.ok(!base.args.includes("--"), "prompt позиционный, без --");
+  const withModel = invoker.buildCommand({ prompt: "hi", model: "mimo-v2.6:9b", env: {} });
+  assert.deepEqual(withModel.args.slice(3), ["--model", "mimo-v2.6:9b", "hi"]);
+  // oss-режим: явная модель обязательна (без неё codex тянет gpt-oss:20b, смоук ST-133.3).
+  const oss = invoker.buildCommand({ prompt: "hi", model: "mimo-v2.6:9b", oss: true, localProvider: "ollama", env: {} });
+  const ossIdx = oss.args.indexOf("--oss");
+  assert.ok(ossIdx >= 0 && oss.args[ossIdx + 1] === "--local-provider" && oss.args[ossIdx + 2] === "ollama");
+  const ossEnv = invoker.buildCommand({ prompt: "hi", model: "mimo-v2.6:9b", env: { AGENT_CODEX_LOCAL_PROVIDER: "ollama" } });
+  assert.ok(ossEnv.args.includes("--oss") && ossEnv.args.includes("ollama"));
+  // WAVE-3c pt2 fail-closed: локальный режим без явной модели отклоняется
+  // до построения команды (иначе codex тянет gpt-oss:20b по умолчанию).
+  assert.throws(
+    () => invoker.buildCommand({ prompt: "hi", oss: true, env: {} }),
+    /явную модель/,
+    "oss без модели должен падать fail-closed",
+  );
+  assert.throws(
+    () => invoker.buildCommand({ prompt: "hi", env: { AGENT_CODEX_LOCAL_PROVIDER: "ollama" } }),
+    /gpt-oss:20b/,
+    "env-oss без модели должен падать fail-closed",
+  );
+  // cloud-режим без модели по-прежнему допустим (модель хоста по умолчанию).
+  const cloudNoModel = invoker.buildCommand({ prompt: "hi", env: {} });
+  assert.ok(!cloudNoModel.args.includes("--oss") && !cloudNoModel.args.includes("--model"));
+  const reuse = invoker.buildCommand({ prompt: "hi", sessionMode: "reuse", sessionId: "abc-123", env: {} });
+  assert.deepEqual(reuse.args.slice(3), ["resume", "abc-123", "hi"]);
+  const last = invoker.buildCommand({ prompt: "hi", sessionMode: "last", env: {} });
+  assert.deepEqual(last.args.slice(3), ["resume", "--last", "hi"]);
+  // env-override: AGENT_ARGS токены идут перед аргументами команды.
+  const override = invoker.buildCommand({
+    prompt: "hi",
+    env: { AGENT_COMMAND_PATH: "/fake/codex", AGENT_ARGS: "--print" },
+  });
+  assert.equal(override.commandPath, "/fake/codex");
+  assert.deepEqual(override.args, ["--print", "hi"]);
+  assert.equal(override.env.AGENT_ARGS, "--print");
+  // Windows npm-раскладка: резолвим настоящий codex.exe из @openai/codex-win32-x64.
+  if (process.platform === "win32") {
+    const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), "st133-codex-shim-"));
+    const exeDir = path.join(shimDir, "node_modules", "@openai", "codex-win32-x64", "vendor", "x86_64-pc-windows-msvc", "bin");
+    fs.mkdirSync(exeDir, { recursive: true });
+    const fakeExe = path.join(exeDir, "codex.exe");
+    fs.writeFileSync(fakeExe, "");
+    const resolved = invoker.buildCommand({ prompt: "hi", env: { PATH: shimDir } });
+    assert.equal(resolved.commandPath, fakeExe);
+    fs.rmSync(shimDir, { recursive: true, force: true });
+  }
+});
+
+// ST-122.4: контракт Gemini CLI — prompt как значение -p (без --), reuse = --resume <id>,
+// last = --resume latest, --output-format json + --approval-mode yolo (unattended).
+check("ST-122.4: GeminiInvoker.buildCommand соответствует headless-контракту CLI", () => {
+  const invoker = new GeminiInvoker();
+  const base = invoker.buildCommand({ prompt: "Reply OK", env: {} });
+  assert.equal(base.commandPath, "gemini");
+  assert.deepEqual(base.args, ["--output-format", "json", "--approval-mode", "yolo", "-p", "Reply OK"]);
+  assert.ok(!base.args.includes("--"), "prompt идёт значением -p, без --");
+  const withModel = invoker.buildCommand({ prompt: "hi", model: "gemini-2.5-flash", env: {} });
+  assert.deepEqual(withModel.args.slice(4), ["--model", "gemini-2.5-flash", "-p", "hi"]);
+  const reuse = invoker.buildCommand({ prompt: "hi", sessionMode: "reuse", sessionId: "abc-123", env: {} });
+  assert.deepEqual(reuse.args.slice(4), ["--resume", "abc-123", "-p", "hi"]);
+  const last = invoker.buildCommand({ prompt: "hi", sessionMode: "last", env: {} });
+  assert.deepEqual(last.args.slice(4), ["--resume", "latest", "-p", "hi"]);
+  // env-override: AGENT_ARGS токены идут перед аргументами команды.
+  const override = invoker.buildCommand({
+    prompt: "hi",
+    env: { AGENT_COMMAND_PATH: "/fake/gemini", AGENT_ARGS: "--print" },
+  });
+  assert.equal(override.commandPath, "/fake/gemini");
+  assert.deepEqual(override.args, ["--print", "-p", "hi"]);
+  assert.equal(override.env.AGENT_ARGS, "--print");
+  // Windows npm-раскладка: резолвим gemini.exe из node_modules/@google/gemini-cli.
+  if (process.platform === "win32") {
+    const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), "st1224-gemini-shim-"));
+    const exeDir = path.join(shimDir, "node_modules", "@google", "gemini-cli");
+    fs.mkdirSync(exeDir, { recursive: true });
+    const fakeExe = path.join(exeDir, "gemini.exe");
+    fs.writeFileSync(fakeExe, "");
+    const resolved = invoker.buildCommand({ prompt: "hi", env: { PATH: shimDir } });
+    assert.equal(resolved.commandPath, fakeExe);
+    fs.rmSync(shimDir, { recursive: true, force: true });
+  }
+});
+
+// ST-131.3: timeout/kill в invoke — долгий дочерний процесс прерывается за бюджет,
+// результат timedOut + exitCode 124 (паритет с wrapper/ST-128.2).
+await checkAsync("ST-131.3: invoke timeoutMs убивает зависший процесс (124)", async () => {
+  const probe = path.join(os.tmpdir(), `st131-timeout-${process.pid}.mjs`);
+  fs.writeFileSync(probe, "setTimeout(() => {}, 30000);");
+  try {
+    const started = Date.now();
+    const result = await new ClaudeCodeInvoker().invoke({
+      prompt: "hang",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 300,
+    });
+    const elapsed = Date.now() - started;
+    assert.equal(result.timedOut, true, JSON.stringify(result));
+    assert.equal(result.exitCode, 124);
+    assert.ok(elapsed < 10000, `timeout сработал поздно: ${elapsed}ms`);
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+});
+
+// ST-131.3: fake claude (JSON в stdout, как живой probe) — invoke + usage-парсер сквозняком.
+await checkAsync("ST-131.3: invoke fake-claude JSON разбирается UsageParser", async () => {
+  const probe = path.join(os.tmpdir(), `st131-fake-claude-${process.pid}.mjs`);
+  fs.writeFileSync(
+    probe,
+    'process.stdout.write(JSON.stringify({type:"result",subtype:"success",is_error:false,result:"OK131",' +
+      'usage:{input_tokens:13683,output_tokens:225},total_cost_usd:0.059232}));',
+  );
+  try {
+    const result = await new ClaudeCodeInvoker().invoke({
+      prompt: "Reply with exactly: OK131",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+    });
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(parseUsageFromText(result.stdout), {
+      inputTokens: 13683, outputTokens: 225, totalTokens: 13908, costUsd: 0.059232,
+    });
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+});
+
+// WAVE-3g pt1 (P2): BaseInvoker обязан закрывать stdin дочернего процесса сразу после
+// spawn — CLI, читающие stdin до EOF (opencode run), иначе висят до timeout (live probe:
+// pipe-open = тайм-аут 25с, stdin-ended = pong за 1.7с). Fake-команда читает stdin до EOF.
+await checkAsync("WAVE-3g pt1: invoke закрывает stdin — команда, читающая до EOF, завершается", async () => {
+  const probe = path.join(os.tmpdir(), `wave3g-stdin-${process.pid}.mjs`);
+  fs.writeFileSync(
+    probe,
+    'let d="";process.stdin.on("data",(c)=>{d+=c;});process.stdin.on("end",()=>process.stdout.write(`pong:${d.length}`));',
+  );
+  try {
+    const result = await new OpencodeCliInvoker().invoke({
+      prompt: "Reply with exactly: pong",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 15000,
+    });
+    assert.equal(result.timedOut, undefined, `stdin не закрыт, команда зависла: ${JSON.stringify(result)}`);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(result.stdout, "pong:0");
+  } finally {
     fs.rmSync(probe, { force: true });
   }
 });

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 16,
+  "schemaVersion": 18,
   "tools": {
     "count": 34,
     "sha256": "ed1f5151dc0e3b476ded215485ff17e74c0669968107df03e35ea7320b3d2e80"
@@ -11,7 +11,7 @@
   },
   "externalContract": {
     "id": "agent-steward.external-contract@1.0",
-    "hash": "73a0db2cd7595272",
+    "hash": "43cbfa2e33fc1add",
     "entries": 7
   },
   "pins": {

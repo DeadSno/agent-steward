@@ -4,7 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDockerRunner } from "./runner-docker.js";
 import { createSSHRunner } from "./runner-ssh.js";
-import { cachedShellResult } from "./shell-cache.js";
+import { cachedShellResult, cachedShellResultAsync } from "./shell-cache.js";
+import { execFileText } from "./async-shell.js";
 
 /**
  * D-1.1: минимальный контракт runner'а. Выбор runner'а — конфигурация, а не имя ОС:
@@ -202,18 +203,20 @@ export interface NodeLookupDeps {
   execPath?: string;
   exists?: (file: string) => boolean;
   which?: (binary: string) => string | null;
+  /** ST-142.1: async-аналог which для resolveNodeExecutableAsync. */
+  whichAsync?: (binary: string) => Promise<string | null>;
+}
+
+/** ST-65.37: basename с обоими разделителями (POSIX не считает «\» разделителем). */
+function isNodeCandidate(candidate: string): boolean {
+  const base = candidate.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+  return base === "node" || base === "node.exe";
 }
 
 export function resolveNodeExecutable(deps: NodeLookupDeps = {}): string {
   const env = deps.env ?? process.env;
   const execPath = deps.execPath ?? process.execPath;
-  // ST-65.37: на POSIX path.basename не считает «\» разделителем, поэтому
-  // Windows-путь из env/теста выглядел как имя файла целиком. Разбираем оба
-  // вида разделителей — так проверка одинаково работает на всех ОС.
-  const isNode = (candidate: string): boolean => {
-    const base = candidate.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
-    return base === "node" || base === "node.exe";
-  };
+  const isNode = isNodeCandidate;
   for (const key of ["AGENT_STEWARD_NODE", "NODE_BINARY"]) {
     const candidate = env[key];
     if (candidate && isNode(candidate)) return candidate;
@@ -241,6 +244,40 @@ export function resolveNodeExecutable(deps: NodeLookupDeps = {}): string {
   return which("node") ?? "node";
 }
 
+/**
+ * ST-142.1: async-версия resolveNodeExecutable — where/which выполняется через
+ * async-shell и не блокирует event loop. Порядок проб тот же: env → execPath → which.
+ */
+export async function resolveNodeExecutableAsync(deps: NodeLookupDeps = {}): Promise<string> {
+  const env = deps.env ?? process.env;
+  const execPath = deps.execPath ?? process.execPath;
+  for (const key of ["AGENT_STEWARD_NODE", "NODE_BINARY"]) {
+    const candidate = env[key];
+    if (candidate && isNodeCandidate(candidate)) return candidate;
+  }
+  if (isNodeCandidate(execPath)) return execPath;
+  const whichAsync =
+    deps.whichAsync ??
+    (async (binary: string): Promise<string | null> => {
+      try {
+        const command = process.platform === "win32" ? "where" : "which";
+        const stdout = await cachedShellResultAsync(
+          { command, args: [binary], cwd: process.cwd(), env: process.env },
+          () => execFileText(command, [binary], { timeout: 5000 }),
+        );
+        return (
+          stdout
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .find((line) => Boolean(line)) ?? null
+        );
+      } catch {
+        return null;
+      }
+    });
+  return (await whichAsync("node")) ?? "node";
+}
+
 /** ST-63.4: путь к мосту; вычисляется от sdist-файла, без привязки к CWD. */
 export const RUNNER_BRIDGE_PATH = fileURLToPath(new URL("./runner-run.js", import.meta.url));
 
@@ -259,6 +296,17 @@ export function encodeRunnerAgentDefaults(defaults: RunnerAgentDefaults): {
 } {
   return {
     commandPath: resolveNodeExecutable(),
+    args: [RUNNER_BRIDGE_PATH, Buffer.from(JSON.stringify(defaults), "utf8").toString("base64")],
+  };
+}
+
+/** ST-142.1: async-версия encodeRunnerAgentDefaults (Node ищется без блокировки). */
+export async function encodeRunnerAgentDefaultsAsync(defaults: RunnerAgentDefaults): Promise<{
+  commandPath: string;
+  args: string[];
+}> {
+  return {
+    commandPath: await resolveNodeExecutableAsync(),
     args: [RUNNER_BRIDGE_PATH, Buffer.from(JSON.stringify(defaults), "utf8").toString("base64")],
   };
 }
@@ -337,7 +385,9 @@ export function validateLaunch(launch: RunnerLaunch): void {
 /** Транспорт по умолчанию: фиксированный argv, без оболочки и интерполяции. */
 export const spawnInvoke: CommandInvoke = (command, args) =>
   new Promise<RunnerResult>((resolve, reject) => {
-    const child = spawn(command, [...args], { shell: false, windowsHide: true });
+    // WAVE-3g pt2: stdin — ignore (тот же класс, что invoker/mission): агентские
+    // CLI читают stdin до EOF и висли бы на открытой pipe без записи.
+    const child = spawn(command, [...args], { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout?.on("data", (chunk: Buffer) => {

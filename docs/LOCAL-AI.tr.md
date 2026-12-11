@@ -220,6 +220,25 @@ Rapor, kalabalıklaştırma sonuçlarına uygun, sürümlü bir JSON zarfıdır 
 `2` uç nokta veya model kullanılamadığında (JSON rapor yine de
 `available: false` ile yazılır).
 
+## Kararlılık benchmarkı (ST-95.1, 2026-12-09)
+
+**ID:** W2D-ST95-20261209. **Kaynak:** canlı `scheduler.db` → `gate_outcomes`, sorgu 2026-12-09T13:30Z; çalıştırma ID'leri `reports/waves/WAVE-2d-report.md` içinde.
+
+**Model ve pencere:** `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`, Windows x64 / Node v26.4.0 / yerel Ollama; deney penceresi 2026-12-09T06:47:10.751Z…13:18:55.479Z (UTC). Tablodaki tüm rakamlar bu tek penceredendir; 2026-12-08 denetim anlık görüntüsü veya diğer dönemler karıştırılmaz.
+
+**Yöntem:** payda = açık `firstPass` alanına sahip gate satırları (yeni 53 satırın 53'ü); `pass` = `verdict='pass'`; `first_pass` = pass, `firstPass=1` ve deneme 1. Ölçüm aracında yükseltme ve düşürme kapatıldı, dolayısıyla her çalıştırma tek objektif gate üretti. Token ve `cost_usd` aynı ledger satırındandır (B-1).
+
+| Görev sınıfı | Gate | Pass | first_pass_rate | Token |
+|---|---:|---:|---:|---:|
+| triage | 18 | 4 | %22,2 | 82.800 |
+| read_only | 17 | 13 | %76,5 | 120.583 |
+| patch | 18 | 18 | %100 | 91.880 |
+| **Toplam** | **53** | **35** | **%66,0** | **295.263** |
+
+Her rakam: yukarıdaki penceredeki `gate_outcomes`, okuma 2026-12-09T13:30Z. Gözlenen `cost_usd` = `$0.00` (yerel çıkarım); karşı-olgusal `tokens/1000 × $0.01` = `$2,95`, [SAVINGS.md](SAVINGS.md#methodology) uyarınca bir tahmindir, **kaydedilmiş dolar tasarrufu değildir**. README'deki ~397 gate'lik geçmiş örnek farklı bir penceredendir ve burada karşılaştırılmaz.
+
+**Sınırlar:** sınıflar çakışmayan alt aralıklarda sırayla çalıştırıldı (triage 06:47–06:55Z, read_only 06:57–13:07Z, patch 13:07–13:18Z). Tablo tek makinede tek oturumun betimlemesidir, kontrollü sınıf karşılaştırması değildir; modeller veya dönemler arası iddia yoktur. Aşağıdaki A/B tablosu 13:19–13:25Z'de ayrı bir gate gecikmesi kontrolüdür ve bu oranlara dahil edilmez.
+
 ## Gölge mod
 
 Gölge mod, triajı değerlendirmenin güvenli yoludur. Kararlar kalıcı

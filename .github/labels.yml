@@ -1,0 +1,48 @@
+# Declarative label set for agent-steward (ST-136.3).
+# GitHub does not sync labels from the repo; a maintainer applies/creates them once
+# with the gh commands below (idempotent: --force updates colour/description).
+#
+# State verified with `gh label list` on 2026-12-10: bug, documentation, enhancement,
+# good first issue, help wanted, needs-triage, question, user-report already exist.
+# New in ST-136.3: area:dashboard, area:site, area:install.
+#
+# Apply:
+#   gh label create "area:dashboard" --color "1d76db" --description "Local dashboard / src/server.ts" --force
+#   gh label create "area:site"      --color "0e8a16" --description "Docs site / Pages (scripts/build-site.mjs)" --force
+#   gh label create "area:install"   --color "fbca04" --description "Install path: npx shim, CLI install, engines floor" --force
+
+- name: "good first issue"
+  color: "7057ff"
+  description: "Good for newcomers"
+
+- name: "help wanted"
+  color: "008672"
+  description: "Extra attention is needed"
+
+- name: "documentation"
+  color: "0075ca"
+  description: "Improvements or additions to documentation"
+
+- name: "enhancement"
+  color: "a2eeef"
+  description: "New feature or request"
+
+- name: "bug"
+  color: "d73a4a"
+  description: "Something isn't working"
+
+- name: "needs-triage"
+  color: "ededed"
+  description: "Needs maintainer triage"
+
+- name: "area:dashboard"
+  color: "1d76db"
+  description: "Local dashboard / src/server.ts"
+
+- name: "area:site"
+  color: "0e8a16"
+  description: "Docs site / Pages (scripts/build-site.mjs)"
+
+- name: "area:install"
+  color: "fbca04"
+  description: "Install path: npx shim, CLI install, engines floor"

@@ -23,7 +23,13 @@ function check(name, fn) {
   }
 }
 
-const root = "C:/repo";
+// ST-129.4/CI-POSIX: normalizeWriteScopePolicy решает корень через path.resolve,
+// поэтому литерал "C:/repo" на Linux/macOS превращался в <cwd>/C:/repo.
+// Используем платформо-нейтральный абсолютный путь — одинаково корректен на 3 ОС.
+const root = path.resolve("repo").replace(/\\/g, "/").replace(/\/+$/, "");
+// CI-POSIX: абсолютный путь вне репо тоже должен быть платформонезависимым —
+// литерал "C:/abs/x" на Linux/macOS не считается абсолютным и попадал в diff.
+const absOutside = path.resolve(path.join(path.sep, "abs", "x")).replace(/\\/g, "/");
 
 check("writeScopeMasks разбирает env-разделители и убирает дубли", () => {
   assert.deepEqual(
@@ -89,7 +95,7 @@ check("checkWriteScopeDiff учитывает extraRoots и allowOutside", () =>
 
 check("writeScopeDiffPaths нормализует вывод git и отбрасывает unsafe-пути", () => {
   assert.deepEqual(
-    mod.writeScopeDiffPaths(['"docs/a.md"', "src\\b.ts", "./src/b.ts", "", "C:/abs/x", "../up.md", "docs/a.md"]),
+    mod.writeScopeDiffPaths(['"docs/a.md"', "src\\b.ts", "./src/b.ts", "", absOutside, "../up.md", "docs/a.md"]),
     ["docs/a.md", "src/b.ts"],
   );
 });

@@ -132,6 +132,19 @@ empty, off-topic or cut off by the output-token limit is NOT `success` and NOT
 redo the work in the main agent. Never claim a file was created without
 verifying it with `glob`/`read`.
 
+ST-114.1: use **one report file** for every delegation mode — a delegated
+sub-agent, a local model, and an OS runner all write the same machine-readable
+contract. Take the path from `--file`, `AGENT_STEWARD_DELEGATION_REPORT`, or
+`delegation-report.txt` in the task cwd. Verify it with the quality gate
+`node dist/delegation-gate.js --file "<path>"` (exit 0 = PASS, 1 = FAIL) or with
+`verifyDelegationReportArtifact()` in the main agent.
+
+ST-109.1: hard limit — at most 20 `FINDING` lines, strictly one finding per line
+(≤240 characters per line), exactly one `VERDICT`, and every `READ:` path must
+exist. After two output-token continuations, stop: do not ask for another
+continuation, mark the run `partial`, and redo the work in the main agent while
+leaving the report file.
+
 ## 5. Matrix and DAG in one paragraph
 
 Matrix: `matrix.workspaceIds`, `strategy: parallel|sequential`,

@@ -1,6 +1,9 @@
 /**
  * P-3.1: парсер usage из вывода любого инвокера.
  * Не зависит от формата логов OpenCode — работает с общим текстом.
+ * ST-131.3: JSON-ответ Claude Code (`--output-format json`) разбирается первой
+ * веткой — поля `usage.input_tokens/output_tokens` и `total_cost_usd` числовые;
+ * текстовый regex-путь остаётся fallback'ом для остальных харнессов.
  */
 export interface ParsedUsage {
   inputTokens: number;
@@ -15,8 +18,118 @@ const TOKEN_PATTERNS = [
   /total(?:\s+tokens)?[:\s=]+([\d,\s]+)/gi,
 ];
 
+function parseClaudeJsonUsage(text: string): ParsedUsage | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const root = parsed as Record<string, unknown>;
+  const usage = root.usage;
+  if (!usage || typeof usage !== "object") return null;
+  const usageRecord = usage as Record<string, unknown>;
+  const inputTokens = Number(usageRecord.input_tokens ?? 0) || 0;
+  const outputTokens = Number(usageRecord.output_tokens ?? 0) || 0;
+  const costUsd = typeof root.total_cost_usd === "number" ? root.total_cost_usd : null;
+  if (inputTokens === 0 && outputTokens === 0 && costUsd === null) return null;
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: inputTokens + outputTokens,
+    costUsd,
+  };
+}
+
+/**
+ * ST-133.2 (WAVE-3b): JSONL-события `codex exec --json`. Usage лежит в
+ * последнем событии `turn.completed` (`usage.input_tokens` включает
+ * cached; `cached_input_tokens` — справочно). Цены у codex нет — costUsd null.
+ * Живой контракт: смоук 2026-12-10 (reports/probe-codex-local-smoke-3b.json).
+ */
+export function parseCodexJsonlUsage(text: string): ParsedUsage | null {
+  if (!text || typeof text !== "string") return null;
+  let found: ParsedUsage | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    let event: unknown;
+    try {
+      event = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!event || typeof event !== "object") continue;
+    const record = event as Record<string, unknown>;
+    if (record.type !== "turn.completed") continue;
+    const usage = record.usage;
+    if (!usage || typeof usage !== "object") continue;
+    const usageRecord = usage as Record<string, unknown>;
+    const inputTokens = Number(usageRecord.input_tokens ?? 0) || 0;
+    const outputTokens = Number(usageRecord.output_tokens ?? 0) || 0;
+    if (inputTokens === 0 && outputTokens === 0) continue;
+    found = {
+      inputTokens,
+      outputTokens,
+      totalTokens: inputTokens + outputTokens,
+      costUsd: null,
+    };
+  }
+  return found;
+}
+
+/**
+ * ST-122.4: JSON-ответ Gemini CLI (`--output-format json`, upstream-документация
+ * 11.12.2026 — живой смоук отложен до установки бинаря). Usage лежит в
+ * `stats.models.<name>.tokens.{prompt,candidates}`; при нескольких моделях
+ * суммируем по всем. Цены в схеме нет — costUsd null.
+ */
+export function parseGeminiJsonUsage(text: string): ParsedUsage | null {
+  if (!text || typeof text !== "string") return null;
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const root = parsed as Record<string, unknown>;
+  const stats = root.stats;
+  if (!stats || typeof stats !== "object") return null;
+  const models = (stats as Record<string, unknown>).models;
+  if (!models || typeof models !== "object") return null;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  for (const modelStats of Object.values(models as Record<string, unknown>)) {
+    if (!modelStats || typeof modelStats !== "object") continue;
+    const tokens = (modelStats as Record<string, unknown>).tokens;
+    if (!tokens || typeof tokens !== "object") continue;
+    const tokenRecord = tokens as Record<string, unknown>;
+    inputTokens += Number(tokenRecord.prompt ?? 0) || 0;
+    outputTokens += Number(tokenRecord.candidates ?? 0) || 0;
+  }
+  if (inputTokens === 0 && outputTokens === 0) return null;
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: inputTokens + outputTokens,
+    costUsd: null,
+  };
+}
+
 export function parseUsageFromText(text: string): ParsedUsage | null {
   if (!text || typeof text !== "string") return null;
+  const jsonUsage = parseClaudeJsonUsage(text);
+  if (jsonUsage) return jsonUsage;
+  const geminiUsage = parseGeminiJsonUsage(text);
+  if (geminiUsage) return geminiUsage;
+  const codexUsage = parseCodexJsonlUsage(text);
+  if (codexUsage) return codexUsage;
   const matchNumber = (pattern: RegExp): number | null => {
     pattern.lastIndex = 0;
     const match = pattern.exec(text);

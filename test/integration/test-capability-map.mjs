@@ -693,6 +693,168 @@ assert(
     .reason === "score-below-floor",
   "ST-44.3: балл ниже порога не продвигает победителя",
 );
+// 21. ST-132.1: идемпотентный feed capability_map — replay не пересчитывает агрегаты,
+// два производных типа дают две строки, решение слоя 2 меняется после feed.
+const st132Before = capability.decideCapabilityRoute("os_feed_alpha");
+assert(st132Before.target === "explore", "ST-132.1: до feed решение слоя 2 — explore (нет данных)");
+
+const st132First = capability.recordGateVerdict(
+  {
+    outcomeKey: "st132-replay-1",
+    taskType: "os_feed_alpha",
+    gateKey: "st132-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  },
+  new Date(),
+);
+assert(st132First.capabilityUpdated === true, "ST-132.1: первый pass обновляет карту");
+assert(capability.getCapability("os_feed_alpha").runsTotal === 1, "ST-132.1: runs_total = 1 после первого feed");
+
+for (let i = 0; i < 2; i++) {
+  const replay = capability.recordGateVerdict(
+    {
+      outcomeKey: "st132-replay-1",
+      taskType: "os_feed_alpha",
+      gateKey: "st132-gate",
+      verdict: "pass",
+      attemptsToPass: 1,
+      firstPass: true,
+    },
+    new Date(),
+  );
+  assert(
+    replay.capabilityUpdated === false && replay.ledgerId === st132First.ledgerId,
+    "ST-132.1: replay того же outcome_key — no-op (ledgerId тот же)",
+  );
+}
+assert(
+  capability.getCapability("os_feed_alpha").runsTotal === 1,
+  "ST-132.1: replay не увеличил runs_total (двойной счёт исключён)",
+);
+
+capability.recordGateVerdict(
+  {
+    outcomeKey: "st132-beta-1",
+    taskType: "os_feed_beta",
+    gateKey: "st132-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  },
+  new Date(),
+);
+for (const key of ["st132-alpha-2", "st132-alpha-3", "st132-alpha-4", "st132-alpha-5"]) {
+  capability.recordGateVerdict(
+    {
+      outcomeKey: key,
+      taskType: "os_feed_alpha",
+      gateKey: "st132-gate",
+      verdict: "pass",
+      attemptsToPass: 1,
+      firstPass: true,
+    },
+    new Date(),
+  );
+}
+const st132Types = capability.listCapabilities().map((row) => row.taskType);
+assert(
+  st132Types.includes("os_feed_alpha") && st132Types.includes("os_feed_beta"),
+  "ST-132.1: две строки карты для двух типов feed (rows > 1)",
+);
+assert(
+  capability.getCapability("os_feed_alpha").runsTotal === 5,
+  "ST-132.1: alpha runs_total = 5 (replay-ключ посчитан ровно один раз)",
+);
+const st132After = capability.decideCapabilityRoute("os_feed_alpha");
+assert(
+  st132After.target === "local",
+  `ST-132.1: после feed решение слоя 2 — local (получен ${st132After.target})`,
+);
+
+const st132Flake = {
+  outcomeKey: "st132-flake-1",
+  taskType: "os_feed_alpha",
+  gateKey: "st132-flake-gate",
+  verdict: "flake",
+  attemptsToPass: 2,
+  firstPass: false,
+};
+capability.recordGateVerdict(st132Flake, new Date());
+capability.recordGateVerdict(st132Flake, new Date());
+capability.recordGateVerdict(st132Flake, new Date());
+const st132Quarantine = capability.listGateQuarantines().find((row) => row.gateKey === "st132-flake-gate");
+assert(
+  st132Quarantine && st132Quarantine.flakeCount === 1,
+  "ST-132.1: flake-replay ×3 засчитан один раз (flakeCount = 1)",
+);
+
+// Registered-паттерн (ST-58): сначала writeGateOutcome пишет ledger-строку,
+// затем recordGateVerdict с ledgerAlreadyWritten — capability ОБНОВЛЯЕТСЯ
+// (строка не replay). Повтор того же ключа без флага — no-op.
+recordGateOutcome({ outcomeKey: "st132-registered-1", verdict: "pass" });
+const st132Registered = capability.recordGateVerdict(
+  {
+    outcomeKey: "st132-registered-1",
+    taskType: "os_feed_beta",
+    gateKey: "st132-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+    ledgerAlreadyWritten: true,
+  },
+  new Date(),
+);
+assert(
+  st132Registered.capabilityUpdated === true && capability.getCapability("os_feed_beta").runsTotal === 2,
+  "ST-132.1: registered-паттерн (ledger уже записан) обновляет capability ровно один раз",
+);
+const st132RegisteredReplay = capability.recordGateVerdict(
+  {
+    outcomeKey: "st132-registered-1",
+    taskType: "os_feed_beta",
+    gateKey: "st132-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  },
+  new Date(),
+);
+assert(
+  st132RegisteredReplay.capabilityUpdated === false && capability.getCapability("os_feed_beta").runsTotal === 2,
+  "ST-132.1: тот же ключ без ledgerAlreadyWritten — replay no-op, без двойного счёта",
+);
+
+// ST-135 (WAVE-3b): rebuildCapabilityMapFromLedger — replay из ledger.
+{
+  const db135 = getDb();
+  const now135 = new Date().toISOString();
+  capability.recordGateVerdict({ outcomeKey: "st135-rebuild-1", taskType: "patch135", gateKey: "st135-gate", verdict: "pass", attemptsToPass: 1, firstPass: true, model: "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", costUsd: 0.1, timeMs: 5, runId: "st135-run-1" });
+  capability.recordGateVerdict({ outcomeKey: "st135-rebuild-2", taskType: "patch_lookalike", gateKey: "st135-gate", verdict: "pass", attemptsToPass: 1, firstPass: true, runId: "st135-run-2" });
+  db135.prepare("UPDATE gate_outcomes SET executor = 'w2d-local-opencode' WHERE outcome_key = 'st135-rebuild-1'").run();
+  db135.prepare("UPDATE gate_outcomes SET executor = 'registered-recorder' WHERE outcome_key = 'st135-rebuild-2'").run();
+  db135.prepare("INSERT INTO history (task_name, status, started_at, allowed_tools) VALUES ('patch-lookalike-readonly', 'passed', ?, '[\"read\",\"glob\",\"grep\"]')").run(now135);
+  const hid135 = db135.prepare("SELECT last_insert_rowid() AS id").get().id;
+  db135.prepare("INSERT INTO runs (id, task_name, status, started_at, metadata_json, created_at, updated_at) VALUES ('st135-run-2', 'patch-lookalike-readonly', 'passed', ?, ?, ?, ?)").run(now135, JSON.stringify({ registeredHistoryId: Number(hid135) }), now135, now135);
+  db135.prepare("INSERT INTO capability_map (task_type, model, runs_total, runs_passed, first_pass_count, success_rate, avg_cost_usd, avg_time_ms, last_10_runs, created_at, updated_at) VALUES ('adapter:st135_test', 'adapter-model', 7, 7, 7, 1, 0, 0, '[]', ?, ?)").run(now135, now135);
+  db135.prepare("UPDATE capability_map SET runs_total = 999, model = 'phantom/model' WHERE task_type = 'patch135'").run();
+  const countOf135 = (sql) => db135.prepare(sql).get().c;
+  const ledgerBefore135 = countOf135("SELECT COUNT(*) AS c FROM gate_outcomes");
+  const patchLedger135 = countOf135("SELECT COUNT(*) AS c FROM gate_outcomes WHERE verdict IN ('pass','fail') AND task_type = 'patch135' AND executor <> 'registered-recorder'");
+  const readOnlyBefore135 = capability.getCapability("read_only")?.runsTotal ?? 0;
+  capability.rebuildCapabilityMapFromLedger();
+  assert(capability.getCapability("patch135")?.model === "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M", "ST-135: rebuild заменил phantom patch135-строку ledger-моделью");
+  assert(capability.getCapability("patch135")?.runsTotal === patchLedger135, "ST-135: patch135 runsTotal равен ledger-счёту");
+  assert((capability.getCapability("read_only")?.runsTotal ?? 0) === readOnlyBefore135 + 1, "ST-135: registered-recorder класс пере-выведен из history.allowed_tools (read_only)");
+  assert(capability.getCapability("adapter:st135_test")?.runsTotal === 7, "ST-135: adapter:* строка сохранена rebuild-ом");
+  assert(countOf135("SELECT COUNT(*) AS c FROM gate_outcomes") === ledgerBefore135, "ST-135: ledger gate_outcomes не изменён rebuild-ом");
+  const snapshot135 = () => JSON.stringify(db135.prepare("SELECT task_type, model, runs_total, runs_passed, first_pass_count, success_rate, avg_cost_usd, avg_time_ms, last_10_runs FROM capability_map ORDER BY task_type").all());
+  const snap1 = snapshot135();
+  capability.rebuildCapabilityMapFromLedger();
+  assert(snapshot135() === snap1, "ST-135: rebuild идемпотентен (второй прогон идентичен)");
+}
+
 closeDb();
 
 console.log(process.exitCode ? "\nЕсть провалы." : "\nВсе проверки Capability Map пройдены.");

@@ -23,6 +23,7 @@ import {
 } from "../db/history-repo.js";
 import { getDb, withTransaction } from "../db/index.js";
 import { recordGateVerdict } from "../db/capability-repo.js";
+import { inferTaskClassFromTools, resolveModelProfile } from "./model-profile.js";
 import { markInterruptedRunWithPartialEdits } from "../db/run-journal.js";
 import { deleteSetting, decrementCounterSetting } from "../db/settings-repo.js";
 import { getTask, listTasks } from "../db/tasks-repo.js";
@@ -347,6 +348,8 @@ export interface RecordRegisteredRunOptions {
   taskType?: string | null;
   /** ST-58: экономика прогона из `--finish` для EWMA карты. */
   costUsd?: number | null;
+  /** B-1: токены пишутся в gate_outcomes вместе с вердиктом. */
+  tokens?: number | null;
   timeMs?: number | null;
   model?: string | null;
 }
@@ -408,6 +411,33 @@ export function beginRegisteredRun(
 }
 
 /**
+ * ST-135: класс зарегистрированного прогона из профиля/tool-policy, НЕ из имени.
+ * Приоритет: явный taskType > allowedTools из metadata > модель профиля с
+ * patch-классом при write-политике > 'mission'.
+ */
+function deriveRegisteredTaskType(context: RunContext, options: RecordRegisteredRunOptions): string {
+  const explicit = options.taskType ?? context.taskType;
+  if (typeof explicit === "string" && explicit.trim()) return explicit.trim();
+  const metaTools = context.metadata?.allowedTools;
+  if (Array.isArray(metaTools) && metaTools.length > 0) {
+    const tools = metaTools.filter((tool): tool is string => typeof tool === "string");
+    if (tools.length > 0) return inferTaskClassFromTools(tools);
+  }
+  const policyToolsAll = context.compiledPolicy?.allowedTools ?? [];
+  if (policyToolsAll.length > 0) return inferTaskClassFromTools(policyToolsAll);
+  const model = options.model?.trim() || context.profile?.model;
+  const policyTools = policyToolsAll;
+  if (
+    model &&
+    (policyTools.includes("write") || policyTools.includes("edit")) &&
+    resolveModelProfile(model)?.supportedClasses.includes("patch")
+  ) {
+    return "patch";
+  }
+  return "mission";
+}
+
+/**
  * Завершает durable run, начатый в --start (или создаёт новый для legacy-пути),
  * и пишет вердикт гейта в единый ledger. Возвращает bridge с UUID и verdict.
  */
@@ -437,40 +467,57 @@ export function recordRegisteredRun(
         options.gateType ?? (typeof context.metadata?.qualityGate === "string" ? context.metadata.qualityGate : null);
       const attempt = Math.max(1, Math.floor(step.attempt ?? 1));
       const firstPass = verdict === "pass" && step.attempt === 1;
+      // ST-135 (WAVE-3b): класс задачи НИКОГДА не выводится из имени задачи
+      // (ST-132.1 имя→класс создавал фантомные строки capability_map, напр.
+      // patch-эвиденс для triage/summary-only Qwen3-4B). Сигналы, по приоритету:
+      // явный taskType > tools из metadata > профиль модели + write-политика >
+      // 'mission'. Derive только на точке feed: planner-bypass по
+      // context.taskType не меняется.
+      const effectiveTaskType = deriveRegisteredTaskType(context, options);
       writeGateOutcome({
         context,
         runId,
         stepId: step.id,
         stepName,
-        taskType: context.taskType ?? null,
+        taskType: effectiveTaskType,
         executor: options.executor ?? "registered-recorder",
         gateType,
         verdict,
         attempt: step.attempt,
         firstPass,
         evidencePath: options.evidencePath ?? null,
+        // B-1: экономика зарегистрированного прогона — в тот же ledger-ряд.
+        tokens: options.tokens ?? null,
+        costUsd: options.costUsd ?? null,
       });
 
       // ST-58.1/58.2: registered-тик обучает capability_map тем же вызовом,
       // что и executeStepWithEscalation. Строка ledger уже записана выше с
-      // хэшами/provenance; recordGateOutcome внутри recordGateVerdict
-      // идемпотентен по outcome_key, поэтому дубля не будет. Нестабильные
-      // flake/infra_fail здесь невозможны ( рекордер даёт только pass/fail ),
-      // но проверка явно сохраняет исключение из карты.
+      // хэшами/provenance; recordGateVerdict вызван с ledgerAlreadyWritten —
+      // существующая строка не считается replay (ST-132.1), capability
+      // обновляется ровно один раз на это событие. Повторный recordRegisteredRun
+      // сюда не доходит: шаг уже завершён выше (finishStep по завершённому —
+      // InvalidTransition). Нестабильные flake/infra_fail здесь невозможны
+      // (рекордер даёт только pass/fail), но проверка явно сохраняет исключение из карты.
       if (verdict === "pass" || verdict === "fail") {
         try {
           const costUsd =
             typeof options.costUsd === "number" && Number.isFinite(options.costUsd) && options.costUsd >= 0
               ? options.costUsd
               : undefined;
+          const tokens =
+            typeof options.tokens === "number" && Number.isFinite(options.tokens) && options.tokens >= 0
+              ? Math.floor(options.tokens)
+              : undefined;
           const timeMs =
             typeof options.timeMs === "number" && Number.isFinite(options.timeMs) && options.timeMs >= 0
               ? options.timeMs
               : undefined;
-          const taskType = (options.taskType ?? context.taskType ?? "mission").trim() || "mission";
+          const taskType = effectiveTaskType;
           const gateKey = gateType?.trim() || stepName;
           recordGateVerdict({
             outcomeKey: `${runId}:${stepName}:${verdict}:${attempt}`,
+            ledgerAlreadyWritten: true,
             taskType,
             gateKey,
             verdict,
@@ -480,6 +527,7 @@ export function recordRegisteredRun(
             stepId: step.id,
             stepName,
             gateType: gateKey,
+            ...(tokens !== undefined ? { tokens } : {}),
             ...(costUsd !== undefined ? { costUsd } : {}),
             ...(timeMs !== undefined ? { timeMs } : {}),
             ...(options.model?.trim() ? { model: options.model.trim() } : {}),
@@ -1273,6 +1321,7 @@ async function main() {
         ...(suspiciousPass ? { gateVerdict: "suspicious-pass" as const } : {}),
         // ST-58.2: один `--finish` обновляет durable-run, ledger и карту,
         // включая economics из уже разрешённых usage-значений.
+        tokens: tokensResolved,
         costUsd: costResolved,
         timeMs: durationMs,
         model: resolvedModel,
@@ -1395,6 +1444,10 @@ async function main() {
       status: st === "success" ? "passed" : st === "skipped" ? "skipped" : "failed",
       error,
       evidencePath: logFile,
+      tokens: tokensResolved,
+      costUsd: costResolved,
+      timeMs: durationMs,
+      model: resolvedModel,
     });
   }
 

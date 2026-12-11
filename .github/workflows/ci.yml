@@ -6,9 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+# WAVE-3g pt0 (ST-140.2 урок): группа per-SHA без cancel-in-progress —
+# повторные dispatch одного sha не отменяют друг друга (отменённые прогоны
+# WAVE-3d2 48728255487/48728263617/48728269665 не были доказательством);
+# каждый SHA доводится до терминального статуса, rerun по-прежнему запрещён.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
@@ -242,4 +246,85 @@ jobs:
 
       - name: Check publish payload
         run: npm pack --dry-run --ignore-scripts
+
+  # ST-131.4 (WAVE-3d): живой облачный смоук адаптеров #1/#2 gated by repo secret.
+  # Нет секрета -> job зелёный, артефакт со skipped:true (запись о пропуске в логе
+  # и загруженном артефакте), тяжёлые шаги не выполняются. Секрет добавлен ->
+  # scripts/cloud-smoke.mjs ходит в настоящий облачный endpoint через ClaudeCodeInvoker;
+  # креды только из env (секрет никогда не печатается, значения не логируются).
+  cloud-smoke:
+    name: Cloud smoke (ST-131.4, gated by repo secret)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check repo secret presence (no values logged)
+        id: gate
+        env:
+          HAS_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_OPENAI: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          if [ "$HAS_ANTHROPIC" = "true" ] || [ "$HAS_OPENAI" = "true" ]; then
+            echo "cloud-secret: present (anthropic=$HAS_ANTHROPIC openai=$HAS_OPENAI)"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cloud-secret: SKIPPED - neither ANTHROPIC_API_KEY nor OPENAI_API_KEY repo secret is set; live cloud smoke not run (ST-131.4 record)"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Record skipped smoke (no repo secret)
+        if: steps.gate.outputs.enabled != 'true'
+        run: |
+          mkdir -p reports
+          node -e "
+          const fs = require('fs');
+          const artifact = {
+            generatedAt: new Date().toISOString(),
+            wave: 'WAVE-3d',
+            task: 'ST-131.4',
+            ciJob: 'cloud-smoke',
+            skipped: true,
+            reason: 'no ANTHROPIC_API_KEY/OPENAI_API_KEY repo secret (CI gate)',
+            secretPrinted: false,
+            adapters: [],
+          };
+          fs.writeFileSync('reports/probe-wave3d-cloud-smoke.json', JSON.stringify(artifact, null, 2) + '\\n');
+          console.log('cloud-smoke: SKIPPED record written (no repo secret)');
+          "
+
+      - name: Checkout
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26.4.0"
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.gate.outputs.enabled == 'true'
+        run: npm ci
+
+      - name: Build backend
+        if: steps.gate.outputs.enabled == 'true'
+        run: npm run build
+
+      - name: Live cloud smoke (adapter #1 claude-code, #2 codex if key)
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+        run: node scripts/cloud-smoke.mjs
+
+      - name: Upload cloud smoke artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloud-smoke
+          path: reports/probe-wave3d-cloud-smoke.json
+          if-no-files-found: warn
 

@@ -62,6 +62,10 @@ const {
   deleteWorkspace,
   readGitRemote,
   readGitBranch,
+  readGitRemoteAsync,
+  readGitBranchAsync,
+  addWorkspaceAsync,
+  updateWorkspaceAsync,
 } = await import("../../dist/workspaces.js");
 
 initDb();
@@ -217,6 +221,28 @@ assert(
   bashScript.includes("--start") && bashScript.includes("--finish"),
   "bash-обёртка вызывает --start/--finish для crash recovery"
 );
+
+// --- 5b. ST-142.1: async-варианты git-читателей -------------------------
+const asyncPath = makeRepo("async-repo", "https://example.com/acme/async.git");
+const otherPath = makeRepo("async-other", "https://example.com/acme/other.git");
+assert(
+  (await readGitRemoteAsync(backendPath)) === "https://example.com/acme/backend.git",
+  "ST-142.1: readGitRemoteAsync читает remote",
+);
+assert(
+  (await readGitBranchAsync(backendPath)) === readGitBranch(backendPath) && Boolean(readGitBranch(backendPath)),
+  "ST-142.1: readGitBranchAsync совпадает с sync-версией",
+);
+const notRepoPath = path.join(tempRoot, "not-a-repo");
+fs.mkdirSync(notRepoPath, { recursive: true });
+assert((await readGitBranchAsync(notRepoPath)) === undefined, "ST-142.1: readGitBranchAsync fail-open вне git-репозитория");
+const asyncWorkspace = await addWorkspaceAsync({ name: "async-ws", path: asyncPath });
+assert(asyncWorkspace.gitRemote === "https://example.com/acme/async.git", "ST-142.1: addWorkspaceAsync проставил gitRemote");
+const movedWorkspace = await updateWorkspaceAsync(asyncWorkspace.id, { path: otherPath });
+assert(movedWorkspace.gitRemote === "https://example.com/acme/other.git", "ST-142.1: updateWorkspaceAsync при смене пути перечитал remote");
+assert(getWorkspace(asyncWorkspace.id)?.gitRemote === "https://example.com/acme/other.git", "ST-142.1: updateWorkspaceAsync сохранил remote в БД");
+deleteWorkspace(asyncWorkspace.id);
+assert(getWorkspace(asyncWorkspace.id) === undefined, "ST-142.1: async-workspace удалён до финальной проверки");
 
 // --- 6. Удаление workspace не удаляет задачи ---------------------------
 const deleted = deleteWorkspace(frontend.id);

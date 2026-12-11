@@ -1,0 +1,184 @@
+{
+  "artifact": "wave3a-per-model-gates (regenerated WAVE-3b / ST-135)",
+  "purpose": "Per-model gate outcomes from the immutable ledger on a DB copy, with ST-135 re-derived task classes (registered-recorder rows: history.allowed_tools via runs.metadata_json.registeredHistoryId; other rows: stored task_type normalized). Ledger stored task_type values are NOT modified; taskClasses is a derived projection.",
+  "source": "TEMP wave3b-recap.mjs over DB copy TEMP/opencode/wave3b-dbhome2 (migration 17 applied); supersedes WAVE-3a generation 2026-12-10T12:03Z. Archived frozen ST-95 artifact reports/st95-per-model-53-gates.json untouched.",
+  "generatedAt": "2026-12-10T12:49:01.594Z",
+  "totals": {
+    "gates": 459,
+    "pass": 185,
+    "tokens": 295616
+  },
+  "models": [
+    {
+      "model": "opencode/hy4-flash-free",
+      "gates": 204,
+      "pass": 105,
+      "fail": 99,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 204
+      }
+    },
+    {
+      "model": "ollama/qwen3-light:latest",
+      "gates": 87,
+      "pass": 25,
+      "fail": 62,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 87
+      }
+    },
+    {
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "gates": 71,
+      "pass": 39,
+      "fail": 32,
+      "other": 0,
+      "tokens": 295263,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 18,
+        "triage": 18,
+        "read_only": 17,
+        "patch": 18
+      }
+    },
+    {
+      "model": "ollama/mimo-v2.6:9b",
+      "gates": 41,
+      "pass": 1,
+      "fail": 40,
+      "other": 0,
+      "tokens": 353,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 41
+      }
+    },
+    {
+      "model": "(none)",
+      "gates": 35,
+      "pass": 11,
+      "fail": 24,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 35
+      }
+    },
+    {
+      "model": "opencode/mimo-v2.6-flash-free",
+      "gates": 9,
+      "pass": 0,
+      "fail": 9,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 9
+      }
+    },
+    {
+      "model": "opencode/nemotron-3.5-lightning-free",
+      "gates": 4,
+      "pass": 4,
+      "fail": 0,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 4
+      }
+    },
+    {
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "gates": 2,
+      "pass": 0,
+      "fail": 2,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 2
+      }
+    },
+    {
+      "model": "mimo-v2.6-flash-free",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 1
+      }
+    },
+    {
+      "model": "hy4-flash-free",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 1
+      }
+    },
+    {
+      "model": "deepseek/deepseek-flash",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 1
+      }
+    },
+    {
+      "model": "anthropic/claude-3-5-sonnet",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 1
+      }
+    },
+    {
+      "model": "opencode/definitely-not-a-model",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 1
+      }
+    },
+    {
+      "model": "opencode/big-pickle",
+      "gates": 1,
+      "pass": 0,
+      "fail": 1,
+      "other": 0,
+      "tokens": 0,
+      "costUsd": 0,
+      "taskClasses": {
+        "mission": 1
+      }
+    }
+  ]
+}

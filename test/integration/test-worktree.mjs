@@ -414,6 +414,12 @@ let first;
     ),
   );
   check(
+    "ST-111.3: Windows PS и .cmd передают абсолютный путь worktree как каталог артефактов",
+    psText.includes("ST-111.3: все артефакты") &&
+      psText.includes("[agent-steward] ST-111.3") &&
+      text.includes('set "AGENT_STEWARD_ARTIFACT_DIR=%AGENT_STEWARD_WORKTREE%"'),
+  );
+  check(
     "Windows PS: checkout-lock считается по исходному репозиторию",
     psText.includes("GetBytes($script:checkoutRoot)") &&
       psText.includes("$script:checkoutRoot = if ($env:AGENT_STEWARD_WORKTREE_REPO)"),
@@ -480,6 +486,12 @@ let first;
   check("bash: экспорт пути", enabled.includes("export AGENT_STEWARD_WORKTREE"));
   check("bash: cd в worktree", enabled.includes('cd "$AGENT_STEWARD_WORKTREE"'));
   check("bash: контекст в промпте", enabled.includes("одноразовый git worktree: $AGENT_STEWARD_WORKTREE"));
+  check(
+    "ST-111.3: bash передаёт абсолютный путь worktree как каталог артефактов",
+    enabled.includes('export AGENT_STEWARD_ARTIFACT_DIR="$AGENT_STEWARD_WORKTREE"') &&
+      enabled.includes("ST-111.3: все артефакты") &&
+      enabled.includes("по абсолютному пути $AGENT_STEWARD_WORKTREE")
+  );
   check("bash: очистка после прогона", enabled.includes("cleanup_worktree()"));
   check(
     "bash: очистка вызывается из trap",

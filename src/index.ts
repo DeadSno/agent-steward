@@ -25,9 +25,9 @@ import { safeStringify } from "./text.js";
 import { getPluginDiagnostics, resolveTaskDefaultDirectory } from "./version.js";
 // DEEP-3: общее fail-open предупреждение о рассинхrone установки.
 import { buildInstallationWarning } from "./shared/installation-warning.js";
-import { resolveInvoker, type HarnessName } from "./invokers/agent-invoker.js";
+import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "./invokers/agent-invoker.js";
 import {
-  encodeRunnerAgentDefaults,
+  encodeRunnerAgentDefaultsAsync,
   normalizeRunnerConfig,
   runnerModelRequirementIssue,
   type RunnerConfig,
@@ -54,13 +54,13 @@ import {
   buildScheduleGate,
   isValidIanaTimeZone,
   validateLaunchWindow,
-  nextRun as cronNextRun,
   normalizeActiveDays,
   activeWindowState,
   nextWindowOpenDelayMs,
   assessCronWindowFeasibility,
   windowFeasibilityReasonText,
 } from "./core/schedule-v2.js";
+import { computeTaskNextRun, taskViewNextRun } from "./core/task-next-run.js";
 import { buildLaunchdOneShotCleanup, normalizeOneShotRunAt, oneShotPrecision } from "./core/one-shot.js";
 import {
   generateSessionId,
@@ -79,9 +79,10 @@ import {
   gateAllowPathsFromScope,
   selfEditFilesFromScope,
 } from "./core/ps-wrapper.js";
+import { taskCreationWarnings, prepareFilesError } from "./core/task-warnings.js";
 import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
-import { getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
+import { describeTaskLogMissing, getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
 import {
   activeCheckoutLock,
   releaseOrphanedRunLocks,
@@ -160,6 +161,7 @@ import {
 import { buildAcceptanceDataset, computeAcceptanceMetrics, generateSelfAnalysisReport } from "./core/self-analysis.js";
 import { listAllGateOutcomes, findRunByMetadata, finishRun as runsFinishRun, listRuns } from "./db/runs-repo.js";
 import type { VerificationCheck } from "./core/savings.js";
+import { buildAnalyticsLedger, escalatedRunIdsForWindow } from "./core/analytics-ledger.js";
 import {
   countHistoryFiltered,
   finishRun,
@@ -171,8 +173,29 @@ import {
   type StoredHistoryRecord,
 } from "./db/history-repo.js";
 import { appendStructuredLog, readStructuredLogs } from "./core/structured-log.js";
-import type { StructuredLogRecord } from "./core/structured-log.js";
+import {
+  describeLocalReapDefer,
+  describeStaleRunOutcome,
+  deriveHookStatusesFromLogText,
+  deriveHookStatusesFromStructuredRecords,
+  shouldDeferLocalSilenceReap,
+  shouldReapStaleRun,
+  shouldReapTimedOutRun,
+} from "./core/reaper-diagnostics.js";
+export {
+  describeLocalReapDefer,
+  describeReapedRunIdle,
+  describeStaleRunOutcome,
+  deriveHookStatusesFromLogText,
+  deriveHookStatusesFromStructuredRecords,
+  localModelSilenceLimitSec,
+  shouldDeferLocalSilenceReap,
+  shouldReapStaleRun,
+  shouldReapTimedOutRun,
+} from "./core/reaper-diagnostics.js";
+export type { StaleRunOutcome } from "./core/reaper-diagnostics.js";
 import { planDelegationFallback, readDelegationFailure, type DelegationFailure } from "./delegation-contract.js";
+import { parseStallFallbackModels, planStallModelRetry } from "./core/local-progress.js";
 import { getAllMetrics, getDailyMetrics } from "./db/metrics-repo.js";
 import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
 import { listRunPanel, pauseRunPanel, resumeDurableRunExecution } from "./core/run-panel-api.js";
@@ -231,13 +254,13 @@ import { backupDatabase, restoreDatabase } from "./db/backup.js";
 import { recoverInterruptedRuns } from "./db/recovery.js";
 import { getTask, listMatrixClones, listTasks as listTaskDefinitions, saveTask } from "./db/tasks-repo.js";
 import {
-  addWorkspace,
+  addWorkspaceAsync,
   deleteWorkspace,
   getWorkspace,
   listWorkspaces,
-  updateWorkspace,
+  updateWorkspaceAsync,
   validateWorkspacePath,
-  readGitBranch,
+  readGitBranchAsync,
   writeWorkspaceEnvFile,
   maskEnvForLog,
 } from "./workspaces.js";
@@ -460,87 +483,6 @@ function wrapExecute<Args>(
       };
     }
   };
-}
-
-/**
- * Спринт 27.5.2: ближайший запуск по определению задачи, без чтения ОС.
- *
- * - `once` → `runAt` (запланированный момент);
- * - пауза (`paused` или будущий `pausedUntil`) → null;
- * - `cron` → ближайшее совпадение cron с учётом окна и дней недели:
- *     * `run` — окно игнорируется;
- *     * `skip` — ищем следующее совпадение внутри окна;
- *     * `postpone` (по умолчанию) — перенос на открытие окна, как в schedule-gate;
- * - `file`/`git`/`mcp-event` → null (расписания нет).
- */
-function computeTaskNextRun(
-  def:
-    | Pick<
-        TaskDefinition,
-        | "schedule"
-        | "triggerType"
-        | "runAt"
-        | "timezone"
-        | "notBefore"
-        | "notAfter"
-        | "activeDays"
-        | "windowPolicy"
-        | "pausedUntil"
-      >
-    | undefined,
-  options: { paused?: boolean; now?: Date } = {},
-): string | null {
-  if (!def) return null;
-  if (options.paused) return null;
-
-  const now = options.now ?? new Date();
-  if (def.pausedUntil) {
-    const until = Date.parse(def.pausedUntil);
-    if (Number.isFinite(until) && until > now.getTime()) return null;
-  }
-
-  const type = def.triggerType ?? "cron";
-  if (type === "once") {
-    if (!def.runAt) return null;
-    const at = Date.parse(def.runAt);
-    return Number.isFinite(at) ? new Date(at).toISOString() : null;
-  }
-  if (type !== "cron") return null;
-
-  const schedule = (def.schedule || "").trim();
-  if (!schedule) return null;
-
-  const timeZone = def.timezone?.trim() || undefined;
-  const policy = def.windowPolicy === "skip" || def.windowPolicy === "run" ? def.windowPolicy : "postpone";
-  const windowOptions = {
-    notBefore: def.notBefore,
-    notAfter: def.notAfter,
-    days: Array.isArray(def.activeDays) ? def.activeDays : undefined,
-    timeZone,
-  };
-
-  let tick: Date | null;
-  try {
-    tick = cronNextRun(schedule, now, timeZone);
-  } catch {
-    // Некорректное выражение не должно ломать ответ инструмента.
-    return null;
-  }
-
-  // skip-политика может пропустить сколько угодно тиков вне окна;
-  // ограничение защищает от бесконечного перебора (5-летнее окно cron).
-  for (let guard = 0; tick && guard < 600; guard += 1) {
-    if (policy === "run") return tick.toISOString();
-    const state = activeWindowState(tick, windowOptions);
-    if (state.active) return tick.toISOString();
-    if (policy === "skip") {
-      tick = cronNextRun(schedule, tick, timeZone);
-      continue;
-    }
-    // postpone: gate ждёт открытия окна и запускает задачу тогда же.
-    return state.nextOpenAt ? state.nextOpenAt.toISOString() : null;
-  }
-  return null;
 }
 
 /**
@@ -797,6 +739,11 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
   });
   // ST-65.2: QV-1-заглушка в ОС — не реальное расписание; показываем явно.
   const osStub = describeOsStub(triggerType);
+  const extraWarnings = await taskCreationWarnings(name, worktree, {
+    model: effectiveModel,
+    allowedTools,
+    deniedTools,
+  });
   return {
     content: JSON.stringify({
       success: true,
@@ -812,6 +759,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
         ...(installationWarning ? [installationWarning.message] : []),
         ...(osStub ? [osStub.note] : []),
         ...(scopeGateWarning ? [scopeGateWarning] : []),
+        ...extraWarnings,
       ],
       // DEEP-3.3: машиночитаемое предупреждение дублируется отдельным полем.
       ...(installationWarning ? { installationWarning } : {}),
@@ -1301,6 +1249,25 @@ const deleteTaskExecute = wrapExecute<DeleteArgs>(async (args) => {
   }
 });
 
+/**
+ * ST-113.3: структурированная ошибка `run_task_now`. Обычные ошибки остаются
+ * текстом, но `PluginShutdownError` отдаёт code/hint/retryable и состояние
+ * ворот — те же поля, что и `emit_event`, чтобы клиент мог предложить повтор.
+ */
+export function describeRunNowFailure(err: unknown): {
+  error: string;
+  shutdown?: EmitEventShutdown;
+  code?: string;
+  hint?: string;
+  retryable?: boolean;
+} {
+  const shutdown = describeEventShutdownFailure(err);
+  return {
+    error: err instanceof Error ? err.message : String(err),
+    ...(shutdown ? { shutdown, code: shutdown.code, hint: shutdown.hint, retryable: shutdown.retryable } : {}),
+  };
+}
+
 /** run_task_now — немедленный запуск задачи */
 const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   const { name } = args;
@@ -1345,7 +1312,9 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     return {
       content: JSON.stringify({
         success: false,
-        error: err instanceof Error ? err.message : String(err),
+        // ST-113.3: отказ во время выгрузки — не просто строка. code/hint/retryable
+        // и состояние ворот нужны клиенту, чтобы показать кнопку повтора (PL-45).
+        ...describeRunNowFailure(err),
         // DEEP-3.3: preflight-предупреждение сохраняется и на ошибке старта.
         ...(installationWarning ? { installationWarning } : {}),
         ...(scopeGateStatus ? { qualityGateScope: scopeGateStatus } : {}),
@@ -1382,8 +1351,11 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     };
   }
 
+  // ST-128.8: путь к логу для deferred-ответа — force-маркер уже мог быть поглощён.
+  const logFileForResponse = await resolveTaskLogPath(name).catch(() => undefined);
   const tail = {
     ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
+    ...(logFileForResponse ? { logFile: logFileForResponse } : {}),
     ...(warning ? { warning } : {}),
     ...(installationWarning ? { installationWarning } : {}),
     ...(scopeGateStatus ? { qualityGateScope: scopeGateStatus } : {}),
@@ -1409,6 +1381,21 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
           ? {
               delegationFailure: runInfo.delegationFailure,
               delegationFallback: planDelegationFallback(runInfo.delegationFailure),
+              // ST-102.2: автоповтор другой моделью предлагается только при
+              // явном списке кандидатов; pinned mimo v2.6 и default не меняются.
+              ...(planStallModelRetry({
+                failureReason: runInfo.delegationFailure.reason,
+                attemptedModel: runInfo.delegationFailure.model,
+                candidates: parseStallFallbackModels(process.env.AGENT_STEWARD_STALL_FALLBACK_MODELS),
+              })
+                ? {
+                    stallModelRetry: planStallModelRetry({
+                      failureReason: runInfo.delegationFailure.reason,
+                      attemptedModel: runInfo.delegationFailure.model,
+                      candidates: parseStallFallbackModels(process.env.AGENT_STEWARD_STALL_FALLBACK_MODELS),
+                    }),
+                  }
+                : {}),
             }
           : {}),
         ...tail,
@@ -1738,6 +1725,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
     };
   }
 
+  const staleStampWarnings = (await taskCreationWarnings(name, undefined)).filter((w) => w.includes("ST-128.9"));
   let previousDeleted = false;
   try {
     // Обновление = пересоздание в планировщике с сохранением старых значений.
@@ -1841,21 +1829,27 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
 
     // Спринт 27.5.2: после пересоздания задачи сообщаем ближайший запуск,
     // рассчитанный из нового определения, не дожидаясь ОС.
-    const updated = getTask(name);
-    const paused = wasPaused;
+    const extraWarnings = [
+      ...staleStampWarnings,
+      ...(await taskCreationWarnings(name, input.worktree, {
+        model: effectiveModel,
+        allowedTools: nextAllowedTools,
+        deniedTools: nextDeniedTools,
+      })),
+    ];
     return {
       success: true,
-      paused,
-      nextRun: computeTaskNextRun(updated, { paused }),
+      paused: wasPaused,
+      nextRun: computeTaskNextRun(getTask(name), { paused: wasPaused }),
       message: t("tool.task.updated", { name }),
       /** V009-PLUGIN-1: определение восстановлено из ОС-планировщика. */
       definitionRecovered: resolved.fromOs,
-      // B-2.1: предупреждение о неявной модели приходит и при обновлении.
       warnings: [
         ...(resolved.fromOs ? [t("tool.warn.osOnlyDefinition", { name })] : []),
         ...(modelChoice.warning ? [modelChoice.warning] : []),
         ...(modelIssue ? [modelIssue.message] : []),
         ...(scopeGateWarning ? [scopeGateWarning] : []),
+        ...extraWarnings,
       ],
       // ST-104.1: связь qualityGate ↔ SCOPE видна сразу после обновления.
       qualityGateScope: scopeGateExpansion.status,
@@ -2230,8 +2224,19 @@ const getTaskLogsExecute = wrapExecute<TaskLogsArgs>(async (args) => {
   }
   const result = await getTaskLogs(taskName, args.lines ?? 200);
   if (result.error) {
+    // ST-124.1: «нет запуска» и «лог удалён» — разные состояния. one-shot
+    // задачи удаляются вместе с логом, но история запуска сохраняется.
+    const historyRuns = /не найден|ENOENT|недоступен/i.test(result.error) ? countHistoryFiltered(taskName) : 0;
     return {
-      content: JSON.stringify({ success: false, logs: "", error: result.error }),
+      content: JSON.stringify({
+        success: false,
+        logs: "",
+        error:
+          historyRuns > 0
+            ? describeTaskLogMissing(taskName, await resolveTaskLogPath(taskName).catch(() => ""), historyRuns)
+            : result.error,
+        ...(historyRuns > 0 ? { historyRuns, logMissing: true } : {}),
+      }),
     };
   }
   return {
@@ -2685,11 +2690,13 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
   try {
     switch (args.action) {
       case "list": {
-        const workspaces = listWorkspaces().map((workspace) => ({
-          ...workspace,
-          env: maskEnvForLog(workspace.env),
-          gitBranch: readGitBranch(workspace.path) ?? null,
-        }));
+        const workspaces = await Promise.all(
+          listWorkspaces().map(async (workspace) => ({
+            ...workspace,
+            env: maskEnvForLog(workspace.env),
+            gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
+          })),
+        );
         return {
           content: JSON.stringify({
             success: true,
@@ -2707,7 +2714,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
             }),
           };
         }
-        const workspace = addWorkspace({
+        const workspace = await addWorkspaceAsync({
           name: args.name,
           path: args.path,
           color: args.color,
@@ -2720,7 +2727,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
             workspace: {
               ...workspace,
               env: maskEnvForLog(workspace.env),
-              gitBranch: readGitBranch(workspace.path) ?? null,
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
             },
           }),
         };
@@ -2734,7 +2741,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
             }),
           };
         }
-        const workspace = updateWorkspace(args.id, {
+        const workspace = await updateWorkspaceAsync(args.id, {
           name: args.name,
           path: args.path,
           color: args.color,
@@ -2759,7 +2766,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
             workspace: {
               ...workspace,
               env: maskEnvForLog(workspace.env),
-              gitBranch: readGitBranch(workspace.path) ?? null,
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
             },
           }),
         };
@@ -2990,32 +2997,12 @@ function suspiciousPassesForWindow(windowDays: number) {
   }
 }
 
-/**
- * ST-43.3: id прогонов, где локальная модель деградировала до cloud/review.
- * Источник — тот же ledger gate_outcomes, что и проверки SC-1.1. Ошибка чтения
- * не ломает отчёт: эскалаций просто нет, контрфактика остаётся прежней.
- */
-function escalatedRunIdsForWindow(windowDays: number): Set<number> {
-  try {
-    const from = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
-    const ids = new Set<number>();
-    for (const row of listAllGateOutcomes()) {
-      if (row.createdAt < from) continue;
-      const runId = Number(row.runId);
-      if (!Number.isFinite(runId) || runId <= 0) continue;
-      // execution.ts пишет суффикс ";escalated-to:<target>" в routeReason.
-      if (/escalat/i.test(String(row.routeReason ?? ""))) ids.add(runId);
-    }
-    return ids;
-  } catch {
-    return new Set<number>();
-  }
-}
-
 /** get_analytics — аналитика запусков и стоимости за период. */
 const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
   const windowDays = Math.min(365, Math.max(1, Math.floor(Number(args.days) || 14)));
   const records = getHistoryForAnalytics(windowDays);
+  // B-2: saved$ из прочной пары runs + gate_outcomes, не из урезанной history.
+  const { savingsRecords, ledgerConsistency } = buildAnalyticsLedger(windowDays, records);
   const definitions = await loadTaskDefinitions();
   // SC-1.1: ANALYTICS отдаёт честную экономию — с вычетом стоимости проверок.
   const verificationChecks = verificationChecksForWindow(windowDays);
@@ -3032,6 +3019,8 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
       })),
     verificationChecks,
     escalatedRunIds,
+    savingsRecords,
+    ledgerConsistency,
   });
   // Экономика v2 (E-1.1): учёт расхода за день/неделю рядом с аналитикой.
   const settings = await loadSettings();
@@ -3929,6 +3918,24 @@ export function eventDeferredRun(name: string, reason: string): EmitEventDeferre
   return { name, reason, retryAfterMs: EVENT_DEFERRED_RETRY_MS };
 }
 
+/**
+ * ST-114.4: подписчик с `worktree:true` всё равно сериализуется за основным
+ * чек-аутом — checkout-lock PL-121 ключуется по корню репозитория
+ * (`workingDirectory`), а не по worktree. Доставка в этом случае отложена
+ * (deferredRuns), а не изолирована: честно говорим об этом в причине и в
+ * сообщении emit_event, чтобы `worktree:true` не читался как обещание
+ * параллельного запуска.
+ */
+export function eventCheckoutDeferralNote(input: { name: string; worktree?: boolean; owner?: string | null }): string {
+  if (input.worktree !== true) return "";
+  const ownerNote = input.owner ? ` (владелец лока: «${input.owner}»)` : "";
+  return (
+    ` ST-114.4: «${input.name}» задан worktree:true, но запуск всё равно сериализуется` +
+    ` за основным чек-аутом${ownerNote} — checkout-lock PL-121 ключуется по корню репозитория,` +
+    ` а не по worktree; доставка отложена (deferredRuns), а не изолирована.`
+  );
+}
+
 /** PL-106/PL-121 — занятый чек-аут, а не ошибка самой задачи. */
 export function isCheckoutBusyError(error: string): boolean {
   return /PL-106|PL-121|уже запущена другая задача/i.test(error);
@@ -3980,6 +3987,7 @@ export async function emitEventCore(
   const deferred: string[] = [];
   const deferredRuns: EmitEventDeferredRun[] = [];
   const deduplicated: string[] = [];
+  const checkoutDeferralNames: string[] = [];
   // ST-45.3: идентификатор доставки для идемпотентности.
   const payloadRecord =
     payload && typeof payload === "object" && !Array.isArray(payload)
@@ -4030,10 +4038,17 @@ export async function emitEventCore(
         continue;
       }
       if (pendingKey) recordDeferredEventDelivery(pendingKey);
-      skipped.push({ name: def.name, reason: activeLock.reason });
+      const checkoutNote = eventCheckoutDeferralNote({
+        name: def.name,
+        worktree: def.worktree,
+        owner: activeLock.owner,
+      });
+      if (checkoutNote) checkoutDeferralNames.push(def.name);
+      const deferralReason = `${activeLock.reason}${checkoutNote}`;
+      skipped.push({ name: def.name, reason: deferralReason });
       // ST-65.43: событие не теряется — клиент получает ожидаемое время повтора.
-      deferredRuns.push(eventDeferredRun(def.name, activeLock.reason));
-      console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${activeLock.reason}`);
+      deferredRuns.push(eventDeferredRun(def.name, deferralReason));
+      console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${deferralReason}`);
       continue;
     }
     try {
@@ -4081,10 +4096,13 @@ export async function emitEventCore(
           continue;
         }
         if (pendingKey) recordDeferredEventDelivery(pendingKey);
-        skipped.push({ name: def.name, reason: skippedRun.reason });
+        const checkoutNote = eventCheckoutDeferralNote({ name: def.name, worktree: def.worktree });
+        if (checkoutNote) checkoutDeferralNames.push(def.name);
+        const deferralReason = `${skippedRun.reason}${checkoutNote}`;
+        skipped.push({ name: def.name, reason: deferralReason });
         // ST-65.43: PL-121 из истории тоже означает отложенную доставку.
-        deferredRuns.push(eventDeferredRun(def.name, skippedRun.reason));
-        console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${skippedRun.reason}`);
+        deferredRuns.push(eventDeferredRun(def.name, deferralReason));
+        console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${deferralReason}`);
       } else {
         triggered.push(def.name);
         // ST-45.3: фиксируем доставку, чтобы повторная доставка с тем же
@@ -4112,7 +4130,9 @@ export async function emitEventCore(
         // ST-96.3: PL-106/PL-121 из исключения тоже оставляет событие в
         // очереди ожидания, чтобы повтор с тем же eventId не плодил запуски.
         if (pendingKey) recordDeferredEventDelivery(pendingKey);
-        deferredRuns.push(eventDeferredRun(def.name, error));
+        const checkoutNote = eventCheckoutDeferralNote({ name: def.name, worktree: def.worktree });
+        if (checkoutNote) checkoutDeferralNames.push(def.name);
+        deferredRuns.push(eventDeferredRun(def.name, `${error}${checkoutNote}`));
       }
       console.error(`[agent-steward] emit_event: не удалось запустить ${def.name}: ${error}`);
     }
@@ -4152,6 +4172,10 @@ export async function emitEventCore(
   const deferredRunNote = deferredRuns.length
     ? ` ST-65.43: отложено ${deferredRuns.length} событий(я) из-за занятого чек-аута; повтор через ~${Math.ceil(EVENT_DEFERRED_RETRY_MS / 1000)} с.`
     : "";
+  // ST-114.4: worktree-подписчик, отложенный основным чек-аутом, — не изоляция.
+  const checkoutDeferralNote = checkoutDeferralNames.length
+    ? ` ST-114.4: worktree не изолирует подписчика от checkout-lock основного каталога: ${checkoutDeferralNames.join(", ")}.`
+    : "";
   // ST-65.26: одна shutdown-ошибка на ответ — клиенту достаточно кода и
   // состояния ворот, остальные подписчики всё равно не стартовали по той же
   // причине. Поле аддитивное, старые читатели content не ломаются.
@@ -4169,14 +4193,16 @@ export async function emitEventCore(
           shutdownNote +
           partialNote +
           deferredRunNote +
+          checkoutDeferralNote +
           dedupNote
         : code === "skipped"
-          ? t("tool.event.skipped", { count: skipped.length }) + deferredRunNote + dedupNote
+          ? t("tool.event.skipped", { count: skipped.length }) + deferredRunNote + checkoutDeferralNote + dedupNote
           : t("tool.event.triggered", { count: triggered.length }) +
             skipNote +
             deferredNote +
             partialNote +
             deferredRunNote +
+            checkoutDeferralNote +
             dedupNote;
   return {
     success,
@@ -5287,6 +5313,7 @@ const v2Plugin = Plugin.define({
           guards,
           tokenBudget,
           runner,
+          harness,
         } = input as {
           name: string;
           schedule?: string;
@@ -5322,6 +5349,7 @@ const v2Plugin = Plugin.define({
           guards?: TaskGuards;
           tokenBudget?: number;
           runner?: RunnerConfig;
+          harness?: string;
         };
         let effectiveRunAt: string | undefined;
         if (triggerType === "once") {
@@ -5341,6 +5369,13 @@ const v2Plugin = Plugin.define({
         }
         if (sessionMaxRuns !== undefined && (!Number.isInteger(sessionMaxRuns) || sessionMaxRuns < 0)) {
           return { success: false, message: t("tool.error.sessionMaxRuns", { name }) };
+        }
+        // ST-131.2: RPC обходит Zod-схему tools — проверяем harness явно.
+        if (harness !== undefined && !(HARNESS_VALUES as readonly string[]).includes(harness)) {
+          return {
+            success: false,
+            message: `Поле "harness" должно быть одним из: ${HARNESS_VALUES.join(", ")}.`,
+          };
         }
         const effectiveSessionId = effectiveSession === "reuse" ? generateSessionId() : undefined;
         try {
@@ -5391,7 +5426,8 @@ const v2Plugin = Plugin.define({
             undefined,
             undefined,
             undefined,
-            undefined,
+            // ST-131.2: harness из RPC (5-й пропущенный слот перед runner).
+            harness as HarnessName | undefined,
             normalizeRunnerConfig(runner),
           );
           const nextRun = computeTaskNextRun({
@@ -5976,11 +6012,13 @@ const v2Plugin = Plugin.define({
       },
       get_workspaces: async () => {
         return {
-          workspaces: listWorkspaces().map((workspace) => ({
-            ...workspace,
-            env: maskEnvForLog(workspace.env),
-            gitBranch: readGitBranch(workspace.path) ?? null,
-          })),
+          workspaces: await Promise.all(
+            listWorkspaces().map(async (workspace) => ({
+              ...workspace,
+              env: maskEnvForLog(workspace.env),
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
+            })),
+          ),
         };
       },
       add_workspace: async (input: unknown) => {
@@ -5998,13 +6036,13 @@ const v2Plugin = Plugin.define({
             env?: Record<string, string> | null;
             envFile?: string | null;
           };
-          const workspace = addWorkspace({ name, path: workspacePath, color, env, envFile });
+          const workspace = await addWorkspaceAsync({ name, path: workspacePath, color, env, envFile });
           return {
             success: true,
             workspace: {
               ...workspace,
               env: maskEnvForLog(workspace.env),
-              gitBranch: readGitBranch(workspace.path) ?? null,
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
             },
           };
         } catch (err) {
@@ -6028,7 +6066,7 @@ const v2Plugin = Plugin.define({
             env?: Record<string, string> | null;
             envFile?: string | null;
           };
-          const workspace = updateWorkspace(id, { name, path: workspacePath, color, env, envFile });
+          const workspace = await updateWorkspaceAsync(id, { name, path: workspacePath, color, env, envFile });
           if (!workspace) {
             return { success: false, error: t("tool.workspace.notFound") };
           }
@@ -6039,7 +6077,7 @@ const v2Plugin = Plugin.define({
             workspace: {
               ...workspace,
               env: maskEnvForLog(workspace.env),
-              gitBranch: readGitBranch(workspace.path) ?? null,
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
             },
           };
         } catch (err) {
@@ -7048,9 +7086,7 @@ export async function schedulerCreateTask(
   const normalizedRunWhenLoggedOff = runWhenLoggedOff === true ? true : undefined;
   // Спринт 27.5.8: пауза сохраняется при пересоздании задачи.
   const normalizedPaused = paused === true ? true : undefined;
-  // PL-77: при параллельном выполнении агенты не должны делить worktree.
-  // maxConcurrent !== 1 означает, что параллель возможна — включаем
-  // уникальный worktree на задачу принудительно.
+  // PL-77/ST-128.7: параллель без явного worktree требует уникальной изоляции.
   let maxConcurrentSetting: number | undefined;
   try {
     maxConcurrentSetting = (await loadSettings()).maxConcurrent;
@@ -7060,12 +7096,12 @@ export async function schedulerCreateTask(
   const parallelPlan = planParallelExecution({
     maxConcurrent: maxConcurrentSetting,
     taskName: normalizedName,
-    worktree: worktree === true,
+    worktree: worktree === false ? false : worktree === true ? true : undefined, // ST-128.7
   });
   if (!parallelPlan.allowed) {
     throw new Error(parallelPlan.reason ?? "PL-77: превышен maxConcurrent.");
   }
-  const normalizedWorktree = parallelPlan.worktree ? true : undefined;
+  const normalizedWorktree = parallelPlan.worktree === false ? false : parallelPlan.worktree ? true : undefined;
   // W-3: guard-условия. Ошибка нормализации — явная ошибка создания задачи,
   // чтобы опечатка в конфигурации не превратилась в молчаливый пропуск.
   const guardsResult = normalizeTaskGuards(guards);
@@ -7244,7 +7280,7 @@ export async function schedulerCreateTask(
     if (!gitCwd) {
       throw new Error(t("tool.error.gitCwdRequired", { task: name }));
     }
-    if (!readGitBranch(gitCwd)) {
+    if (!(await readGitBranchAsync(gitCwd))) {
       throw new Error(t("tool.error.gitNoRepo", { task: name, path: gitCwd }));
     }
   }
@@ -7434,11 +7470,7 @@ export async function schedulerCreateTask(
     // который пишется обёрткой только при фактическом запуске; QA #8).
     await withFileWriteRetry(() => fs.appendFile(logFile, formatLogRunMarker("prepare", name), "utf8"));
   } catch (err) {
-    throw new Error(
-      t("tool.error.prepareFiles", {
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    );
+    throw new Error(prepareFilesError(err, logFile, lockFile));
   }
 
   // Обёртка зависит от платформы:
@@ -7468,7 +7500,7 @@ export async function schedulerCreateTask(
       ? normalizedRunner
       : undefined;
   const harnessDefaults = bridgeRunner
-    ? encodeRunnerAgentDefaults({ runner: bridgeRunner, harness: harnessCommand })
+    ? await encodeRunnerAgentDefaultsAsync({ runner: bridgeRunner, harness: harnessCommand })
     : harness && harness !== "opencode"
       ? harnessCommand
       : undefined;
@@ -8116,157 +8148,15 @@ function releaseNonIsolatedRun(checkoutKey: string | null): void {
  * как error с требованием явного повтора и снимаем счётчик PL-106: предыдущий
  * runTaskEntry не дошёл до своего finally.
  */
-/**
- * ST-65.7: признак «висящего» запуска. Раньше осиротевший run находили только
- * перед очередным runTaskEntry — между запусками он мог висеть часами, хотя
- * timeoutSeconds задачи уже давно истёк. Порог — минимум из timeoutSeconds и
- * порога тишины лога; свежий лог означает, что агент всё ещё работает.
- */
-export function shouldReapStaleRun(input: {
-  startedAt: string;
-  logMtimeMs: number;
-  nowMs?: number;
-  timeoutSeconds?: number;
-  staleSeconds?: number;
-}): boolean {
-  const now = input.nowMs ?? Date.now();
-  const started = Date.parse(input.startedAt);
-  if (!Number.isFinite(started) || !Number.isFinite(input.logMtimeMs)) return false;
-  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0 ? input.staleSeconds! : 180;
-  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : stale;
-  const limitMs = Math.min(stale, timeout) * 1000;
-  // Основа — время последнего обновления лога: живой агент обновляет его и не
-  // должен сниматься по возрасту запуска. startedAt — запасной вариант, если
-  // лог недоступен (в вызывающем коде такой записи нет).
-  const reference = Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
-  return now - reference >= limitMs;
-}
+// PL-138/ST-128.2: диагностика вынесена в src/core/reaper-diagnostics.ts.
 
-/**
- * ST-65.23: timeoutSeconds — жёсткий лимит от старта запуска, а не только
- * тишина лога. Живой зонд с `timeoutSeconds:90` продолжал писать ответ модели
- * в лог и висел >90 с, поэтому `shouldReapStaleRun` (ориентир на mtime лога)
- * его не снимал. Возвращает true, когда лимит истёк независимо от свежести лога.
- */
-export function shouldReapTimedOutRun(input: { startedAt: string; nowMs?: number; timeoutSeconds?: number }): boolean {
-  const now = input.nowMs ?? Date.now();
-  const started = Date.parse(input.startedAt);
-  if (!Number.isFinite(started)) return false;
-  const timeout = input.timeoutSeconds;
-  if (timeout === undefined || !Number.isFinite(timeout) || timeout <= 0) {
-    return false;
+/** ST-128.2: читаем хвост лога для кода отказа reaper-таймаута. */
+async function readReaperLogTail(taskName: string): Promise<string> {
+  try {
+    return readFileSync(await resolveTaskLogPath(taskName), "utf8");
+  } catch {
+    return "";
   }
-  return now - started >= timeout * 1000;
-}
-
-/**
- * ST-65.23: диагностика PL-138 с фактическими секундами вместо фиксированных
- * 180 с. Для тихого запуска показываем простой лога и лимит, для истёкшего
- * timeoutSeconds — прошедшее время и сам лимит (лог может быть свежим).
- */
-export function describeReapedRunIdle(input: {
-  startedAt: string;
-  logMtimeMs: number;
-  nowMs?: number;
-  timeoutSeconds?: number;
-  staleSeconds?: number;
-}): string {
-  const now = input.nowMs ?? Date.now();
-  const started = Date.parse(input.startedAt);
-  if (!Number.isFinite(started)) return "время старта неизвестно";
-  const stale = Number.isFinite(input.staleSeconds) && input.staleSeconds! > 0 ? input.staleSeconds! : 180;
-  const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : stale;
-  if (shouldReapTimedOutRun({ startedAt: input.startedAt, nowMs: now, timeoutSeconds: input.timeoutSeconds })) {
-    const elapsed = Math.max(0, Math.floor((now - started) / 1000));
-    return `прошло ${elapsed} с при timeoutSeconds=${timeout} с`;
-  }
-  const reference = Number.isFinite(input.logMtimeMs) && input.logMtimeMs > 0 ? input.logMtimeMs : started;
-  const idle = Math.max(0, Math.floor((now - reference) / 1000));
-  return `лог не обновлялся ${idle} с при лимите ${Math.min(stale, timeout)} с`;
-}
-
-/**
- * ST-102.1: различает истёкший timeoutSeconds и осиротевший запуск. Раньше
- * `reapStaleRuns` писал общий PL-138 и статус error в обоих случаях, поэтому в
- * истории нельзя было отличить жёсткий таймаут от тишины лога. Возвращает
- * статус для `finishRun` и фактическую причину с длительностью.
- */
-export interface StaleRunOutcome {
-  status: "timeout" | "error";
-  reason: string;
-}
-
-export function describeStaleRunOutcome(input: {
-  startedAt: string;
-  logMtimeMs: number;
-  nowMs?: number;
-  timeoutSeconds?: number;
-  staleSeconds?: number;
-}): StaleRunOutcome {
-  const now = input.nowMs ?? Date.now();
-  const started = Date.parse(input.startedAt);
-  if (shouldReapTimedOutRun({ startedAt: input.startedAt, nowMs: now, timeoutSeconds: input.timeoutSeconds })) {
-    const timeout = Number.isFinite(input.timeoutSeconds) && input.timeoutSeconds! > 0 ? input.timeoutSeconds! : 0;
-    const elapsed = Math.max(0, Math.floor((now - started) / 1000));
-    return {
-      status: "timeout",
-      reason: `ST-102.1: истёк timeoutSeconds=${timeout} с (прошло ${elapsed} с); запуск остановлен, возможны частичные правки в worktree; требуется явный повтор`,
-    };
-  }
-  const idle = describeReapedRunIdle(input);
-  return {
-    status: "error",
-    reason: `PL-138: осиротевший запуск (агент/обёртка не отвечают, ${idle}); требуется явный повтор`,
-  };
-}
-
-/**
- * ST-115.2: фактические статусы хуков осиротевшего запуска.
- *
- * PL-138 закрывает запись раньше обёртки, поэтому `--finish` ещё не пишет
- * pre/postFlightStatus в history. Раньше реaper жёстко передавал "skipped",
- * и успешный preflight выглядел пропущенным. Источники правды — журнал
- * `hook.output` (реальный exit code) и, как fallback, текст лога задачи.
- * Нет данных → undefined → history пишет null (не выдуманный "skipped").
- */
-export function deriveHookStatusesFromStructuredRecords(records: readonly StructuredLogRecord[]): {
-  preFlightStatus?: "success" | "error";
-  postFlightStatus?: "success" | "error";
-} {
-  const fromExitCode = (
-    phase: "preFlight" | "postFlight",
-    field: "preFlightExitCode" | "postFlightExitCode",
-  ): "success" | "error" | undefined => {
-    let latest: { ts: string; code: number } | null = null;
-    for (const record of records) {
-      if (record.event !== "hook.output" || record.phase !== phase) continue;
-      const code = record[field];
-      if (typeof code !== "number" || !Number.isFinite(code)) continue;
-      const ts = typeof record.ts === "string" ? record.ts : "";
-      if (latest === null || ts > latest.ts) latest = { ts, code };
-    }
-    return latest === null ? undefined : latest.code === 0 ? "success" : "error";
-  };
-  const result: { preFlightStatus?: "success" | "error"; postFlightStatus?: "success" | "error" } = {};
-  const preFlightStatus = fromExitCode("preFlight", "preFlightExitCode");
-  const postFlightStatus = fromExitCode("postFlight", "postFlightExitCode");
-  if (preFlightStatus) result.preFlightStatus = preFlightStatus;
-  if (postFlightStatus) result.postFlightStatus = postFlightStatus;
-  return result;
-}
-
-/** ST-115.2: текстовый fallback, когда журнал hook.output недоступен. */
-export function deriveHookStatusesFromLogText(text: string): {
-  preFlightStatus?: "success" | "error";
-  postFlightStatus?: "success" | "error";
-} {
-  const result: { preFlightStatus?: "success" | "error"; postFlightStatus?: "success" | "error" } = {};
-  if (text.includes("Pre-flight успешно завершён")) result.preFlightStatus = "success";
-  else if (text.includes("Pre-flight script failed") || text.includes("Pre-flight причина"))
-    result.preFlightStatus = "error";
-  if (text.includes("Post-flight успешно завершён")) result.postFlightStatus = "success";
-  else if (text.includes("Post-flight script failed")) result.postFlightStatus = "error";
-  return result;
 }
 
 async function resolveReaperHookStatuses(rec: {
@@ -8328,12 +8218,41 @@ async function reapStaleRuns(): Promise<number> {
       continue;
     }
 
+    // ST-141.3: живой владелец + локальная модель = фазы ожидания инференса
+    // (очередь внешнего Ollama/холодная загрузка), а не осиротевший запуск.
+    // Откладываем реап по тишине до grace локальных моделей; timeoutSeconds
+    // и мёртвый владелец по-прежнему снимаются сразу.
+    let ownerAlive = false;
     if (rec.ownerPid != null && rec.ownerPid > 0 && rec.ownerHost === hostname) {
       try {
         process.kill(rec.ownerPid, 0);
+        ownerAlive = true;
       } catch {
-        // Процесса уже нет — дальше всё равно финализируем запись.
+        ownerAlive = false;
       }
+    }
+    if (
+      !timedOut &&
+      shouldDeferLocalSilenceReap({
+        timedOut,
+        ownerAlive,
+        model: staleDefinition?.model,
+        silenceSec: (nowMs - mtimeMs) / 1000,
+        staleSeconds: staleSec,
+      })
+    ) {
+      console.error(
+        describeLocalReapDefer({
+          taskName: rec.taskName,
+          model: staleDefinition?.model,
+          silenceSec: (nowMs - mtimeMs) / 1000,
+          staleSeconds: staleSec,
+        }),
+      );
+      continue;
+    }
+
+    if (rec.ownerPid != null && rec.ownerPid > 0 && rec.ownerHost === hostname) {
       if (process.platform === "win32") {
         // ST-85.1: spawnSync блокировал event loop сервера на время taskkill.
         // Best-effort: обёртка могла уже умереть — spawnWait возвращает null.
@@ -8362,6 +8281,10 @@ async function reapStaleRuns(): Promise<number> {
       nowMs,
       timeoutSeconds: staleDefinition?.timeoutSeconds,
       staleSeconds: staleSec,
+      // ST-128.2: без хвоста лога и модели код отказа теряется в истории.
+      logTail: await readReaperLogTail(rec.taskName),
+      model: staleDefinition?.model,
+      owner: rec.taskName,
     });
     const startedMs = Date.parse(rec.startedAt);
     const durationMs = Number.isFinite(startedMs) ? Math.max(0, nowMs - startedMs) : 0;
@@ -8464,7 +8387,10 @@ async function startWrapperDirectly(name: string): Promise<boolean> {
   if (!existsSync(command)) return false;
   try {
     if (process.platform === "win32") {
-      const child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${command}"`], {
+      // WAVE-3d pt3: тот же F1-R2 паттерн, что в mission.ts — встроенные кавычки
+      // Node экранирует в \", а /s снимает закавычивание пути с пробелами.
+      // Сырой путь с /d /c работает в обоих случаях.
+      const child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", command], {
         detached: true,
         stdio: "ignore",
         windowsHide: true,
@@ -8817,6 +8743,8 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
     const pausedUntil = def?.pausedUntil ?? null;
     const paused =
       Boolean(t.paused) || def?.paused === true || Boolean(pausedUntil && Date.parse(pausedUntil) > Date.now());
+    // ST-126.1: единое поле ближайшего запуска (nextRunAt == legacy nextRun).
+    const viewNextRun = taskViewNextRun(def, { paused, osNextRunTime: t.nextRunTime ?? null });
 
     return {
       name,
@@ -8842,7 +8770,8 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       runsPartial: counts.partial,
       /** ST-100.2: незавершённые запуски отдельно от завершённых (PL-61). */
       runsRunning: running,
-      nextRun: paused ? null : (computeTaskNextRun(def) ?? (t.nextRunTime ? String(t.nextRunTime) : null)),
+      nextRun: viewNextRun,
+      nextRunAt: viewNextRun,
       runAt: def?.runAt ?? null,
       session: def?.session ?? "new",
       sessionId: def?.sessionId ?? null,

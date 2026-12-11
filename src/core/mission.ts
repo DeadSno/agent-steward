@@ -45,8 +45,11 @@ import {
   type SessionMode,
 } from "./session.js";
 import { writeBashWrapper } from "./wrappers/bash.js";
-import { resolveInvoker } from "../invokers/agent-invoker.js";
-import { encodeRunnerAgentDefaults, normalizeRunnerConfig, type RunnerConfig } from "./runner.js";
+import { defaultBudgetSettings, evaluateInflightBudgetGate } from "./budget.js";
+import { formatCtxBlockReason, preflightLocalContext } from "./local-ctx.js";
+import { LOCAL_TASK_CLASSES, inferTaskClassFromTools, type LocalTaskClass } from "./model-profile.js";
+import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "../invokers/agent-invoker.js";
+import { encodeRunnerAgentDefaultsAsync, normalizeRunnerConfig, type RunnerConfig } from "./runner.js";
 
 /**
  * Маркер начала прогона в логе задачи/миссии.
@@ -210,6 +213,19 @@ export interface MissionSpec {
   taskType?: string;
   /** Модель OpenCode (пусто — модель по умолчанию). */
   model?: string;
+  /**
+   * ST-139.1 (WAVE-3c): модель cloud-ступени эскалации. Без неё — env
+   * `AGENT_STEWARD_CLOUD_MODEL`, иначе модель по умолчанию хоста (обёртка
+   * без `--model`). Локальная модель из `model` на cloud-ступень не уезжает.
+   */
+  cloudModel?: string;
+  /**
+   * ST-139.1: бюджет токенов миссии. Cloud-эскалация запрещена, когда
+   * накопленный расход уже превысил бюджет (аудит
+   * `execution.escalation.budget_blocked`); между шагами тот же монитор
+   * останавливает прогон целиком (ST-121.1).
+   */
+  tokenBudget?: number;
   /** Режим сессии OpenCode. */
   session?: SessionMode;
   /** Идентификатор сессии для `session=reuse`. */
@@ -232,6 +248,8 @@ export interface MissionSpec {
   dryRun?: boolean;
   /** EX-1.1: транспорт исполнения; omission/incomplete → local (fail-open). */
   runner?: RunnerConfig;
+  /** ST-131.2: харнесс исполнения; undefined = opencode (прежнее поведение). */
+  harness?: HarnessName;
 }
 
 /** Результат ad-hoc миссии. */
@@ -250,6 +268,12 @@ export interface MissionResult {
 /** Зависимости для тестов: позволяют подменить исполнение без OpenCode. */
 export interface MissionDependencies {
   executor?: StepExecutor;
+  /**
+   * ST-139.1: реестр исполнителей по маршрутам (local/cloud). Если задан,
+   * используется вместо одиночного `executor` и вместо подготовленных
+   * обёрток; регресс F1-R подаёт сюда два route-sensitive фейка.
+   */
+  executors?: StepExecutor[];
   /**
    * PL-102: гейт execution loop. По умолчанию используется `agentResultGate`
    * (ошибка/ненулевой код шага = fail), команда quality gate обёртки при этом
@@ -338,6 +362,10 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
   if (input.riskClass !== undefined && !isRiskClass(input.riskClass)) {
     throw new Error('Поле "riskClass" должно быть R0, R1, R2 или R3.');
   }
+  // ST-131.2: миссия не деградирует молча — неизвестный харнесс это ошибка входа.
+  if (input.harness !== undefined && !(HARNESS_VALUES as readonly string[]).includes(input.harness)) {
+    throw new Error(`Поле "harness" должно быть одним из: ${HARNESS_VALUES.join(", ")}.`);
+  }
   const riskClass = input.riskClass;
   let policy = rawPolicy;
   let allowedTools = normalizeTools(input.allowedTools, "allowedTools");
@@ -365,12 +393,23 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
     riskLimits = compiled.limits;
   }
 
+  // ST-139.1: tokenBudget необязателен; заданный обязан быть положительным целым.
+  let tokenBudget: number | undefined;
+  if (input.tokenBudget !== undefined) {
+    if (typeof input.tokenBudget !== "number" || !Number.isInteger(input.tokenBudget) || input.tokenBudget <= 0) {
+      throw new Error('Поле миссии "tokenBudget" должно быть целым положительным числом.');
+    }
+    tokenBudget = input.tokenBudget;
+  }
+
   return {
     prompt,
     cwd,
     taskName,
     taskType: input.taskType?.trim() || undefined,
     model: input.model?.trim() || undefined,
+    cloudModel: input.cloudModel?.trim() || undefined,
+    tokenBudget,
     session,
     sessionId: input.sessionId?.trim() || undefined,
     timeoutSeconds: positiveInt(input.timeoutSeconds, "timeoutSeconds", DEFAULT_TIMEOUT_SECONDS),
@@ -385,6 +424,7 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
     riskClass,
     dryRun: input.dryRun === true,
     runner: normalizeRunnerConfig(input.runner),
+    harness: input.harness,
   };
 }
 
@@ -410,6 +450,10 @@ export function createMissionContext(spec: MissionSpec): RunContext {
       mission: true,
       gate: spec.gate ?? null,
       timeoutSeconds: spec.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
+      harness: spec.harness ?? null,
+      // ST-139.1: параметры эскалации — в provenance запуска.
+      cloudModel: spec.cloudModel ?? null,
+      tokenBudget: spec.tokenBudget ?? null,
     },
   });
 }
@@ -419,22 +463,41 @@ interface WrapperPlan {
   logFile: string;
 }
 
+/** ST-139.1: вариант обёртки для route-sensitive реестра исполнителей. */
+interface WrapperVariant {
+  /** Модель этой обёртки; null — без `--model` (модель по умолчанию хоста). */
+  model?: string | null;
+  /** Суффикс имени файла обёртки (local/cloud не должны затирать друг друга). */
+  nameSuffix?: string;
+  /** Cloud-вариант не пишет второй маркер старта в общий лог миссии. */
+  skipMarker?: boolean;
+}
+
 /** Готовит обёртку с lock/таймаутом/политикой/Quality Gate, но без ОС. */
-async function prepareWrapper(spec: MissionSpec, context: RunContext, taskName: string): Promise<WrapperPlan> {
+async function prepareWrapper(
+  spec: MissionSpec,
+  context: RunContext,
+  taskName: string,
+  variant?: WrapperVariant,
+): Promise<WrapperPlan> {
   const sanitized = sanitizeName(taskName);
+  const wrapperSanitized = variant?.nameSuffix ? `${sanitized}${variant.nameSuffix}` : sanitized;
+  const model = variant && "model" in variant ? (variant.model ?? undefined) : spec.model;
   const logFile = path.join(LOG_DIR, `${sanitized}.log`);
   const promptFile = await writePromptFile(taskName, spec.prompt);
   await fs.mkdir(LOG_DIR, { recursive: true });
-  try {
-    // Не очищаем лог: при раннем падении до вывода обёртки он остался бы пустым.
-    // Дописываем маркер начала прогона — он же разделяет запуски в общем файле.
-    await fs.appendFile(logFile, formatLogRunMarker("mission", taskName), "utf8");
-  } catch (error) {
-    // Обёртки пишут лог через >> и создают файл сами: маркер нужен только для
-    // диагностики. Не срываем миссию из-за прав доступа к каталогу логов.
-    console.warn(
-      `[agent-steward] Не удалось записать маркер в лог миссии (${logFile}): ${error instanceof Error ? error.message : String(error)}`,
-    );
+  if (!variant?.skipMarker) {
+    try {
+      // Не очищаем лог: при раннем падении до вывода обёртки он остался бы пустым.
+      // Дописываем маркер начала прогона — он же разделяет запуски в общем файле.
+      await fs.appendFile(logFile, formatLogRunMarker("mission", taskName), "utf8");
+    } catch (error) {
+      // Обёртки пишут лог через >> и создают файл сами: маркер нужен только для
+      // диагностики. Не срываем миссию из-за прав доступа к каталогу логов.
+      console.warn(
+        `[agent-steward] Не удалось записать маркер в лог миссии (${logFile}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
   const lockFile = lockFilePath(taskName);
   const sessionMode = spec.session ?? "new";
@@ -455,13 +518,13 @@ async function prepareWrapper(spec: MissionSpec, context: RunContext, taskName: 
   const bridgeRunner =
     runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true ? runner : undefined;
   const runnerDefaults = bridgeRunner
-    ? (() => {
-        const built = resolveInvoker("opencode").buildCommand({ env: {} });
-        return encodeRunnerAgentDefaults({
-          runner: bridgeRunner,
-          harness: { commandPath: built.commandPath, args: built.args },
-        });
-      })()
+    ? await encodeRunnerAgentDefaultsAsync({
+        runner: bridgeRunner,
+        harness: (() => {
+          const built = resolveInvoker(spec.harness ?? "opencode").buildCommand({ env: {} });
+          return { commandPath: built.commandPath, args: built.args };
+        })(),
+      })
     : undefined;
 
   if (process.platform === "win32") {
@@ -472,7 +535,7 @@ async function prepareWrapper(spec: MissionSpec, context: RunContext, taskName: 
     });
     await ensureWrapper();
     const wrapperPath = await writeWrapperCmd(
-      sanitized,
+      wrapperSanitized,
       taskName,
       promptFile,
       timeoutSeconds,
@@ -481,7 +544,7 @@ async function prepareWrapper(spec: MissionSpec, context: RunContext, taskName: 
       logFile,
       recorderPath(),
       spec.gate,
-      spec.model,
+      model,
       undefined,
       undefined,
       undefined,
@@ -508,7 +571,7 @@ async function prepareWrapper(spec: MissionSpec, context: RunContext, taskName: 
   }
 
   const wrapperPath = await writeBashWrapper({
-    sanitizedName: sanitized,
+    sanitizedName: wrapperSanitized,
     taskName,
     promptFile,
     timeoutSeconds,
@@ -517,7 +580,7 @@ async function prepareWrapper(spec: MissionSpec, context: RunContext, taskName: 
     logFile,
     recorderFile: recorderPath(),
     qualityGate: spec.gate,
-    model: spec.model,
+    model,
     policy: context.safety.policy,
     allowedTools: spec.allowedTools,
     deniedTools: spec.deniedTools,
@@ -540,14 +603,27 @@ async function runWrapperProcess(
   return new Promise((resolve) => {
     const child =
       process.platform === "win32"
-        ? spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${wrapperPath}"`], {
+        ? // WAVE-3c pt4: встроенные кавычки в аргументе Node экранирует как \" — cmd.exe
+          // видит `\"path\"` и отвечает «не является внутренней или внешней командой»
+          // (воспроизведено живым зондом: все ступени лестницы умирали за ~40 мс).
+          // WAVE-3d pt3 (F1-R2 регресс на пути с пробелами): /s здесь вреден —
+          // он снимает кавычки, которыми Node закавытил путь с пробелами, и cmd
+          // режет путь по пробелу. Сырой путь с /d /c работает и с пробелами,
+          // и без (проверено вариантами спауна на живом .cmd).
+          spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", wrapperPath], {
             cwd,
             windowsHide: true,
+            // WAVE-3g pt2: stdin — ignore, не pipe: открытая pipe без записи
+            // наследуется цепочкой cmd→powershell→opencode run, который читает
+            // stdin до EOF и виснет до таймаута (живой прогон 2c58b9f4…:
+            // cloud-ступень 150 с в ожидании при pong за 3 с через invoke).
+            stdio: ["ignore", "pipe", "pipe"],
             env: process.env,
           })
         : spawn("bash", [wrapperPath], {
             cwd,
             windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
             env: process.env,
           });
 
@@ -592,19 +668,57 @@ async function runWrapperProcess(
 }
 
 /**
+ * ST-139.1 (WAVE-3c): модель cloud-ступени миссии — явная из спеки, иначе env
+ * `AGENT_STEWARD_CLOUD_MODEL`, иначе undefined (модель по умолчанию хоста;
+ * обёртка без `--model`). Локальная `model` миссии сюда не подмешивается.
+ */
+export function resolveMissionCloudModel(spec: Pick<MissionSpec, "cloudModel">): string | undefined {
+  const fromSpec = spec.cloudModel?.trim();
+  if (fromSpec) return fromSpec;
+  const fromEnv = process.env.AGENT_STEWARD_CLOUD_MODEL?.trim();
+  return fromEnv ? fromEnv : undefined;
+}
+
+/**
+ * WAVE-3c pt2: класс задачи миссии для профильного preflight — тот же вывод,
+ * что у зарегистрированных задач: явный класс из `LOCAL_TASK_CLASSES`, иначе
+ * по белому списку инструментов (`inferTaskClassFromTools`, fallback patch).
+ * Никогда не выводится из имени миссии (ST-135).
+ */
+export function resolveMissionTaskClass(spec: Pick<MissionSpec, "taskType" | "allowedTools">): LocalTaskClass {
+  const declared = spec.taskType?.trim().toLowerCase();
+  if (declared && (LOCAL_TASK_CLASSES as readonly string[]).includes(declared)) {
+    return declared as LocalTaskClass;
+  }
+  return inferTaskClassFromTools(spec.allowedTools);
+}
+
+/**
  * PL-92: исполнитель миссии-обёртки. Экспортируется, чтобы фасад resume мог
  * воссоздать его из дескриптора, сохранённого в `runs.metadata_json`.
+ *
+ * ST-139.1: с `options.route` исполнитель route-sensitive — отдельный id,
+ * `supports` только свой маршрут, дескриптор несёт route/model. Без опций —
+ * прежний единый исполнитель (resume старых дескрипторов, PL-102 guard).
  */
 export function createMissionWrapperExecutor(
   wrapperPath: string,
   spec: Pick<MissionSpec, "cwd" | "timeoutSeconds">,
+  options?: { route?: "local" | "cloud"; model?: string | null },
 ): StepExecutor {
   const cwd = spec.cwd ?? process.cwd();
   const timeoutSeconds = spec.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS;
+  const route = options?.route;
   return {
-    id: "mission-wrapper",
-    descriptor: { kind: "mission-wrapper", wrapperPath, cwd, timeoutSeconds },
-    supports: (route) => route.executor !== null,
+    id: route ? `mission-wrapper-${route}` : "mission-wrapper",
+    descriptor: {
+      kind: "mission-wrapper",
+      wrapperPath,
+      cwd,
+      timeoutSeconds,
+      ...(route ? { route, model: options?.model ?? null } : {}),
+    },
+    supports: route ? (candidate) => candidate.executor === route : (candidate) => candidate.executor !== null,
     async execute() {
       const { output, error } = await runWrapperProcess(wrapperPath, cwd, timeoutSeconds);
       return error ? { output, error } : { output };
@@ -628,6 +742,21 @@ export async function runMission(input: MissionSpec, dependencies: MissionDepend
   const taskName = spec.taskName ?? newMissionName();
   spec.taskName = taskName;
   const context = createMissionContext(spec);
+  // WAVE-3c pt2: паритет профильного preflight с registered-путём
+  // (`prepareBudgetedLocalPrompt`): неподдержанный класс задачи для локальной
+  // модели и переполнение контекста блокируют миссию ДО плана и dryRun-ветки,
+  // т.е. dry и live дают одинаковый вердикт (ST-130.1-стиль). Не-локальные
+  // модели (cloud/test) проходят как `not_local`; недоступность Ollama не
+  // блокирует (`unknown`), отказ профиля виден и без сети.
+  const fit = await preflightLocalContext({
+    model: spec.model,
+    prompt: spec.prompt,
+    env: process.env,
+    taskClass: resolveMissionTaskClass(spec),
+  });
+  if (fit.status === "overflow" || fit.status === "unsupported") {
+    throw new Error(formatCtxBlockReason(fit));
+  }
   const plan = await buildExecutionPlan(context);
   const description = describeExecutionPlan(plan);
 
@@ -654,26 +783,62 @@ export async function runMission(input: MissionSpec, dependencies: MissionDepend
   activeWorkspaces.set(workspaceKey, taskName);
 
   try {
-    let executor = dependencies.executor;
+    let executors: StepExecutor[];
     let logFile: string | null = null;
-    if (!executor) {
-      const prepared = await prepareWrapper(spec, context, taskName);
-      logFile = prepared.logFile;
-      executor = createMissionWrapperExecutor(prepared.wrapperPath, spec);
+    if (dependencies.executors && dependencies.executors.length > 0) {
+      executors = dependencies.executors;
+    } else if (dependencies.executor) {
+      executors = [dependencies.executor];
+    } else {
+      // ST-139.1 (F1-R): route-sensitive реестр вместо одного исполнителя.
+      // Local-обёртка — с моделью миссии; cloud-обёртка — отдельный файл со
+      // своей моделью (resolveMissionCloudModel). Эскалация меняет executor
+      // (PL-102 guard видит разные id), а не только route в плане.
+      const preparedLocal = await prepareWrapper(spec, context, taskName);
+      logFile = preparedLocal.logFile;
+      const cloudModel = resolveMissionCloudModel(spec);
+      const preparedCloud = await prepareWrapper(spec, context, taskName, {
+        model: cloudModel ?? null,
+        nameSuffix: "-cloud",
+        skipMarker: true,
+      });
+      executors = [
+        createMissionWrapperExecutor(preparedLocal.wrapperPath, spec, {
+          route: "local",
+          model: spec.model ?? null,
+        }),
+        createMissionWrapperExecutor(preparedCloud.wrapperPath, spec, {
+          route: "cloud",
+          model: cloudModel ?? null,
+        }),
+      ];
     }
     dependencies.onPrepared?.({ taskName, cwd: context.cwd });
 
+    // ST-139.1: бюджет миссии — монитор ST-121.1 поверх tokenBudget. Он же
+    // гейтит cloud-ступень внутри шага (execution.escalation.budget_blocked)
+    // и останавливает прогон между шагами. Без tokenBudget поведение прежнее.
+    const inflightBudget = spec.tokenBudget
+      ? {
+          evaluate: (usage: { tokens: number; costUsd: number }) =>
+            evaluateInflightBudgetGate([], defaultBudgetSettings(), taskName, spec.tokenBudget, usage),
+        }
+      : undefined;
+
     const result = await executeExecutionPlan(plan, {
-      executors: [executor],
+      executors,
       stopOnError: true,
       // PL-102: реальный mission-путь теперь использует тот же контур
       // retry/эскалации/обучения capability map, что и тесты PL-93/PL-94.
       gate: dependencies.gate ?? agentResultGate,
       escalation: { enabled: true, degradation: { enabled: true }, ...(dependencies.escalation ?? {}) },
+      ...(inflightBudget ? { inflightBudget } : {}),
       metadata: {
         adHoc: true,
         gate: spec.gate ?? null,
         timeoutSeconds: spec.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
+        cloudModel: spec.cloudModel ?? null,
+        tokenBudget: spec.tokenBudget ?? null,
       },
     });
 

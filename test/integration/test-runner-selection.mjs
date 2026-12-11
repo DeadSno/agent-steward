@@ -11,6 +11,8 @@ import {
   encodeRunnerAgentDefaults,
   decodeRunnerAgentDefaults,
   resolveNodeExecutable,
+  resolveNodeExecutableAsync,
+  encodeRunnerAgentDefaultsAsync,
   RUNNER_BRIDGE_PATH,
   resolveRunner,
   RunnerUnavailableError,
@@ -179,6 +181,27 @@ check("ST-63.4: мост запускается через Node, а не чер�
   assert.equal(resolveNodeExecutable({ execPath: "C:\\tools\\node.exe", env: {} }), "C:\\tools\\node.exe");
   assert.equal(resolveNodeExecutable({ execPath: fakeCli, env: { AGENT_STEWARD_NODE: "D:\\node.exe" }, which: () => null }), "D:\\node.exe");
   assert.equal(resolveNodeExecutable({ execPath: fakeCli, env: {}, which: () => null }), "node");
+});
+
+await checkAsync("ST-142.1: resolveNodeExecutableAsync — env/execPath/whichAsync/fallback", async () => {
+  const fakeCli = "C:\\Program Files\\opencode\\opencode-cli.exe";
+  assert.equal(await resolveNodeExecutableAsync({ execPath: fakeCli, env: {}, whichAsync: async () => "C:\\tools\\node.exe" }), "C:\\tools\\node.exe");
+  assert.equal(await resolveNodeExecutableAsync({ execPath: "C:\\tools\\node.exe", env: {} }), "C:\\tools\\node.exe");
+  assert.equal(await resolveNodeExecutableAsync({ execPath: fakeCli, env: { AGENT_STEWARD_NODE: "D:\\node.exe" }, whichAsync: async () => null }), "D:\\node.exe");
+  assert.equal(await resolveNodeExecutableAsync({ execPath: fakeCli, env: {}, whichAsync: async () => null }), "node");
+});
+
+await checkAsync("ST-142.1: encodeRunnerAgentDefaultsAsync кодирует токен с async-Node", async () => {
+  const token = await encodeRunnerAgentDefaultsAsync({ runner: { kind: "ssh", host: "srv" }, harness: { commandPath: "opencode", args: ["run", "--auto"] } });
+  assert.equal(token.commandPath, await resolveNodeExecutableAsync());
+  assert.equal(token.args[0], RUNNER_BRIDGE_PATH);
+  assert.deepEqual(decodeRunnerAgentDefaults(token.args[1]), { runner: { kind: "ssh", host: "srv" }, harness: { commandPath: "opencode", args: ["run", "--auto"] } });
+  const srcIndex = read("src/index.ts");
+  const srcMission = read("src/core/mission.ts");
+  const srcDryRun = read("src/core/dry-run.ts");
+  assert.ok(srcIndex.includes("encodeRunnerAgentDefaultsAsync("), "src/index.ts: нет async encode");
+  assert.ok(srcMission.includes("encodeRunnerAgentDefaultsAsync("), "mission.ts: нет async encode");
+  assert.ok(srcDryRun.includes("await resolveNodeExecutableAsync()"), "dry-run.ts: нет await async resolve");
 });
 
 check("ST-63.4: local runner не запекает мост, а идёт через харнесс напрямую", () => {

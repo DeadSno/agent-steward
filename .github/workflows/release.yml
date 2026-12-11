@@ -54,7 +54,7 @@ jobs:
         run: npm run build
 
       - name: Build GUI
-        run: npm run build:gui
+        run: npm run build:gui --if-present
 
       - name: Test
         run: npm run test:parallel
@@ -68,6 +68,13 @@ jobs:
       - name: Test in Chinese locale
         if: matrix.os == 'ubuntu-latest'
         run: npm run test:parallel:zh
+
+      # WAVE-3b pt0: pre-tag пакетная проверка в самом verify — состав
+      # tarball (`files`, манифест) проверяется и на тег-пути, а не только
+      # при ручном workflow_dispatch (job dry-run ниже). `npm pack --dry-run`
+      # не обращается к реестру и ничего не публикует.
+      - name: Pack dry-run (pre-publish check)
+        run: npm pack --dry-run
 
   publish:
     name: Publish to npm
@@ -110,7 +117,7 @@ jobs:
         run: npm run build
 
       - name: Build GUI
-        run: npm run build:gui
+        run: npm run build:gui --if-present
 
       # P3-28: publishing uses npm Trusted Publishing (OIDC) only. Configure
       # the trusted publisher on npmjs.com for this repository and the
@@ -211,7 +218,7 @@ jobs:
         run: npm run build
 
       - name: Build GUI
-        run: npm run build:gui
+        run: npm run build:gui --if-present
 
       # `npm publish --dry-run` не годится для повторяемой ручной проверки: он
       # тоже ходит в реестр и падает, если версия уже опубликована. `npm pack

@@ -7,7 +7,14 @@ Translations: [English](SAVINGS.md) · [Русский](SAVINGS.ru.md) · [中�
 
 ## 方法论
 
-反事实结果基于运行历史（SQLite 中的 `history`）构建。
+反事实结果基于持久账本（SQLite 中的 `runs` + `gate_outcomes`）构建；运行历史（`history`）仅用于运行计数和任务名称。
+
+**B-2 — 持久来源（2026-12-09，实时 `agent-steward` 数据库；AUDIT-1.5 快照 2026-12-08）。** 保留策略（`DEFAULT_RETENTION_DAYS = 30`、`DEFAULT_MAX_RECORDS = 5000`，`src/core/retention.ts`）只清理 `history`。2026-12-09 实时数据库为 `history=17`、`runs=559`、`gate_outcomes=402`，因此仅按历史计算并不完整。ANALYTICS、每周汇总和本地模型仪表板卡片中的 `saved$`、`spent$`、`netEconomyUsd` 均来自与 `gate_outcomes`（`tokens`、`cost_usd`、`model_version`、`route_reason`）连接的 `runs`。一次运行对应一条估算记录；其所有门控的 token 与成本相加；`route_reason` 匹配 `/escalat/i` 的门控被排除。旧的无 token/成本记录**不会被编造** —— 它们不参与计算。三个消费者的窗口相同；`sources.ledgerConsistency` 报告该窗口的 `history / runs / gate_outcomes` 计数。
+
+```
+ledgerSavingsRecords(runs, gateOutcomes, { days }) → SavingsRecord[]
+buildLedgerConsistency({ runs, gateOutcomes, history, days }) → report
+```
 
 1. 采用分析窗口内的记录，但不包括未完成的记录（`status = "running"`）。
 2. 当一次运行**已消耗 token**（`tokens > 0`）且**没有记录成本**（`costUsd` 为空或 `0`）时，该运行计入估算。通常这是本地模型（Ollama）或已付费的订阅：token 已被消耗，但未产生费用。

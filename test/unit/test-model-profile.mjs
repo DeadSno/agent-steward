@@ -63,6 +63,19 @@ check("встроенный профиль находится по провай�
   assert.ok(findBuiltinModelProfile("hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M"));
 });
 
+check("ST-141.1: builtin-профиль 4B находится и с ollama/-префиксом", () => {
+  const profile = findBuiltinModelProfile("ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M");
+  assert.ok(profile, "builtin profile for ollama/hf.co/... must be found");
+  assert.equal(profile.maxCtx, 40960);
+  assert.equal(profile.source, "builtin");
+  assert.ok(profile.supportedClasses.includes("read-only"));
+
+  const resolved = resolveModelProfile("ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M");
+  assert.ok(resolved);
+  assert.equal(resolved.source, "builtin");
+  assert.ok(resolved.supportedClasses.includes("read-only"));
+});
+
 check("встроенные профили содержат дату, метод и бюджет промпта", () => {
   for (const profile of BUILTIN_MODEL_PROFILES) {
     assert.match(profile.measuredAt, /^\d{4}-\d{2}-\d{2}$/);

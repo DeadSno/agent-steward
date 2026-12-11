@@ -210,6 +210,8 @@ does not consume compute.
 
 Objects: **mission** — a unit of work; **task** — a mission template + trigger (optional); **launch** — a durable execution of a mission.
 
+The same lifecycle as an event storm — actors, domain events from `MissionRequested` to `MissionPassed`/`MissionFailed`, and the escalation/budget hotspots — is mapped in [EVENT-STORMING](./EVENT-STORMING.md).
+
 Local-first means **control plane and routing**; inference is a hybrid.
 Privacy = data/audit/management are local, not "no cloud tokens at all."
 
@@ -345,6 +347,9 @@ Existing functionality (scheduler, DAG, matrices, Quality Gates, GUI, audit) —
 - **Stage 2:** extraction of the mission runtime, independent of the OS scheduler, and an execution layer abstraction (Agent Executor Interface).
 - **Stage 3:** a universal orchestration framework, compatible with any agent via MCP or standard APIs; interoperability — through stable formats (pipeline YAML, SQLite ledger) and MCP, not through conformance to others' layer schemas.
 
+The 1.0.0 scope horizon and the v0.1.0 release definition of done are fixed in [VISION-SCOPE.md](../VISION-SCOPE.md);
+the current-state snapshot against that scope is [GAP-ANALYSIS.md](../GAP-ANALYSIS.md) (baseline 2026-12-10, HEAD `63e2815`).
+
 ## 14. Product for people (not for sale)
 
 - **User sovereignty.** Data is local and exportable; routing is overridable; training is disableable; no accounts, SaaS, or telemetry.
@@ -354,6 +359,27 @@ Existing functionality (scheduler, DAG, matrices, Quality Gates, GUI, audit) —
 - **Durability.** Boring technologies, few dependencies, stable formats, migration discipline: after years it still runs.
 - **Openness.** Open pipeline and ledger formats, a recipe library, a skill ecosystem — the community expands without a maintainer.
 - **A floor, not a ceiling.** The gate and approval raise the minimum bar of quality and security; critical decisions remain with a human.
+
+---
+
+### 14.1 Evidence baseline (live API, ST-104.3)
+
+Project health metrics must never be quoted without a count, a date and a source.
+Verified 2026-12-10T08:58:13+03:00 with `gh api` against the GitHub REST API for
+`DeadSno/agent-steward` (source: `GET /repos/DeadSno/agent-steward/pulls?state=closed`
+and `GET /repos/DeadSno/agent-steward/issues?state=open`, paginated):
+
+| Metric | Verified value | Source / date |
+| --- | --- | --- |
+| Merged pull requests | 12 | GitHub REST API, 2026-12-10 |
+| Merged by external contributors | 10 (`dependabot[bot]`, `giftofsky`) | GitHub REST API, 2026-12-10 |
+| Open issues (excluding PRs) | 0 | GitHub REST API, 2026-12-10 |
+| `open_issues_count` | 2 — both are open PRs #19 and #21, not issues | GitHub REST API, 2026-12-10 |
+
+Earlier snapshots reported 11 merged / 9 external and `open_issues_count=1`
+(PR #18); that window ended before PR #18 was merged (2026-12-02) and before
+PRs #19/#21 were opened. Compare only matching periods; `open_issues_count`
+includes pull requests on GitHub and must not be read as an issue count.
 
 ---
 

@@ -790,7 +790,8 @@ const CORE_FIELD_DESCRIPTIONS: Record<string, string> = {
   workdir: "Alias of workingDirectory.",
   worktree: "Run in an isolated git worktree.",
   tokenBudget: "Maximum tokens per run.",
-  harness: "Agent invoker: opencode (default) | dsh-headless | acp | cursor-cli.",
+  harness:
+    "Agent invoker: opencode (default) | dsh-headless | acp | cursor-cli | claude-code (ST-131.1) | codex (ST-133.2) | gemini (ST-122.4).",
   runner:
     "Execution transport: {kind: local|docker|ssh, image?, host?, user?, optOut?}; absent config/kind:local/optOut:true = local; explicit docker without image or ssh without host fails with RUNNER_UNAVAILABLE (no local fallback). Explicit docker/ssh/optOut requires model or autoSelectModel:true (ST-108.1).",
   allowedTools: "Tools the agent may use.",

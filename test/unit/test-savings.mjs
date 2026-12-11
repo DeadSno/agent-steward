@@ -28,6 +28,9 @@ import {
   splitLocalCloud,
 } from "../../dist/core/analytics.js";
 import { tokenEfficiencyScore, forecastSpend } from "../../dist/core/budget.js";
+import { buildLedgerConsistency, ledgerSavingsRecords } from "../../dist/core/savings-ledger.js";
+import { buildWeeklyCompounding } from "../../dist/core/weekly-compounding.js";
+import { buildLocalModelsEconomics } from "../../dist/core/local-models-economics.js";
 
 const results = [];
 let passed = 0;
@@ -500,6 +503,70 @@ check(
       report.savings.escalationTokens === 5000 &&
       Math.abs(report.savings.savedUsd - 0.01) < 1e-9;
   })()
+);
+
+// --- 11. B-2: saved$ по runs + gate_outcomes, а не по урезанной истории ------
+const b2Now = new Date("2026-12-09T12:00:00.000Z");
+const b2Runs = [
+  { id: "run-uuid-1", taskName: "triage", status: "success", startedAt: "2026-12-09T10:00:00.000Z" },
+  { id: "run-uuid-2", taskName: "patch", status: "failed", startedAt: "2026-12-09T10:05:00.000Z" },
+];
+const b2Gates = [
+  { runId: "run-uuid-1", createdAt: "2026-12-09T10:00:00.000Z", tokens: 1000, costUsd: 0, modelVersion: "ollama/mimo-v2.6:9b", verdict: "pass", gateHash: "g1", firstPass: 1 },
+  { runId: "run-uuid-2", createdAt: "2026-12-09T10:05:00.000Z", tokens: 2000, costUsd: 0, modelVersion: "ollama/mimo-v2.6:9b", verdict: "fail", gateHash: "g2", firstPass: 0 },
+  { runId: "run-uuid-2", createdAt: "2026-12-09T10:06:00.000Z", tokens: 1000, costUsd: 0, modelVersion: "ollama/mimo-v2.6:9b", verdict: "pass", gateHash: "g3", firstPass: 1 },
+];
+const b2Records = ledgerSavingsRecords(b2Runs, b2Gates, { days: 1, now: b2Now });
+check(
+  "B-2: гейты агрегируются по run.id, токены суммируются без выдумывания",
+  b2Records.length === 2 &&
+    b2Records[0].tokens === 1000 &&
+    b2Records[1].tokens === 3000 &&
+    b2Records[1].status === "failed" &&
+    b2Records[1].model === "ollama/mimo-v2.6:9b"
+);
+const b2Consistency = buildLedgerConsistency({ runs: b2Runs, gates: b2Gates, history: [], days: 1, now: b2Now });
+check(
+  "B-2: отчёт за одно окно показывает расхождение history/runs/gate",
+  b2Consistency.history === 0 && b2Consistency.runs === 2 &&
+    b2Consistency.gateOutcomes === 3 && b2Consistency.gateOutcomesWithUsage === 3 &&
+    b2Consistency.savingsSource === "gate_outcomes.ledger" &&
+    b2Consistency.warnings.some((line) => line.includes("history=0"))
+);
+const b2Analytics = buildAnalytics([], {
+  days: 1,
+  now: b2Now,
+  savingsRecords: b2Records,
+  ledgerConsistency: b2Consistency,
+});
+check(
+  "B-2: ANALYTICS считает $0.04 по ledger и помечает источник",
+  Math.abs(b2Analytics.savings.savedUsd - 0.04) < 1e-9 &&
+    b2Analytics.sources.savingsSource === "gate_outcomes.ledger" &&
+    b2Analytics.sources.ledgerConsistency === b2Consistency
+);
+const b2Weekly = buildWeeklyCompounding({
+  history: [], runs: b2Runs, gateOutcomes: b2Gates, weeks: 1, now: b2Now,
+});
+const b2Point = b2Weekly.points[0];
+check(
+  "B-2: weekly даёт first_pass_rate ≠ null и те же saved/spent/net",
+  Math.abs(b2Point.firstPassRate - 2 / 3) < 1e-4 && b2Point.firstPassSignals === 3 &&
+    Math.abs(b2Point.savedUsd - 0.04) < 1e-9 && b2Point.spentUsd === 0 &&
+    b2Weekly.sources.runs === 2 && b2Weekly.sources.gateOutcomes === 3 &&
+    b2Weekly.sources.savings === "gate_outcomes.ledger"
+);
+const b2Dashboard = buildLocalModelsEconomics({
+  history: [], runs: b2Runs, gateOutcomes: b2Gates,
+  savingsRecords: b2Records, ledgerConsistency: b2Consistency,
+  days: 1, now: b2Now,
+});
+check(
+  "B-2: методика дашборда совпадает с ANALYTICS и weekly",
+  b2Dashboard.savingsSource === "gate_outcomes.ledger" &&
+    Math.abs(b2Dashboard.totals.savedUsd - 0.04) < 1e-9 &&
+    b2Dashboard.methodologyUrl === SAVINGS_METHODOLOGY_URL &&
+    b2Dashboard.ledgerConsistency === b2Consistency
 );
 
 console.log(`\n${passed}/${results.length} проверок счётчика экономии пройдены.`);

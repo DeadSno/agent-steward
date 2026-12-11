@@ -25,7 +25,9 @@ model, the modules, the data model and the extension points.
 - [Extension points](#extension-points)
 
 The target execution loop — registration, OS trigger, run wrapper, Quality Gate and
-ledger — is described in [docs/PIPELINE.md](./PIPELINE.md).
+ledger — is described in [docs/PIPELINE.md](./PIPELINE.md). The key decisions behind
+this design (OS-owned scheduling, fail-closed gates, the Node 22.22.0 floor) are
+recorded as ADRs with a C4 model in [docs/ADR.md](./ADR.md).
 
 ## Design principles
 
@@ -214,7 +216,7 @@ profile gets the first free port from 3783 upward when it is created, recorded i
 dashboard response carries `x-plugin-profile`, so a second profile neither reuses
 another profile's server nor treats it as a zombie.
 
-`SCHEMA_VERSION` is currently **16**; migrations are additive and idempotent,
+`SCHEMA_VERSION` is currently **18**; migrations are additive and idempotent,
 applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 `idx_history_task_lower` / `idx_history_status_lower` for `getHistory()` filters.
 
@@ -241,22 +243,32 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 
 - AD-1.2: the external surface is versioned as
   `agent-steward.external-contract@1.0` (pipeline YAML v1 + SQLite `scheduler.db`
-  schema 14). MCP, API, pipeline and native-scheduler entries all resolve to the
+  schema 18, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
   same `RunContext -> buildExecutionPlan -> executeExecutionPlan` path; no second
   engine is introduced. A golden fixture pins the descriptor hash
   (`1e05a35afdc1feff`) and `test-external-contract.mjs` checks plan parity for
   every entry. See `docs/EXTERNAL-CONTRACT.md`.
 
-- Startup recovery (`recoverInterrupted*`) marks unfinished rows as `error` without
-  a liveness check, so a plugin restart during a live run may finalize it early.
-  v8 added `owner_pid` / `owner_host` / `owner_started_at` and
-  `recoverStaleRunningOnRecorderStart` closes stale rows at recorder start, but a
-  crashed wrapper can still leave history `running` until the task timeout
-  (**PL-124**).
+- Startup recovery (`recoverInterrupted*`) checks owner liveness before
+  finalizing: a row whose `owner_pid` is alive on the same host
+  (`isProcessAlive`) is kept unless its age reaches the stale threshold
+  (default 2 h, `AGENT_STEWARD_STALE_RUN_MS`), in which case it is finalized as
+  `timeout`; rows with a dead owner are finalized as `error` with the last-run
+  stage reason (ST-128.10), and rows with an unverifiable owner are kept for up
+  to `UNVERIFIABLE_OWNER_MAX_AGE_MS` (24 h) before finalization. Finalization
+  goes through the regular `finishRun` path, not a raw UPDATE, so metrics and
+  the durable-run journal stay consistent. `recoverStaleRunningOnRecorderStart`
+  additionally closes stale rows at recorder start, but a crashed wrapper can
+  still leave history `running` until the task timeout (**PL-124**).
 - Orphaned runs (**PL-138**) are not finalized in-place: `runTaskEntry()` reaps them
   at the next launch, before the isolation gate. A run is considered orphaned when
   its task log has not been modified for `AGENT_STEWARD_STALE_RUN_LOG_SEC` seconds
   (180 by default); the record is closed as `error` with an explicit-retry reason.
+  Since ST-141.3 this reap is deferred for a run on a local model
+  (`isLocalModelRef`) whose owner process is still alive: a cold local runner
+  legitimately produces no log lines while the first token is pending, so the
+  silence limit widens to 3× the stale window (540 s by default). Dead owners
+  and `timeoutSeconds` expiry are still reaped immediately.
   When a live but idle agent keeps the wrapper open (**PL-134**), the Windows
   completion watcher writes the reason («агент не отвечает», idle window and no
   log/CPU progress) into the marker and `Write-Log`, while keeping PL-124 exit
@@ -264,7 +276,7 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 - Durable steps currently execute through the same wrapper machinery. The runner
   abstraction (`runner.ts` / `runner-docker.ts` / `runner-ssh.ts` / `runner-run.ts`,
   fail-open to local) is wired into the production path through the `AgentInvoker`
-  seam (P-3.2): explicit invocations use `resolveRunner(...).runner.execute(...)`.
+  seam (P-3.2): explicit invocations use `resolveRunner(...).runner.execute(...)`. Harnesses (ST-131.1/ST-133.2/ST-122.4): `opencode`, `dsh-headless`, `acp`, `cursor-cli`, `claude-code`, `codex`, `gemini`. All harnesses except `opencode` share one ToolPolicy allowlist (list_tasks, get_task_logs, get_history, dry_run, get_dashboard_info). `claude-code` runs `claude -p --output-format json --permission-mode bypassPermissions`; `codex` runs `codex exec --json --dangerously-bypass-approvals-and-sandbox` (session resume via `exec resume`), with local mode `--oss --local-provider ollama|lmstudio` requiring an explicit `--model` (otherwise Codex pulls gpt-oss:20b). Codex usage is parsed from the `turn.completed` JSONL event (no cost field; costUsd=null). `gemini` runs `gemini --output-format json --approval-mode yolo -p <prompt>` (session resume via `--resume <id|latest>`; usage from `stats.models.*.tokens.{prompt,candidates}`, costUsd=null) — contract per upstream Gemini CLI docs (2026-12-11); live smoke pending a local binary install, same staged pattern as Codex before WAVE-3b.
   Since EX-1.1 the runner is selectable declaratively — via the `runner` field of
   the task schema / RPC `create_task`/`update_task`/`run_mission`; for ad-hoc runs
   via `agent-steward run --runner local|docker|ssh`
@@ -394,7 +406,7 @@ SQLite table `task_type → model / success_rate / first_pass_rate / avg_cost / 
 
 This is the learning loop: the router learns from gates and becomes more accurate without spending tokens on the decision itself.
 
-Implementation (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, table `capability_map` (`SCHEMA_VERSION = 16`). `recordCapabilityOutcome` updates the counters (`runs_total`, `runs_passed`, `first_pass_count`), the cumulative `success_rate`, and sliding cost/time averages, and stores `last_10_runs` (JSON, newest on the right). `decideCapabilityRoute` decides by rules: fewer than `MIN_RUNS_FOR_DECISION = 3` outcomes → `explore` (Layer 3 decides), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, between thresholds → `review`. Thresholds are passed as parameters, so policy can change without a data migration. On the v9 → v10 migration, legacy records get `first_pass_count = runs_passed` (old successes are counted as first-attempt successes). Coverage — `test-capability-map.mjs`.
+Implementation (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, table `capability_map` (`SCHEMA_VERSION = 17`). `recordCapabilityOutcome` updates the counters (`runs_total`, `runs_passed`, `first_pass_count`), the cumulative `success_rate`, and sliding cost/time averages, and stores `last_10_runs` (JSON, newest on the right). `decideCapabilityRoute` decides by rules: fewer than `MIN_RUNS_FOR_DECISION = 3` outcomes → `explore` (Layer 3 decides), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, between thresholds → `review`. Thresholds are passed as parameters, so policy can change without a data migration. On the v9 → v10 migration, legacy records get `first_pass_count = runs_passed` (old successes are counted as first-attempt successes). Coverage — `test-capability-map.mjs`. Migration 17 (ST-135, WAVE-3b) rebuilds `capability_map` by replaying the immutable `gate_outcomes` ledger; registered-run classes are re-derived from `history.allowed_tools`, never from task names; `adapter:%` rows and gate-quarantine state are preserved. Rows without ledger backing (pre-ledger legacy) are preserved; only task types present in the replay are replaced.
 
 ST-121.2: execution links the ledger and learning directly. The standard path calls `capabilityRouterLearn()` from `src/db/capability-repo.ts` after each `gate_outcomes` write: it builds a snapshot from `capability_map`, applies the public `CapabilityRouter.learn(outcome)`, and saves the result. The escalation branch computes the same decision with `persist:false` (the write already does `recordGateVerdict`), so the outcome is not counted twice. Escalation to `cloud`/`review` is allowed only when the local model is not statistically pulling (`escalationAllowedByLearning`); with a reliable `local` it is suppressed, and with no data a capped explore-budget applies. `flake`/`infra_fail` learning does not touch.
 
@@ -646,7 +658,7 @@ Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`) on tool/RPC
 and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JSON export
 (`buildGrafanaDashboard`, E-4.2) are implemented and exposed through metrics. The
 `tokenEfficiencyScore` KPI (E-3.1) is computed and reported, but automatic enforcement of
-that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=16`)
+that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=17`)
 stores `tokens`/`cost_usd` both in `history` and in economic columns of `gate_outcomes`
 (ST-60.1).
 
@@ -754,7 +766,7 @@ the whole plugin directory (database, logs, locks, wrappers, prompts) with
 
 Schema evolution is additive: `applySchema` runs `CREATE TABLE IF NOT EXISTS` on every
 connection and adds missing columns after `PRAGMA table_info`, so upgrading the plugin
-never requires a manual migration. `SCHEMA_VERSION` (currently `16`) is stored in
+never requires a manual migration. `SCHEMA_VERSION` (currently `18`) is stored in
 `PRAGMA user_version`; incremental steps live in `MIGRATIONS`.
 
 ### Durable run state (Sprint 36.1)
@@ -1190,3 +1202,42 @@ after the agent with the user's privileges and are not filtered by tool policy.
 - Телеметрия: `core/otel`, `core/prometheus`, `core/structured-log`.
 - Пауза с инъекциями: `db/run-context` + `core/run-panel-api` → основа approval-гейта.
 - Retrieval для scaffolding: подход bag-of-words из `notification_embeddings`.
+
+## Automations overlay (ST-134.2/134.3/134.4, WAVE-3c)
+
+Host-автоматизации opencode (`tools.automation.*` — инструменты хост-сессии, не библиотеки плагина)
+можно отразить в steward через overlay: модуль `src/core/automations-overlay.ts` (чистая логика)
+и репозиторий `src/db/automations-overlay-repo.ts` (таблица `steward_automations_overlay`,
+миграция 18). Плагин НЕ вызывает host API сам: он строит payload'ы и планы, а исполняет их
+хост-сессия через порт `HostAutomationPort` (list/create/pause/resume/delete). Новых agent/RPC
+инструментов не добавляется.
+
+Утверждённый набор семантик (7 пунктов, WAVE-3a §3 — без отклонений):
+
+1. Режимы: `shadow` по умолчанию (harmless code-action только возвращает state, зеркальная
+   запись сразу ставится на паузу; хост не запускает steward-миссии) и `enforce` по явному
+   allowlist (хост владеет расписанием, steward-задача уходит в manual/event, host
+   prompt-action запускает миссию; steward сохраняет qualityGate и историю).
+2. Карта привязки в БД steward: задача, `host_id` (`aut_…`), хэши триггера+действия, режим,
+   владелец, `created_at`, tombstone-флаг. Имя хост-записи детерминировано:
+   `as::<task>::<triggerHash>` (полный sha256 канонического триггера).
+3. Владелец паузы = создатель. Steward ставит на паузу только steward-созданные `aut_id`.
+   Ручная пауза хоста на steward-объекте = drift: overlay помечает задачу paused+alert и НЕ
+   восстанавливает молча. Экстренная остановка — с любой стороны; resume — только владелец
+   или явное действие сопровождающего.
+4. Dedup: перед созданием — list() + поиск в карте + детерминированное имя + нормализованный
+   хэш триггера; совпадение = adopt, не дубль. В enforce идемпотентность слота:
+   ключ `task+triggerHash+slot (nextDueAt)`, курсор слота в host state и в карте steward;
+   повторная доставка того же слота не даёт второй запуск.
+5. Удаление: удаление steward-задачи удаляет host-запись по `aut_id` (проверка removed) и
+   оставляет tombstone (имя/хэш/дата), чтобы миграция не пересоздала её молча. Обратно:
+   исчезновение/done/expired host-записи помечает steward-задачу orphaned/paused в ожидании
+   решения пользователя; определение НЕ удаляется автоматически.
+6. Статусы: `lastOutcome` (fired|late|skipped|disabled|failed|expired), runCount/lastRunAt
+  отображаются в аннотации истории steward; `expires` берётся из horizon/notAfter задачи, если задан.
+7. Безопасность: секреты в action/промптах запрещены (сканер материала), shell-actions —
+   только по точному allowlist, shadow code-action не вызывает steward-инструменты.
+
+Регрессии: `test/unit/test-automations-overlay.mjs` (replay×3 идемпотентен, двойной импорт
+= adopt, матрица pause/resume по владельцу, удаление нативной записи → orphaned, budget kill
+слота без продвижения курсора, round-trip репозитория на временной БД).

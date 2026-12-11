@@ -7,7 +7,7 @@
 
 ## Стек и ограничения
 
-- TypeScript, Node16/ESM, Node ≥22.22 (`engines.node`; `@opentui/core` 0.9.0 requires 22.22+, `node:sqlite`/chokidar 6 need 22.22+); `tsc` → `dist/`, GUI → Vite.
+- TypeScript, Node16/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/chokidar 6 need 22.22+, `@opentui/core` removed in CUT-1); `tsc` → `dist/`, GUI → Vite.
 - V2: `Plugin.define`, точки входа `.` / `./tui` / `./gui-experimental` / `./rpc`; ключ конфига
   `plugins` (в V1 — `plugin`). Не ломать dual-export `setup`/`server`; V2-only вызовы в общем коде
   недопустимы без правки `docs/COMPATIBILITY.md` (следит `test-docs`).
@@ -30,7 +30,7 @@
 
 - `src/index.ts` — `Plugin.define`, ~34 agent tools, регистрация RPC и встроенного скилла.
 - `src/core/*` — scheduler (schtasks/cron/launchd), guard, matrix, worktree, execution, recovery.
-- `src/db/*` — схема и миграции, durable runs, DLQ, journal; `SCHEMA_VERSION=16`, миграции аддитивные и идемпотентные.
+- `src/db/*` — схема и миграции, durable runs, DLQ, journal; `SCHEMA_VERSION=18`, миграции аддитивные и идемпотентные.
 - `src/rpc.ts` — контракт `Rpc.define` между сервером и GUI; `src/gui.tsx` — дашборд.
 - Durable-слой (leases, идемпотентность шагов, recovery, DLQ) — самое хрупкое место: правки требуют `test-run-*`, `test:worktree`, `test:guards`, `test:w4` и nightly chaos.
 - `src/skill.ts` — загрузчик встроенного скилла из `skills/scheduled-job-best-practices`.

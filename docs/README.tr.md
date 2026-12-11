@@ -2,16 +2,22 @@
 
 Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
 
-> Yerel öncelikli ajan orkestrasyon çerçevesi; güncel giriş noktası olarak OpenCode V1 (≥ 1.18.29)/V2 eklentisi — cron, tek seferlik çalıştırmalar, DAG boru hatları, matris derlemeleri, kalite kapıları, SQLite geçmişi ve yerel web paneli. Aynı çekirdek ayrıca MCP, CLI ve bağımsız modda da kullanılabilir. Windows, macOS ve Linux üzerinde çalışır. Ücretsiz ve açık kaynak (MIT).
+> Yerel öncelikli ajan orkestrasyon çerçevesi — coding ajanları için yerel süpervizör — güncel giriş noktası olarak OpenCode V1 (≥ 1.18.29)/V2 eklentisi — cron, tek seferlik çalıştırmalar, DAG boru hatları, matris derlemeleri, kalite kapıları, SQLite geçmişi ve tek bir yerel web paneli. Aynı çekirdek ayrıca MCP, CLI ve bağımsız modda da kullanılabilir. Windows, macOS ve Linux üzerinde çalışır. Ücretsiz ve açık kaynak (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](../LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.0.12-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.0-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Yayınlanan sürüm: **0.0.12** (npm `latest` ve Resmi MCP Kaydı `isLatest`, `v0.0.12` etiketiyle 02.12.2026 tarihinde yayınlandı). Rozet canlı bir kayıt sorgusu değil, statik bir etikettir; sürümü yayın kontrol listesi tarafından güncellenir.
+> Yayınlanan sürüm: **0.1.0** (npm `latest` ve Resmi MCP Kaydı `isLatest`, `v0.1.0` etiketiyle 10.12.2026 tarihinde yayınlandı). Rozet canlı bir kayıt sorgusu değil, statik bir etikettir; sürümü yayın kontrol listesi tarafından güncellenir.
+
+**Watch → [Tartışmalar](https://github.com/DeadSno/agent-steward/discussions) → [Sorunlar](https://github.com/DeadSno/agent-steward/issues)** — sürümler için depoyu takip edin, sorularınızı Tartışmalar'da sorun ve hataları Sorunlar üzerinden bildirin.
+
+![Panel turu (demo verileri): istatistikler ve DAG, görevler ve geçmiş, analizler, yerel model ekonomisi](./demo/dashboard-tour.gif)
+
+_Panel turu 2026-12-11 tarihinde `scripts/demo-dashboard.mjs` tohum demo verileriyle kaydedildi (gerçek görevlere dokunulmadı)._
 
 ---
 
@@ -41,7 +47,31 @@ Paneli açarak çalışmasını izleyin: görev oluşturulduğunda ajan URL'yi y
 | İşletme | kuru çalıştırma önizlemesi, dışa aktarma/içe aktarma, şablonlar, bildirimler (webhook, Telegram, yerel OS bildirimleri), sessiz saatler, şifreli sırlar, denetim günlüğü |
 | Arayüzler | OpenCode GUI paneli, web paneli, 34 ajan aracı, yerleşik ajan becerisi |
 
-Her şey kendi makinenizde çalışır. SaaS yok, telemetri yok, hesap yok.
+Her şey kendi makinenizde çalışır. SaaS yok, telemetri yok, hesap yok. Tek GUI yüzeyi yerel web panelidir; CLI, MCP ve ajan araçları GUI dışı giriş noktalarıdır.
+
+## Dürüst sayılar ve demo (2026-12-09)
+
+Kaynak: 2026-12-09'da alınan yerel SQLite `gate_outcomes`/`history` anlık görüntüsü (denetim anlık görüntüsü 2026-12-08); yöntem [SAVINGS.md](SAVINGS.md#methodology) ve [LOCAL-AI.md](LOCAL-AI.md) içinde. Node.js ≥ 22.22 gerekir (`engines.node >=22.22.0`), çünkü `node:sqlite` ve chokidar 6 bunu ister.
+
+| İddia | Dürüst değer | Nasıl ölçülür |
+|---|---|---|
+| Objektif gate'ler | ~400 | 2026-12-08 ledger anlık görüntüsünde 397 karar; model kendi kendini raporlamıyor |
+| İlk-geçiş sinyali | ≈ %37,8 | Aynı örneklemde 150 pass / 397 karar; eski satırlarda ayrı `firstPass` yok, bu bir pass-rate vekilidir, sertifikalı ilk-geçiş metriği değildir |
+| İsraf | `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` içinde yoğunlaşıyor | Aynı pencerede modele göre objektif gate başarısızlıkları; dışa vurum yok |
+| Tasarruf | pencere başına kuruş | [SAVINGS.md](SAVINGS.md#methodology) içindeki `tokens/1000 × $0,01` referans karşı-olgusu; tahmindir, kaydedilmiş dolar değildir |
+
+Mekanizmayı ve oranı yayımlıyoruz, **dolar tasarrufu vaadi değil**.
+
+Adapter #1 (Claude Code): yerel mod canlı bir duman testiyle doğrulandı; bulut modu sözleşme testleriyle kapsanıyor; canlı bulut duman testi 0.1.1 çıkış ölçütüdür. Görev sınıfı (`taskType`), görev adından değil araç politikası/profilden türetilir (ST-135). Adapter #2 (Codex CLI): yerel `--oss` modu (Ollama/LM Studio) canlı duman testiyle doğrulandı; oss modunda açık model zorunludur.
+
+Demo dizisi — install → pipeline → local step → gate → escalation → savings — OpenCode kurmadan çalışır:
+
+```bash
+npx -y agent-steward@latest install --dry-run
+node scripts/demo-dashboard.mjs
+```
+
+Demo verisini izlemek için `http://localhost:3782` adresini açın; panel tek GUI'dir.
 
 ### Dil
 
@@ -203,11 +233,11 @@ Tam liste — Windows "Erişim reddedildi", Telegram, masaüstü bildirimleri, s
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 143 test suites, 600+ checks
+npm test             # 164 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 
-`npm run test:chaos` `test/integration/test-chaos-dag.mjs` dosyasını ayrı ayrı çalıştırır; `test/integration/test-prod-install.mjs` de kendi script'i üzerinden çağrılır. `npm test` içindeki **143** sayısı, o scriptte listelenen test paketleriyle birebir eşleşir; diskteki her `test-*.mjs` dosyası en az bir npm script'i üzerinden erişilebilir.
+`npm run test:chaos` `test/integration/test-chaos-dag.mjs` dosyasını ayrı ayrı çalıştırır; `test/integration/test-prod-install.mjs` de kendi script'i üzerinden çağrılır. `npm test` içindeki **164** sayısı, o scriptte listelenen test paketleriyle birebir eşleşir; diskteki her `test-*.mjs` dosyası en az bir npm script'i üzerinden erişilebilir.
 
 `npm run test:en` tüm paketler için `OPENCODE_SCHEDULER_LOCALE=en` değerini ayarlar; değişken bir kullanıcı ayarı değil, servis kancasıdır. Detaylar için [CONTRIBUTING.md](../CONTRIBUTING.md) dosyasına bakın.
 

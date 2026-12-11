@@ -8,7 +8,9 @@ import { recoverInterrupted } from "./history-repo.js";
 const JSON_FILES = ["tasks.json", "history.json", "metrics.json", "templates.json"];
 
 /**
- * Crash recovery: помечает незавершённые записи истории как error.
+ * Crash recovery: финализирует незавершённые записи истории (error/timeout)
+ * только когда владелец мёртв или превышен stale-порог; записи живого
+ * владельца сохраняются (keptAlive, см. recoverInterrupted).
  * Вызывается при setup() до запуска catch-up и файловых триггеров, а также
  * перед выдачей истории (PL-46), чтобы «висящие» запуски не оставались
  * running после schtasks /End.

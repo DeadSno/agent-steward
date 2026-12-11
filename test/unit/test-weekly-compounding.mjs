@@ -173,4 +173,27 @@ check("formatWeeklyCompounding содержит недели, итоги, мет
   assert.match(text, /first_pass_rate/);
 });
 
+check("WAVE-2f п.4a: verificationCost и cache-hits в точке и итогах weekly", () => {
+  const report = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: [
+      gateRow({ outcomeKey: "v1" }),
+      gateRow({ outcomeKey: "v2" }),
+      gateRow({ outcomeKey: "v3", gateHash: "gate-hash-2" }),
+    ],
+    weeks: 3,
+  });
+  const point = report.points[2];
+  // v1/v2 — одинаковые gate+prompt+taskType+executor: 1 hit, 2 unique, цена 2 × $0.002.
+  assert.equal(point.objectiveGates, 3);
+  assert.equal(point.verificationCacheHits, 1);
+  assert.equal(point.verificationCacheMisses, 2);
+  assert.equal(point.verificationCacheUnique, 2);
+  assert.equal(point.verificationCostUsd, 0.004);
+  assert.equal(report.totals.verificationCostUsd, 0.004);
+  assert.equal(report.totals.verificationCacheHits, 1);
+  assert.match(JSON.stringify(report), /verificationCostUsd/);
+  assert.match(mod.formatWeeklyCompounding(report), /verification \$0\.0040/);
+});
+
 console.log(`\n${passed} checks passed`);

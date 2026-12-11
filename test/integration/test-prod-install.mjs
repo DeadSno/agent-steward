@@ -88,7 +88,7 @@ try {
 
   // ST-52: манифест должен объявлять нижнюю границу Node и CLI-бинарник.
   const pkg = JSON.parse(fs.readFileSync(path.join(installed, "package.json"), "utf8"));
-  check("engines.node требует 26.4+", pkg.engines?.node === ">=26.4.0", pkg.engines?.node);
+  check("engines.node требует 22.22+ (CUT-2/ST-142.2)", pkg.engines?.node === ">=22.22.0", pkg.engines?.node);
   check("bin agent-steward указывает на CLI", pkg.bin?.["agent-steward"] === "dist/cli.js");
 
   // Импорт точки входа — именно тут раньше падал ERR_MODULE_NOT_FOUND.
@@ -120,10 +120,10 @@ try {
       (name) => typeof one[name] === "function",
     ),
   );
-  check("MIN_NODE_VERSION = 26.4.0", one.MIN_NODE_VERSION === "26.4.0");
+  check("MIN_NODE_VERSION = 22.22.0 (ST-142.2)", one.MIN_NODE_VERSION === "22.22.0");
 
   const plan = one.buildInstallPlan({
-    nodeVersion: "v26.4.0",
+    nodeVersion: "v22.22.0",
     opencodeLine: "v2",
     cwd: tmp,
   });
@@ -140,17 +140,20 @@ try {
     one.renderOneCommandInstall() === "npx -y agent-steward@latest install",
   );
 
-  const planV1 = one.buildInstallPlan({ nodeVersion: "26.4.0", opencodeLine: "v1", cwd: tmp });
+  const planV1 = one.buildInstallPlan({ nodeVersion: "22.22.0", opencodeLine: "v1", cwd: tmp });
   check("план V1: ключ plugin", planV1.ok && planV1.configKey === "plugin");
-  const planOld = one.buildInstallPlan({ nodeVersion: "24.21.0", cwd: tmp });
+  const planOld = one.buildInstallPlan({ nodeVersion: "22.21.0", cwd: tmp });
   check(
-    "план отказывает Node 24.21.0 до обращения к npm",
-    planOld.ok === false && /26\.4\.0/.test(planOld.reason ?? ""),
+    "план отказывает Node 22.21.0 до обращения к npm",
+    planOld.ok === false && /22\.22\.0/.test(planOld.reason ?? ""),
     planOld.reason ?? "",
   );
   check(
-    "граница версии: 26.3.9 — нет, 26.4.1 — да",
-    !one.isNodeSupported("26.3.9") && one.isNodeSupported("26.4.1"),
+    "граница версии (ST-142.2): 22.21.9 — нет, 22.22.1 — да, 24.21.0/26.4.0 — да",
+    !one.isNodeSupported("22.21.9") &&
+      one.isNodeSupported("22.22.1") &&
+      one.isNodeSupported("24.21.0") &&
+      one.isNodeSupported("26.4.0"),
   );
   check(
     "определение линии по версии и по конфигу",
@@ -203,6 +206,17 @@ try {
   check("CLI: install --help показывает команду", help.status === 0 && help.stdout.includes("agent-steward install"));
   const badLine = runNode(localCli, ["install", "--line", "9", "--dry-run"], root);
   check("CLI: неверный --line → exit 2", badLine.status === 2, `exit ${badLine.status}`);
+
+  // ST-114.3: npm в install запускается async spawn (не spawnSync), иначе
+  // event loop CLI блокировался на всё время установки.
+  const cliSource = fs.readFileSync(path.join(root, "src", "cli.ts"), "utf8");
+  check(
+    "ST-114.3: cli.ts без spawnSync, install переведён на async spawn",
+    !cliSource.includes("spawnSync(") &&
+      !/^import[^;]*\bspawnSync\b/m.test(cliSource) &&
+      cliSource.includes("async function runInstall") &&
+      cliSource.includes("spawnInherited(plan.command[0]"),
+  );
 
   // Dry-run установленного пакета: не создаёт конфиг, не обращается к npm.
   const configPath = path.join(tmp, "fresh-machine", "opencode.jsonc");

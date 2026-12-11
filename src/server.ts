@@ -3,12 +3,13 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { loadHistory, loadMetrics } from "./history.js";
+import { loadHistory, loadMetrics, type HistoryRecord } from "./history.js";
 import { countRunsFromHistory } from "./shared/jobs-view.js";
 import { getHistory, getHistoryForAnalytics, countRunningRecords } from "./db/history-repo.js";
-import { listAllGateOutcomes } from "./db/runs-repo.js";
+import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
 import { loadLocalModelsStatus } from "./core/local-models-status.js";
 import { buildLocalModelsEconomics } from "./core/local-models-economics.js";
+import { buildLedgerConsistency, ledgerSavingsRecords } from "./core/savings-ledger.js";
 import { buildAnalytics, historyToCsv } from "./core/analytics.js";
 import { getContextCacheStats } from "./core/context-cache.js";
 import { decideWorktreeSnapshot } from "./core/execution.js";
@@ -105,6 +106,8 @@ export interface DashboardDeps {
       schedule: string;
       status: string;
       nextRun: string | null;
+      /** ST-126.1: единое поле ближайшего запуска (то же значение, что nextRun). */
+      nextRunAt?: string | null;
       triggerType?: string;
       watchPath?: string | null;
       /** LLM-модель задачи (null/undefined — модель OpenCode по умолчанию). */
@@ -227,6 +230,78 @@ export function modelPrice(model: string | undefined): number {
 function estimateCost(tokens: number, model: string | undefined): number {
   return (tokens * modelPrice(model)) / 1_000_000;
 }
+
+/**
+ * ST-136.2: поля сортировки истории дашборда. Белый список закрыт —
+ * произвольное имя поля из query никогда не уходит в компаратор как есть.
+ */
+export const HISTORY_SORT_FIELDS = [
+  "startedAt",
+  "taskName",
+  "status",
+  "durationMs",
+  "model",
+  "tokens",
+  "costUsd",
+] as const;
+export type HistorySortField = (typeof HISTORY_SORT_FIELDS)[number];
+export type HistorySortOrder = "asc" | "desc";
+
+export function isHistorySortField(value: string): value is HistorySortField {
+  return (HISTORY_SORT_FIELDS as readonly string[]).includes(value);
+}
+
+/** Минимальный контракт записи для сортировки истории (ST-136.2). */
+export interface HistorySortableRecord {
+  taskName?: string | null;
+  status?: string | null;
+  startedAt?: string | null;
+  durationMs?: number | null;
+  model?: string | null;
+  tokens?: number | null;
+  costUsd?: number | null;
+}
+
+function historySortKey(record: HistorySortableRecord, field: HistorySortField): number | string | null {
+  if (field === "durationMs" || field === "tokens" || field === "costUsd") {
+    const value = record[field];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+  if (field === "startedAt") {
+    const raw = String(record.startedAt ?? "");
+    if (!raw) return null;
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  const raw = record[field];
+  if (raw === undefined || raw === null || String(raw) === "") return null;
+  return String(raw).toLowerCase();
+}
+
+/**
+ * ST-136.2: стабильная сортировка истории по белому списку полей.
+ * Отсутствующие значения (нет токенов/цены/модели) всегда в хвосте —
+ * независимо от направления, иначе desc-выдача «прятала» бы хвост в середину.
+ */
+export function sortHistoryRecords<T extends HistorySortableRecord>(
+  records: readonly T[],
+  sort: HistorySortField,
+  order: HistorySortOrder,
+): T[] {
+  const direction = order === "asc" ? 1 : -1;
+  return [...records].sort((a, b) => {
+    const ka = historySortKey(a, sort);
+    const kb = historySortKey(b, sort);
+    if (ka === null && kb === null) return 0;
+    if (ka === null) return 1;
+    if (kb === null) return -1;
+    if (ka < kb) return -direction;
+    if (ka > kb) return direction;
+    return 0;
+  });
+}
+
+export type { HistoryRecord };
 
 /**
  * Агрегирует историю по моделям и считает сценарии What-If.
@@ -1047,9 +1122,39 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       const skipReasonFilter = (url.searchParams.get("skipReason") ?? "").trim().toLowerCase();
       const limitRaw = Number(url.searchParams.get("limit") ?? 200);
       const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(10000, Math.floor(limitRaw))) : 200;
+      // ST-136.2: сортировка колонок + пагинация истории (обратно совместимо:
+      // без новых параметров поведение прежнее — startedAt desc, первая страница).
+      const sortRaw = (url.searchParams.get("sort") ?? url.searchParams.get("sortBy") ?? "startedAt").trim();
+      if (!isHistorySortField(sortRaw)) {
+        sendJson(res, 400, {
+          error: `Недопустимое поле сортировки «${sortRaw}». Допустимые: ${HISTORY_SORT_FIELDS.join(", ")}.`,
+        });
+        return;
+      }
+      const orderRaw = (url.searchParams.get("order") ?? "desc").trim().toLowerCase();
+      if (orderRaw !== "asc" && orderRaw !== "desc") {
+        sendJson(res, 400, { error: `Недопустимое направление сортировки «${orderRaw}». Допустимые: asc, desc.` });
+        return;
+      }
+      const pageParam = url.searchParams.get("page");
+      const pageRaw = pageParam === null ? 1 : Number(pageParam);
+      if (!Number.isFinite(pageRaw) || pageRaw < 1) {
+        sendJson(res, 400, { error: "Недопустимый номер страницы: ожидается целое число >= 1." });
+        return;
+      }
+      const offsetParam = url.searchParams.get("offset");
+      const offsetRaw = offsetParam === null ? null : Number(offsetParam);
+      if (offsetRaw !== null && (!Number.isFinite(offsetRaw) || offsetRaw < 0)) {
+        sendJson(res, 400, { error: "Недопустимый offset: ожидается целое число >= 0." });
+        return;
+      }
       // PL-59: к записям истории прикрепляем причину пропуска снимка дерева,
-      // чтобы `skipped` больше не был безмолвным.
-      let records = annotateHistoryWithSnapshotPolicy(await loadHistory(), await deps.getTasks());
+      // чтобы `skipped` больше не был безмолвным. Грузим до 10000 записей:
+      // прежний loadHistory() без аргументов резал выдачу на 200 ещё до фильтров.
+      let records = annotateHistoryWithSnapshotPolicy(
+        await loadHistory(undefined, 10000, undefined, 0),
+        await deps.getTasks(),
+      );
       if (taskFilter) {
         records = records.filter((record) => record.taskName.toLowerCase() === taskFilter);
       }
@@ -1063,8 +1168,22 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
             .includes(skipReasonFilter),
         );
       }
-      const total = records.length;
-      sendJson(res, 200, { records: records.slice(0, limit), total, limit });
+      const sorted = sortHistoryRecords(records, sortRaw, orderRaw);
+      const total = sorted.length;
+      const offset = offsetRaw !== null ? Math.floor(offsetRaw) : (Math.floor(pageRaw) - 1) * limit;
+      const page = Math.floor(offset / limit) + 1;
+      const pages = Math.max(1, Math.ceil(total / limit));
+      sendJson(res, 200, {
+        records: sorted.slice(offset, offset + limit),
+        total,
+        limit,
+        page,
+        pages,
+        offset,
+        hasMore: offset + limit < total,
+        sort: sortRaw,
+        order: orderRaw,
+      });
       return;
     }
 
@@ -1094,9 +1213,18 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     // ST-129.19: экономика локальных моделей — ток/с, pass-rate, отказы, экономия.
     if (req.method === "GET" && pathname === "/api/analytics/local-models") {
       const days = Math.min(365, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 30)));
+      const history = getHistoryForAnalytics(days);
+      const gates = listAllGateOutcomes();
+      const runs = listRuns(undefined, 10_000);
+      // B-2: дашборд и ANALYTICS считают «saved$» по одному и тому же ledger-у.
+      const savingsRecords = ledgerSavingsRecords(runs, gates, { days });
+      const ledgerConsistency = buildLedgerConsistency({ runs, gates, history, days });
       const report = buildLocalModelsEconomics({
-        history: getHistoryForAnalytics(days),
-        gateOutcomes: listAllGateOutcomes(),
+        history,
+        gateOutcomes: gates,
+        runs,
+        savingsRecords,
+        ledgerConsistency,
         days,
       });
       sendJson(res, 200, report);
@@ -1108,10 +1236,21 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       const days = Math.min(365, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 14)));
       const topLimit = Math.max(1, Math.floor(Number(url.searchParams.get("top")) || 10));
       const records = getHistoryForAnalytics(days);
+      const ledgerGates = listAllGateOutcomes();
+      const ledgerRuns = listRuns(undefined, 10_000);
+      const ledgerRecords = ledgerSavingsRecords(ledgerRuns, ledgerGates, { days });
+      const ledgerConsistency = buildLedgerConsistency({
+        runs: ledgerRuns,
+        gates: ledgerGates,
+        history: records,
+        days,
+      });
       const tasks = await deps.getTasks();
       const report = buildAnalytics(records, {
         days,
         topLimit,
+        savingsRecords: ledgerRecords,
+        ledgerConsistency,
         tasks: tasks.map((task) => ({
           name: task.name,
           matrixParentId: task.matrixParentId ?? null,
@@ -1822,6 +1961,14 @@ function renderPage(nonce: string): string {
   .hist-hook { white-space: nowrap; }
   .hist-hook.okh { color: #34c759; }
   .hist-hook.errh { color: #ff3b30; }
+  .hist-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 2px; font-size: 12px; }
+  .hist-tools select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+  .hist-sortbtn[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+  .th-sortbtn { background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+  .th-sortbtn:hover { text-decoration: underline; }
+  .th-sortbtn[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+  .tsort-arrow { margin-left: 4px; }
+  .hist-pageinfo { color: var(--muted); }
   .whatif-text { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.5; }  .whatif-text b { color: var(--text); }
   .wi-table { width: 100%; border-collapse: collapse; font-size: 12px; }
   .wi-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--border); }
@@ -1941,7 +2088,7 @@ function renderPage(nonce: string): string {
     <table aria-label="Задачи планировщика">
       <thead>
         <tr>
-          <th scope="col">Имя</th><th scope="col">Статус</th><th scope="col">Cron</th><th scope="col">📦 Workspace</th><th scope="col">Модель</th><th scope="col">Приоритет</th><th scope="col">Зависимости</th><th scope="col">Метрики</th><th scope="col">Действия</th>
+          <th scope="col"><button type="button" class="th-sortbtn" data-tsort="name">Имя<span class="tsort-arrow" aria-hidden="true"></span></button></th><th scope="col"><button type="button" class="th-sortbtn" data-tsort="status">Статус<span class="tsort-arrow" aria-hidden="true"></span></button></th><th scope="col">Cron</th><th scope="col"><button type="button" class="th-sortbtn" data-tsort="workspace">📦 Workspace<span class="tsort-arrow" aria-hidden="true"></span></button></th><th scope="col"><button type="button" class="th-sortbtn" data-tsort="model">Модель<span class="tsort-arrow" aria-hidden="true"></span></button></th><th scope="col"><button type="button" class="th-sortbtn" data-tsort="priority">Приоритет<span class="tsort-arrow" aria-hidden="true"></span></button></th><th scope="col">Зависимости</th><th scope="col">Метрики</th><th scope="col">Действия</th>
         </tr>
       </thead>
       <tbody id="rows"><tr><td colspan="9" class="empty">Загрузка…</td></tr></tbody>
@@ -2007,9 +2154,15 @@ function renderPage(nonce: string): string {
   var activeWorkspace = 'all';
   /** Раскрытые родители матриц (имя → true). */
   var expandedMatrixParents = {};
-  /** История: последний загруженный список и режим «показать все». */
-  var lastHistory = [];
-  var historyExpanded = false;
+  /** ST-136.2: состояние сортировки и пагинации истории (серверные параметры). */
+  var historyPage = 1;
+  var historyPageSize = 10;
+  var historySort = 'startedAt';
+  var historyOrder = 'desc';
+  var lastHistoryData = null;
+  /** ST-136.2: клиентская сортировка колонок таблицы задач ('' — исходный порядок). */
+  var taskSortField = '';
+  var taskSortOrder = 'asc';
   // /api/metrics и /api/summary отдают один и тот же обработчик. По умолчанию
   // используем summary: некоторые антивирусы блокируют именно /api/metrics
   // (HTTP 499), и тогда в консоли появляется ошибка при каждой загрузке.
@@ -2216,16 +2369,65 @@ function renderPage(nonce: string): string {
     return '<span class="prio" title="Приоритет: ' + p + ' из 10">🚀 ' + priorityLabel(p) + '</span>';
   }
 
-  function renderHistory(records) {
+  // ST-136.2: колонки истории, доступные для сортировки на сервере.
+  function historySortColumns() {
+    return [
+      ['startedAt', 'Время'],
+      ['taskName', 'Задача'],
+      ['status', 'Статус'],
+      ['durationMs', 'Длительность'],
+      ['model', 'Модель'],
+      ['tokens', 'Токены'],
+      ['costUsd', 'Цена']
+    ];
+  }
+
+  function historyQuery() {
+    return '/api/history?limit=' + historyPageSize + '&page=' + historyPage +
+      '&sort=' + encodeURIComponent(historySort) + '&order=' + encodeURIComponent(historyOrder);
+  }
+
+  async function loadHistoryPage() {
+    var data = await safeJson(historyQuery(), {
+      records: [], total: 0, limit: historyPageSize, page: historyPage, pages: 1,
+      offset: (historyPage - 1) * historyPageSize, hasMore: false, sort: historySort, order: historyOrder
+    });
+    // Страница могла устареть после чистки/удаления — отъезжаем на последнюю.
+    if (data && data.page && data.pages && data.page > data.pages && data.total > 0) {
+      historyPage = data.pages;
+      return loadHistoryPage();
+    }
+    if (data && data.sort) historySort = data.sort;
+    if (data && data.order) historyOrder = data.order;
+    if (data && data.page) historyPage = data.page;
+    renderHistoryPage(data);
+  }
+
+  function renderHistoryPage(data) {
     var box = document.getElementById('history');
     if (!box) return;
-    lastHistory = records || [];
-    if (!records || records.length === 0) {
-      box.innerHTML = '<div class="empty" style="padding:16px">Запусков пока нет.</div>';
-      return;
+    if (Array.isArray(data)) {
+      data = { records: data, total: data.length, limit: data.length || historyPageSize, page: historyPage, pages: 1, offset: 0, hasMore: false, sort: historySort, order: historyOrder };
     }
-    var html = '';
-    var limit = historyExpanded ? records.length : Math.min(records.length, 10);
+    data = data || { records: [] };
+    lastHistoryData = data;
+    var records = data.records || [];
+    var total = typeof data.total === 'number' ? data.total : records.length;
+    var pages = typeof data.pages === 'number' && data.pages > 0 ? data.pages : 1;
+    var page = typeof data.page === 'number' && data.page > 0 ? data.page : historyPage;
+    var html = '<div class="hist-tools" role="group" aria-label="Сортировка истории">';
+    var cols = historySortColumns();
+    for (var c = 0; c < cols.length; c++) {
+      var field = cols[c][0];
+      var active = field === historySort;
+      html += '<button type="button" class="btn hist-sortbtn" data-hsort="' + esc(field) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
+        esc(cols[c][1]) + (active ? (historyOrder === 'asc' ? ' ↑' : ' ↓') : '') + '</button>';
+    }
+    html += '</div>';
+    if (!records || records.length === 0) {
+      html += '<div class="empty" style="padding:16px">Запусков пока нет.</div>';
+    }
+    var limit = records.length;
     for (var i = 0; i < limit; i++) {
       var r = records[i];
       html += '<div class="hist-row">' +
@@ -2252,14 +2454,32 @@ function renderPage(nonce: string): string {
         (r.error && !(r.status === 'skipped' && r.skipReason)
           ? '<span class="metrics" title="' + esc(r.error) + '">⚠ ' + esc(String(r.error).slice(0, 80)) + '</span>'
           : '') +
+        (typeof r.tokens === 'number' ? '<span class="metrics" title="Токены">💭 ' + Number(r.tokens).toLocaleString('ru-RU') + '</span>' : '') +
+        (typeof r.costUsd === 'number' ? '<span class="metrics" title="Цена">$' + Number(r.costUsd).toFixed(4) + '</span>' : '') +
         '</div>';
     }
-    if (records.length > 10) {
-      html += '<div style="padding:10px 0 2px"><button class="btn" data-act="history-toggle">' +
-        (historyExpanded ? 'Свернуть историю' : 'Показать все (' + records.length + ')') +
-        '</button></div>';
-    }
+    html += '<div class="hist-tools">' +
+      '<button type="button" class="btn" data-act="history-prev"' + (page <= 1 ? ' disabled' : '') + '>← Назад</button>' +
+      '<span class="hist-pageinfo">Страница ' + page + ' из ' + pages + ' · всего ' + total + '</span>' +
+      '<button type="button" class="btn" data-act="history-next"' + (page >= pages ? ' disabled' : '') + '>Вперёд →</button>' +
+      '<label>На странице: <select id="history-page-size" aria-label="Записей истории на странице">' +
+      [10, 25, 50].map(function (n) {
+        return '<option value="' + n + '"' + (n === historyPageSize ? ' selected' : '') + '>' + n + '</option>';
+      }).join('') +
+      '</select></label>' +
+      '</div>';
     box.innerHTML = html;
+    var pageSizeSelect = document.getElementById('history-page-size');
+    if (pageSizeSelect) {
+      pageSizeSelect.addEventListener('change', function () {
+        var next = Number(pageSizeSelect.value);
+        if (next > 0) {
+          historyPageSize = next;
+          historyPage = 1;
+          void loadHistoryPage();
+        }
+      });
+    }
   }
 
   function rateClass(rate) {
@@ -2792,6 +3012,42 @@ function renderPage(nonce: string): string {
     while (rows.children.length > desired.length) rows.removeChild(rows.lastElementChild);
   }
 
+  // ST-136.2: ключ сортировки задачи; отсутствующие значения — в хвосте при любом направлении.
+  function taskSortValue(t, field) {
+    if (field === 'priority') {
+      return typeof t.priority === 'number' && isFinite(t.priority) ? t.priority : null;
+    }
+    var raw = field === 'name' ? String(t.name || '')
+      : field === 'status' ? String(t.status || '')
+      : field === 'workspace' ? String(t.workspaceName || '')
+      : field === 'model' ? String(t.model || '')
+      : '';
+    return raw === '' ? null : raw.toLowerCase();
+  }
+
+  function compareTasksForSort(a, b) {
+    var ka = taskSortValue(a, taskSortField);
+    var kb = taskSortValue(b, taskSortField);
+    if (ka === null && kb === null) return 0;
+    if (ka === null) return 1;
+    if (kb === null) return -1;
+    var dir = taskSortOrder === 'asc' ? 1 : -1;
+    if (ka < kb) return -dir;
+    if (ka > kb) return dir;
+    return 0;
+  }
+
+  function updateTaskSortHeaders() {
+    var btns = document.querySelectorAll('button[data-tsort]');
+    for (var i = 0; i < btns.length; i++) {
+      var btn = btns[i];
+      var active = btn.getAttribute('data-tsort') === taskSortField && taskSortField !== '';
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      var arrow = btn.querySelector('.tsort-arrow');
+      if (arrow) arrow.textContent = active ? (taskSortOrder === 'asc' ? '↑' : '↓') : '';
+    }
+  }
+
   function renderTasks(tasks) {
     var all = tasks || [];
     var clonesByParent = {};
@@ -2818,6 +3074,13 @@ function renderPage(nonce: string): string {
     var visibleParents = {};
     for (var p = 0; p < visible.length; p++) {
       if (visible[p].isMatrixParent) visibleParents[String(visible[p].name).toLowerCase()] = true;
+    }
+
+    // ST-136.2: сортировка строк верхнего уровня. Клоны всё равно пропускаются
+    // в цикле ниже и рисуются под родителем в исходном порядке — соседство не ломается.
+    updateTaskSortHeaders();
+    if (taskSortField) {
+      visible = visible.slice().sort(compareTasksForSort);
     }
 
     if (visible.length === 0) {
@@ -2963,16 +3226,14 @@ function renderPage(nonce: string): string {
       var results = await Promise.all([
         safeJson('/api/tasks', null),
         loadMetricsJson(),
-        safeJson('/api/history', { records: [] }),
         safeJson('/api/models-analysis', { models: [], totals: {}, whatIf: [] }),
         safeJson('/api/workspaces', { workspaces: [] })
       ]);
       var tasks = (results[0] && results[0].tasks) || [];
       var m = results[1] || {};
-      var history = (results[2] && results[2].records) || [];
-      var modelsAnalysis = results[3] || { models: [], totals: {}, whatIf: [] };
+      var modelsAnalysis = results[2] || { models: [], totals: {}, whatIf: [] };
       allTasks = tasks;
-      allWorkspaces = (results[4] && results[4].workspaces) || [];
+      allWorkspaces = (results[3] && results[3].workspaces) || [];
       renderWorkspaceTabs(allWorkspaces, allTasks);
       document.getElementById('m-total').textContent = m.total != null ? m.total : '—';
       document.getElementById('m-success').textContent = m.success != null ? m.success : '—';
@@ -2984,7 +3245,9 @@ function renderPage(nonce: string): string {
       renderTasks(tasks);
       void loadMatrixProgress();
       renderGraph(tasks);
-      renderHistory(history);
+      // ST-136.2: история — отдельной серверной страницей с текущими
+      // сортировкой/пагинацией; 5-секундный refresh их не сбрасывает.
+      void loadHistoryPage();
       renderModelsAnalysis(modelsAnalysis);
       renderAnalytics(allAnalytics);
       showServerWarn(results[0] ? null : 'Не удалось загрузить список задач — остальные блоки обновлены. Подробности в консоли (F12).');
@@ -3067,10 +3330,15 @@ function renderPage(nonce: string): string {
       return;
     }
 
-    // История: развернуть/свернуть список (по умолчанию показываем последние 10).
-    if (act === 'history-toggle') {
-      historyExpanded = !historyExpanded;
-      renderHistory(lastHistory);
+    // ST-136.2: пагинация истории на сервере.
+    if (act === 'history-prev') {
+      if (historyPage > 1) historyPage -= 1;
+      await loadHistoryPage();
+      return;
+    }
+    if (act === 'history-next') {
+      historyPage += 1;
+      await loadHistoryPage();
       return;
     }
 
@@ -3115,6 +3383,38 @@ function renderPage(nonce: string): string {
     }
     btn.disabled = false;
     await loadAll();
+  });
+
+  // ST-136.2: сортировка колонок истории. Повторный клик меняет направление,
+  // новый столбец получает естественное направление (текст — asc, числа/время — desc).
+  document.addEventListener('click', async function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('button[data-hsort]') : null;
+    if (!btn) return;
+    var field = btn.getAttribute('data-hsort') || '';
+    if (!field) return;
+    if (field === historySort) {
+      historyOrder = historyOrder === 'asc' ? 'desc' : 'asc';
+    } else {
+      historySort = field;
+      historyOrder = field === 'taskName' || field === 'status' || field === 'model' ? 'asc' : 'desc';
+    }
+    historyPage = 1;
+    await loadHistoryPage();
+  });
+
+  // ST-136.2: заголовки таблицы задач — те же правила направления, что у истории.
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('button[data-tsort]') : null;
+    if (!btn) return;
+    var field = btn.getAttribute('data-tsort') || '';
+    if (!field) return;
+    if (field === taskSortField) {
+      taskSortOrder = taskSortOrder === 'asc' ? 'desc' : 'asc';
+    } else {
+      taskSortField = field;
+      taskSortOrder = field === 'priority' ? 'desc' : 'asc';
+    }
+    renderTasks(allTasks);
   });
 
   // ===== Dry-Run модалка (Спринт 14) =====

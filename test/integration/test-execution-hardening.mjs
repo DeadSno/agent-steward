@@ -102,13 +102,37 @@ process.env.AGENT_COMMAND_PATH = fakeOpencode;
 // дочерний powershell наследует env от cmd.exe без relying на-node env.
 function pinFakeAgent(wrapperPath) {
   const content = fs.readFileSync(wrapperPath, "utf8");
-  if (content.includes("AGENT_COMMAND_PATH=")) return;
-  const pinned = `set "AGENT_COMMAND_PATH=${fakeOpencode}"\r\n`;
-  fs.writeFileSync(
-    wrapperPath,
-    content.replace("@echo off\r\n", `@echo off\r\n${pinned}`),
-    "utf8"
-  );
+  const pinLine = `set "AGENT_COMMAND_PATH=${fakeOpencode}"`;
+  if (content.includes(pinLine)) return;
+  let pinned = content;
+  if (/AGENT_COMMAND_PATH=/.test(content)) {
+    // ST-140.1: прежний guard молча выходил при любом присвоении — если обёртка
+    // когда-либо начнёт писать AGENT_COMMAND_PATH сама (не на fake), pin обязан
+    // заменить значение, а не пропустить запуск с чужим агентом.
+    pinned = content.replace(/set "AGENT_COMMAND_PATH=[^"]*"/, pinLine);
+    if (pinned === content) {
+      pinned = content.replace(/AGENT_COMMAND_PATH=\S+/, `AGENT_COMMAND_PATH=${fakeOpencode}`);
+    }
+  } else {
+    pinned = content.replace(/^@echo off\r?\n/m, `@echo off\r\n${pinLine}\r\n`);
+  }
+  // ST-140.1: fail-fast с диагностикой вместо загадочного 60-секундного таймаута
+  // уже на этапе подготовки обёртки.
+  if (!pinned.includes(pinLine)) {
+    throw new Error(`ST-140.1: pinFakeAgent не зафиксировал fake-агента в ${wrapperPath}`);
+  }
+  fs.writeFileSync(wrapperPath, pinned, "utf8");
+}
+
+function fakeCallCount() {
+  try {
+    return fs
+      .readFileSync(counterFile, "utf8")
+      .split(/\r?\n/)
+      .filter(Boolean).length;
+  } catch {
+    return 0;
+  }
 }
 
 const results = [];
@@ -133,6 +157,7 @@ const {
   selfEditFilesFromScope,
   gateAllowPathsFromAfterScript,
   WRAPPER_SCRIPT: psWrapperScript,
+  WRAPPER_TEMPLATE_ID,
   HIDDEN_LAUNCHER_SCRIPT,
   ensureHiddenLauncher,
   buildWindowsHiddenTaskCommand,
@@ -167,6 +192,8 @@ const {
   sendTelegramMessage,
 } = await import("../../dist/core/telegram.js");
 const { formatApprovalMessage } = await import("../../dist/notifications.js");
+const { requestApproval, getApproval } = await import("../../dist/core/audit.js");
+const { decideApprovalPanel } = await import("../../dist/core/approval-api.js");
 const { createRun, getRun: getRunRecord } = await import("../../dist/db/runs-repo.js");
 const { listRunPanel, pauseRunPanel, resumeRunPanel } = await import(
   "../../dist/core/run-panel-api.js"
@@ -454,12 +481,17 @@ const recorder = path.resolve("dist/core/record-history.js");
 
 async function prepareTask(spec) {
   const prompt = spec.prompt || "Скажи hello";
+  // ST-140.2: дефолтный бюджет исполняемого зонда — 180 с. writeWrapperCmd
+  // печёт литерал `-TimeoutSeconds ${timeoutSeconds}` без дефолта на стороне
+  // продукта: undefined запёк бы «undefined» в обёртку. Семантические зонды
+  // с малым бюджетом (2 с и т.п.) передают timeoutSeconds в spec явно.
+  const timeoutSeconds = spec.timeoutSeconds ?? 180;
   saveTask({
     name: spec.name,
     schedule: "0 9 * * *",
     prompt,
     workingDirectory: spec.workingDirectory,
-    timeoutSeconds: spec.timeoutSeconds,
+    timeoutSeconds,
     retryCount: spec.retryCount,
     retryDelay: spec.retryDelay,
   });
@@ -470,7 +502,7 @@ async function prepareTask(spec) {
     spec.sanitized,
     spec.name,
     promptFile,
-    spec.timeoutSeconds,
+    timeoutSeconds,
     lockFilePath(spec.name),
     tempRoot,
     logFile,
@@ -514,6 +546,25 @@ function runWrapper(wrapperPath, env) {
   return { ...res, elapsedMs: Date.now() - started };
 }
 
+// ST-140.2: ожидание события завершения — свежей терминальной записи истории.
+// recorder пишет запись в --finish; немедленный getHistory после runWrapper
+// под нагрузкой CI мог прочитать предыдущий прогон или пустоту (запись ещё
+// не легла). Базовая строка — JSON последнего рекорда ДО запуска: свежий
+// рекорд отличается от неё, старый — нет.
+function historyBaseline(name) {
+  return JSON.stringify(getHistory(name, 5)[0] ?? null);
+}
+
+function waitForRecord(name, baselineJson, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const record = getHistory(name, 5)[0];
+    if (record && JSON.stringify(record) !== baselineJson) return record;
+    if (Date.now() >= deadline) return record;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+}
+
 // QA-CI-6: на Windows/Node 24 лог может ещё удерживаться процессом обёртки —
 // повторяем чтение, вместо того чтобы падать с EBUSY/EPERM.
 function readLog(file) {
@@ -538,16 +589,27 @@ function readLog(file) {
   const spec = {
     name: "Exec Hardening Success",
     sanitized: "exec-hardening-success",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     beforeScript: `echo before>"${beforeMarker}"`,
     afterScript: `echo after>"${afterMarker}"`,
   };
   const { wrapperPath, logFile } = await prepareTask(spec);
+  const successBaseline = historyBaseline(spec.name);
+  const successCallsBefore = fakeCallCount();
   const run = runWrapper(wrapperPath, { FAKE_MODE: "ok" });
 
   check("успешный запуск: код 0", run.status === 0, `status=${run.status}`);
+  check(
+    "ST-140.2: обёртка Success-зонда печёт бюджет 180 (-TimeoutSeconds 180)",
+    fs.readFileSync(wrapperPath, "utf8").includes("-TimeoutSeconds 180")
+  );
+  check(
+    "ST-140.2: fake-агент вызван ровно один раз (Success-зонд)",
+    fakeCallCount() - successCallsBefore === 1,
+    `delta=${fakeCallCount() - successCallsBefore}`
+  );
 
-  const [record] = getHistory(spec.name, 5);
+  const record = waitForRecord(spec.name, successBaseline);
   check("успешный запуск: запись истории есть", Boolean(record));
   check("успешный запуск: статус success", record?.status === "success", record?.status);
   check(
@@ -594,13 +656,20 @@ function readLog(file) {
   const missingSpec = {
     name: "Exec Hardening ST65-32 Missing",
     sanitized: "exec-hardening-st65-32-missing",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     prompt: `Создай файл ${missingFile} и ответь FAKE-OPENCODE-OK`,
     workingDirectory: artifactDir,
   };
   const { wrapperPath: missingWrapper } = await prepareTask(missingSpec);
+  const missingBaseline = historyBaseline(missingSpec.name);
+  const missingCallsBefore = fakeCallCount();
   runWrapper(missingWrapper, { FAKE_MODE: "ok" });
-  const [missingRecord] = getHistory(missingSpec.name, 5);
+  const missingRecord = waitForRecord(missingSpec.name, missingBaseline);
+  check(
+    "ST-140.2: fake-агент вызван ровно один раз (ST65-missing)",
+    fakeCallCount() - missingCallsBefore === 1,
+    `delta=${fakeCallCount() - missingCallsBefore}`
+  );
   check(
     "ST-65.32: success без ожидаемого файла — partial",
     missingRecord?.status === "partial",
@@ -626,13 +695,14 @@ function readLog(file) {
   const presentSpec = {
     name: "Exec Hardening ST65-32 Present",
     sanitized: "exec-hardening-st65-32-present",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     prompt: `Создай файл ${presentFile} и ответь FAKE-OPENCODE-OK`,
     workingDirectory: artifactDir,
   };
   const { wrapperPath: presentWrapper } = await prepareTask(presentSpec);
+  const presentBaseline = historyBaseline(presentSpec.name);
   runWrapper(presentWrapper, { FAKE_MODE: "ok" });
-  const [presentRecord] = getHistory(presentSpec.name, 5);
+  const presentRecord = waitForRecord(presentSpec.name, presentBaseline);
   check(
     "ST-65.32: success с созданным файлом остаётся success",
     presentRecord?.status === "success" && !presentRecord?.error,
@@ -691,15 +761,33 @@ function readLog(file) {
 {
   const gateMarker = path.join(tempRoot, "st63-answer-gate-marker.txt");
   const qualityGate = `echo ST63-GATE-OK > "${gateMarker}"`;
+  // ST-140.1: таймаут блока ST-63.6 поднят 60→180 во всех четырёх зондах
+  // (parity с positive с 2026-12-10). Корень windows26-Node26 флака: бюджет
+  // задачи тратится цепочкой cmd→PowerShell→recorder ДО запуска агента
+  // (проверка ps-wrapper «elapsed >= TimeoutSeconds до агента»), и под
+  // параллельной нагрузкой test:parallel на CI 60 с истекали до fake-агента;
+  // запись таймаута при этом неотличима от «реальный агент завис». Подъём сам
+  // по себе маскировкой не является: ниже pin и counter доказывают, что
+  // вызван именно fake-агент ровно один раз, а семантические проверки прежние.
   const negativeSpec = {
     name: "Exec Hardening Answer Negative",
     sanitized: "exec-hardening-answer-negative",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     qualityGate,
     answerExpect: ["ST63R-NEVER-ANSWERED"],
   };
   const { wrapperPath } = await prepareTask(negativeSpec);
+  check(
+    "ST-140.1: обёртка ST-63.6 зафиксирована на fake-агенте (pin)",
+    fs.readFileSync(wrapperPath, "utf8").includes(`AGENT_COMMAND_PATH=${fakeOpencode}`)
+  );
+  const callsBeforeNegative = fakeCallCount();
   runWrapper(wrapperPath, { FAKE_MODE: "ok" });
+  check(
+    "ST-140.1: fake-агент вызван ровно один раз (negative-зонд)",
+    fakeCallCount() - callsBeforeNegative === 1,
+    `delta=${fakeCallCount() - callsBeforeNegative}`
+  );
   const [record] = getHistory(negativeSpec.name, 5);
   check(
     "ST-63.6: gate=pass + неподтверждённый ответ — partial в истории",
@@ -709,15 +797,25 @@ function readLog(file) {
     JSON.stringify(record)
   );
 
+  // CI flaky (windows-latest/Node24, run 48489717557, 2026-12-10): этот зонд
+  // упёрся в реальный 60-секундный timeout при длительности 63851 мс. Лимит
+  // поднят только здесь; семантическая проверка подстроки не ослаблена.
+  // ST-140.1: parity распространена на весь блок (см. комментарий у negative).
   const positiveSpec = {
     name: "Exec Hardening Answer Positive",
     sanitized: "exec-hardening-answer-positive",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     qualityGate,
     answerExpect: ["FAKE-OPENCODE-OK"],
   };
   const { wrapperPath: positiveWrapper } = await prepareTask(positiveSpec);
+  const callsBeforePositive = fakeCallCount();
   runWrapper(positiveWrapper, { FAKE_MODE: "ok" });
+  check(
+    "ST-140.1: fake-агент вызван ровно один раз (positive-зонд)",
+    fakeCallCount() - callsBeforePositive === 1,
+    `delta=${fakeCallCount() - callsBeforePositive}`
+  );
   const [positiveRecord] = getHistory(positiveSpec.name, 5);
   check(
     "ST-63.6: ожидаемая подстрока в ответе сохраняет success",
@@ -730,12 +828,18 @@ function readLog(file) {
   const toolCallSpec = {
     name: "Exec Hardening Tool Call Answer",
     sanitized: "exec-hardening-toolcall-answer",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     qualityGate,
     answerExpect: ["ST63R-TOOLCALL-TOKEN"],
   };
   const { wrapperPath: toolCallWrapper } = await prepareTask(toolCallSpec);
+  const callsBeforeToolCall = fakeCallCount();
   runWrapper(toolCallWrapper, { FAKE_MODE: "tool-call" });
+  check(
+    "ST-140.1: fake-агент вызван ровно один раз (tool-call-зонд)",
+    fakeCallCount() - callsBeforeToolCall === 1,
+    `delta=${fakeCallCount() - callsBeforeToolCall}`
+  );
   const [toolCallRecord] = getHistory(toolCallSpec.name, 5);
   check(
     "ST-63.24: токен в JSON tool-call не считается ответом — partial",
@@ -752,12 +856,18 @@ function readLog(file) {
   const negatedSpec = {
     name: "Exec Hardening Negated Answer",
     sanitized: "exec-hardening-negated-answer",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     qualityGate,
     answerExpect: ["ST53R-NEGATED-TOKEN"],
   };
   const { wrapperPath: negatedWrapper } = await prepareTask(negatedSpec);
+  const callsBeforeNegated = fakeCallCount();
   runWrapper(negatedWrapper, { FAKE_MODE: "negated-answer" });
+  check(
+    "ST-140.1: fake-агент вызван ровно один раз (negated-зонд)",
+    fakeCallCount() - callsBeforeNegated === 1,
+    `delta=${fakeCallCount() - callsBeforeNegated}`
+  );
   const [negatedRecord] = getHistory(negatedSpec.name, 5);
   check(
     "ST-53.6: токен в отказе («will not output») не считается ответом — partial",
@@ -840,11 +950,18 @@ function readLog(file) {
   const okSpec = {
     name: "Exec Hardening Quota Child Ok",
     sanitized: "exec-hardening-quota-child-ok",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
   };
   const { wrapperPath: okWrapper, logFile: okLog } = await prepareTask(okSpec);
+  const okBaseline = historyBaseline(okSpec.name);
+  const okCallsBefore = fakeCallCount();
   const okRun = runWrapper(okWrapper, { FAKE_MODE: "quota-child-ok" });
-  const [okRecord] = getHistory(okSpec.name, 5);
+  const okRecord = waitForRecord(okSpec.name, okBaseline);
+  check(
+    "ST-140.2: fake-агент вызван ровно один раз (Quota-ok)",
+    fakeCallCount() - okCallsBefore === 1,
+    `delta=${fakeCallCount() - okCallsBefore}`
+  );
   const okPartial = path.join(
     tempRoot,
     "reports",
@@ -869,11 +986,18 @@ function readLog(file) {
   const failSpec = {
     name: "Exec Hardening Quota Child Fail",
     sanitized: "exec-hardening-quota-child-fail",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
   };
   const { wrapperPath: failWrapper, logFile: failLog } = await prepareTask(failSpec);
+  const failBaseline = historyBaseline(failSpec.name);
+  const failCallsBefore = fakeCallCount();
   const failRun = runWrapper(failWrapper, { FAKE_MODE: "quota-child-fail" });
-  const [failRecord] = getHistory(failSpec.name, 5);
+  const failRecord = waitForRecord(failSpec.name, failBaseline);
+  check(
+    "ST-140.2: fake-агент вызван ровно один раз (Quota-fail)",
+    fakeCallCount() - failCallsBefore === 1,
+    `delta=${fakeCallCount() - failCallsBefore}`
+  );
   const failDiff = path.join(tempRoot, "reports", `quota-${failSpec.sanitized}.diff`);
   check(
     "QA-PORT-6 exit 1: отдельный код квоты 126",
@@ -946,6 +1070,14 @@ function readLog(file) {
   check(
     "ST-57.1: сторож останавливается при нормальном завершении",
     source.includes("[AgentSteward.TimeoutWatchdog]::Stop()")
+  );
+  check(
+    "ST-128.4: дочерний powershell публикует PID для быстрого kill",
+    source.includes("ChildPidFile") && source.includes("sched-child-")
+  );
+  check(
+    "ST-128.4: таймаут-сторож снимает дерево по PID без WMI",
+    source.includes("childRoot") && source.includes('"/F /T /PID " + childRoot')
   );
 
   const spec = {
@@ -1135,7 +1267,8 @@ if (process.platform === "win32") {
     name: "Exec Hardening Streaming",
     sanitized: "exec-hardening-streaming",
     // ST-80.2: запас для загруженного раннера; сама задача спит ~20 с.
-    timeoutSeconds: 60,
+    // ST-140.2: бюджет 180 — паритет с остальными исполняемыми зондами.
+    timeoutSeconds: 180,
   };
   const { wrapperPath, logFile } = await prepareTask(spec);
   const streamStartMarker = path.join(tempRoot, "stream-start.marker");
@@ -2164,6 +2297,22 @@ try {
       planParallelExecution({ maxConcurrent: 4, taskName: "Agent Four" }).worktreeKey,
   );
 
+  // ST-128.7: явный worktree:false не должен переопределяться maxConcurrent.
+  const explicitNoIsolation = planParallelExecution({
+    maxConcurrent: 4,
+    taskName: "Agent Five",
+    worktree: false,
+  });
+  check(
+    "ST-128.7: явный worktree:false уважается при maxConcurrent>1",
+    explicitNoIsolation.allowed === true && explicitNoIsolation.worktree === false,
+    JSON.stringify(explicitNoIsolation),
+  );
+  check(
+    "ST-128.7: worktree:undefined в параллели по-прежнему включает изоляцию",
+    planParallelExecution({ maxConcurrent: 4, taskName: "Agent Six" }).worktree === true,
+  );
+
   // PL-86/87: .cmd передаёт -Workdir, PS-обёртка не падает на Path-ошибке квоты.
   const spacedWorkdir = path.join(tempRoot, "workdir with spaces");
   fs.mkdirSync(spacedWorkdir, { recursive: true });
@@ -2195,6 +2344,15 @@ try {
     "PL-86: сгенерированный .cmd содержит -Workdir с путём задачи",
     pl86Cmd.includes("-Workdir") && pl86Cmd.includes(spacedWorkdir),
     pl86Cmd.slice(0, 400),
+  );
+  // ST-128.9: .cmd получает sidecar-отпечаток шаблона, по которому
+  // update_task/schedule_task диагностируют устаревшую обёртку.
+  const pl128StampPath = `${pl86Wrapper}.stamp`;
+  check(
+    "ST-128.9: wrapper пишет sidecar-отпечаток шаблона",
+    fs.existsSync(pl128StampPath) &&
+      fs.readFileSync(pl128StampPath, "utf8").trim() === WRAPPER_TEMPLATE_ID,
+    `stamp=${fs.existsSync(pl128StampPath) ? fs.readFileSync(pl128StampPath, "utf8") : "<none>"}`,
   );
   check(
     "PL-87: PS-обёртка подставляет Workdir, если старый .cmd его не передал",
@@ -5330,6 +5488,59 @@ try {
     notFound.ok === false && /не найден/i.test(notFound.text),
   );
 
+  // ST-120.3: E2E «пауза → кнопка Approve → resume» на реальных API аудита,
+  // панели запусков и Telegram-обработчика (ядро одобрения не переписываем).
+  const e2eRun = createRun({
+    taskName: `st1203-e2e-${Date.now()}`,
+    steps: [{ stepName: "approval-step" }],
+  });
+  const e2ePaused = pauseRunPanel(e2eRun.id);
+  const e2eRequestId = `approval:st1203-e2e-${Date.now()}`;
+  requestApproval({
+    requestId: e2eRequestId,
+    taskName: "st1203-e2e",
+    riskClass: "R2",
+    runRef: e2eRun.id,
+    source: "telegram",
+  });
+  const e2eKeyboard = buildApprovalKeyboard(e2eRequestId);
+  const e2eApproveData = e2eKeyboard.inline_keyboard[0][0].callback_data;
+  const e2eSettings = { notifications: { telegram: { enabled: true, chatId: "42" } } };
+  const e2eUpdate = (data, chatId = "42") => ({
+    callback_query: {
+      id: "cb-e2e",
+      from: { id: 777 },
+      message: { message_id: 11, chat: { id: chatId } },
+      data,
+    },
+  });
+  const e2eDeps = {
+    resolveRequestId: (prefix) => {
+      const approval = getApproval(e2eRequestId);
+      return approval?.status === "pending" && e2eRequestId.startsWith(prefix) ? e2eRequestId : null;
+    },
+    decideApproval: async (id, decision, actor) => {
+      const decided = await decideApprovalPanel(id, decision, actor, { source: "telegram" });
+      if (decision === "approve" && decided.success) resumeRunPanel(e2eRun.id);
+      return decided;
+    },
+  };
+  const e2eUnauthorized = await handleTelegramApprovalCallback(
+    e2eUpdate(e2eApproveData, "999"),
+    e2eSettings,
+    e2eDeps,
+  );
+  const e2eApproved = await handleTelegramApprovalCallback(e2eUpdate(e2eApproveData), e2eSettings, e2eDeps);
+  check(
+    "ST-120.3: E2E пауза → callback_query Approve → решение в аудите → resume",
+    e2ePaused.success === true &&
+      e2eUnauthorized.ok === false &&
+      /Нет прав/i.test(e2eUnauthorized.text) &&
+      e2eApproved.ok === true &&
+      getApproval(e2eRequestId)?.status === "approved" &&
+      getRunRecord(e2eRun.id).status === "running",
+  );
+
   // reply_markup уходит в Bot API только с последним чанком длинного текста.
   const bodies = [];
   const fakeFetch = async (_url, init) => {
@@ -5816,6 +6027,8 @@ try {
 // Реальные kill не нужны: проверяем контракт исходников и сгенерированный обёрткой скрипт.
 try {
   const indexSrc = fs.readFileSync(path.resolve("src/index.ts"), "utf8");
+  const reaperDiagnosticsSrc = fs.readFileSync(path.resolve("src/core/reaper-diagnostics.ts"), "utf8");
+  const reaperSrc = `${indexSrc}\n${reaperDiagnosticsSrc}`;
   const psWrapperSrc = fs.readFileSync(path.resolve("src/core/ps-wrapper.ts"), "utf8");
   const entryAt = indexSrc.indexOf("async function runTaskEntry(");
   const entrySrc = indexSrc.slice(entryAt, entryAt + 8000);
@@ -5836,7 +6049,7 @@ try {
   );
   check(
     "PL-138: причина осиротевшего запуска и порог из env присутствуют в исходнике",
-    indexSrc.includes("PL-138: осиротевший запуск") &&
+    reaperSrc.includes("PL-138: осиротевший запуск") &&
       indexSrc.includes("AGENT_STEWARD_STALE_RUN_LOG_SEC") &&
       indexSrc.includes("resolveTaskLogPath") &&
       indexSrc.includes("fs.stat") &&
@@ -5849,18 +6062,24 @@ try {
     indexSrc.includes("resolveReaperHookStatuses(rec)") &&
       indexSrc.includes("hookStatuses.preFlightStatus,") &&
       !indexSrc.includes('undefined, "skipped", "skipped")') &&
-      indexSrc.includes("describeStaleRunOutcome(") &&
-      indexSrc.includes("ST-102.1: истёк timeoutSeconds=") &&
+      reaperSrc.includes("describeStaleRunOutcome(") &&
+      reaperSrc.includes("ST-102.1: истёк timeoutSeconds=") &&
       indexSrc.includes("staleDefinition?.worktree ? null : checkoutKeyFor(staleDefinition)") &&
       indexSrc.includes("activeNonIsolatedByCheckout.delete(checkoutKey)")
   );
   check(
     "PL-134: idle-сторож пишет осмысленную причину в маркер вместо \"idle\"",
     psWrapperSrc.includes(
-      'PL-134: агент не отвечает (простой $IdleSec с, лог и CPU без изменений)'
+      'PL-134: агент не отвечает (простой $IdleSec с, CPU без изменений)'
     ) &&
       psWrapperSrc.includes("Set-Content -Path $Marker -Value $reason -Encoding UTF8") &&
       !psWrapperSrc.includes('Set-Content -Path $Marker -Value "idle"')
+  );
+  check(
+    "ST-111.2: маркер простоя не утверждает, что лог без изменений (сравнивается только CPU)",
+    !psWrapperSrc.includes("лог и CPU без изменений") &&
+      psWrapperSrc.includes("CPU без изменений") &&
+      psWrapperSrc.includes("ST-111.2")
   );
   check(
     "PL-134: причина из маркера читается в $script:idleReason и пишется в лог",
@@ -6063,6 +6282,9 @@ try {
     classifyDelegationFailure,
     verifyDelegationReport,
     planDelegationFallback,
+    positiveControlHint,
+    planAnswerExpectFallback,
+    planCloudFallback,
   } = await import("../../dist/delegation-contract.js");
   const { recordRun } = await import("../../dist/db/history-repo.js");
   const { loadHistory } = await import("../../dist/history.js");
@@ -6295,6 +6517,338 @@ try {
       skillMarkdown.includes(canonical) &&
       !psWrapperSource.includes("FINDING:/VERDICT:") &&
       !dryRunSource.includes("FINDING:/VERDICT:")
+  );
+
+  // WAVE-2c ST-114.1/ST-116.1/ST-116.2/ST-109.1: один файловый контракт
+  // для субагента, локальной модели и OS-раннера. Проверяем и чистую функцию,
+  // и реальный CLI quality gate — machine-readable отчёт не может опираться
+  // только на текст ответа модели.
+  const {
+    delegationGateCommand,
+    resolveDelegationReportPath,
+    verifyDelegationReportArtifact,
+  } = await import("../../dist/core/delegation-report.js");
+  const { parseDelegationGateArgv } = await import("../../dist/delegation-gate.js");
+  const {
+    DELEGATION_CONTINUATION_LIMIT,
+    DELEGATION_REPORT_ENV,
+    DEFAULT_DELEGATION_REPORT_FILE,
+    MAX_DELEGATION_FINDINGS,
+    MAX_FINDING_LINE_CHARS,
+    delegationReportHint,
+  } = await import("../../dist/delegation-contract.js");
+
+  const gateDir = fs.mkdtempSync(path.join(tempRoot, "w2c-delegation-gate-"));
+  const evidenceFile = path.join(gateDir, "evidence.txt");
+  fs.writeFileSync(evidenceFile, "evidence for READ", "utf8");
+  const gateReportPath = path.join(gateDir, DEFAULT_DELEGATION_REPORT_FILE);
+  const writeGateReport = (content, file = gateReportPath) => {
+    fs.writeFileSync(file, content, "utf8");
+    return file;
+  };
+  const validGateReport = [
+    "FINDING 1: BASE=https://deadsno.github.io/agent-steward/",
+    "FINDING 2: ST-129.10 verdicts match",
+    "VERDICT: PASS",
+    "READ: evidence.txt",
+    "BASE: https://deadsno.github.io/agent-steward/",
+  ].join("\n");
+  writeGateReport(validGateReport);
+
+  const explicitPath = resolveDelegationReportPath({ reportPath: "explicit.txt", cwd: gateDir });
+  const envPath = resolveDelegationReportPath({
+    env: { [DELEGATION_REPORT_ENV]: "from-env.txt" },
+    cwd: gateDir,
+  });
+  const defaultPath = resolveDelegationReportPath({ cwd: gateDir });
+  check(
+    "W2C-114.1: путь отчёта explicit → env → default и команда гейта",
+    explicitPath === path.join(gateDir, "explicit.txt") &&
+      envPath === path.join(gateDir, "from-env.txt") &&
+      defaultPath === gateReportPath &&
+      delegationGateCommand("r.txt") === 'node dist/delegation-gate.js --file "r.txt"',
+    { explicitPath, envPath, defaultPath }
+  );
+
+  const hintText = delegationReportHint(gateReportPath);
+  check(
+    "W2C-114.1: подсказка объявляет общий файловый контракт и лимиты",
+    hintText.includes(gateReportPath) &&
+      hintText.includes("node dist/delegation-gate.js --file") &&
+      hintText.includes(`not more than ${MAX_DELEGATION_FINDINGS} FINDING lines`) &&
+      hintText.includes(`one finding per line (≤${MAX_FINDING_LINE_CHARS} chars)`),
+    hintText
+  );
+
+  const gateOk = verifyDelegationReportArtifact({
+    reportPath: gateReportPath,
+    cwd: gateDir,
+    requiredKeys: ["BASE"],
+    expectedTokens: ["ST-129.10"],
+  });
+  check(
+    "W2C-116.2: валидный файловый отчёт проходит machine-readable гейт",
+    gateOk.ok && gateOk.codes.length === 0 && gateOk.report?.verdict === "PASS",
+    gateOk
+  );
+
+  const gateMissing = verifyDelegationReportArtifact({
+    reportPath: path.join(gateDir, "missing.txt"),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-116.1: отсутствующий файл отчёта → artifact-missing/ST-65.32",
+    !gateMissing.ok &&
+      !gateMissing.exists &&
+      gateMissing.codes.includes("artifact-missing") &&
+      gateMissing.reasons.some((reason) => reason.includes("ST-65.32")),
+    gateMissing
+  );
+
+  const gateEmpty = verifyDelegationReportArtifact({
+    reportPath: writeGateReport("", path.join(gateDir, "empty.txt")),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-116.1: пустой файл → empty-completed, а не success",
+    !gateEmpty.ok && gateEmpty.codes.includes("empty-completed"),
+    gateEmpty
+  );
+
+  const gateTruncated = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      `${validGateReport}\nResponse still truncated after two output token limit continuations`,
+      path.join(gateDir, "truncated.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-109.1: truncation после двух continuation → token-truncation",
+    !gateTruncated.ok &&
+      gateTruncated.codes.includes("token-truncation") &&
+      gateTruncated.reasons.some((reason) => reason.includes(String(DELEGATION_CONTINUATION_LIMIT))),
+    gateTruncated
+  );
+
+  const tooManyFindings = [
+    ...Array.from({ length: MAX_DELEGATION_FINDINGS + 1 }, (_, i) => `FINDING ${i + 1}: item ${i + 1}`),
+    "VERDICT: PASS",
+    "READ: evidence.txt",
+  ].join("\n");
+  const gateTooMany = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(tooManyFindings, path.join(gateDir, "too-many.txt")),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-109.1: больше 20 finding → жёсткий лимит",
+    !gateTooMany.ok &&
+      gateTooMany.codes.includes("limit") &&
+      gateTooMany.reasons.some((reason) => reason.includes(String(MAX_DELEGATION_FINDINGS))),
+    gateTooMany
+  );
+
+  const gateLongLine = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      `FINDING 1: ${"x".repeat(MAX_FINDING_LINE_CHARS + 1)}\nVERDICT: PASS\nREAD: evidence.txt`,
+      path.join(gateDir, "long-line.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-109.1: строка finding длиннее 240 символов → limit",
+    !gateLongLine.ok &&
+      gateLongLine.codes.includes("limit") &&
+      gateLongLine.reasons.some((reason) => reason.includes("240")),
+    gateLongLine
+  );
+
+  const gateTwoInOne = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      "FINDING 1: first FINDING 2: second\nVERDICT: PASS\nREAD: evidence.txt",
+      path.join(gateDir, "two-in-one.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-109.1: несколько finding в одной строке → limit",
+    !gateTwoInOne.ok &&
+      gateTwoInOne.codes.includes("limit") &&
+      gateTwoInOne.reasons.some((reason) => reason.includes("одна строка на finding")),
+    gateTwoInOne
+  );
+
+  const gateTwoVerdicts = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      "FINDING 1: one\nVERDICT: PASS\nVERDICT: FAIL\nREAD: evidence.txt",
+      path.join(gateDir, "two-verdicts.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-101.1: ровно один VERDICT — второй VERDICT ломает схему",
+    !gateTwoVerdicts.ok && gateTwoVerdicts.codes.includes("schema"),
+    gateTwoVerdicts
+  );
+
+  const gateReadMissing = verifyDelegationReportArtifact({
+    reportPath: writeGateReport(
+      "FINDING 1: one\nVERDICT: PASS\nREAD: missing-evidence.txt",
+      path.join(gateDir, "read-missing.txt")
+    ),
+    cwd: gateDir,
+  });
+  check(
+    "W2C-116.1: несуществующий READ-путь → read-missing",
+    !gateReadMissing.ok && gateReadMissing.codes.includes("read-missing"),
+    gateReadMissing
+  );
+
+  const gateMissingKey = verifyDelegationReportArtifact({
+    reportPath: gateReportPath,
+    cwd: gateDir,
+    requiredKeys: ["MISSING_KEY"],
+  });
+  const gateOffTopic = verifyDelegationReportArtifact({
+    reportPath: gateReportPath,
+    cwd: gateDir,
+    expectedTokens: ["NOT-PRESENT"],
+  });
+  check(
+    "W2C-116.2: обязательные ключи и релевантность проверяются гейтом",
+    gateMissingKey.codes.includes("schema") &&
+      gateMissingKey.reasons.some((reason) => reason.includes("MISSING_KEY")) &&
+      gateOffTopic.codes.includes("schema") &&
+      gateOffTopic.reasons.some((reason) => reason.includes("ST-63.6")),
+    { gateMissingKey, gateOffTopic }
+  );
+
+  const cli = path.resolve("dist/delegation-gate.js");
+  const cliPass = spawnSync(
+    process.execPath,
+    [cli, "--file", gateReportPath, "--cwd", gateDir, "--required-key", "BASE", "--expected-token", "ST-129.10"],
+    { cwd: path.resolve("."), encoding: "utf8" }
+  );
+  const cliFail = spawnSync(
+    process.execPath,
+    [cli, "--file", path.join(gateDir, "missing.txt"), "--cwd", gateDir],
+    { cwd: path.resolve("."), encoding: "utf8" }
+  );
+  const cliHelp = spawnSync(process.execPath, [cli, "--help"], {
+    cwd: path.resolve("."),
+    encoding: "utf8",
+  });
+  check(
+    "W2C-116.2: CLI quality gate — PASS=0, FAIL=1, --help печатает контракт",
+    cliPass.status === 0 &&
+      cliPass.stdout.includes("Delegation report gate: PASS") &&
+      cliFail.status === 1 &&
+      cliFail.stdout.includes("Delegation report gate: FAIL") &&
+      cliHelp.status === 0 &&
+      cliHelp.stdout.includes("Contract:"),
+    { cliPass, cliFail, cliHelp }
+  );
+  const parsedArgv = parseDelegationGateArgv([
+    "-f", "a.txt", "--cwd", "d", "--required-key", "K", "--expected-token", "T", "-h",
+  ]);
+  check(
+    "W2C-116.2: CLI аргументы --file/-f/--required-key/--expected-token",
+    parsedArgv.file === "a.txt" &&
+      parsedArgv.cwd === "d" &&
+      parsedArgv.requiredKeys.join(",") === "K" &&
+      parsedArgv.expectedTokens.join(",") === "T" &&
+      parsedArgv.help,
+    parsedArgv
+  );
+
+  const truncationFailure = classifyDelegationFailure(
+    "Response still truncated after two output token limit continuations",
+    { model: "ollama/qwen3-light:latest", owner: "W2C-TRUNC" }
+  );
+  const truncationFallback = planDelegationFallback(truncationFailure);
+  check(
+    "W2C-109.1: truncation → redo-in-main без повторных continuation",
+    truncationFailure?.reason === "token-truncation" &&
+      truncationFallback?.action === "redo-in-main" &&
+      truncationFallback.instruction.includes(`после ${DELEGATION_CONTINUATION_LIMIT} обрывов`) &&
+      truncationFallback.instruction.includes("основном агенте") &&
+      truncationFallback.instruction.includes(DEFAULT_DELEGATION_REPORT_FILE) &&
+      truncationFallback.instruction.includes("node dist/delegation-gate.js"),
+    { truncationFailure, truncationFallback }
+  );
+
+  check(
+    "W2C-116.1: причина silent drop требует файл отчёта, лимит и автоповтор",
+    empty.verdict.reason.includes("обязательный файл отчёта") &&
+      truncated.verdict.reason.includes("обязательный файл отчёта") &&
+      truncated.verdict.reason.includes(`не более ${MAX_DELEGATION_FINDINGS} finding`) &&
+      psWrapperSource.includes("обязательный файл отчёта") &&
+      psWrapperSource.includes("автоповтор в основном агенте"),
+    { emptyReason: empty.verdict.reason, truncatedReason: truncated.verdict.reason }
+  );
+
+  // ST-105.1: транспортный отказ больше не переделегируется — REFUSE retry.
+  const transportFailure = classifyDelegationFailure("ECONNREFUSED 127.0.0.1:11434", {
+    model: "ollama/qwen3-light:latest",
+    owner: "W2C-TRANSPORT",
+  });
+  const transportFallback = planDelegationFallback(transportFailure);
+  check(
+    "ST-105.1: transport → redo-in-main, а не retry-transport/второй субагент",
+    transportFailure?.reason === "transport" &&
+      transportFallback?.action === "redo-in-main" &&
+      transportFallback.instruction.includes("REFUSE retry") &&
+      transportFallback.instruction.includes("curl") &&
+      transportFallback.instruction.includes("ollama ps") &&
+      !/повторить делегирование/i.test(transportFallback.instruction),
+    { transportFailure, transportFallback }
+  );
+
+  // ST-104.2: off-topic + точный answerExpect → positive control + cloud fallback.
+  const offTopicFailure = classifyDelegationFailure("ST-63.6: ответ не подтверждён content gate", {
+    model: "ollama/qwen3-light:latest",
+    owner: "W2C-ANSWER",
+  });
+  const exactAnswer = "BASE=https://deadsno.github.io/agent-steward/";
+  const answerExpectFallback = planAnswerExpectFallback(offTopicFailure, exactAnswer);
+  check(
+    "ST-104.2: positiveControlHint содержит answerExpect и known-good пример",
+    positiveControlHint(exactAnswer).includes(exactAnswer) &&
+      /positive control/i.test(positiveControlHint(exactAnswer)) &&
+      /cloud/i.test(positiveControlHint("")),
+    positiveControlHint(exactAnswer)
+  );
+  check(
+    "ST-104.2: off-topic с точным answerExpect даёт positive control + cloud fallback",
+    offTopicFailure?.reason === "off-topic" &&
+      answerExpectFallback?.action === "redo-in-main" &&
+      answerExpectFallback.instruction.includes("positive control") &&
+      answerExpectFallback.instruction.includes("cloud fallback") &&
+      answerExpectFallback.instruction.includes(exactAnswer),
+    { offTopicFailure, answerExpectFallback }
+  );
+  check(
+    "ST-104.2: без answerExpect off-topic остаётся обычным redo-in-main",
+    planAnswerExpectFallback(offTopicFailure)?.instruction.includes("positive control") !== true,
+    planAnswerExpectFallback(offTopicFailure)
+  );
+
+  // ST-112.3: stall/timeout с 0 токенов и точным answerExpect → cloud fallback.
+  const zeroTokenFailure = classifyDelegationFailure("stall: 0 tokens", {
+    model: "ollama/qwen3-light:latest",
+    owner: "W2C-STALL",
+  });
+  const cloudFallback = planCloudFallback("stall", exactAnswer);
+  const timeoutCloudFallback = planCloudFallback("timeout", exactAnswer);
+  check(
+    "ST-112.3: stall/timeout → redo-in-main + cloud-модель + точный answerExpect",
+    zeroTokenFailure?.reason === "stall" &&
+      cloudFallback.action === "redo-in-main" &&
+      cloudFallback.instruction.includes("cloud") &&
+      cloudFallback.instruction.includes("0 токенов") &&
+      cloudFallback.instruction.includes(exactAnswer) &&
+      timeoutCloudFallback.reason === "timeout" &&
+      planCloudFallback("unknown-reason").reason === "stall",
+    { zeroTokenFailure, cloudFallback, timeoutCloudFallback }
   );
 }
 

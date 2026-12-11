@@ -10,6 +10,8 @@ name: Deploy documentation site
 # > Variables) are optional; empty values keep the defaults:
 #   SITE_BASE  — canonical base URL, e.g. https://docs.example.com/
 #   SITE_CNAME — custom domain written to site/CNAME, e.g. docs.example.com
+#   SITE_GSC_VERIFICATION — Google Search Console meta token (ST-69.7; empty = no meta tag)
+#   SITE_INDEXNOW_KEY — IndexNow key, hex 8–128 chars; build writes <key>.txt to site root
 #   SITE_URL   — URL for the post-deploy smoke check
 #   SITE_SMOKE — set to "false" to skip the smoke check
 on:
@@ -48,6 +50,8 @@ jobs:
         env:
           SITE_BASE: ${{ vars.SITE_BASE }}
           SITE_CNAME: ${{ vars.SITE_CNAME }}
+          SITE_GSC_VERIFICATION: ${{ vars.SITE_GSC_VERIFICATION }}
+          SITE_INDEXNOW_KEY: ${{ vars.SITE_INDEXNOW_KEY }}
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
@@ -80,7 +84,7 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL || 'https://deadsno.github.io/agent-steward/' }}
         run: |
           set -eu
-          for path in "" sitemap.xml robots.txt llms.txt; do
+          for path in "" sitemap.xml robots.txt llms.txt en/evidence.html; do
             curl -fsSL --max-time 30 --retry 5 --retry-delay 5 --retry-connrefused \
               "${SITE_URL%/}/$path" > /dev/null
           done

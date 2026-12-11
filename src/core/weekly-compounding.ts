@@ -10,7 +10,8 @@
  * таких нет, поле равно null (не 0).
  */
 import { classifyExecutionPlace } from "./analytics.js";
-import { computeSavings, SAVINGS_METHODOLOGY_URL, type SavingsRecord } from "./savings.js";
+import { computeSavings, SAVINGS_METHODOLOGY_URL, type SavingsRecord, type VerificationCheck } from "./savings.js";
+import { buildLedgerConsistency, ledgerSavingsRecords, type LedgerConsistencyReport } from "./savings-ledger.js";
 import { WEEKLY_EVAL_FIRST_PASS_FLOOR, acceptanceRate, isObjectiveGateOutcome } from "./self-analysis.js";
 
 export const WEEKLY_COMPOUNDING_FORMAT = "agent-steward.report.weekly-compounding";
@@ -33,6 +34,14 @@ export interface WeeklyHistoryRow {
   escalated?: boolean | null;
 }
 
+/** Строка `runs`, нужная для оценки по прочному ledger-у (B-2). */
+export interface WeeklyRunRow {
+  id: string;
+  taskName?: string | null;
+  status?: string | null;
+  startedAt?: string | null;
+}
+
 /** Строка ledger-а, нужная отчёту. */
 export interface WeeklyGateRow {
   outcomeKey: string;
@@ -48,16 +57,25 @@ export interface WeeklyGateRow {
   modelVersion?: string | null;
   firstPass?: number | boolean | null;
   attemptsToPass?: number;
+  /** B-1/B-2: токены и стоимость гейта — источник «saved$» после чистки истории. */
+  tokens?: number | null;
+  costUsd?: number | null;
   createdAt: string;
 }
 
 export interface WeeklyCompoundingInput {
   history: readonly WeeklyHistoryRow[];
   gateOutcomes: readonly WeeklyGateRow[];
+  /** B-2: строки runs для связки гейтов с датой/статусом/задачей. */
+  runs?: readonly WeeklyRunRow[];
   /** Сколько недель показать, включая текущую; по умолчанию 8. */
   weeks?: number;
   now?: Date;
   referenceCostPer1kTokensUsd?: number;
+  /** WAVE-2f п.4a: цена одной уникальной верификации, USD (дефолт savings — 0.002). */
+  verificationCostPerCheckUsd?: number;
+  /** WAVE-2f п.4a: размер кэша верификаций (дефолт savings — 256). */
+  verificationCacheMaxEntries?: number;
 }
 
 /** Одна неделя временного ряда. */
@@ -81,6 +99,14 @@ export interface WeeklyCompoundingPoint {
   savedUsd: number;
   spentUsd: number;
   netEconomyUsd: number;
+  /** WAVE-2f п.4a: стоимость верификаций недели (уникальные проверки × цена), USD. */
+  verificationCostUsd: number;
+  /** WAVE-2f п.4a: хиты кэша верификаций недели (дубли gate+prompt+inputs). */
+  verificationCacheHits: number;
+  /** WAVE-2f п.4a: миссы кэша верификаций недели (уникальные проверки). */
+  verificationCacheMisses: number;
+  /** WAVE-2f п.4a: уникальных верификаций недели в кэше. */
+  verificationCacheUnique: number;
 }
 
 /** Изменение между соседними неделями; null, если база отсутствует. */
@@ -99,6 +125,14 @@ export interface WeeklyCompoundingReport {
   generatedAt: string;
   timezone: "UTC";
   source: "history + gate_outcomes.ledger";
+  /** B-2: сколько строк каждого источника попало в окно и откуда взяты деньги. */
+  sources: {
+    history: number;
+    runs: number;
+    gateOutcomes: number;
+    savings: "history" | "gate_outcomes.ledger";
+    ledgerConsistency?: LedgerConsistencyReport;
+  };
   methodologyUrl: string;
   referenceCostPer1kTokensUsd: number;
   weeks: number;
@@ -113,6 +147,10 @@ export interface WeeklyCompoundingReport {
     escalations: number;
     objectiveGates: number;
     firstPassSignals: number;
+    verificationCostUsd: number;
+    verificationCacheHits: number;
+    verificationCacheMisses: number;
+    verificationCacheUnique: number;
   };
   /** Направление тренда по неделям с данными. */
   trend: {
@@ -191,6 +229,10 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       savedUsd: 0,
       spentUsd: 0,
       netEconomyUsd: 0,
+      verificationCostUsd: 0,
+      verificationCacheHits: 0,
+      verificationCacheMisses: 0,
+      verificationCacheUnique: 0,
     };
   });
   const bucketFor = (timestamp: string): number => {
@@ -200,11 +242,21 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
   };
 
   const historyByWeek: WeeklyHistoryRow[][] = Array.from({ length: weeks }, () => []);
+  const gatesByWeek: WeeklyGateRow[][] = Array.from({ length: weeks }, () => []);
+  const runsByWeek: WeeklyRunRow[][] = Array.from({ length: weeks }, () => []);
   for (const row of input.history) {
     if (String(row.status ?? "") === "running") continue;
     const index = bucketFor(row.startedAt);
     if (index < 0) continue;
     historyByWeek[index].push(row);
+  }
+  for (const row of input.gateOutcomes) {
+    const index = bucketFor(row.createdAt);
+    if (index >= 0) gatesByWeek[index].push(row);
+  }
+  for (const row of input.runs ?? []) {
+    const index = bucketFor(String(row.startedAt ?? ""));
+    if (index >= 0) runsByWeek[index].push(row);
   }
   const escalatedRunIds = new Set<number>();
   for (const row of input.gateOutcomes) {
@@ -212,10 +264,22 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
     const id = Number(row.runId);
     if (Number.isFinite(id)) escalatedRunIds.add(id);
   }
+  // B-2: отчёт о согласованности всех трёх источников за одно окно недель.
+  const ledgerConsistency = input.runs
+    ? buildLedgerConsistency({
+        runs: input.runs,
+        gates: input.gateOutcomes,
+        history: input.history.filter((row) => bucketFor(row.startedAt) >= 0),
+        fromMs: firstMonday,
+        toMs: end,
+        days: weeks * 7,
+      })
+    : undefined;
 
   for (let index = 0; index < weeks; index++) {
     const point = buckets[index];
     const rows = historyByWeek[index];
+    const gates = gatesByWeek[index];
     point.runs = rows.length;
     const local = rows.filter((row) => isLocalRow(row));
     point.localRuns = local.length;
@@ -226,20 +290,45 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
     const timed = local.filter((row) => Number(row.tokens) > 0 && Number(row.durationMs) > 0);
     const tokens = timed.reduce((sum, row) => sum + Number(row.tokens ?? 0), 0);
     const durationMs = timed.reduce((sum, row) => sum + Number(row.durationMs ?? 0), 0);
-    point.tokens = rows.reduce((sum, row) => sum + Math.max(0, Number(row.tokens ?? 0)), 0);
+    const ledgerRecords = input.runs
+      ? ledgerSavingsRecords(runsByWeek[index], gates, {
+          fromMs: Date.parse(point.start),
+          toMs: Date.parse(point.end),
+        })
+      : [];
+    // B-2: при наличии runs деньги и токены считаются по ledger, не по урезанной истории.
+    point.tokens = input.runs
+      ? ledgerRecords.reduce((sum, row) => sum + Number(row.tokens ?? 0), 0)
+      : rows.reduce((sum, row) => sum + Math.max(0, Number(row.tokens ?? 0)), 0);
     point.tokensPerSecond = durationMs > 0 ? round(tokens / (durationMs / 1000), 1) : null;
 
-    const savings = computeSavings([...rows] as SavingsRecord[], {
+    // WAVE-2f п.4a: объективные гейты недели — это верификации; дубли
+    // gate+prompt+inputs обслуживает кэш (SC-1.1), поэтому стоимость
+    // верификации считается только по уникальным проверкам недели.
+    const objective = gates.filter((row) => isObjectiveGateOutcome(row as never));
+    const verificationChecks: VerificationCheck[] = objective.map((row) => ({
+      gate: row.gateHash ?? "",
+      prompt: row.promptHash ?? "",
+      inputs: {
+        taskType: row.taskType ?? "",
+        executor: row.executor ?? "",
+      },
+    }));
+    const savings = computeSavings(input.runs ? ledgerRecords : ([...rows] as SavingsRecord[]), {
       topLimit: 1,
       escalatedRunIds,
       referenceCostPer1kTokensUsd: input.referenceCostPer1kTokensUsd,
+      verificationChecks,
+      verificationCostPerCheckUsd: input.verificationCostPerCheckUsd,
+      verificationCacheMaxEntries: input.verificationCacheMaxEntries,
     });
     point.savedUsd = savings.savedUsd;
     point.spentUsd = savings.totalCostUsd;
     point.netEconomyUsd = savings.netEconomyUsd;
-
-    const gates = input.gateOutcomes.filter((row) => bucketFor(row.createdAt) === index);
-    const objective = gates.filter((row) => isObjectiveGateOutcome(row as never));
+    point.verificationCostUsd = savings.verificationCostUsd;
+    point.verificationCacheHits = savings.verificationCache.hits;
+    point.verificationCacheMisses = savings.verificationCache.misses;
+    point.verificationCacheUnique = savings.verificationCache.unique;
     const withSignal = objective.filter(
       (row) => typeof row.firstPass === "number" || typeof row.firstPass === "boolean",
     );
@@ -280,6 +369,10 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       escalations: acc.escalations + point.escalations,
       objectiveGates: acc.objectiveGates + point.objectiveGates,
       firstPassSignals: acc.firstPassSignals + point.firstPassSignals,
+      verificationCostUsd: round(acc.verificationCostUsd + point.verificationCostUsd, 4),
+      verificationCacheHits: acc.verificationCacheHits + point.verificationCacheHits,
+      verificationCacheMisses: acc.verificationCacheMisses + point.verificationCacheMisses,
+      verificationCacheUnique: acc.verificationCacheUnique + point.verificationCacheUnique,
     }),
     {
       runs: 0,
@@ -290,6 +383,10 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       escalations: 0,
       objectiveGates: 0,
       firstPassSignals: 0,
+      verificationCostUsd: 0,
+      verificationCacheHits: 0,
+      verificationCacheMisses: 0,
+      verificationCacheUnique: 0,
     },
   );
   const warnings: string[] = [];
@@ -305,6 +402,13 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
   if (lowRate.length > 0) {
     warnings.push(`${lowRate.length} недель ниже пола first_pass_rate ${WEEKLY_EVAL_FIRST_PASS_FLOOR} из weekly-eval.`);
   }
+  if (ledgerConsistency) warnings.push(...ledgerConsistency.warnings);
+
+  const sourceCounts = {
+    history: historyByWeek.reduce((sum, rows) => sum + rows.length, 0),
+    runs: runsByWeek.reduce((sum, rows) => sum + rows.length, 0),
+    gateOutcomes: gatesByWeek.reduce((sum, rows) => sum + rows.length, 0),
+  };
 
   return {
     kind: "weekly-compounding",
@@ -313,6 +417,11 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
     generatedAt: now.toISOString(),
     timezone: "UTC",
     source: "history + gate_outcomes.ledger",
+    sources: {
+      ...sourceCounts,
+      savings: input.runs ? "gate_outcomes.ledger" : "history",
+      ledgerConsistency,
+    },
     methodologyUrl: SAVINGS_METHODOLOGY_URL,
     referenceCostPer1kTokensUsd:
       Number(input.referenceCostPer1kTokensUsd) > 0 ? Number(input.referenceCostPer1kTokensUsd) : 0.01,
@@ -353,8 +462,12 @@ export function formatWeeklyCompounding(report: WeeklyCompoundingReport): string
   }
   lines.push(
     "",
+    `Источники за окно: history=${report.sources.history}, runs=${report.sources.runs}, ` +
+      `gate_outcomes=${report.sources.gateOutcomes}; saved/spent/net считаются по ${report.sources.savings}.`,
     `Итого: локальных ${report.totals.localRuns}/${report.totals.runs}, экономия $${report.totals.savedUsd.toFixed(2)}, ` +
       `затраты $${report.totals.spentUsd.toFixed(2)}, net $${report.totals.netEconomyUsd.toFixed(2)}; ` +
+      `verification $${report.totals.verificationCostUsd.toFixed(4)} (cache hits ${report.totals.verificationCacheHits}, ` +
+      `misses ${report.totals.verificationCacheMisses}, unique ${report.totals.verificationCacheUnique}); ` +
       `тренд success ${report.trend.localSuccessRate}, first_pass ${report.trend.firstPassRate}, экономия ${report.trend.savedUsd}.`,
     `Методика: ${report.methodologyUrl}`,
   );

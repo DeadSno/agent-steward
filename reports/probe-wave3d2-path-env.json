@@ -1,0 +1,13 @@
+{
+  "generatedAt": "2026-12-11T06:16:16.4901463Z",
+  "wave": "WAVE-3d2",
+  "task": "ST-140.2 pt0",
+  "subject": "P3 Path-env regress (b420a4c) confirmation",
+  "suite": "test/integration/test-invokers.mjs",
+  "exitCode": 0,
+  "summary": "test-invokers: 23 checks passed",
+  "evidence": [
+    "test-invokers.mjs:326-329 WAVE-3d pt2 P3 Path-case asserts: buildCommand env:{Path:shimDir} resolves fakeExe for claude and codex resolvers (env.PATH ?? env.Path, src/invokers/agent-invoker.ts)",
+    "suite summary: test-invokers: 23 checks passed, exitCode 0 (2026-12-11, dist built from dev tip)"
+  ]
+}

@@ -195,7 +195,11 @@ export function planParallelExecution(input: {
   const parallel = max === 0 || (max !== undefined && max > 1);
   return {
     allowed,
-    worktree: input.worktree === true || parallel,
+    // ST-128.7: явный worktree:false больше не переопределяется набором
+    // maxConcurrent. Параллель допускается только через PL-106 в точке запуска:
+    // planRuntimeIsolation() не пустит два не-изолированных прогона в один
+    // checkout. undefined сохраняет старое поведение (авто-worktree).
+    worktree: input.worktree === false ? false : input.worktree === true || parallel,
     worktreeKey,
     reason: allowed ? null : `maxConcurrent=${max} достигнут: запущено ${running}. Задача пропущена.`,
   };
@@ -481,15 +485,22 @@ export async function activeCheckoutLock(checkoutRoot: string): Promise<Checkout
 export async function runTaskNow(
   taskName: string,
   backend: SchedulerBackend = createSchedulerBackend(),
+  /** ST-128.6: явный checkout-root делает тест герметичным под чужим lock'ом. */
+  options: { checkoutRoot?: string } = {},
 ): Promise<RunTaskResult> {
   // QA-D316-18: корень чек-аута совпадает с рабочим каталогом задачи — именно
   // его хеширует обёртка. Для worktree-задач это тоже репозиторий (обёртка
   // выставляет AGENT_STEWARD_WORKTREE_REPO = effectiveWorkdir).
-  let checkoutRoot = process.cwd();
-  try {
-    checkoutRoot = getTask(taskName)?.workingDirectory?.trim() || checkoutRoot;
-  } catch {
-    // Диагностика не должна ломать сам запуск.
+  // ST-128.6: явный checkoutRoot перекрывает и cwd, и workingDirectory задачи —
+  // иначе тест в qualityGate собственного прогона видит lock текущего чек-аута.
+  const explicitRoot = options.checkoutRoot?.trim();
+  let checkoutRoot = explicitRoot || process.cwd();
+  if (!explicitRoot) {
+    try {
+      checkoutRoot = getTask(taskName)?.workingDirectory?.trim() || checkoutRoot;
+    } catch {
+      // Диагностика не должна ломать сам запуск.
+    }
   }
 
   // PL-99: до запуска отсекаем задачи по уже закрытым находкам.

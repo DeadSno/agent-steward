@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { getDb } from "./db/index.js";
 import { clearWorkspaceAssignments } from "./db/tasks-repo.js";
 import { hasSecretRef, resolveSecretRefs } from "./core/secrets.js";
-import { cachedShellResult } from "./core/shell-cache.js";
+import { cachedShellResult, cachedShellResultAsync } from "./core/shell-cache.js";
+import { execFileText } from "./core/async-shell.js";
 
 /**
  * Multi-repo workspaces.
@@ -403,6 +404,63 @@ export function readGitBranch(workspacePath: string): string | undefined {
   }
 }
 
+/**
+ * ST-142.1: async-варианты git-читателей на async-shell (не блокируют event loop).
+ * Тот же кэш shell-cache (общий ключ с sync-версиями), fail-open → undefined.
+ */
+export async function readGitRemoteAsync(workspacePath: string): Promise<string | undefined> {
+  try {
+    const args = ["-C", workspacePath, "remote", "get-url", "origin"];
+    return await cachedShellResultAsync(
+      {
+        command: "git",
+        args,
+        cwd: workspacePath,
+        env: process.env,
+        watchPaths: gitWatchPaths(workspacePath),
+      },
+      async () => {
+        try {
+          const stdout = await execFileText("git", args, { cwd: workspacePath, timeout: 5000 });
+          const remote = stdout.trim();
+          return remote || undefined;
+        } catch {
+          return undefined;
+        }
+      },
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/** ST-142.1: async-версия readGitBranch (см. readGitRemoteAsync). */
+export async function readGitBranchAsync(workspacePath: string): Promise<string | undefined> {
+  try {
+    const args = ["-C", workspacePath, "rev-parse", "--abbrev-ref", "HEAD"];
+    return await cachedShellResultAsync(
+      {
+        command: "git",
+        args,
+        cwd: workspacePath,
+        env: process.env,
+        watchPaths: gitWatchPaths(workspacePath),
+      },
+      async () => {
+        try {
+          const stdout = await execFileText("git", args, { cwd: workspacePath, timeout: 5000 });
+          const branch = stdout.trim();
+          return branch || undefined;
+        } catch {
+          return undefined;
+        }
+      },
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 /** Все workspace (по имени). */
 export function listWorkspaces(): Workspace[] {
   const rows = getDb().prepare("SELECT * FROM workspaces ORDER BY name COLLATE NOCASE ASC").all() as Record<
@@ -427,8 +485,8 @@ export function getWorkspaceByPath(workspacePath: string): Workspace | undefined
   return row ? rowToWorkspace(row) : undefined;
 }
 
-/** Регистрирует новый workspace. Путь должен существовать. */
-export function addWorkspace(input: AddWorkspaceInput): Workspace {
+/** ST-142.1: ядро addWorkspace с заранее вычисленным remote (sync/async обёртки). */
+function addWorkspaceCore(input: AddWorkspaceInput, gitRemote: string | undefined): Workspace {
   const workspacePath = normalizePath(input.path || "");
   if (!workspacePath) {
     throw new Error("Путь workspace не может быть пустым.");
@@ -450,7 +508,6 @@ export function addWorkspace(input: AddWorkspaceInput): Workspace {
   const id = randomUUID();
   const color = input.color?.trim() || WORKSPACE_COLORS[listWorkspaces().length % WORKSPACE_COLORS.length];
   const createdAt = new Date().toISOString();
-  const gitRemote = readGitRemote(workspacePath);
   const env = normalizeWorkspaceEnv(input.env);
   const envFile = input.envFile?.trim() || undefined;
 
@@ -473,8 +530,31 @@ export function addWorkspace(input: AddWorkspaceInput): Workspace {
   return { id, name, path: workspacePath, gitRemote, color, env, envFile, createdAt };
 }
 
-/** Обновляет имя/путь/цвет workspace. */
-export function updateWorkspace(id: string, patch: UpdateWorkspacePatch): Workspace {
+/** Регистрирует новый workspace. Путь должен существовать. */
+export function addWorkspace(input: AddWorkspaceInput): Workspace {
+  return addWorkspaceCore(input, readGitRemote(normalizePath(input.path || "")));
+}
+
+/** ST-142.1: async-версия addWorkspace (remote читается без блокировки event loop). */
+export async function addWorkspaceAsync(input: AddWorkspaceInput): Promise<Workspace> {
+  return addWorkspaceCore(input, await readGitRemoteAsync(normalizePath(input.path || "")));
+}
+
+/** ST-142.1: remote для updateWorkspace при смене пути (вычисляет sync/async обёртка). */
+function remoteForChangedPath(
+  existing: Workspace | undefined,
+  patch: UpdateWorkspacePatch,
+  remoteForPath: string | undefined,
+): string | undefined {
+  if (patch.gitRemote === null) return undefined;
+  if (patch.gitRemote !== undefined) return patch.gitRemote.trim() || undefined;
+  if (!existing) return undefined;
+  const nextPath = patch.path?.trim() ? normalizePath(patch.path) : existing.path;
+  return nextPath !== existing.path ? remoteForPath : existing.gitRemote;
+}
+
+/** ST-142.1: ядро updateWorkspace с заранее вычисленным remote. */
+function updateWorkspaceCore(id: string, patch: UpdateWorkspacePatch, nextRemote: string | undefined): Workspace {
   const existing = getWorkspace(id);
   if (!existing) throw new Error(`Workspace '${id}' не найден.`);
 
@@ -495,14 +575,6 @@ export function updateWorkspace(id: string, patch: UpdateWorkspacePatch): Worksp
   }
 
   const nextColor = patch.color?.trim() || existing.color;
-  const nextRemote =
-    patch.gitRemote === null
-      ? undefined
-      : patch.gitRemote !== undefined
-        ? patch.gitRemote.trim() || undefined
-        : nextPath !== existing.path
-          ? readGitRemote(nextPath)
-          : existing.gitRemote;
   const nextEnv =
     patch.env === null ? undefined : patch.env !== undefined ? normalizeWorkspaceEnv(patch.env) : existing.env;
   const nextEnvFile =
@@ -536,6 +608,26 @@ export function updateWorkspace(id: string, patch: UpdateWorkspacePatch): Worksp
     envFile: nextEnvFile,
     createdAt: existing.createdAt,
   };
+}
+
+/** Обновляет имя/путь/цвет workspace. */
+export function updateWorkspace(id: string, patch: UpdateWorkspacePatch): Workspace {
+  const existing = getWorkspace(id);
+  const remoteForPath =
+    existing && patch.gitRemote === undefined && patch.path?.trim() && normalizePath(patch.path) !== existing.path
+      ? readGitRemote(normalizePath(patch.path))
+      : undefined;
+  return updateWorkspaceCore(id, patch, remoteForChangedPath(existing, patch, remoteForPath));
+}
+
+/** ST-142.1: async-версия updateWorkspace (remote при смене пути — без блокировки). */
+export async function updateWorkspaceAsync(id: string, patch: UpdateWorkspacePatch): Promise<Workspace> {
+  const existing = getWorkspace(id);
+  const remoteForPath =
+    existing && patch.gitRemote === undefined && patch.path?.trim() && normalizePath(patch.path) !== existing.path
+      ? await readGitRemoteAsync(normalizePath(patch.path))
+      : undefined;
+  return updateWorkspaceCore(id, patch, remoteForChangedPath(existing, patch, remoteForPath));
 }
 
 /**

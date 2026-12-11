@@ -51,13 +51,13 @@ const EXPECTED_HASHES = {
   "resume_task": "37a8eb0da28e78a7c8bb58cc43b9c68a10a428cce0014fe94e13170fb1b17311",
   "restore_db": "831883a897c117984f283a976654f320a4a6724171fc2016b7077344351f058a",
   "run_task_now": "adcfc004fce2d39ca95953df502b8f9587c475af4a377e7d7213b7ff83347e8a",
-  "schedule_advanced": "ff96a6f62058804881d1caab8fb27a5da4382078fc9b1e4ec0d866de26347f08",
-  "schedule_task": "6ebf4d685cb2b4946fecce6417653be9170aa0dfafc35e19e5f0fdf307ab7c2a",
+  "schedule_advanced": "5f5c211dbe657300fb881c9e3b0209be705ea68693534698509baf5711674fbe",
+  "schedule_task": "1196f21f0190f33a4ec715e543d782af250493ff344131760164e9458c212c35",
   "self_analysis": "1455ca31e66913748fbf3803567919e1a0c0781b46ddaa25015d11e6d27973ab",
   "send_notification": "c212dcbf36e38363577dc1afc60a32a3b780e18bdc55c93aed609b9f38033b1d",
   "transfer_tasks": "d6392ba65a6124d7e7213fa8b64f0732a92f080f5526067ed424a66e878b0662",
-  "update_advanced": "778e706e6ffef384f8ffb5b4fd9485c732b98fb870c008098b469244492563f6",
-  "update_task": "753750d6be2f2ed0edb171358c1eb71c19e693827a7709726d502d0810e9e275",
+  "update_advanced": "b2e6b845a8e2dace4c9c762f5dcb3409dc6034005e7e9a94a25b2ca1254fb575",
+  "update_task": "bc8691964b358b57a692568edca98ab71a5ecd40a537182d613bab4ac837454a",
 };
 
 const EXPECTED_RPC_METHODS = ["add_workspace","backup_db","cancel_matrix","cleanup_history","cleanup_matrix_orphans","compare_triage","create_profile","create_task","decide_approval","delete_profile","delete_secret","delete_task","delete_template","delete_workspace","discard_dlq","dry_run","dry_run_all","emit_event","expand_matrix_preview","export_tasks","get_analytics","get_audit","get_dashboard_port","get_history","get_matrix_results","get_memory","get_metrics","get_platform","get_profiles","get_settings","get_shadow_report","get_task_logs","get_tasks","get_templates","get_workspaces","import_tasks","list_approvals","list_dlq","list_durable_runs","list_secrets","pause_durable_run","pause_task","pipeline_apply","pipeline_export","pipeline_validate","reset_shadow_report","restore_db","resume_durable_run","resume_task","retry_dlq","run_mission","run_task","save_memory","save_secret","save_settings","save_template","self_analysis","send_digest","set_profile","test_local_ai","test_notification","update_task","update_workspace"];

@@ -16,7 +16,7 @@ const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ws-task-logs-"));
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "home");
 
 const { LOG_DIR, sanitizeName } = await import("../../dist/types.js");
-const { getTaskLogs } = await import("../../dist/core/scheduler/logs.js");
+const { describeTaskLogMissing, getTaskLogs } = await import("../../dist/core/scheduler/logs.js");
 const { readStructuredLogs } = await import("../../dist/core/structured-log.js");
 const {
   readTaskLogTail,
@@ -287,6 +287,17 @@ check(
   psSource.includes('Write-HookStructuredOutput -Phase "qualityGate" -ExitCode $gateCode') &&
     psSource.indexOf("$gateCode = Invoke-HookScript -Command $QualityGate") <
       psSource.indexOf('Write-HookStructuredOutput -Phase "qualityGate"'),
+);
+
+// ST-124.1: удалённая one-shot задача — лог отсутствует, но история есть.
+const deletedLog = describeTaskLogMissing("ST1152-EVENT-CHECK", "C:/tmp/st1152-event-check.log", 1);
+const neverStartedLog = describeTaskLogMissing("ST1152-NEW", "C:/tmp/st1152-new.log", 0);
+check(
+  "ST-124.1: лог удалённой задачи не называется «ещё не запускалась»",
+  deletedLog.includes("запускалась") &&
+    deletedLog.includes("Лог удалён или недоступен") &&
+    deletedLog.includes("запусков: 1") &&
+    neverStartedLog.includes("задача ещё не запускалась"),
 );
 
 const failed = results.filter((r) => !r.ok);

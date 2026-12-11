@@ -16,9 +16,9 @@ const { initDb, closeDb, getDb } = await import("../../dist/db/index.js");
 const { saveTask } = await import("../../dist/db/tasks-repo.js");
 const { recordRun } = await import("../../dist/db/history-repo.js");
 const {
-  simulatePipeline, workingDirectoryDriftWarning, isFrequentCron, minimumCronIntervalMinutes,
+  simulatePipeline, workingDirectoryDriftWarning, worktreeFeasibilityWarning, isFrequentCron, minimumCronIntervalMinutes,
   scopeModulesFromText, qualityGateCoverageWarning, MODULE_REQUIRED_TEST_SUITES,
-  qualityGateLintWarning, REQUIRED_LINT_CHECKS,
+  qualityGateLintWarning, REQUIRED_LINT_CHECKS, windowsScriptSyntaxHint,
   qualityGateDocsScopeWarning, roadmapDuplicateIds,
   qualityGateScopeTargets, qualityGateScopeStatus, expandScopeWithGateTargets,
   isReadOnlyToolPolicy,
@@ -27,7 +27,9 @@ const {
   isReadOnlyTaskDefinition, weakLocalModelMissingGateWarning,
   RUSSIAN_STRUCTURED_MODEL, isRussianStructuredPrompt, weakLocalModelRussianWarning,
   isEmptyPromptInvalid, classifyTaskShape, zeroCostPhrase,
+  resolveDryRunLocalVerdict,
 } = await import("../../dist/core/dry-run.js");
+const { prepareBudgetedLocalPrompt } = await import("../../dist/core/prompt-budget-run.js");
 const {
   modelAvailabilityWarning,
   chooseFallbackModel,
@@ -172,6 +174,17 @@ try {
     { ...driftDef, createdAt: new Date(headMs - 1_000).toISOString() }, gitRoot);
   check("PL-8.1: createdAt на 1 с раньше HEAD — предупреждение с реальным HEAD",
     typeof beforeHead === "string" && beforeHead.includes(headIso));
+
+  // ST-128.7: dry_run предсказывает PL-126 для не-git каталога с worktree:true.
+  const plainDir = fs.mkdtempSync(path.join(os.tmpdir(), "ws-scheduler-nogit-"));
+  const worktreeDef = { name: "WorktreeProbe", schedule: "* * * * *", prompt: "x", workingDirectory: plainDir, worktree: true };
+  check("ST-128.7: не-git каталог + worktree:true — предупреждение PL-126",
+    typeof (await worktreeFeasibilityWarning(worktreeDef, plainDir)) === "string" &&
+      (await worktreeFeasibilityWarning(worktreeDef, plainDir)).includes("PL-126"));
+  check("ST-128.7: git-чекаут + worktree:true — предупреждения нет",
+    await worktreeFeasibilityWarning({ ...worktreeDef, workingDirectory: gitRoot }, gitRoot) === null);
+  check("ST-128.7: worktree:false — предупреждения нет",
+    await worktreeFeasibilityWarning({ ...worktreeDef, worktree: false }, plainDir) === null);
 
   // 11. QV-9: частый cron + тяжёлый промпт — антипаттерн.
   check("QV-9: '* * * * *' — частый cron", isFrequentCron("* * * * *") === true);
@@ -367,6 +380,19 @@ try {
   const fullLint = await simulatePipeline("PL-66-FullLint");
   check("PL-66: полный qualityGate проходит без предупреждения",
     !hasLintWarning(fullLint.warnings));
+
+  // ST-114.5/ST-128.3: strict-линт достаточен, а PowerShell в .cmd-хуке подсказывается.
+  await saveTask({
+    name: "ST1145-STRICT-CMD", schedule: "0 9 * * *",
+    prompt: "SCOPE: src/core/dry-run.ts",
+    qualityGate: "npm run lint:strict && npm run build",
+    beforeScript: "$env:FOO = 'bar'; Write-Host $env:FOO",
+  });
+  const strictCmd = await simulatePipeline("ST1145-STRICT-CMD");
+  check("ST-114.5: lint:strict в qualityGate снимает PL-66 в dry_run",
+    !hasLintWarning(strictCmd.warnings));
+  check("ST-128.3: PowerShell-синтаксис в beforeScript даёт подсказку в dry_run",
+    strictCmd.warnings.some((w) => w.includes("ST-128.3:") && w.includes(".cmd")));
 
   // ST-65.42: read-only зонды (read/grep) не меняют код — PL-66 для них ложный.
   check("ST-65.42: read-only политика по allowedTools распознаётся",
@@ -1191,9 +1217,94 @@ try {
   } finally {
     globalThis.fetch = realFetch;
   }
+
+  // ST-130.1: матрица dry_run × live для 1.7B и mimo × triage/read-only/patch.
+  // Оба пути обязаны выдавать один вердикт: refusal/cap-warning в dry_run
+  // и блокировка в live.
+  const small = "ollama/hf.co/Qwen/Qwen3-1.7B-GGUF:Q8_0";
+  const mimo = "ollama/mimo-v2.6:9b";
+  const matrixCases = [
+    { id: "W2C17-PATCH", model: small, allowedTools: undefined, taskClass: "patch" },
+    { id: "W2C17-READ", model: small, allowedTools: ["read"], taskClass: "read-only" },
+    { id: "W2C17-TRIAGE", model: small, allowedTools: undefined, taskClass: "triage" },
+    { id: "W2CMIMO-PATCH", model: mimo, allowedTools: undefined, taskClass: "patch" },
+    { id: "W2CMIMO-READ", model: mimo, allowedTools: ["read"], taskClass: "read-only" },
+    { id: "W2CMIMO-TRIAGE", model: mimo, allowedTools: undefined, taskClass: "triage" },
+  ];
+  const probeFetch = async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ parameters: "num_ctx 8192", model_info: { "qwen35.context_length": 40960 } }),
+  });
+  const realFetch2 = globalThis.fetch;
+  globalThis.fetch = probeFetch;
+  try {
+    for (const row of matrixCases) {
+      await saveTask({
+        name: row.id,
+        schedule: "0 9 * * *",
+        prompt: "Короткий зонд консистентности вердикта",
+        model: row.model,
+        ...(row.allowedTools ? { allowedTools: row.allowedTools } : {}),
+      });
+      // triage не выводится из allowedTools: для него сравниваем общую функцию
+      // вердикта dry_run, которую simulatePipeline вызывает с вычисленным классом.
+      const dryVerdict = await resolveDryRunLocalVerdict({
+        model: row.model,
+        prompt: "Короткий зонд консистентности вердикта",
+        taskClass: row.taskClass,
+      });
+      const dry =
+        row.taskClass === "triage" ? null : await simulatePipeline(row.id);
+      const dryTask = dry?.tasks.find((item) => item.name === row.id);
+      const live = await prepareBudgetedLocalPrompt({
+        taskName: row.id,
+        prompt: "Короткий зонд консистентности вердикта",
+        model: row.model,
+        allowedTools: row.allowedTools,
+        taskClass: row.taskClass,
+        env: process.env,
+      });
+      const dryReason = dry ? dryTask?.invalidReason ?? null : dryVerdict.blockReason;
+      check(
+        `ST-130.1: ${row.id} dry_run/live один вердикт`,
+        !!dryReason === !!live.blocked && (!live.blocked || dryReason === live.blocked),
+      );
+      check(
+        `ST-130.1: ${row.id} класс ${row.taskClass} — тот же reason`,
+        !!dryVerdict.blockReason === !!live.blocked &&
+          (!live.blocked || dryVerdict.blockReason === live.blocked),
+      );
+      if (row.model === small && row.taskClass !== "triage") {
+        check(`ST-130.1: ${row.id} refusal ST-129.10`, !!live.blocked?.includes("ST-129.10"), live.blocked ?? "");
+      }
+    }
+  } finally {
+    globalThis.fetch = realFetch2;
+  }
 } finally {
   closeDb();
 }
+
+// ST-114.5/ST-128.3: чистые контракты (без БД).
+check(
+  "ST-114.5: lint:strict один удовлетворяет PL-66",
+  qualityGateLintWarning("npm run lint:strict", ["src/core/dry-run.ts"]) === null);
+check(
+  "ST-114.5: lint:strict:foo не подменяет lint:strict (lookahead на :/-)",
+  qualityGateLintWarning("npm run lint:strict:foo", ["src/core/dry-run.ts"]) !== null);
+check(
+  "ST-114.5: предупреждение предлагает lint:strict как альтернативу",
+  qualityGateLintWarning("npm run build", ["src/core/dry-run.ts"])?.includes("lint:strict") === true);
+check(
+  "ST-128.3: PowerShell-синтаксис в afterScript обнаруживается",
+  windowsScriptSyntaxHint(null, "Get-ChildItem | ConvertTo-Json")?.includes("cmd.exe") === true);
+check(
+  "ST-128.3: cmd-синтаксис подсказки не даёт",
+  windowsScriptSyntaxHint("echo hello && node dist/cli.js", "if errorlevel 1 exit /b 1") === null);
+check(
+  "ST-128.3: пустые/null хуки не дают подсказки",
+  windowsScriptSyntaxHint(null, null) === null && windowsScriptSyntaxHint("", "   ") === null);
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDry-run: ${results.length - failed.length}/${results.length} проверок пройдено.`);

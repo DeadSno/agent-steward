@@ -1,0 +1,106 @@
+{
+  "probe": "ST-133.1",
+  "candidate": "goose",
+  "priorityRank": 1,
+  "probedAt": "2026-12-10T11:59:22.492Z",
+  "executor": "main-agent (9B steward path stall-killed x3 on 2026-12-10: runs 1233/1234 + CLI; ladder step 3, recorded)",
+  "machine": {
+    "os": "win32",
+    "nodeVersion": "v26.4.0"
+  },
+  "install": {
+    "method": "npm @block/goose FAILED (404); fallback: official GitHub release block/goose v1.62.0 asset goose-x86_64-pc-windows-msvc.zip -> isolated dir",
+    "dir": "C:\\Users\\TshK\\AppData\\Local\\Temp\\opencode\\wave3a-candidates\\goose",
+    "exitCode": 0,
+    "version": "1.62.0",
+    "attempts": [
+      {
+        "method": "npm install --prefix <dir> @block/goose",
+        "exitCode": 1,
+        "note": "npm error 404 (package not found under this name)"
+      },
+      {
+        "method": "gh release block/goose v1.62.0 asset goose-x86_64-pc-windows-msvc.zip",
+        "exitCode": 0,
+        "note": "downloaded+expanded to isolated dir; goose.exe present"
+      }
+    ]
+  },
+  "present": true,
+  "path": "C:\\Users\\TshK\\AppData\\Local\\Temp\\opencode\\wave3a-candidates\\goose\\bin\\goose-package\\goose.exe",
+  "version": {
+    "exitCode": 0,
+    "stdout": "1.62.0",
+    "stderr": ""
+  },
+  "help": {
+    "exitCode": 0,
+    "excerptLines": [
+      "An AI agent",
+      "",
+      "Usage: goose.exe [COMMAND]",
+      "",
+      "Commands:",
+      "  configure     Configure goose settings",
+      "  info          Display goose information",
+      "  doctor        Check that your Goose setup is working",
+      "  mcp           Run one of the mcp servers bundled with goose",
+      "  acp           Run goose as an ACP agent server on stdio",
+      "  serve         Start ACP server over HTTP and WebSocket",
+      "  session       Start or resume interactive chat sessions [alias: s]",
+      "  run           Execute commands from an instruction file or stdin",
+      "  recipe        Recipe utilities for validation and deeplinking",
+      "  skills        Skill utilities",
+      "  plugin        Manage plugins",
+      "  schedule      Manage scheduled jobs [alias: sched]",
+      "  gateway       Manage gateways for external platform integrations [alias: gw]",
+      "  update        Update the goose CLI version",
+      "  term          Terminal-integrated goose session",
+      "  local-models  Manage local inference models [alias: lm]",
+      "  completion    Generate the autocompletion script or Nushell module for the specified shell",
+      "  help          Print this message or the help of the given subcommand(s)",
+      "",
+      "Options:",
+      "  -h, --help     Print help",
+      "  -V, --version  Print version",
+      "",
+      ""
+    ]
+  },
+  "headlessEvidence": [
+    "goose run --output-format <FORMAT>: (text, json, stream-json) [default: text] (follow-up probe 2026-12-10)",
+    "goose run --no-session: execute without session file, useful for automated runs"
+  ],
+  "ossEvidence": [],
+  "extraHelp": {
+    "args": "run --help",
+    "exitCode": 0,
+    "lines": [
+      "Execute commands from an instruction file or stdin",
+      "Specify a session by name. With goose session or goose run, names the new session, or picks the session to resume when used with --resume.",
+      "--session-id <SESSION_ID>",
+      "Specify a session by ID. With goose session or goose run, must be used with --resume.",
+      "Legacy parameter for backward compatibility. Extracts session ID from the file path (e.g., '/path/to/20250325_200615.",
+      "jsonl' -> '20250325_200615').",
+      "-s, --interactive",
+      "Continue in interactive mode after processing initial input",
+      "--no-session",
+      "Execute commands without creating or using a session file. Useful for automated runs.",
+      "-r, --resume",
+      "Continue from a previous run, maintaining the execution state and context.",
+      "Quiet mode. Suppress non-response output, printing only the model response to stdout",
+      "--output-format <FORMAT>",
+      "Output format (text, json, stream-json)",
+      "[possible values: text, json, stream-json]"
+    ]
+  },
+  "sessionFlags": [
+    "session       Start or resume interactive chat sessions [alias: s]",
+    "term          Terminal-integrated goose session"
+  ],
+  "notes": [
+    "No real model call executed during probe (contract discovery only: --version/--help/exec-help).",
+    "Credentials not present/used; cloud endpoints not contacted.",
+    "Installed+probed by main-agent; npm @block/goose 404, GitHub release zip used."
+  ]
+}

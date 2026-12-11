@@ -762,7 +762,15 @@ check("ARCH-1.3:evidence_path записан в ledger", bridgeOutcome?.evidence
 
 // ST-58.1/58.2: registered-мост теперь обучает capability_map тем же verdict-пути
 // что и executeStepWithEscalation. Ledger-строка не должна дублироваться.
-const capabilityAfterPass = capability.getCapability("mission");
+// ST-135 (WAVE-3b): taskType registered-прогонов деривится из tool-policy
+// (compiledPolicy), не из имени задачи и не fallback "mission".
+const bridgeClass = bridgeOutcome?.taskType;
+check(
+  "ST-135: класс моста выведен из tool-policy, не из имени",
+  bridgeClass != null && bridgeClass !== "registered_ledger_task",
+  JSON.stringify(bridgeClass),
+);
+const capabilityAfterPass = capability.getCapability(bridgeClass);
 check(
   "ST-58.1:registered pass обновил capability_map",
   capabilityAfterPass?.runsTotal === 1 &&
@@ -792,7 +800,7 @@ check(
     failedBridge?.verdict === "fail" &&
     repo.listGateOutcomes().some((o) => o.runId === failedRunId && o.verdict === "fail"),
 );
-const capabilityAfterFail = capability.getCapability("mission");
+const capabilityAfterFail = capability.getCapability(bridgeClass);
 check(
   "ST-58.2: fail увеличил runs_total, но не runs_passed (executor-статистика не испорчена)",
   capabilityAfterFail?.runsTotal === 2 &&
@@ -801,6 +809,23 @@ check(
   JSON.stringify(capabilityAfterFail),
 );
 
+const readonlyCtx135 = ac1.createRegisteredRunContext({
+  name: "patch-lookalike-readonly",
+  prompt: "read report",
+  workingDirectory: tempRoot,
+  model: "local/ledger",
+  triggerType: "cron",
+  qualityGate: "npm test",
+  allowedTools: ["read", "glob", "grep"],
+});
+const readonlyRunId135 = recorder.beginRegisteredRun(readonlyCtx135, 4244);
+recorder.recordRegisteredRun(readonlyCtx135, { historyRunId: 4244, status: "passed", evidencePath });
+const readonlyOutcome135 = repo.listGateOutcomes().find((o) => o.runId === readonlyRunId135 && o.verdict === "pass");
+check(
+  "ST-135: класс registered-прогона из tool-policy, не из имени (read-only → read_only)",
+  readonlyOutcome135?.taskType === "read-only",
+  JSON.stringify(readonlyOutcome135?.taskType),
+);
 const outcomesFor = (runId) => repo.listGateOutcomes().filter((o) => o.runId === runId);
 // ARCH-3 позже добавил в этот же run строку verdict='flake' — фильтруем по pass.
 const registeredPasses = outcomesFor(registeredRun.runId).filter((o) => o.verdict === "pass");
@@ -1112,6 +1137,129 @@ check("PL-93: local executed один раз", localCalls === 1);
 check("PL-93: cloud подобран и исполнен после эскалации", cloudCalls === 1);
 check("PL-93: запуск passed после эскалации", escalatedRun.status === "passed");
 check("PL-93: маршрут шага обновлён до cloud", escalatedRun.steps[0].target === "cloud");
+
+// --- ST-138.1 (WAVE-3b): infra-триггер не ветируется learning-слоем ----------
+// F1 WAVE-3a: stall-миссия patch на надёжной local-модели (9B) умирала на
+// learning-вето без эскалации. Контракт: stall/hard fail → cloud в рамках
+// бюджета, аудит сохраняет ступени лестницы и причину override.
+const cap1381 = await import("../../dist/db/capability-repo.js");
+for (let i1381 = 0; i1381 < 30; i1381 += 1) {
+  cap1381.recordGateVerdict({
+    outcomeKey: `st1381-seed-${i1381}`,
+    taskType: "st1381-patch",
+    gateKey: "st1381-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  });
+}
+let local1381Calls = 0;
+let cloud1381Calls = 0;
+const local1381Executor = {
+  id: "local1381",
+  supports: (route) => route.executor === "local",
+  execute: () => {
+    local1381Calls += 1;
+    return {
+      output: "",
+      error: "ST-128.10: обёртка прервана на стадии «Ожидание ответа модели: ollama/mimo-v2.6:9b»",
+    };
+  },
+};
+const cloud1381Executor = {
+  id: "cloud1381",
+  supports: (route) => route.executor === "cloud",
+  execute: () => {
+    cloud1381Calls += 1;
+    return { output: "cloud-st1381" };
+  },
+};
+const stallPlan1381 = await ac1.buildExecutionPlan(
+  ac1.createAdHocRunContext("ST-138.1 stall escalation", {
+    taskName: "st1381-stall",
+    cwd: tempRoot,
+    taskType: "st1381-patch",
+    riskClass: "R0",
+  }),
+);
+const stallRun1381 = await ac1.executeExecutionPlan(stallPlan1381, {
+  executors: [local1381Executor, cloud1381Executor],
+  gate: ({ step }) =>
+    step.route.executor === "cloud" ? { ok: true } : { ok: false, verdict: "fail", reason: "local gate fail" },
+  escalation: { enabled: true, degradation: { enabled: true, maxAttempts: 3 } },
+});
+check("ST-138.1: stall на надёжном local доходит до cloud", cloud1381Calls >= 1);
+check("ST-138.1: запуск passed после cloud-эскалации", stallRun1381.status === "passed");
+const decisionAudit1381 = audit.readAuditLog({
+  action: "execution.escalation.decision",
+  target: stallRun1381.runId,
+});
+check("ST-138.1: решение эскалации записано в аудит", decisionAudit1381.total >= 1);
+const detailsOf1381 = (row) => (typeof row?.details === "string" ? JSON.parse(row.details) : row?.details);
+check(
+  "ST-138.1: аудит сохраняет триггер stall",
+  (decisionAudit1381.records ?? []).some((row) => detailsOf1381(row)?.degradationTrigger === "stall"),
+);
+check(
+  "ST-138.1: ступени деградации записаны в аудит",
+  audit.readAuditLog({ action: "execution.degradation.escalate_cloud", target: stallRun1381.runId }).total >= 1,
+);
+// Сценарий B: без лестницы первый же hard fail при надёжном local — истинное вето.
+// Сценарий A выше маскируется ретраями лестницы (каждый fail пишется в карту,
+// learning дрейфует local→review до вето-сайта), поэтому вето проверяется здесь.
+for (let i1381b = 0; i1381b < 30; i1381b += 1) {
+  cap1381.recordGateVerdict({
+    outcomeKey: `st1381b-seed-${i1381b}`,
+    taskType: "st1381b-patch",
+    gateKey: "st1381b-gate",
+    verdict: "pass",
+    attemptsToPass: 1,
+    firstPass: true,
+  });
+}
+let cloud1381bCalls = 0;
+const local1381bExecutor = {
+  id: "local1381b",
+  supports: (route) => route.executor === "local",
+  execute: () => ({
+    output: "",
+    error: "ST-128.10: обёртка прервана на стадии «Ожидание ответа модели: ollama/mimo-v2.6:9b»",
+  }),
+};
+const cloud1381bExecutor = {
+  id: "cloud1381b",
+  supports: (route) => route.executor === "cloud",
+  execute: () => {
+    cloud1381bCalls += 1;
+    return { output: "cloud-st1381b" };
+  },
+};
+const vetoPlan1381 = await ac1.buildExecutionPlan(
+  ac1.createAdHocRunContext("ST-138.1 learning veto override", {
+    taskName: "st1381b-stall",
+    cwd: tempRoot,
+    taskType: "st1381b-patch",
+    riskClass: "R0",
+  }),
+);
+const vetoRun1381 = await ac1.executeExecutionPlan(vetoPlan1381, {
+  executors: [local1381bExecutor, cloud1381bExecutor],
+  gate: ({ step }) =>
+    step.route.executor === "cloud" ? { ok: true } : { ok: false, verdict: "fail", reason: "local gate fail" },
+  escalation: { enabled: true, degradation: { enabled: false } },
+});
+check("ST-138.1: hard fail поверх learning-вето доходит до cloud", cloud1381bCalls >= 1);
+check("ST-138.1: сценарий вето завершён passed", vetoRun1381.status === "passed");
+const vetoAudit1381 = audit.readAuditLog({
+  action: "execution.escalation.decision",
+  target: vetoRun1381.runId,
+});
+const vetoRow1381 = (vetoAudit1381.records ?? []).find((row) => detailsOf1381(row)?.hardOverride === true);
+check("ST-138.1: аудит фиксирует hardOverride поверх learning-вето", vetoRow1381 !== undefined);
+check(
+  "ST-138.1: аудит сохраняет learning target local и gateVerdict fail",
+  detailsOf1381(vetoRow1381)?.learningTarget === "local" && detailsOf1381(vetoRow1381)?.gateVerdict === "fail",
+);
 
 const pl93Capability = await import("../../dist/db/capability-repo.js");
 for (const suffix of ["q1", "q2"]) {
@@ -1738,8 +1886,9 @@ const st58VerifyScript = [
   'import * as repo from "./dist/db/runs-repo.js";',
   'import * as cap from "./dist/db/capability-repo.js";',
   "initDb(process.env.OPENCODE_SCHEDULER_DB);",
-  'const outcomes = repo.listGateOutcomes().map((o) => ({ key: o.outcomeKey, verdict: o.verdict, executor: o.executor, trigger: o.triggerKind }));',
-  'const capability = cap.getCapability("mission");',
+  'const outcomes = repo.listGateOutcomes().map((o) => ({ key: o.outcomeKey, verdict: o.verdict, executor: o.executor, trigger: o.triggerKind, taskType: o.taskType }));',
+  'const cliOutcome = repo.listGateOutcomes().find((o) => o.executor === "registered-recorder");',
+  'const capability = cliOutcome ? cap.getCapability(cliOutcome.taskType) : null;',
   'console.log(JSON.stringify({ outcomes, capability: capability ? { runsTotal: capability.runsTotal, runsPassed: capability.runsPassed, avgCostUsd: capability.avgCostUsd, avgTimeMs: capability.avgTimeMs, model: capability.model } : null }));',
   "closeDb();",
 ].join("\n");
@@ -1841,6 +1990,40 @@ check(
   st59PlainRun.status === "passed" &&
     st59PlainSeen.every((item) => item === null) &&
     st59PlainRun.flywheel === undefined,
+);
+
+// --- B-1: экономия прогона должна попадать в gate_outcomes вместе с вердиктом ---
+const b1Context = ac1.createAdHocRunContext("run gate outcomes", {
+  taskName: "b1-economics",
+  cwd: tempRoot,
+});
+const b1Plan = await ac1.buildExecutionPlan(b1Context);
+const b1Run = await ac1.executeExecutionPlan(b1Plan, {
+  executors: [
+    {
+      id: "b1-econ",
+      supports: (route) => route.executor !== null,
+      execute: () => ({ output: { b1: true }, usage: { tokens: 137, costUsd: 0.042 } }),
+    },
+  ],
+});
+const b1Rows = repo.listGateOutcomes(1000).filter((row) => row.runId === b1Run.runId);
+const b1Tokens = b1Rows.map((row) => row.tokens ?? null);
+const b1Costs = b1Rows.map((row) => row.costUsd ?? null);
+check(
+  "B-1: gate_outcomes пишет tokens/cost_usd при вердикте шага",
+  b1Rows.length > 0 && b1Tokens.every((value) => typeof value === "number" && value >= 137) &&
+    b1Costs.every((value) => typeof value === "number" && value >= 0.042),
+  JSON.stringify({ status: b1Run.status, rows: b1Rows.length, tokens: b1Tokens, costUsd: b1Costs }),
+);
+check(
+  "B-1: SUM(tokens)/SUM(cost_usd) по шагам прогона не NULL",
+  b1Tokens.reduce((sum, value) => sum + (value ?? 0), 0) > 0 &&
+    b1Costs.reduce((sum, value) => sum + (value ?? 0), 0) > 0,
+  JSON.stringify({
+    sumTokens: b1Tokens.reduce((sum, value) => sum + (value ?? 0), 0),
+    sumCostUsd: b1Costs.reduce((sum, value) => sum + (value ?? 0), 0),
+  }),
 );
 
 closeDb();

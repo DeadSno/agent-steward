@@ -130,6 +130,20 @@ export async function resolveTaskLogPath(name: string): Promise<string> {
  * PL-67: если прямой файл отсутствует, путь резолвится по реестру задач
  * либо по шаблону `<slug>*.log` (короткое/префиксное имя).
  */
+/**
+ * ST-124.1: различает «задача ещё не запускалась» и «лог удалён/недоступен»,
+ * когда по задаче уже есть записи в истории. Чистая функция без I/O.
+ */
+export function describeTaskLogMissing(name: string, logPath: string, historyRuns: number): string {
+  if (historyRuns > 0) {
+    return (
+      `Лог задачи "${name}" не найден по пути ${logPath}, но в истории зафиксировано запусков: ${historyRuns}. ` +
+      "Лог удалён или недоступен — задача запускалась, это не «ещё не запускалась»."
+    );
+  }
+  return `Лог задачи "${name}" не найден по пути ${logPath} (задача ещё не запускалась).`;
+}
+
 export async function getTaskLogs(name: string, limit = 50): Promise<{ logs: string; error?: string }> {
   const logPath = await resolveTaskLogPath(name);
   try {

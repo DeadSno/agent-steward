@@ -80,6 +80,32 @@ check("ST-121.2: надёжный local запрещает эскалацию п
   assert.equal(math.escalationAllowedByLearning(decision, math.emptyExploreUsage(), { enabled: true }), false);
 });
 
+check("ST-138.1: override force снимает learning-вето для надёжного local; без него поведение ST-121.2 неизменно", () => {
+  const reliableLocal = {
+    taskType: "st1381-reliable",
+    target: "local",
+    reason: "reliable",
+    source: "learned",
+    runsTotal: 10,
+    successRate: 1,
+    decayedSuccessRate: 1,
+    firstPassRate: 1,
+    effectiveSuccessRate: 1,
+  };
+  const usage = math.emptyExploreUsage();
+  // Infra-триггер/hard-гейт: вызывающий передаёт force — вето снято.
+  assert.equal(math.escalationAllowedByLearning(reliableLocal, usage, { enabled: true }, { force: true }), true);
+  // Явный force:false и отсутствие override — старое поведение ST-121.2.
+  assert.equal(math.escalationAllowedByLearning(reliableLocal, usage, { enabled: true }, { force: false }), false);
+  assert.equal(math.escalationAllowedByLearning(reliableLocal, usage, { enabled: true }), false);
+  // Explore-путь override не обходит бюджет при force:false.
+  const explore = { ...reliableLocal, target: "explore", reason: "no-data" };
+  assert.equal(
+    math.escalationAllowedByLearning(explore, { runs: 99, tokens: 999999, windowStart: "" }, { enabled: true }, {}),
+    false,
+  );
+});
+
 check("ST-121.2: cloud/review и статические правила разрешают эскалацию", () => {
   const cloud = {
     taskType: "st1212-cloud",
