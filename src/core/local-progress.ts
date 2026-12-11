@@ -82,22 +82,33 @@ export function isLocalModelRef(model: string | undefined | null): boolean {
   return typeof model === "string" && LOCAL_MODEL_PREFIX.test(model.trim());
 }
 
-/** Убирает провайдерский префикс: `ollama/mimo-v2.6:9b` → `mimo-v2.6:9b`. */
+/**
+ * Убирает префикс известного локального провайдера:
+ * `ollama/mimo-v2.6:9b` → `mimo-v2.6:9b`.
+ *
+ * ST-141.1: раньше срезался любой первый сегмент, из-за чего реестровые имена
+ * Ollama (`hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`) теряли свой первый сегмент и
+ * асимметрично не матчились с сконфигурированным `ollama/hf.co/...`.
+ */
 export function stripProviderPrefix(model: string): string {
-  return model.trim().replace(/^[^/]+\//, "");
+  return model.trim().replace(LOCAL_MODEL_PREFIX, "");
 }
 
 /**
  * Сравнивает имя модели из конфигурации с именем из `/api/ps`.
- * Допускает отсутствие тега (`:latest`) с обеих сторон.
+ * Допускает отсутствие тега (`:latest`) с обеих сторон и суффиксное
+ * совпадение по сегменту (`ollama/hf.co/Qwen/X` ~ `hf.co/Qwen/X`, ST-141.1).
  */
 export function modelNamesMatch(configured: string, running: string): boolean {
-  const left = stripProviderPrefix(configured).toLowerCase();
-  const right = stripProviderPrefix(running).toLowerCase();
+  const normalize = (value: string) =>
+    stripProviderPrefix(value)
+      .toLowerCase()
+      .replace(/:latest$/, "");
+  const left = normalize(configured);
+  const right = normalize(running);
   if (!left || !right) return false;
   if (left === right) return true;
-  const normalize = (value: string) => value.replace(/:latest$/, "");
-  return normalize(left) === normalize(right);
+  return left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
 }
 
 function toPositiveInt(value: unknown, fallback: number, minimum: number): number {

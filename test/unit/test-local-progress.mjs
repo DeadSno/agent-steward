@@ -48,10 +48,29 @@ check("префикс провайдера снимается", () => {
   assert.equal(stripProviderPrefix("mimo-v2.6:9b"), "mimo-v2.6:9b");
 });
 
+check("ST-141.1: реестровое имя hf.co не теряет первый сегмент", () => {
+  assert.equal(
+    stripProviderPrefix("ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M"),
+    "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+  );
+  assert.equal(
+    stripProviderPrefix("hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M"),
+    "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+  );
+});
+
 check("имена моделей сравниваются с учётом :latest", () => {
   assert.equal(modelNamesMatch("ollama/mimo-v2.6:9b", "mimo-v2.6:9b"), true);
   assert.equal(modelNamesMatch("ollama/qwen3", "qwen3:latest"), true);
   assert.equal(modelNamesMatch("ollama/qwen3:4b", "qwen3:8b"), false);
+});
+
+check("ST-141.1: ollama/-префикс матчится с hf.co-именем и наоборот", () => {
+  const hf = "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M";
+  assert.equal(modelNamesMatch(`ollama/${hf}`, hf), true);
+  assert.equal(modelNamesMatch(hf, hf), true);
+  assert.equal(modelNamesMatch(hf, "hf.co/Qwen/Qwen3-1.7B-GGUF:Q8_0"), false);
+  assert.equal(modelNamesMatch("ollama/qwen3:4b", "hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M"), false);
 });
 
 // --- разбор /api/ps -------------------------------------------------------
