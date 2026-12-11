@@ -226,7 +226,7 @@ PR package (maintainer runs this):
 3. PR title: `Add agent-steward to Autonomous Task Runners`.
 4. PR body: exactly one line — the entry line below.
 
-Ready-to-paste entry (repository style: `- [name](url) - Capitalized … .`):
+Ready-to-paste entry (repository style: dash, linked name, dash, capitalized sentence):
 
 ```markdown
 - [agent-steward](https://github.com/DeadSno/agent-steward) - Local-first scheduler for coding agents with cron, one-shot runs, DAG pipelines and objective quality gates, over OpenCode with an MCP stdio server, CLI and local dashboard. MIT.

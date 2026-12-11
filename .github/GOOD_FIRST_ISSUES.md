@@ -1,8 +1,11 @@
-# Good first issues — черновики для публикации (ST-136.3)
+# Good first issues — финальные тексты для публикации (ST-136.3)
 
-Этот файл — подготовленные тексты задач. Публикация выполняется мейнтейнером вручную
-(Issues → New issue → шаблон «Good first issue» или `gh issue create`), после чего лейблы
-из списка ниже должны существовать в репозитории (см. `.github/labels.yml`).
+Этот файл — подготовленные тексты задач, финализированные 2026-12-11 под витрину
+0.1.1 (WAVE-3f-prep). Публикация выполняется мейнтейнером вручную
+(Issues → New issue → шаблон «Good first issue» или `gh issue create`, команды — в конце файла),
+после чего лейблы из списка ниже должны существовать в репозитории (см. `.github/labels.yml`).
+Публиковать после релиза 0.1.1, чтобы команды вида `npx -y agent-steward@latest …`
+в воспроизведениях разрешались в версию с фиксами, на которые ссылаются задачи.
 
 Общие правила для всех задач: ветка `dev`, без тегов и `npm publish`, проверки —
 `npm run build`, целевая сюита, `npm test` перед PR (см. `.github/pull_request_template.md`).
@@ -16,9 +19,9 @@
 
 ### Воспроизведение
 
-На Windows со старым npm команда `npx -y agent-steward@0.1.0 --version` завершается ошибкой
+На Windows со старым npm команда `npx -y agent-steward@latest --version` завершается ошибкой
 `'agent-steward' is not recognized as an internal or external command`, а на актуальном npm
-до фикса ST-137 CLI отвечал `Неизвестная команда «--version»` — в FAQ нет раздела,
+до фикса ST-137 (версии до 0.1.1) CLI отвечал `Неизвестная команда «--version»` — в FAQ нет раздела,
 который объяснял бы оба случая и давал рабочий обходной путь.
 
 ### Ожидаемое поведение
@@ -27,12 +30,12 @@
 «npx on Windows» с рабочим обходным путём:
 
 ```bat
-npm install --prefix <dir> agent-steward@0.1.0
+npm install --prefix <dir> agent-steward@latest
 node <dir>\node_modules\agent-steward\dist\cli.js --version
 ```
 
 и пояснением, что более новый npm создаёт shim автоматически, а `--version` поддерживается
-начиная с фикса ST-137.
+начиная с фикса ST-137 (релиз 0.1.1; в 0.1.0 команда завершалась ошибкой).
 
 ### Критерии готовности
 
@@ -147,11 +150,31 @@ URL evidence-страницы в `sitemap.xml` получает `<lastmod>` — 
 
 ## Публикация (для мейнтейнера)
 
+Перед публикацией: лейблы из `.github/labels.yml` созданы (`gh label create …`,
+команды есть в этом файле), релиз 0.1.1 опубликован. Тело каждой задачи —
+соответствующий раздел выше (от заголовка раздела до следующего `---`),
+записано во временный файл и передано через `--body-file`:
+
 ```bash
-# черновик 1 (повторить для остальных с --title/--body-file)
+# 1. FAQ: troubleshooting для npx на Windows
 gh issue create --title "[good first issue] FAQ: troubleshooting для npx на Windows" \
   --label "good first issue" --label "help wanted" --label documentation --label "area:install" \
-  --body-file <файл-с-текстом-задачи>
+  --body-file <файл-с-текстом-задачи-1>
+
+# 2. Дашборд: сортировка по колонке Cron в таблице задач
+gh issue create --title "[good first issue] Дашборд: сортировка по колонке Cron" \
+  --label "good first issue" --label "help wanted" --label enhancement --label "area:dashboard" \
+  --body-file <файл-с-текстом-задачи-2>
+
+# 3. Тесты: test:prod-install красный на проверке engines (трёхсторонний Node floor)
+gh issue create --title "[good first issue] Тесты: engines-проверка в test:prod-install (Node floor)" \
+  --label "good first issue" --label "help wanted" --label bug --label "area:install" \
+  --body-file <файл-с-текстом-задачи-3>
+
+# 4. Сайт: <lastmod> для evidence-страницы в sitemap из generatedAt артефактов
+gh issue create --title "[good first issue] Сайт: <lastmod> для evidence в sitemap.xml" \
+  --label "good first issue" --label "help wanted" --label enhancement --label "area:site" \
+  --body-file <файл-с-текстом-задачи-4>
 ```
 
 Закреплённый пост в Discussions: [DISCUSSIONS_PIN.md](DISCUSSIONS_PIN.md) — публикуется вручную.
