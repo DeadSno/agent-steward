@@ -28,6 +28,7 @@ const notifications = await import("../../dist/notifications.js");
 const settingsModule = await import("../../dist/settings.js");
 const dbModule = await import("../../dist/db/index.js");
 const { t } = await import("../../dist/i18n.js");
+const githubSink = await import("../../dist/core/github-sink.js");
 
 const {
   notifyTaskCompletion,
@@ -272,6 +273,90 @@ await withWebhook({}, async () => {
       settings.notifications.batch?.maxItems === 10
   );
 });
+
+// ST-143.6: GitHub sink (parse/build/publish/fetch с fake exec).
+{
+  const refShort = githubSink.parseGithubRef("o/r#5");
+  check(
+    "ST-143.6: parse o/r#5",
+    refShort?.owner === "o" && refShort?.repo === "r" && refShort?.number === 5 && refShort?.kind === "issue",
+  );
+  check(
+    "ST-143.6: parse URL issues",
+    githubSink.parseGithubRef("https://github.com/o/r/issues/7")?.number === 7,
+  );
+  check(
+    "ST-143.6: parse URL pull → kind pull",
+    githubSink.parseGithubRef("https://github.com/o/r/pull/9")?.kind === "pull",
+  );
+  check("ST-143.6: parse garbage → null", githubSink.parseGithubRef("nonsense") === null);
+  check(
+    "ST-143.6: resolve repo + #7",
+    githubSink.resolveGithubRef({ repo: "o/r", issue: "#7" })?.number === 7,
+  );
+  const commentBody = githubSink.buildGithubResultComment({
+    taskName: "T",
+    status: "error",
+    durationMs: 1234,
+    error: "boom",
+    tokens: 10,
+    costUsd: 0.01,
+    runKey: "abc123",
+  });
+  check(
+    "ST-143.6: комментарий начинается с marker",
+    commentBody.startsWith("<!-- agent-steward:result:abc123 -->"),
+  );
+  const ref1436 = githubSink.parseGithubRef("o/r#5");
+  const marker1436 = "<!-- agent-steward:result:abc123 -->";
+  const dupCalls = [];
+  const dupExec = async (cmd, args) => {
+    dupCalls.push([cmd, ...args]);
+    return JSON.stringify([{ body: marker1436 + " old" }]);
+  };
+  const dupRes = await githubSink.publishGithubComment({ ref: ref1436, body: commentBody, exec: dupExec });
+  check(
+    "ST-143.6: duplicate по marker не постится второй раз",
+    dupRes.posted === false && dupRes.reason === "duplicate" && dupCalls.length === 1 && !dupCalls[0].includes("comment"),
+  );
+  const postCalls = [];
+  let bodyFileContent = "";
+  const postExec = async (cmd, args) => {
+    postCalls.push([cmd, ...args]);
+    if (args[0] === "api") return "[]";
+    const bodyFile = args[args.indexOf("--body-file") + 1];
+    const fsmod = await import("node:fs");
+    bodyFileContent = fsmod.readFileSync(bodyFile, "utf8");
+    return "";
+  };
+  const postedRes = await githubSink.publishGithubComment({ ref: ref1436, body: commentBody, exec: postExec });
+  check(
+    "ST-143.6: нет marker → постится через --body-file",
+    postedRes.posted === true &&
+      postCalls.some((call) => call.includes("comment") && call.includes("--body-file")) &&
+      bodyFileContent.startsWith(marker1436),
+  );
+  const failRes = await githubSink.publishGithubComment({
+    ref: ref1436,
+    body: commentBody,
+    exec: async () => {
+      throw new Error("gh not found");
+    },
+  });
+  check(
+    "ST-143.6: ошибка exec fail-open без throw",
+    failRes.posted === false && String(failRes.reason).includes("gh not found"),
+  );
+  const fetched1436 = await githubSink.fetchGithubIssue(ref1436, async () =>
+    JSON.stringify({ title: "T1", body: "B1", html_url: "https://github.com/o/r/issues/5" }),
+  );
+  check(
+    "ST-143.6: fetchGithubIssue парсит title/body/url",
+    fetched1436.issue?.title === "T1" &&
+      fetched1436.issue?.body === "B1" &&
+      fetched1436.issue?.url === "https://github.com/o/r/issues/5",
+  );
+}
 
 // --- Очистка ----------------------------------------------------------------
 try {

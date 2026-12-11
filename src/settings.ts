@@ -199,6 +199,18 @@ export interface NativeNotificationSettings {
   sound: boolean;
 }
 
+/** ST-143.6: GitHub-sink — итог запуска комментарием в issue/PR через `gh` CLI. */
+export interface GithubNotificationSettings {
+  /** Включён ли sink. */
+  enabled: boolean;
+  /** Репозиторий `owner/repo` или полная ссылка на issue/PR. */
+  repo: string;
+  /** Номер/ссылка issue или PR (`#123`, `123`, URL); без него repo должен быть полной ссылкой. */
+  issue?: string;
+  /** Публиковать только при ошибке/неуспехе. */
+  onlyOnError?: boolean;
+}
+
 /** Тихие часы (Спринт 25): success/partial подавляются, ошибки проходят. */
 export interface QuietHoursSettings {
   /** Включён ли режим тихих часов. */
@@ -226,6 +238,8 @@ export interface NotificationSettings {
   telegram?: TelegramNotificationSettings;
   /** Нативные уведомления ОС. */
   native?: NativeNotificationSettings;
+  /** ST-143.6: GitHub-sink (комментарий итога в issue/PR через gh). */
+  github?: GithubNotificationSettings;
   /** Тихие часы. */
   quietHours?: QuietHoursSettings;
   /** Переопределение ссылки на дашборд; пусто — порт берётся у сервера. */
@@ -1075,6 +1089,7 @@ function normalizeNotifications(value: unknown, fallback: NotificationSettings):
   const fallbackDigest = fallback.digest ?? defaultNotifications().digest!;
   const fallbackTelegram = fallback.telegram ?? defaultNotifications().telegram!;
   const fallbackNative = fallback.native ?? defaultNotifications().native!;
+  const fallbackGithub = fallback.github ?? { enabled: false, repo: "" };
   const fallbackQuiet = fallback.quietHours ?? defaultNotifications().quietHours!;
   const fallbackTriage = fallback.triage ?? defaultNotifications().triage!;
   const fallbackShadow = fallbackTriage.shadow ?? defaultNotifications().triage!.shadow!;
@@ -1093,6 +1108,7 @@ function normalizeNotifications(value: unknown, fallback: NotificationSettings):
       digest: { ...fallbackDigest },
       telegram: { ...fallbackTelegram },
       native: { ...fallbackNative },
+      github: { ...fallbackGithub },
       quietHours: { ...fallbackQuiet },
       triage: {
         ...fallbackTriage,
@@ -1110,6 +1126,7 @@ function normalizeNotifications(value: unknown, fallback: NotificationSettings):
   const rawDigest = asRecord(raw.digest);
   const rawTelegram = asRecord(raw.telegram);
   const rawNative = asRecord(raw.native);
+  const rawGithub = asRecord(raw.github);
   const rawQuiet = asRecord(raw.quietHours);
   const rawTriage = asRecord(raw.triage);
 
@@ -1167,6 +1184,12 @@ function normalizeNotifications(value: unknown, fallback: NotificationSettings):
     native: {
       enabled: typeof rawNative?.enabled === "boolean" ? rawNative.enabled : fallbackNative.enabled,
       sound: typeof rawNative?.sound === "boolean" ? rawNative.sound : fallbackNative.sound,
+    },
+    github: {
+      enabled: typeof rawGithub?.enabled === "boolean" ? rawGithub.enabled : fallbackGithub.enabled,
+      repo: typeof rawGithub?.repo === "string" ? rawGithub.repo.trim().slice(0, 200) : fallbackGithub.repo,
+      issue: typeof rawGithub?.issue === "string" ? rawGithub.issue.trim().slice(0, 200) : fallbackGithub.issue,
+      onlyOnError: typeof rawGithub?.onlyOnError === "boolean" ? rawGithub.onlyOnError : fallbackGithub.onlyOnError,
     },
     quietHours: {
       enabled: typeof rawQuiet?.enabled === "boolean" ? rawQuiet.enabled : fallbackQuiet.enabled,

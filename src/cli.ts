@@ -67,6 +67,7 @@ import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
 import { getHistoryForAnalytics } from "./db/history-repo.js";
 import { buildDatasetExport, formatDatasetExportSummary, toDatasetJsonl } from "./core/dataset-export.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
+import { fetchGithubIssue, parseGithubRef } from "./core/github-sink.js";
 
 const USAGE = `agent-steward — планировщик agent jobs
 
@@ -89,6 +90,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward ab report --input <jsonl> [--doc <md>] [--json]
   agent-steward dataset export [--out <jsonl>] [--days <n>] [--task <name>] [--model <model>] [--limit <n>] [--strict] [--json]
   agent-steward report weekly [--weeks <n>] [--out <md>] [--json]
+  agent-steward github-issue <owner/repo#123|URL> [--task-name <name>] [--cwd <dir>]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward --version|-v|version [--json]
   agent-steward mcp
@@ -110,6 +112,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   ab        A/B-матрица локальных моделей: сводка JSONL и таблица (ST-129.6)
   dataset   JSONL (prompt, diff, verdict gate) из gate-passed прогонов (ST-121.3)
   report    weekly: временные ряды local success rate, эскалаций и экономии (ST-121.4)
+  github-issue создать one-shot задачу из GitHub issue через gh (ST-143.6)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
   mcp       поднять 35 инструментов (34 агентских + batch_call) как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
@@ -127,6 +130,8 @@ const USAGE = `agent-steward — планировщик agent jobs
   --limit       оставить последние N сэмплов dataset export
   --strict      dataset export: пропускать строки без промпта или diff
   --weeks       число недель для report weekly (по умолчанию 8)
+  --task-name   имя создаваемой задачи для github-issue
+  --cwd         рабочая директория задачи для github-issue (по умолчанию текущий каталог)
   --force       перезаписать существующие файлы при scaffold
   --task-type   фильтр рецептов по типу задачи (recipes list)
   --runner      транспорт local|docker|ssh для команды run (ST-65.33)
@@ -1174,6 +1179,46 @@ function runReport(args: string[]): number {
   return 0;
 }
 
+/**
+ * ST-143.6: явный триггер issue→задача ограниченного объёма. Читает issue через
+ * `gh api` (fail-open с причиной) и создаёт one-shot задачу (once, runAt ≈ +60 с)
+ * с промптом из тела issue. Поллинга и вебхук-сервера нет: периодический вызов —
+ * существующие триггеры снаружи.
+ */
+async function runGithubIssue(args: string[]): Promise<number> {
+  const refArg = args.find((value) => !value.startsWith("--"));
+  const parsed = refArg ? parseGithubRef(refArg) : null;
+  if (!parsed) {
+    console.error("github-issue: нужен ref вида owner/repo#123 или https://github.com/owner/repo/issues/123");
+    return 2;
+  }
+  const fetched = await fetchGithubIssue(parsed);
+  if (!fetched.issue) {
+    console.error(`GitHub issue недоступен: ${fetched.reason ?? "неизвестная ошибка"}`);
+    return 1;
+  }
+  const name = flagValue(args, "--task-name") ?? `gh-${parsed.owner}-${parsed.repo}-${parsed.number}`;
+  const def: TaskDefinition = {
+    name,
+    schedule: "",
+    triggerType: "once",
+    runAt: new Date(Date.now() + 60_000).toISOString(),
+    prompt: `GitHub issue ${fetched.issue.url}\n\n${fetched.issue.title}\n\n${fetched.issue.body}`,
+    workingDirectory: flagValue(args, "--cwd") ?? process.cwd(),
+  };
+  initDb();
+  try {
+    await persistDefinition(def);
+    console.log(`Создана задача ${name} из ${fetched.issue.url} — запуск once через ~1 мин`);
+    return 0;
+  } catch (err) {
+    console.error(`Не удалось создать задачу из issue: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    closeDb();
+  }
+}
+
 async function main(rawArgv: string[]): Promise<number> {
   // D16 (IM-15): `--debug` снимается до разбора команд, чтобы флаг можно было
   // передать в любой подкоманде; env дублируется для дочерних процессов.
@@ -1263,6 +1308,13 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "report") {
     return runReport([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "github-issue") {
+    if (command === "--help" || command === "-h" || command === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runGithubIssue([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group !== "pipeline") {
     console.error(`Неизвестная команда «${group}».\n`);

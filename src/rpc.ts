@@ -647,6 +647,17 @@ const NotificationSettingsSchema = {
       },
       required: ["enabled"],
     },
+    // ST-143.6: GitHub sink — результат задачи комментарием в issue/PR через gh.
+    github: {
+      type: "object" as const,
+      properties: {
+        enabled: { type: "boolean" },
+        repo: { type: "string" },
+        issue: { type: "string" },
+        onlyOnError: { type: "boolean" },
+      },
+      required: ["enabled", "repo"],
+    },
     quietHours: {
       type: "object" as const,
       properties: {

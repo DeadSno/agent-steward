@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   loadSettings,
   saveSettings,
@@ -21,6 +22,7 @@ import { decideTriage } from "./core/triage-chain.js";
 import { recordTriageOutcome } from "./core/triage-shadow.js";
 import { scheduleTriageJob } from "./core/triage-worker.js";
 import { summarizeNotification, summaryProviderFromTriage } from "./core/summary.js";
+import { buildGithubResultComment, publishGithubComment, resolveGithubRef } from "./core/github-sink.js";
 import type { TriageInput } from "./core/triage.js";
 import { runGuardedNetwork } from "./core/audit.js";
 import type { ApprovalRecord } from "./core/audit.js";
@@ -1347,6 +1349,28 @@ export async function notifyTaskCompletion(
       return;
     }
     await deliver(config, finalMessage, egressGuard);
+
+    // ST-143.6: GitHub sink (opt-in) — только небатчевый путь выше; publishGithubComment
+    // никогда не бросает (fail-open с причиной в лог), запуск задачи этим не ломается.
+    const gh = config.github;
+    if (gh?.enabled && !(gh.onlyOnError && status === "success")) {
+      const ref = resolveGithubRef(gh);
+      if (ref) {
+        const runKey = createHash("sha256")
+          .update(`${taskName}|${status}|${durationMs}|${error ?? ""}`)
+          .digest("hex")
+          .slice(0, 16);
+        const res = await publishGithubComment({
+          ref,
+          body: buildGithubResultComment({ taskName, status, durationMs, error, tokens, costUsd, runKey }),
+        });
+        if (!res.posted && res.reason !== "duplicate") {
+          console.error(`[agent-steward] GitHub sink: ${res.reason}`);
+        }
+      } else {
+        console.error("[agent-steward] GitHub sink: не удалось разобрать repo/issue из настроек уведомлений");
+      }
+    }
   } catch (err: unknown) {
     // Уведомление не должно ломать запись истории и саму задачу.
     console.error(`[agent-steward] Ошибка подготовки уведомления: ${err instanceof Error ? err.message : String(err)}`);
