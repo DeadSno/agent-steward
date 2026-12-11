@@ -26,7 +26,7 @@ Use these values so the Glama record matches the other catalogs.
 - **Transport:** stdio
 - **Command:** `npx -y agent-steward mcp`
 - **Install:** `npm i -g agent-steward`
-- **Runtime:** Node.js 26.4+
+- **Runtime:** Node.js 22.22+
 - **Categories:** MCP Servers, Developer Tools
 - **Short description:** A local-first agent orchestration framework and OpenCode scheduler with cron, DAG pipelines, quality gates and a local web dashboard.
 - **Long description:** the common long description in [LISTINGS.md](LISTINGS.md).
@@ -73,7 +73,7 @@ Without it Glama cannot attribute the server to a maintainer.
 6. Complete the captcha and submit.
 7. Wait for the review/build to finish. If Glama reports a build error, check
    that the latest npm release starts with `npx -y agent-steward mcp` and that
-   the Node.js version is 26.4 or newer.
+   the Node.js version is 22.22 or newer.
 8. Verify the public record:
    - search for `agent-steward` returns the server;
    - the repository and npm links point to `DeadSno/agent-steward`;

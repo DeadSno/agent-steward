@@ -658,7 +658,7 @@ Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`) on tool/RPC
 and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JSON export
 (`buildGrafanaDashboard`, E-4.2) are implemented and exposed through metrics. The
 `tokenEfficiencyScore` KPI (E-3.1) is computed and reported, but automatic enforcement of
-that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=17`)
+that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=18`)
 stores `tokens`/`cost_usd` both in `history` and in economic columns of `gate_outcomes`
 (ST-60.1).
 

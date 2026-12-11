@@ -330,8 +330,7 @@ Kapı hatasında yönlendirici buluta **kural gereği** yükseltir, modelin kat�
 | `src/index.ts` | Plugin yaşam döngüsü, 34 agent aracı (araç profiliyle filtrelendi), 63 RPC işleyicisi, görev CRUD, görünüm montajı; `dry_run`, `compact` geçmişi ve kısa çekirdek-aracı şemaları |
 | `src/core/tool-profile.ts` | Araç profilleri `core` (11 okuma/kontrol aracı, `emit_event` ve eski görev temizliği için `delete_task` dahil), `admin` (+9 gelişmiş/yönetim aracı), `all` (tam 34); `AGENT_STEWARD_TOOL_PROFILE` arayüzü seçer |
 | `src/rpc.ts` | Her RPC yöntemi için JSON şema sözleşmeleri |
-| `src/gui.tsx` | OpenCode kenar çubuğu paneli (SolidJS, `gui-experimental.cjs` olarak derlenir) |
-| `src/server.ts` | Yerel web paneli HTTP sunucusu ve HTML renderleme |
+| `src/server.ts` | Yerel web paneli HTTP sunucusu ve HTML renderleme (tek GUI yüzeyi) |
 | `src/skill.ts` | Paketli agent becerisini yükler ve kaydeder |
 | `src/task-transfer.ts` | Dışa aktarma/içe aktarma, doğrulama, `MatrixConfig` tipleri |
 | `src/profiles.ts` | Profil dizini çözümleme: profil başına plugin dizini (`default` için base, adlı profiller için `<base>/profiles/<name>`); profil adı, işaretleme, port, oluşturma/silme/değiştirme |
@@ -463,7 +462,7 @@ Her çalışmada `tokenBudget` uygulandı (`evaluateTaskTokenBudgetGate`) tool/R
 ve OS-scheduler yollarında. Maliyet tahmini (`forecastSpend`, E-4.1) ve Grafana JSON dışa aktarımı
 (`buildGrafanaDashboard`, E-4.2) uygulandı ve metrikler üzerinden sunuldu. `tokenEfficiencyScore`
 KPI'si (E-3.1) hesaplanıp raporlandı; ancak bu skoru çalışma kapısı olarak otomatik
-uygulama bir tasarım kalebidir. Defter şeması (`SCHEMA_VERSION=16`) `tokens`/`cost_usd` değerlerini
+uygulama bir tasarım kalebidir. Defter şeması (`SCHEMA_VERSION=18`) `tokens`/`cost_usd` değerlerini
 `history` ve `gate_outcomes`'un ekonomik sütunlarında (ST-60.1) saklar.
 
 ## Zincirler, yeniden denemeler ve DAG
@@ -708,10 +707,10 @@ adımın çalıştırıldığını iddia etmez.
 
 RPC yöntemleri `list_durable_runs`, `pause_durable_run` ve `resume_durable_run`, `src/rpc.ts` içinde
 belirlenir, `src/index.ts` içinde uygulanır ve `run.pause` / `run.resume` olarak denetlenir (hedef
-çalışma kimliğidir). `src/gui.tsx` içindeki «⏯️ Запуски DAG» bölümü, durum filtresiyle çalışma listesini,
+çalışma kimliğidir). `src/server.ts` panelindeki «⏯️ Запуски DAG» bölümü, durum filtresiyle çalışma listesini,
 ilerlemeyi, güncel adım bağlantısını, yorum alanını, onaylı duraklatma/devam etme düğmelerini, güncel
 adım `running` iken duraklatmayı engeller ve uyarı gösterir; ayrıca yazar ve tüketiciyle bağlam
-geçmişini çizer. Yerelleştirmeler ru/en/zh senkron kalır. `test-pause-gui.mjs`, RPC sözleşmesini,
+geçmişini çizer. Yerelleştirmeler ru/en/zh/tr senkron kalır. `test-pause-gui.mjs`, RPC sözleşmesini,
 yerelleştirme eşlemesini, güncel adım/ilerleme çıktısını, maskelemiş yorum ve yazarlı duraklatmayı,
 aktif/duraklatılmış filtrelerini, devam etme hazırlığını, tekrarlı devam etmenin reddini, `resumeRun`
 üzerinden uçtan uca yorum teslimini, çalışan adımın reddini, başarısız çalışmanın devam etmesini ve

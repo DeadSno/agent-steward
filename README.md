@@ -71,13 +71,13 @@ npx -y agent-steward@latest install --dry-run
 node scripts/demo-dashboard.mjs
 ```
 
-Open `http://localhost:3782` to follow the demo data; the dashboard is the only GUI. A recorded run transcript (terminal + HTTP probe, not a GIF) is at [reports/demo-dashboard-transcript.md](reports/demo-dashboard-transcript.md).
+Open `http://localhost:3782` to follow the demo data; the dashboard is the only GUI. The short dashboard GIF tour is embedded above; a recorded run transcript (terminal + HTTP probe) is at [reports/demo-dashboard-transcript.md](reports/demo-dashboard-transcript.md).
 
 ### Language
 
 The interface ships in Russian, English, Simplified Chinese and Turkish. By default the language selector is **Auto** and follows the OpenCode interface language; the resolved locale is used by notifications, digests and the dashboard. The switch applies without a restart. Russian and English are fully localized in the dashboard; Chinese and Turkish currently fall back to English for dashboard chrome. Agent tool descriptions and schemas stay English by design.
 
-Catalogs live in `locales/ru.json`, `locales/en.json`, `locales/zh.json` and `locales/tr.json`; every key must exist in all four, otherwise CI fails. Documentation is separate from the interface locale: English docs are the primary source, with Russian (`docs/README.ru.md`), Simplified Chinese (`docs/README.zh.md`) and Turkish (`docs/README.tr.md`) translations. Every product document ships in all four languages.
+Catalogs live in `locales/ru.json`, `locales/en.json`, `locales/zh.json` and `locales/tr.json`; every key must exist in all four, otherwise CI fails. Documentation is separate from the interface locale: English docs are the primary source, with Russian (`docs/README.ru.md`), Simplified Chinese (`docs/README.zh.md`) and Turkish (`docs/README.tr.md`) translations. The core product documents ship in all four languages; the engineering documents [ADR](docs/ADR.md), [CONFORMANCE](docs/CONFORMANCE.md) and [EVENT-STORMING](docs/EVENT-STORMING.md) are currently English-only.
 
 ## Install
 
@@ -129,7 +129,7 @@ V2 — equivalent manual config:
 }
 ```
 
-`experimental.schedules: false` disables the built-in OpenCode scheduler so the agent does not confuse built-in job tools with this plugin's tools. In OpenCode 2.x, config changes reload automatically; use `/reload` if the change is not picked up. On 1.x, restart OpenCode after editing the config. The TUI panel is part of the same package (`exports["./tui"]`), so it is enabled by the same entry on both lines.
+`experimental.schedules: false` disables the built-in OpenCode scheduler so the agent does not confuse built-in job tools with this plugin's tools. In OpenCode 2.x, config changes reload automatically; use `/reload` if the change is not picked up. On 1.x, restart OpenCode after editing the config. There is no separate TUI entry point: the plugin exposes one GUI surface, the local web dashboard served by `src/server.ts`.
 
 ### From source
 
@@ -137,7 +137,7 @@ V2 — equivalent manual config:
 git clone https://github.com/DeadSno/agent-steward.git
 cd agent-steward
 npm install
-npm run build && npm run build:gui
+npm run build
 ```
 
 ## Other entry points
@@ -240,18 +240,17 @@ The full list — Windows “Access is denied”, Telegram, desktop notification
 ```bash
 npm install
 npm run build        # tsc
-npm run build:gui    # vite
 npm test             # 164 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 
-`npm run test:chaos` runs `test/integration/test-chaos-dag.mjs` separately; `test/integration/test-prod-install.mjs` is likewise invoked through its own script. The **159** in `npm test` counts exactly the suites listed in that script; every `test-*.mjs` file on disk is reachable through at least one npm script.
+`npm run test:chaos` runs `test/integration/test-chaos-dag.mjs` separately; `test/integration/test-prod-install.mjs` is likewise invoked through its own script. The **164** in `npm test` counts exactly the suites listed in that script; every `test-*.mjs` file on disk is reachable through at least one npm script.
 
 `npm run test:en` sets `OPENCODE_SCHEDULER_LOCALE=en` for every suite; the variable is a service hook, not a user setting. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## Roadmap
 
-- [ROADMAP.md](ROADMAP.md) — sprint history and next sprints.
+- [ROADMAP.md](ROADMAP.md) — open tasks only; completed work is recorded in [CHANGELOG.md](CHANGELOG.md).
 - [ROADMAP-STRATEGY.md](ROADMAP-STRATEGY.md) — positioning and 6-month plan.
 
 ## License

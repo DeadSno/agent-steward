@@ -116,7 +116,7 @@ npx -y agent-steward@latest install
 npx -y agent-steward@latest install --dry-run --json
 ```
 
-退出码：`0` — 成功；`1` — Node.js 低于 26.4、npm 失败或配置错误；`2` — 参数无效。
+退出码：`0` — 成功；`1` — Node.js 低于 22.22、npm 失败或配置错误；`2` — 参数无效。
 OpenCode 2.x 会自动重新加载配置（必要时执行 `/reload`），1.x 需重启 OpenCode。下方手动步骤仍可作为备选。
 
 配置键因版本线而异：
@@ -161,7 +161,7 @@ V2 手动配置：
 git clone https://github.com/DeadSno/agent-steward.git
 cd agent-steward
 npm install
-npm run build && npm run build:gui
+npm run build
 ```
 
 ## MCP 服务器
@@ -307,11 +307,7 @@ apply 是幂等的：未变化的步骤会跳过，修改过的步骤会更新�
 
 ## GUI 与仪表盘
 
-OpenCode 侧边栏显示任务、历史、日志、dry-run、模板、导入/导出、并发限制和矩阵分组。本地 Web 仪表盘额外提供按 workspace 的汇总、矩阵标签页、流水线视图和指标。
-
-```bash
-npm run build:gui   # produces gui-experimental.cjs
-```
+GUI 界面只有一个：本地 Web 仪表盘（`src/server.ts`），提供任务、历史、日志、dry-run、模板、导入/导出、并发限制、矩阵分组、按 workspace 的汇总、矩阵标签页、流水线视图和指标。包中没有单独的 TUI 面板（不存在 `./tui` 导出）。
 
 ## 工作原理
 
@@ -344,7 +340,6 @@ src/
 ```bash
 npm install
 npm run build        # tsc
-npm run build:gui    # vite
 npm test             # 164 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```

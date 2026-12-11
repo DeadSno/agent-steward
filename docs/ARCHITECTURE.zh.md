@@ -290,8 +290,7 @@ Detail 3.19 / S-2：公式与阈值已移至纯模块 `src/core/router/capabilit
 | `src/index.ts` | 插件生命周期、34 个 agent 工具（按工具画像筛选）、63 个 RPC 处理器、任务 CRUD、视图组装；`dry_run`、`compact` 历史以及精简的 core-tool 模式 |
 | `src/core/tool-profile.ts` | 工具画像 `core`（11 个读取/控制工具，含 `emit_event` 和 `delete_task`，用于清理过期任务）、`admin`（+9 个高级/管理工具）、`all`（全部 34 个）；`AGENT_STEWARD_TOOL_PROFILE` 选择暴露面 |
 | `src/rpc.ts` | 每个 RPC 方法的 JSON-schema 契约 |
-| `src/gui.tsx` | OpenCode 侧边栏面板（SolidJS，构建为 `gui-experimental.cjs`） |
-| `src/server.ts` | 本地 Web 仪表盘 HTTP 服务器和 HTML 渲染 |
+| `src/server.ts` | 本地 Web 仪表盘 HTTP 服务器和 HTML 渲染（唯一的 GUI 界面） |
 | `src/skill.ts` | 加载并注册内置的 agent skill |
 | `src/task-transfer.ts` | 导出/导入、校验、`MatrixConfig` 类型 |
 | `src/profiles.ts` | 画像目录解析：每个画像的插件目录（`default` 的基准，具名画像为 `<base>/profiles/<name>`）；画像名称、标记、端口、创建/删除/切换 |
@@ -457,7 +456,7 @@ History 受保留策略约束：`settings.json` 中配置 `history.retentionDays
 （`evaluateTaskTokenBudgetGate`）。成本预测（`forecastSpend`，E-4.1）和 Grafana JSON
 导出（`buildGrafanaDashboard`，E-4.2）已实现并通过 metrics 暴露。
 `tokenEfficiencyScore` KPI（E-3.1）已计算并上报，但将该分数自动执行
-为运行门槛仍属设计事项。账本 schema（`SCHEMA_VERSION=16`）在 `history` 和
+为运行门槛仍属设计事项。账本 schema（`SCHEMA_VERSION=18`）在 `history` 和
 `gate_outcomes` 的经济列中同时存储 `tokens`/`cost_usd`（ST-60.1）。
 
 ## Chains、重试与 DAG
@@ -659,9 +658,9 @@ DAG 执行器完成；门面绝不假装某个步骤已执行。
 
 RPC 方法 `list_durable_runs`、`pause_durable_run` 和 `resume_durable_run` 在
 `src/rpc.ts` 中声明，在 `src/index.ts` 中实现，并作为 `run.pause` / `run.resume` 接受审计
-（目标为运行 ID）。`src/gui.tsx` 中的 GUI 区块 «⏯️ Запуски DAG» 渲染运行列表，包含状态筛选、
+（目标为运行 ID）。`src/server.ts` 仪表盘中的 «⏯️ Запуски DAG» 区块渲染运行列表，包含状态筛选、
 进度、当前步骤锚点链接、评论输入框、带确认的暂停/恢复按钮、当前步骤为 `running` 时的暂停阻塞
-加警告，以及含作者和消费方的上下文历史。ru/en/zh 三种语言保持同步。`test-pause-gui.mjs` 验证
+加警告，以及含作者和消费方的上下文历史。ru/en/zh/tr 四种语言保持同步。`test-pause-gui.mjs` 验证
 RPC 契约、语言一致性、当前步骤/进度输出、带掩码评论和作者的暂停、active/paused 筛选、恢复准备、
 重复恢复的拒绝、通过 `resumeRun` 端到端传递评论、正在运行步骤的拒绝、失败运行的恢复以及列表
 限制。

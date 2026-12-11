@@ -109,7 +109,7 @@ npx -y agent-steward@latest install
 npx -y agent-steward@latest install --dry-run --json
 ```
 
-Exit-коды: `0` — успех, `1` — Node.js младше 26.4, ошибка npm или конфигурации, `2` — неверные аргументы.
+Exit-коды: `0` — успех, `1` — Node.js младше 22.22, ошибка npm или конфигурации, `2` — неверные аргументы.
 OpenCode 2.x подхватывает конфиг автоматически (при необходимости `/reload`); в 1.x перезапустите OpenCode.
 Ручные шаги ниже остаются как запасной вариант.
 
@@ -155,7 +155,7 @@ V2 — тот же плагин вручную:
 git clone https://github.com/DeadSno/agent-steward.git
 cd agent-steward
 npm install
-npm run build && npm run build:gui
+npm run build
 ```
 
 ## MCP-сервер
@@ -301,19 +301,14 @@ Apply идемпотентен: неизменённые шаги пропуск
 
 ## GUI и дашборд
 
-В боковой панели OpenCode доступны задачи, история, логи, dry-run, шаблоны, импорт/экспорт, лимит конкурентности и группировка матриц. Локальный веб-дашборд добавляет сводку по workspace, вкладки матриц, вид пайплайна и метрики.
-
-```bash
-npm run build:gui   # собирает gui-experimental.cjs
-```
+GUI-поверхность ровно одна: локальный веб-дашборд (`src/server.ts`) с задачами, историей, логами, dry-run, шаблонами, импортом/экспортом, лимитом конкурентности, группировкой матриц, сводкой по workspace, видом пайплайна и метриками. Отдельной TUI-панели в пакете нет (экспорта `./tui` нет).
 
 ## Как это устроено
 
 ```
 src/
   index.ts              жизненный цикл плагина, инструменты агента, RPC
-  gui.tsx               панель OpenCode в сайдбаре
-  server.ts             локальный веб-дашборд
+  server.ts             локальный веб-дашборд (единственная GUI-поверхность)
   core/
     scheduler/          бэкенды Windows / Linux / macOS
     matrix.ts           fan-out, агрегация, синхронизация, отмена
@@ -340,7 +335,6 @@ src/
 ```bash
 npm install
 npm run build        # tsc
-npm run build:gui    # vite
 npm test             # 164 сюит, 600+ проверок
 npm run test:en      # те же сюиты с английской локалью
 ```

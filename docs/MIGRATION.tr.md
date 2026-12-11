@@ -26,7 +26,7 @@ Mevcut otomasyonları cron, systemd zamanlayıcılarından, launchd, Windows Gö
 
 `opencode.json` dosyasına eklentiyi ekleyin ve OpenCode'yi yeniden yükleyin (V2 yapılandırmayı otomatik yeniden yükler; V1'de yeniden başlatın). OpenCode'nin yerleşik planlamaları etkinse, iki planlayıcının aynı işi çalıştırmaması için bunları kapatın.
 
-2. **Node'u kontrol edin.** `node --version` 26.4+ olmalıdır (`@opentui/core` 0.9.0 geliştirme bağımlılığı 26.4+ gerektirir; yerleşik SQLite sürücüsü ve chokidar 6 ise 22.22+ gerekir).
+2. **Node'u kontrol edin.** `node --version` 22.22+ olmalıdır (yerleşik SQLite sürücüsü 22.13'ten beri kararlıdır, chokidar 6 ise 22.22+ gerekir; bir zamanlar 26.4+ isteyen `@opentui/core` CUT-1'de kaldırıldı — bkz. [COMPATIBILITY.md](COMPATIBILITY.md)).
 
 3. **Eski işleri sayım yapın.** Her iş için şunları yazın: ad, planlama, komut, çalışma dizini, ortam değişkenleri, zaman aşımı süresi ve "başarı"nın ne anlama geldiği. Sonuncusu Kalite Kapınız olur.
 

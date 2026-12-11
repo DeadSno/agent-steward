@@ -27,7 +27,7 @@ Translations: [English](MIGRATION.md) · [Русский](MIGRATION.ru.md) · [�
 
    将插件添加到 `opencode.json` 并重新加载 OpenCode（V2 会自动重新加载配置；V1 需要重启 OpenCode）。如果启用了 OpenCode 内置的调度功能，请将其关闭，以免两个调度器执行相同的工作。
 
-2. **检查 Node 版本。** `node --version` 必须为 26.4+（`@opentui/core` 0.9.0 开发依赖要求 26.4+；内置 SQLite 驱动和 chokidar 6 需要 22.22+）。
+2. **检查 Node 版本。** `node --version` 必须为 22.22+（内置 SQLite 驱动自 22.13 起稳定，chokidar 6 需要 22.22+；曾经要求 26.4 的 `@opentui/core` 已在 CUT-1 中移除——见 [COMPATIBILITY.md](COMPATIBILITY.md)）。
 
 3. **盘点旧任务。** 为每个任务记录：名称、调度计划、命令、工作目录、环境变量、超时时间，以及“成功”意味着什么。最后一项将成为你的 Quality Gate。
 

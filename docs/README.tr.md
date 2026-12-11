@@ -81,7 +81,7 @@ Kataloglar `locales/ru.json`, `locales/en.json`, `locales/zh.json` ve `locales/t
 
 ## Kurulum
 
-OpenCode V1 ≥ 1.18.29 veya V2 ve Node.js 26.4+ gerektirir (`@opentui/core` 0.9.0 geliştirme bağımlılığı Node.js 26.4+ gerektirir; `node:sqlite` ve chokidar 6 için 22.22+ gerekir). Sürüm desteği ve V1/V2 kapsamı için []() bakın (arayüz ve RPC yalnızca V2'de; TUI ikisinde de çalışır).
+OpenCode V1 ≥ 1.18.29 veya V2 ve Node.js 22.22+ gerektirir (`node:sqlite` ve chokidar 6 için 22.22+ gerekir). Sürüm desteği ve V1/V2 kapsamı için [COMPATIBILITY.md](COMPATIBILITY.md) dosyasına bakın (RPC yalnızca V2'de; ayrı bir TUI giriş noktası yoktur).
 
 ### Tek komut (önerilen)
 
@@ -89,7 +89,7 @@ OpenCode V1 ≥ 1.18.29 veya V2 ve Node.js 26.4+ gerektirir (`@opentui/core` 0.9
 npx -y agent-steward@latest install
 ```
 
-Bu, Node.js'nin 26.4+ sürümünde olduğunu doğrular, paketi `npm install --engine-strict agent-steward` komutuyla (ve `npm_config_engine_strict=true` ile, böylece bir kullanıcı `.npmrc` motor kontrolünü zayıflataamaz) kurar ve `"agent-steward"` değerini `opencode.jsonc` dosyasındaki doğru anahtarına ekler — V2'de `plugins`, V1'de `plugin`. Yorumlar korunur ve tekrarlanan çalıştırmalar girişin çoğaltılmasını önler. Satır, yapılandırmadan otomatik algılanır veya varsayılan olarak V2 kullanılır; `--line 1` / `--line 2` ile değiştirilebilir veya başka bir dosyaya `--config <path>` ile işaret edilebilir.
+Bu, Node.js'nin 22.22+ sürümünde olduğunu doğrular, paketi `npm install --engine-strict agent-steward` komutuyla (ve `npm_config_engine_strict=true` ile, böylece bir kullanıcı `.npmrc` motor kontrolünü zayıflataamaz) kurar ve `"agent-steward"` değerini `opencode.jsonc` dosyasındaki doğru anahtarına ekler — V2'de `plugins`, V1'de `plugin`. Yorumlar korunur ve tekrarlanan çalıştırmalar girişin çoğaltılmasını önler. Satır, yapılandırmadan otomatik algılanır veya varsayılan olarak V2 kullanılır; `--line 1` / `--line 2` ile değiştirilebilir veya başka bir dosyaya `--config <path>` ile işaret edilebilir.
 
 Ağ çağrısı veya yazma yapmadan planı önizleyin:
 
@@ -97,7 +97,7 @@ Ağ çağrısı veya yazma yapmadan planı önizleyin:
 npx -y agent-steward@latest install --dry-run --json
 ```
 
-Çıkış kodları: `0` — başarı, `1` — Node.js 26.4 altında, npm hatası veya yapılandırma hatası, `2` — geçersiz argümanlar. V2'de yapılandırma otomatik yeniden yüklenir (`/reload` gerekirse); V1'de OpenCode'yi yeniden başlatın.
+Çıkış kodları: `0` — başarı, `1` — Node.js 22.22 altında, npm hatası veya yapılandırma hatası, `2` — geçersiz argümanlar. V2'de yapılandırma otomatik yeniden yüklenir (`/reload` gerekirse); V1'de OpenCode'yi yeniden başlatın.
 
 ### Satıra göre yapılandırma anahtarı
 
@@ -137,7 +137,7 @@ V2 — eşdeğer manuel yapılandırma:
 git clone https://github.com/DeadSno/agent-steward.git
 cd agent-steward
 npm install
-npm run build && npm run build:gui
+npm run build
 ```
 
 ## Diğer giriş noktaları
@@ -232,7 +232,6 @@ Tam liste — Windows "Erişim reddedildi", Telegram, masaüstü bildirimleri, s
 ```bash
 npm install
 npm run build        # tsc
-npm run build:gui    # vite
 npm test             # 164 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
