@@ -146,7 +146,8 @@ cloud-smoke). Fallback `env.PATH ?? env.Path` в обоих; регресс в
 ## Находки (классификация)
 
 - Остаток F1-R2 (P1, закрыт `b7e4f95`): spawn обёртки с `/s` ломал пути с пробелами — `src/core/mission.ts`, `src/index.ts`; проверка `test-mission-run.mjs` F1-R2-чек. Действие: выполнено.
-- ST-140.1 (P2, код закрыт `b7e4f95`, приёмка — финальный CI): windows26 hardening timeout до агента — `test/integration/test-execution-hardening.mjs`; проверка: counter/pin регрессы + полный CI. Действие: выполнено в коде; строку очереди снять после зелёного CI.
+- ST-140.1 (P2, частично закрыта: ST-63.6-часть доказана в CI-логе main run 48719766622 — pin+counter OK; сюита целиком недетерминирована): windows26 hardening timeout до агента — `test/integration/test-execution-hardening.mjs`; проверка: counter/pin регрессы OK в CI, но тот же tip `ff01213` дал dev success / main failure (Success-блок, 60 с). Действие: ST-63.6 закрыта; остаток сюиты — ST-140.2.
+- ST-140.2 (P2, открыта, follow-up WAVE-3d): остальные 60-секундные зонды hardening-сюиты (Success/QA-PORT-5 блок: «успешный запуск», after-скрипт, postFlight) под параллельной нагрузкой windows/Node 26 — тот же корень (бюджет до агента), `test-execution-hardening.mjs`; проверка: counter-proof по блокам + полный CI без повторов. Действие: паритет бюджетов/замер по блокам отдельной волной.
 - PATH-case резолверов (P3, закрыт `b420a4c`): `env.PATH` без fallback — `src/invokers/agent-invoker.ts`; проверка `test-invokers.mjs`. Действие: выполнено.
 - Audit retention (P3, открыта): в копии живой БД 0 строк `execution.escalation.decision` при 459 гейтах — lift по эскалациям неизмерим не только по attempts, но и по аудиту. Действие: снапшот эскалаций в weekly-артефакт или увеличение retention (отдельная задача, не блокирует 0.1.1).
 - ST-131.4 live (P1 по приёмке pt0, НЕ продукт-баг): нет финансируемого облачного ключа (баланс DeepSeek $0, иных кред нет). Действие: owner=maintainer — пополнить/добавить ключ (ручной хвост); кодовая часть готова.
@@ -154,10 +155,11 @@ cloud-smoke). Fallback `env.PATH ?? env.Path` в обоих; регресс в
 ## Очередь и ручной хвост
 
 Открытая кодовая очередь 0.1.1 после WAVE-3d: **ST-131.4** (только живая
-часть: финансируемый ключ → смоук → stall→cloud миссия на 9B гейтом).
-ST-135.3 закрыт pt1. ST-140.1: код+регресс готовы, закрытие — после
-зелёного полного CI финального tip. Итого код-строк ≠ 0 ровно из-за
-ST-131.4-live — ручной триггер по ключу (owner=maintainer), не код.
+часть: финансируемый ключ → смоук → stall→cloud миссия на 9B гейтом) и
+**ST-140.2** (детерминизм hardening-сюиты: CI main run 48719766622 красный
+при зелёном dev run 48718265811 на том же sha). ST-135.3 закрыт pt1;
+ST-140.1 закрыта по ST-63.6-части. Итого код-строк ≠ 0: ST-131.4-live —
+ручной триггер по ключу (owner=maintainer); ST-140.2 — кодовая follow-up.
 
 Ручной хвост (owner=maintainer, VISION-SCOPE §8 #10–#13 + новый):
 
@@ -176,10 +178,23 @@ ST-131.4-live — ручной триггер по ключу (owner=maintainer)
   doc-gate — см. финальный прогон ниже.
 - Полный `npm test` (серийный): **EXIT 0** (2026-12-11, локально windows/Node 26.4.0;
   гейт перед коммитом governance-синка — повторный doc-gate/daygate ниже).
-- Полный CI (dev + main, run ID): TBD — раздел дополнится после push/ff.
+- Полный CI (dev + main, run ID): см. раздел ниже — dev success / main
+  failure на одном tip, без rerun.
 
 ## CI на финальном tip
 
-TBD: dev run ID, main run ID (success/attempt), windows/Node 26 job в обеих
-ветках. Инфраструктурные отмены (если будут) перечисляются явно; rerun-до-
-зелёного приёмкой не считается.
+Tip `ff01213` (attempt 1 в обеих ветках, rerun не выполнялся):
+- dev: run **48718265811** — success, 15/15 jobs (вкл. windows-latest/Node 26
+  и gated cloud-smoke).
+- main: run **48719766622** — **failure**: job windows-latest/Node 26
+  (149763034540), сюита `test-execution-hardening.mjs` (159,7 с): блок
+  Success/QA-PORT-5 — «Таймаут задачи (60 с) до выполнения хука» (Exec
+  Hardening Success, exit 124) + каскад afterscript/postFlight; проверки
+  ST-63.6/ST-140.1 в том же логе — OK (pin присутствует, fake вызван ровно
+  1 раз по всем четырём зондам). Остальные 14 jobs — success (вкл. gated
+  cloud-smoke).
+Тот же sha зелёный на dev и красный на main — прямое свидетельство
+недетерминизма сюиты под нагрузкой; ST-140.1 НЕ закрыта на уровне сюиты
+(закрыта только ST-63.6-часть), зарегистрирован follow-up ST-140.2.
+По STOP-правилу волны rerun-до-зелёного не выполнялся. Run ID этого
+docs-tip фиксируются финальным ответом исполнителя, не очередным коммитом.
