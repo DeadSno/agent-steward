@@ -8382,7 +8382,10 @@ async function startWrapperDirectly(name: string): Promise<boolean> {
   if (!existsSync(command)) return false;
   try {
     if (process.platform === "win32") {
-      const child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${command}"`], {
+      // WAVE-3d pt3: тот же F1-R2 паттерн, что в mission.ts — встроенные кавычки
+      // Node экранирует в \", а /s снимает закавычивание пути с пробелами.
+      // Сырой путь с /d /c работает в обоих случаях.
+      const child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", command], {
         detached: true,
         stdio: "ignore",
         windowsHide: true,

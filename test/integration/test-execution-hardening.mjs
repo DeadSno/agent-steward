@@ -102,13 +102,37 @@ process.env.AGENT_COMMAND_PATH = fakeOpencode;
 // дочерний powershell наследует env от cmd.exe без relying на-node env.
 function pinFakeAgent(wrapperPath) {
   const content = fs.readFileSync(wrapperPath, "utf8");
-  if (content.includes("AGENT_COMMAND_PATH=")) return;
-  const pinned = `set "AGENT_COMMAND_PATH=${fakeOpencode}"\r\n`;
-  fs.writeFileSync(
-    wrapperPath,
-    content.replace("@echo off\r\n", `@echo off\r\n${pinned}`),
-    "utf8"
-  );
+  const pinLine = `set "AGENT_COMMAND_PATH=${fakeOpencode}"`;
+  if (content.includes(pinLine)) return;
+  let pinned = content;
+  if (/AGENT_COMMAND_PATH=/.test(content)) {
+    // ST-140.1: прежний guard молча выходил при любом присвоении — если обёртка
+    // когда-либо начнёт писать AGENT_COMMAND_PATH сама (не на fake), pin обязан
+    // заменить значение, а не пропустить запуск с чужим агентом.
+    pinned = content.replace(/set "AGENT_COMMAND_PATH=[^"]*"/, pinLine);
+    if (pinned === content) {
+      pinned = content.replace(/AGENT_COMMAND_PATH=\S+/, `AGENT_COMMAND_PATH=${fakeOpencode}`);
+    }
+  } else {
+    pinned = content.replace(/^@echo off\r?\n/m, `@echo off\r\n${pinLine}\r\n`);
+  }
+  // ST-140.1: fail-fast с диагностикой вместо загадочного 60-секундного таймаута
+  // уже на этапе подготовки обёртки.
+  if (!pinned.includes(pinLine)) {
+    throw new Error(`ST-140.1: pinFakeAgent не зафиксировал fake-агента в ${wrapperPath}`);
+  }
+  fs.writeFileSync(wrapperPath, pinned, "utf8");
+}
+
+function fakeCallCount() {
+  try {
+    return fs
+      .readFileSync(counterFile, "utf8")
+      .split(/\r?\n/)
+      .filter(Boolean).length;
+  } catch {
+    return 0;
+  }
 }
 
 const results = [];
@@ -694,15 +718,33 @@ function readLog(file) {
 {
   const gateMarker = path.join(tempRoot, "st63-answer-gate-marker.txt");
   const qualityGate = `echo ST63-GATE-OK > "${gateMarker}"`;
+  // ST-140.1: таймаут блока ST-63.6 поднят 60→180 во всех четырёх зондах
+  // (parity с positive с 2026-12-10). Корень windows26-Node26 флака: бюджет
+  // задачи тратится цепочкой cmd→PowerShell→recorder ДО запуска агента
+  // (проверка ps-wrapper «elapsed >= TimeoutSeconds до агента»), и под
+  // параллельной нагрузкой test:parallel на CI 60 с истекали до fake-агента;
+  // запись таймаута при этом неотличима от «реальный агент завис». Подъём сам
+  // по себе маскировкой не является: ниже pin и counter доказывают, что
+  // вызван именно fake-агент ровно один раз, а семантические проверки прежние.
   const negativeSpec = {
     name: "Exec Hardening Answer Negative",
     sanitized: "exec-hardening-answer-negative",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     qualityGate,
     answerExpect: ["ST63R-NEVER-ANSWERED"],
   };
   const { wrapperPath } = await prepareTask(negativeSpec);
+  check(
+    "ST-140.1: обёртка ST-63.6 зафиксирована на fake-агенте (pin)",
+    fs.readFileSync(wrapperPath, "utf8").includes(`AGENT_COMMAND_PATH=${fakeOpencode}`)
+  );
+  const callsBeforeNegative = fakeCallCount();
   runWrapper(wrapperPath, { FAKE_MODE: "ok" });
+  check(
+    "ST-140.1: fake-агент вызван ровно один раз (negative-зонд)",
+    fakeCallCount() - callsBeforeNegative === 1,
+    `delta=${fakeCallCount() - callsBeforeNegative}`
+  );
   const [record] = getHistory(negativeSpec.name, 5);
   check(
     "ST-63.6: gate=pass + неподтверждённый ответ — partial в истории",
@@ -715,6 +757,7 @@ function readLog(file) {
   // CI flaky (windows-latest/Node24, run 48489717557, 2026-12-10): этот зонд
   // упёрся в реальный 60-секундный timeout при длительности 63851 мс. Лимит
   // поднят только здесь; семантическая проверка подстроки не ослаблена.
+  // ST-140.1: parity распространена на весь блок (см. комментарий у negative).
   const positiveSpec = {
     name: "Exec Hardening Answer Positive",
     sanitized: "exec-hardening-answer-positive",
@@ -723,7 +766,13 @@ function readLog(file) {
     answerExpect: ["FAKE-OPENCODE-OK"],
   };
   const { wrapperPath: positiveWrapper } = await prepareTask(positiveSpec);
+  const callsBeforePositive = fakeCallCount();
   runWrapper(positiveWrapper, { FAKE_MODE: "ok" });
+  check(
+    "ST-140.1: fake-агент вызван ровно один раз (positive-зонд)",
+    fakeCallCount() - callsBeforePositive === 1,
+    `delta=${fakeCallCount() - callsBeforePositive}`
+  );
   const [positiveRecord] = getHistory(positiveSpec.name, 5);
   check(
     "ST-63.6: ожидаемая подстрока в ответе сохраняет success",
@@ -736,12 +785,18 @@ function readLog(file) {
   const toolCallSpec = {
     name: "Exec Hardening Tool Call Answer",
     sanitized: "exec-hardening-toolcall-answer",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     qualityGate,
     answerExpect: ["ST63R-TOOLCALL-TOKEN"],
   };
   const { wrapperPath: toolCallWrapper } = await prepareTask(toolCallSpec);
+  const callsBeforeToolCall = fakeCallCount();
   runWrapper(toolCallWrapper, { FAKE_MODE: "tool-call" });
+  check(
+    "ST-140.1: fake-агент вызван ровно один раз (tool-call-зонд)",
+    fakeCallCount() - callsBeforeToolCall === 1,
+    `delta=${fakeCallCount() - callsBeforeToolCall}`
+  );
   const [toolCallRecord] = getHistory(toolCallSpec.name, 5);
   check(
     "ST-63.24: токен в JSON tool-call не считается ответом — partial",
@@ -758,12 +813,18 @@ function readLog(file) {
   const negatedSpec = {
     name: "Exec Hardening Negated Answer",
     sanitized: "exec-hardening-negated-answer",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     qualityGate,
     answerExpect: ["ST53R-NEGATED-TOKEN"],
   };
   const { wrapperPath: negatedWrapper } = await prepareTask(negatedSpec);
+  const callsBeforeNegated = fakeCallCount();
   runWrapper(negatedWrapper, { FAKE_MODE: "negated-answer" });
+  check(
+    "ST-140.1: fake-агент вызван ровно один раз (negated-зонд)",
+    fakeCallCount() - callsBeforeNegated === 1,
+    `delta=${fakeCallCount() - callsBeforeNegated}`
+  );
   const [negatedRecord] = getHistory(negatedSpec.name, 5);
   check(
     "ST-53.6: токен в отказе («will not output») не считается ответом — partial",

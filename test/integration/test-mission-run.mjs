@@ -658,6 +658,27 @@ initDb(dbPath);
   check("pt2parity: 9B (patch в профиле) проходит preflight", mimoPass.success === true && mimoPass.status === "planned");
 }
 
+// 11. F1-R2 (WAVE-3d pt3): именованный регресс spawn-квотинга win32-обёртки.
+// Обёртка лежит в каталоге С ПРОБЕЛОМ; runWrapperProcess обязан запускать её
+// через cmd /d /c с сырым путём (без встроенных кавычек и без /s, 5749cbd +
+// WAVE-3d pt3: /s снимал закавычивание и резал путь по пробелу). На
+// не-Windows .cmd не исполняется — чек тривиален.
+{
+  let ok = process.platform !== "win32";
+  let detail = "";
+  if (process.platform === "win32") {
+    const spacedDir = path.join(root, "dir with spaces f1r2");
+    fs.mkdirSync(spacedDir, { recursive: true });
+    const spacedWrapper = path.join(spacedDir, "wrap.cmd");
+    fs.writeFileSync(spacedWrapper, "@echo off\r\necho F1R2-OK\r\nexit /b 0\r\n", "utf8");
+    const executor = createMissionWrapperExecutor(spacedWrapper, { cwd: root, timeoutSeconds: 30 });
+    const res = await executor.execute({});
+    ok = !res.error && String(res.output ?? "").includes("F1R2-OK");
+    detail = JSON.stringify(res);
+  }
+  check("F1-R2: wrapper по пути с пробелами запускается (cmd /d /c, без встроенных кавычек и /s)", ok, detail);
+}
+
 closeDb();
 try {
   fs.rmSync(root, { recursive: true, force: true });
