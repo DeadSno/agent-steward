@@ -10,13 +10,16 @@
 после чего лейблы из списка ниже должны существовать в репозитории (см. `.github/labels.yml`).
 Публиковать после релиза 0.1.1, чтобы команды вида `npx -y agent-steward@latest …`
 в воспроизведениях разрешались в версию с фиксами, на которые ссылаются задачи.
+(На 2026-12-11: `npm latest` — 0.1.0, тег `v0.1.1` не создан; публикация черновиков —
+только после релизного решения мейнтейнера. Черновик 3 заменён 11.12.2026: исходный,
+про engines-пол, закрыт фиксом ST-142.2.)
 
 Общие правила для всех задач: ветка `dev`, без тегов и `npm publish`, проверки —
 `npm run build`, целевая сюита, `npm test` перед PR (см. `.github/pull_request_template.md`).
 
 ---
 
-## 1. Документация: troubleshooting для npx на Windows (FAQ, три локали)
+## 1. Документация: troubleshooting для npx на Windows (FAQ, четыре локали)
 
 - **Labels:** `good first issue`, `help wanted`, `documentation`, `area:install`
 - **Шаблон:** [good_first_issue.yml](ISSUE_TEMPLATE/good_first_issue.yml)
@@ -30,7 +33,7 @@
 
 ### Ожидаемое поведение
 
-В `docs/FAQ.md`, `docs/FAQ.ru.md` и `docs/FAQ.zh.md` появляется короткий раздел
+В `docs/FAQ.md`, `docs/FAQ.ru.md`, `docs/FAQ.zh.md` и `docs/FAQ.tr.md` появляется короткий раздел
 «npx on Windows» с рабочим обходным путём:
 
 ```bat
@@ -43,13 +46,13 @@ node <dir>\node_modules\agent-steward\dist\cli.js --version
 
 ### Критерии готовности
 
-- [ ] Раздел добавлен во все три локали FAQ, формулировки совпадают по смыслу.
+- [ ] Раздел добавлен во все четыре локали FAQ, формулировки совпадают по смыслу.
 - [ ] Существующие проверки документации зелёные: `node test/unit/test-docs.mjs`.
 - [ ] Ссылки на версии/команды не противоречат README («One command (recommended)»).
 
 ### Файлы
 
-`docs/FAQ.md`, `docs/FAQ.ru.md`, `docs/FAQ.zh.md`
+`docs/FAQ.md`, `docs/FAQ.ru.md`, `docs/FAQ.zh.md`, `docs/FAQ.tr.md`
 
 ---
 
@@ -83,39 +86,36 @@ node <dir>\node_modules\agent-steward\dist\cli.js --version
 
 ---
 
-## 3. Тесты: test:prod-install красный на проверке engines (трёхсторонний Node floor)
+## 3. Документация: CTA-строка и demo-GIF в локализованных README (ru/zh/tr)
 
-- **Labels:** `good first issue`, `help wanted`, `bug`, `area:install`
+- **Labels:** `good first issue`, `help wanted`, `documentation`
 - **Шаблон:** [good_first_issue.yml](ISSUE_TEMPLATE/good_first_issue.yml)
-- **Сначала:** мейнтейнер подтверждает в issue, какой минимальный Node каноничен, — сейчас
-  значения расходятся в трёх местах: `package.json#engines.node` = `>=22.22.0` (и это
-  значение зафиксировано golden-тестом `test-surface-contract`), CI/release/nightly
-  workflows используют `node-version: 26`, а `src/install-one-command.ts#MIN_NODE_VERSION` = `26.4.0`.
-  Пока мейнтейнер не выберет один пол, правки «подогнать под тест» не делать.
 
 ### Воспроизведение
 
-```bat
-npm run test:prod-install
-```
-
-Падает проверка `engines.node требует 26.4+`: фактическое значение `>=22.22.0`.
+Английский `README.md` содержит CTA-строку «Watch → Discussions → Issues» со ссылками
+на обсуждения и issues (ST-74.2) и встраивание demo-тура
+`docs/demo/dashboard-tour.gif` (ST-72.2). В локализованных README после блока
+«Опубликованная версия» сразу идёт `---`: ни CTA-строки, ни GIF нет (проверено
+2026-12-11 grep по `docs/README.ru.md`, `docs/README.zh.md`, `docs/README.tr.md`).
 
 ### Ожидаемое поведение
 
-Один источник правды о минимальной версии Node для install-пути: либо тест сверяется с
-`package.json#engines.node`, либо `MIN_NODE_VERSION` обоснован и задокументирован как
-отдельный (более строгий) пол install-команды. Смена `engines` в `package.json` вне этой задачи.
+В каждом из трёх локализованных README после блока опубликованной версии появляются
+переведённые аналоги CTA-строки (те же ссылки на Discussions и Issues) и встраивание
+GIF с относительным путём `./demo/dashboard-tour.gif` (относительно `docs/`) и
+переведённой подписью про источник тура (demo-данные `scripts/demo-dashboard.mjs`,
+дата захвата). Английский README не меняется.
 
 ### Критерии готовности
 
-- [ ] `npm run test:prod-install` проходит (все проверки, включая engines).
-- [ ] Комментарий у `MIN_NODE_VERSION` и текст проверки не противоречат друг другу.
-- [ ] `node test/unit/test-docs.mjs` зелёный (гейт CUT-2 про `>=22.22.0` не сломан).
+- [ ] CTA-строка и GIF есть во всех трёх локализованных README; ссылки идентичны английским.
+- [ ] Путь к GIF разрешается из `docs/` (гейт DOCS-008 в `test/unit/test-docs.mjs` зелёный).
+- [ ] `node test/unit/test-docs.mjs` зелёный целиком.
 
 ### Файлы
 
-`test/integration/test-prod-install.mjs`, при необходимости `src/install-one-command.ts`
+`docs/README.ru.md`, `docs/README.zh.md`, `docs/README.tr.md`
 
 ---
 
@@ -170,9 +170,9 @@ gh issue create --title "[good first issue] Дашборд: сортировка
   --label "good first issue" --label "help wanted" --label enhancement --label "area:dashboard" \
   --body-file <файл-с-текстом-задачи-2>
 
-# 3. Тесты: test:prod-install красный на проверке engines (трёхсторонний Node floor)
-gh issue create --title "[good first issue] Тесты: engines-проверка в test:prod-install (Node floor)" \
-  --label "good first issue" --label "help wanted" --label bug --label "area:install" \
+# 3. Документация: CTA-строка и demo-GIF в локализованных README (ru/zh/tr)
+gh issue create --title "[good first issue] Документация: CTA и demo-GIF в README ru/zh/tr" \
+  --label "good first issue" --label "help wanted" --label documentation \
   --body-file <файл-с-текстом-задачи-3>
 
 # 4. Сайт: <lastmod> для evidence-страницы в sitemap из generatedAt артефактов
