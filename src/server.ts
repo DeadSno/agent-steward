@@ -106,6 +106,8 @@ export interface DashboardDeps {
       schedule: string;
       status: string;
       nextRun: string | null;
+      /** ST-126.1: единое поле ближайшего запуска (то же значение, что nextRun). */
+      nextRunAt?: string | null;
       triggerType?: string;
       watchPath?: string | null;
       /** LLM-модель задачи (null/undefined — модель OpenCode по умолчанию). */

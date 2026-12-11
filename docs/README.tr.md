@@ -227,11 +227,11 @@ Tam liste — Windows "Erişim reddedildi", Telegram, masaüstü bildirimleri, s
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 143 test suites, 600+ checks
+npm test             # 164 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 
-`npm run test:chaos` `test/integration/test-chaos-dag.mjs` dosyasını ayrı ayrı çalıştırır; `test/integration/test-prod-install.mjs` de kendi script'i üzerinden çağrılır. `npm test` içindeki **143** sayısı, o scriptte listelenen test paketleriyle birebir eşleşir; diskteki her `test-*.mjs` dosyası en az bir npm script'i üzerinden erişilebilir.
+`npm run test:chaos` `test/integration/test-chaos-dag.mjs` dosyasını ayrı ayrı çalıştırır; `test/integration/test-prod-install.mjs` de kendi script'i üzerinden çağrılır. `npm test` içindeki **164** sayısı, o scriptte listelenen test paketleriyle birebir eşleşir; diskteki her `test-*.mjs` dosyası en az bir npm script'i üzerinden erişilebilir.
 
 `npm run test:en` tüm paketler için `OPENCODE_SCHEDULER_LOCALE=en` değerini ayarlar; değişken bir kullanıcı ayarı değil, servis kancasıdır. Detaylar için [CONTRIBUTING.md](../CONTRIBUTING.md) dosyasına bakın.
 

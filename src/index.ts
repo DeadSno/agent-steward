@@ -54,13 +54,13 @@ import {
   buildScheduleGate,
   isValidIanaTimeZone,
   validateLaunchWindow,
-  nextRun as cronNextRun,
   normalizeActiveDays,
   activeWindowState,
   nextWindowOpenDelayMs,
   assessCronWindowFeasibility,
   windowFeasibilityReasonText,
 } from "./core/schedule-v2.js";
+import { computeTaskNextRun, taskViewNextRun } from "./core/task-next-run.js";
 import { buildLaunchdOneShotCleanup, normalizeOneShotRunAt, oneShotPrecision } from "./core/one-shot.js";
 import {
   generateSessionId,
@@ -483,87 +483,6 @@ function wrapExecute<Args>(
       };
     }
   };
-}
-
-/**
- * Спринт 27.5.2: ближайший запуск по определению задачи, без чтения ОС.
- *
- * - `once` → `runAt` (запланированный момент);
- * - пауза (`paused` или будущий `pausedUntil`) → null;
- * - `cron` → ближайшее совпадение cron с учётом окна и дней недели:
- *     * `run` — окно игнорируется;
- *     * `skip` — ищем следующее совпадение внутри окна;
- *     * `postpone` (по умолчанию) — перенос на открытие окна, как в schedule-gate;
- * - `file`/`git`/`mcp-event` → null (расписания нет).
- */
-function computeTaskNextRun(
-  def:
-    | Pick<
-        TaskDefinition,
-        | "schedule"
-        | "triggerType"
-        | "runAt"
-        | "timezone"
-        | "notBefore"
-        | "notAfter"
-        | "activeDays"
-        | "windowPolicy"
-        | "pausedUntil"
-      >
-    | undefined,
-  options: { paused?: boolean; now?: Date } = {},
-): string | null {
-  if (!def) return null;
-  if (options.paused) return null;
-
-  const now = options.now ?? new Date();
-  if (def.pausedUntil) {
-    const until = Date.parse(def.pausedUntil);
-    if (Number.isFinite(until) && until > now.getTime()) return null;
-  }
-
-  const type = def.triggerType ?? "cron";
-  if (type === "once") {
-    if (!def.runAt) return null;
-    const at = Date.parse(def.runAt);
-    return Number.isFinite(at) ? new Date(at).toISOString() : null;
-  }
-  if (type !== "cron") return null;
-
-  const schedule = (def.schedule || "").trim();
-  if (!schedule) return null;
-
-  const timeZone = def.timezone?.trim() || undefined;
-  const policy = def.windowPolicy === "skip" || def.windowPolicy === "run" ? def.windowPolicy : "postpone";
-  const windowOptions = {
-    notBefore: def.notBefore,
-    notAfter: def.notAfter,
-    days: Array.isArray(def.activeDays) ? def.activeDays : undefined,
-    timeZone,
-  };
-
-  let tick: Date | null;
-  try {
-    tick = cronNextRun(schedule, now, timeZone);
-  } catch {
-    // Некорректное выражение не должно ломать ответ инструмента.
-    return null;
-  }
-
-  // skip-политика может пропустить сколько угодно тиков вне окна;
-  // ограничение защищает от бесконечного перебора (5-летнее окно cron).
-  for (let guard = 0; tick && guard < 600; guard += 1) {
-    if (policy === "run") return tick.toISOString();
-    const state = activeWindowState(tick, windowOptions);
-    if (state.active) return tick.toISOString();
-    if (policy === "skip") {
-      tick = cronNextRun(schedule, tick, timeZone);
-      continue;
-    }
-    // postpone: gate ждёт открытия окна и запускает задачу тогда же.
-    return state.nextOpenAt ? state.nextOpenAt.toISOString() : null;
-  }
-  return null;
 }
 
 /**
@@ -8820,6 +8739,8 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
     const pausedUntil = def?.pausedUntil ?? null;
     const paused =
       Boolean(t.paused) || def?.paused === true || Boolean(pausedUntil && Date.parse(pausedUntil) > Date.now());
+    // ST-126.1: единое поле ближайшего запуска (nextRunAt == legacy nextRun).
+    const viewNextRun = taskViewNextRun(def, { paused, osNextRunTime: t.nextRunTime ?? null });
 
     return {
       name,
@@ -8845,7 +8766,8 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       runsPartial: counts.partial,
       /** ST-100.2: незавершённые запуски отдельно от завершённых (PL-61). */
       runsRunning: running,
-      nextRun: paused ? null : (computeTaskNextRun(def) ?? (t.nextRunTime ? String(t.nextRunTime) : null)),
+      nextRun: viewNextRun,
+      nextRunAt: viewNextRun,
       runAt: def?.runAt ?? null,
       session: def?.session ?? "new",
       sessionId: def?.sessionId ?? null,

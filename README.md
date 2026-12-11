@@ -235,7 +235,7 @@ The full list — Windows “Access is denied”, Telegram, desktop notification
 npm install
 npm run build        # tsc
 npm run build:gui    # vite
-npm test             # 163 test suites, 600+ checks
+npm test             # 164 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 
