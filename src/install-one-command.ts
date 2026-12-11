@@ -9,8 +9,8 @@
  */
 import path from "node:path";
 
-/** Нижняя граница совпадает с package.json#engines.node и CI-пином 26.4.0. */
-export const MIN_NODE_VERSION = "26.4.0";
+/** Нижняя граница совпадает с package.json#engines.node (CUT-2, ST-142.2): node:sqlite/chokidar 6. */
+export const MIN_NODE_VERSION = "22.22.0";
 /** npm-имя пакета; его же пишем в конфиг OpenCode. */
 export const INSTALL_PACKAGE = "agent-steward";
 /** Команда, которую пользователь вводит в терминале. */
@@ -47,7 +47,7 @@ interface ParsedVersion {
   patch: number;
 }
 
-/** Разбирает `v26.4.0`, `26.4.0-rc.1` и `26.4.0+build`; возвращает null для мусора. */
+/** Разбирает `v22.22.0`, `22.22.0-rc.1` и `22.22.0+build`; возвращает null для мусора. */
 export function parseNodeVersion(value: string | null | undefined): ParsedVersion | null {
   const match = /^\s*v?(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?\s*$/.exec(value ?? "");
   if (!match) return null;
@@ -58,7 +58,7 @@ export function parseNodeVersion(value: string | null | undefined): ParsedVersio
   };
 }
 
-/** Node 26.4.0 и новее подходят; неразбираемая версия честно не проходит. */
+/** Node 22.22.0 и новее подходят; неразбираемая версия честно не проходит. */
 export function isNodeSupported(value: string | null | undefined): boolean {
   const parsed = parseNodeVersion(value);
   if (!parsed) return false;

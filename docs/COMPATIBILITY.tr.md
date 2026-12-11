@@ -116,11 +116,11 @@ The core (tools, hooks, SQLite, scheduler) technically works on `2.0.0` as well,
 
 ## Minimum Node.js version
 
-The supported minimum is **Node.js 26.4.0**, fixed in `engines.node: ">=26.4.0"`. This is a deliberate threshold, not an LTS line: the package intentionally requires 26.4.0 and does not promise operation on older Node.js branches.
+The supported minimum is **Node.js 22.22.0**, fixed in `engines.node: ">=22.22.0"`. This is a deliberate threshold chosen for `node:sqlite` (stable since 22.13) and `chokidar@6` (`>=22.22`). After CUT-1 (0.0.13) the TUI/GUI stack (`@opentui/core`, which required 26.4) is no longer part of the package.
 
-The hard blocker is `@opentui/core@0.9.0`, which has `engines.node >=26.4.0` (the plugin's TUI stack). The other dependencies do not require this threshold: `chokidar@6` requires only `>=22.22`, and `node:sqlite` — `>=22.5`. So it is precisely TUI, not SQLite or the file watcher, that sets the lower bound.
+After CUT-1 no dependency requires Node 26.4. The remaining floor is set by `node:sqlite` (`>=22.5`) and `chokidar@6` (`>=22.22`).
 
-Lowering the floor to the LTS line without replacing the TUI stack (`@opentui/core`) is impossible, so such a lowering is **not planned** — an attempt to pin `>=22.22.0` already led to `EBADENGINE`. CI checks exactly 26.4.0 and installs dependencies via `npm ci --engine-strict`, so a mismatch between `engines.node` and the actual dependency boundary immediately breaks the build.
+CI checks the matrix 22.22 / 24 / 26 on Windows, Ubuntu and macOS and installs dependencies via `npm ci --engine-strict`, so a mismatch between `engines.node` and the actual dependency boundary immediately breaks the build.
 
 ## V1 Contract
 

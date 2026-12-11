@@ -116,11 +116,11 @@ OpenCode 版本的统一契约，该包所适配的版本。README、CI 和测�
 
 ## Node.js 最低版本
 
-支持的最低值 — **Node.js 26.4.0**，固定在 `engines.node: ">=26.4.0"` 中。这是有意的阈值，而非 LTS 线路：包有意要求 26.4.0，不承诺在更旧的 Node.js 分支上运行。
+支持的最低值 — **Node.js 22.22.0**，固定在 `engines.node: ">=22.22.0"` 中。这是有意的阈值，为 `node:sqlite`（自 22.13 起稳定）和 `chokidar@6`（`>=22.22`）而选定。CUT-1（0.0.13）之后，TUI/GUI 堆栈（`@opentui/core`，曾要求 26.4）不再属于本包。
 
-硬阻塞器 — `@opentui/core@0.9.0`，其 `engines.node >=26.4.0` (插件 TUI 堆栈)。其他依赖不要求此阈值：`chokidar@6` 仅要求 `>=22.22`，`node:sqlite` — `>=22.5`。正是 TUI，而非 SQLite 或 file-watcher，设定了下限。
+CUT-1 之后没有依赖要求 Node 26.4。剩余下限由 `node:sqlite`（`>=22.5`）和 `chokidar@6`（`>=22.22`）设定。
 
-在不替换 TUI 堆栈 (`@opentui/core`) 的情况下，无法将阈值降低到 LTS 线路，因此此类降低**未计划** — 尝试锁定 `>=22.22.0` 已导致 `EBADENGINE`。CI 严格检查 26.4.0 并通过 `npm ci --engine-strict` 安装依赖，因此 `engines.node` 与依赖实际边界的不匹配会立即破坏构建。
+CI 在 Windows、Ubuntu 和 macOS 上检查 22.22 / 24 / 26 矩阵，并通过 `npm ci --engine-strict` 安装依赖，因此 `engines.node` 与依赖实际边界的不匹配会立即破坏构建。
 
 ## V1 契约
 

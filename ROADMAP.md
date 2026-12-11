@@ -39,9 +39,8 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 | № | Блок | ID | Статус | Приоритет | Задача | Зависит от |
 |---|------|-----|--------|-----------|--------|------------|
 | 1 | R5 — инфраструктура | ST-142.1 | ⬜ | P3 | Async-каскад sync-читателей workspaces/runner/secrets (выделено из ST-114.3) | — |
-| 2 | R5 — инфраструктура | ST-142.2 | ⬜ | P3 | Выровнять `engines.node` и `MIN_NODE_VERSION` (26.4) | — |
 
-Итого в очереди **2 строки**.
+Итого в очереди **1 строка**.
 
 Действующий инвариант ST-88.1: `src/index.ts` — менее 9000 строк (гейт в
 `test/integration/test-tool-specs.mjs`, порог не ослаблять). Это не задача очереди,
@@ -114,8 +113,6 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 #### R5 — Инфраструктура, тесты, диагностика [P2–P3]
 
 - [ ] ST-142.1 ⬜ **P3** — Полный async-каскад оставшихся sync `spawnSync`: `readGitRemote`/`readGitBranch` (`workspaces.ts`), where-проба в `resolveNodeExecutable` (`runner.ts`), `restrictWindowsAcl` icacls (`secrets.ts`); аудит всех вызывающих, async-обёртки на `src/core/async-shell.ts`, 8+ регрессов. Выделено из ST-114.3 (CLI/preflight там закрыт; `gate-integrity.ts` чист, `scaffold.ts` — шаблонные строки генератора, проверено 11.12.2026).
-
-- [ ] ST-142.2 ⬜ **P3** — Расхождение `engines.node` и `MIN_NODE_VERSION`: `package.json` требует `>=22.22.0`, а install-one-command жёстко требует 26.4.0 → FAIL `test-prod-install` «engines.node требует 26.4+» на чистом HEAD (11.12.2026). Выбрать единую минимальную версию (≥22.22 по `@opentui/core` 0.9.0 и AGENTS.md либо 26.4), выровнять `package.json`, `MIN_NODE_VERSION`, документацию и тест; проверить compat-v1/v2.
 
 #### R6 — Локальная модель: инфраструктура, инференс, качество, эскалация [P1–P3]
 
