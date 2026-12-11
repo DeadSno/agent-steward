@@ -8,9 +8,9 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](../LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.0-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.1-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Опубликованная версия: **0.1.0** (npm `latest` и официальный MCP Registry `isLatest`, опубликована 10.12.2026 по тегу `v0.1.0`). Бейдж — статическая подпись, а не живой запрос к реестру; версию обновляет чек-лист релиза.
+> Опубликованная версия: **0.1.1** (npm `latest` и официальный MCP Registry `isLatest`, опубликована 11.12.2026 по тегу `v0.1.1`). Бейдж — статическая подпись, а не живой запрос к реестру; версию обновляет чек-лист релиза.
 
 **Watch → [Обсуждения](https://github.com/DeadSno/agent-steward/discussions) → [Задачи](https://github.com/DeadSno/agent-steward/issues)** — следите за репозиторием ради релизов, задавайте вопросы в обсуждениях и сообщайте об ошибках через задачи.
 

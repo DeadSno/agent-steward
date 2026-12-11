@@ -1,6 +1,6 @@
 {
   "name": "agent-steward",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first agent orchestration framework and OpenCode scheduler: cron, one-shot, DAG, matrix builds and quality gates. MCP stdio server + CLI, SQLite history and dashboard. MIT, no telemetry. npm i -g agent-steward",
   "mcpName": "io.github.DeadSno/agent-steward",
   "license": "MIT",
