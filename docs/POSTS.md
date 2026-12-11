@@ -1,9 +1,13 @@
-# Launch posts
+# Launch posts — final texts for 0.1.1
 
-Drafts for the public launch. Publication is a separate manual task (ST-72.3):
-nothing in this file has been posted. Before posting, re-check the facts against
-the current `README.md` and the latest release, and follow each platform's
-self-promotion rules.
+Publication is a separate manual task by the maintainer (ST-72.3): nothing in
+this file has been posted from the repository. These texts are final for the
+0.1.1 release. Post only after the release sequence has finished: the
+maintainer tags `v0.1.1` and publishes, `npm view agent-steward version` and
+the Official MCP Registry both report `0.1.1`, and only then re-check the
+facts against the current `README.md` and follow each platform's
+self-promotion rules. Every measured number below carries its artifact,
+`generatedAt`, window and denominator — copy them together or not at all.
 
 ## Positioning
 
@@ -22,10 +26,15 @@ Proof points that are safe to use:
 - Triggers: cron, git commits, file changes, MCP events, incoming webhooks.
 - SQLite run history and metrics, JSONL logs, Prometheus `/metrics`, OTLP export.
 - Local web dashboard with 14-day analytics and CSV/JSON export.
-- Measured numbers (2026-12-10, `reports/weekly-compounding.json`, generatedAt `2026-12-10T12:47:22.050Z`, ledger window 2026-10-19…2026-12-14, regenerated WAVE-3b/ST-135): 54 of 459
-  recorded gate outcomes carry cost/token usage; the compounding tracker saved
-  $2.9562 against $0.6720 of verification spend (120 hits / 336 misses; net economy $2.2842 = $2.9562 - $0.6720, netEconomyUsd in the same artifact).
-  Re-verified 2026-12-10 (ST-135): task classes re-derived from tool-policy/profile instead of task names and `capability_map` replayed from the immutable ledger under migration 17; weekly/per-model artifacts regenerated on a DB copy — the earlier hold on these numbers is lifted.
+- Measured net economy (`reports/weekly-compounding.json`, generatedAt `2026-12-10T12:47:22.050Z`, ledger window 2026-10-19…2026-12-14, regenerated WAVE-3b/ST-135 on a DB copy): 54 of 459
+  recorded gate outcomes carry cost/token usage; the tracker saved
+  $2.9562 against $0.6720 of verification spend (120 hits / 336 misses; net economy $2.2842 = $2.9562 - $0.6720, `netEconomyUsd` in the same artifact).
+  Task classes were re-derived from tool-policy/profile instead of task names and `capability_map` was replayed from the immutable ledger under migration 17.
+- Routing proof, WAVE-3d/ST-135.3 (`reports/wave3d-routing-lift.json`, generatedAt `2026-12-11T04:50:00.820Z`, ledger window 2026-11-21…2026-12-10, 459 `gate_outcomes` from a DB copy, replay-only, no synthetic rows): weekly first-pass with denominators — W47 6/6 (1.0000), W48 76/192 (0.3958), W49 68/189 (0.3598), W50 35/72 (0.4861).
+  By typed class: patch 18/18 (1.0000), read_only 13/17 (0.7647), triage 4/18 (0.2222), mission 0/6 (0.0000); the 400 untyped legacy rows are 150/400 (0.3750).
+  Routing A/B (explore budget on vs off, `routeStep` replay): the four capability classes (mission/patch/read_only/triage) keep the same route either way; the explore classes diverge — doc goes `explore/no-data` (off) → `local` greedy (on), build goes `explore/no-data` (off) → `cloud` sample (on), and probe/summary likewise go `explore/no-data` → `local` greedy (on).
+  Limits, stated plainly: escalation lift is not measurable on this ledger — 0/459 outcomes have `attemptsToPass > 1` (and 0 `execution.escalation.decision` audit rows in the copy).
+  All 459 ledger rows predate the ST-135 `capability_map` rebuild, so a before/after first-pass lift is likewise not measurable yet; the proof is the route replay plus the recorded bandit outcomes (greedy→patch 18/18, sample→read_only 13/17, greedy→triage 4/18), whose effect is confounded with task class. Do not turn any of this into a "routing lift %" claim.
 - Windows, macOS and Linux; Node.js >=22.22 (CI matrix: 22.22 / 24 / 26); MIT license.
 
 Do not use download counts, star counts, benchmarks or customer quotes unless a
@@ -159,11 +168,14 @@ OpenAI-совместимому эндпоинту, а гейт проверит
 
 ## Telegram
 
-**agent-steward 0.1.0 — локальный планировщик для кодинг-агентов**
+**agent-steward 0.1.1 — локальный планировщик для кодинг-агентов**
 
 Cron, одноразовые запуски, DAG и матрицы. История в SQLite, дашборд,
 Prometheus/OTLP. Главное — quality gate: запуск считается успешным только
 тогда, когда результат прошёл объективную проверку, а не просто вернул код 0.
+Измеренная экономика (`reports/weekly-compounding.json`, generatedAt
+2026-12-10T12:47:22.050Z, окно 2026-10-19…2026-12-14): net $2.2842
+($2.9562 − $0.6720; 54/459 гейтов с usage; 120 hits / 336 misses).
 
 Локальные модели через Ollama или OpenAI-совместимый API. Без SaaS, без
 телеметрии, MIT.
@@ -178,3 +190,15 @@ https://github.com/DeadSno/agent-steward
 - Answer technical questions with links to source or docs, not with marketing.
 - Never ask for upvotes or coordinate voting.
 - If a platform removes the post, record the reason here instead of reposting.
+
+## Pre-post check (maintainer, after the 0.1.1 release lands)
+
+1. `npm view agent-steward version` prints `0.1.1` and the Official MCP
+   Registry record shows `0.1.1` as latest; do not post version-specific
+   texts before both agree.
+2. The cited artifacts exist in the repository at the cited paths:
+   `reports/weekly-compounding.json` and `reports/wave3d-routing-lift.json`.
+3. Every rate travels with its denominator (`18/18`, `13/17`, `0/459`, …) and
+   every money total with its artifact, `generatedAt` and ledger window.
+4. No routing-lift percentage and no escalation-lift percentage: on the
+   cited ledger both are unmeasurable (0/459 escalations), as stated above.
