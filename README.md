@@ -13,6 +13,8 @@ Translations: [English](README.md) · [Русский](docs/README.ru.md) · [�
 
 > Published version: **0.1.0** (npm `latest` and Official MCP Registry `isLatest`, published 10.12.2026 by tag `v0.1.0`). The badge is a static label, not a live registry query; its version is updated by the release checklist.
 
+**Watch → [Discussions](https://github.com/DeadSno/agent-steward/discussions) → [Issues](https://github.com/DeadSno/agent-steward/issues)** — watch the repo for releases, ask questions in Discussions, and report bugs via Issues.
+
 ---
 
 ## 60-second quickstart

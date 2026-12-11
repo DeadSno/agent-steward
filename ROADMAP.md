@@ -136,7 +136,6 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 - [ ] ST-72.2 ⏸️ **P3** — Записать демо-тур install → cron → dashboard → DAG и встроить в `README.md` (видео/GIF).
 - [ ] ST-72.3 ⏸️ **P3** — Опубликовать посты: Show HN, r/LocalLLaMA, r/ChatGPTCoding, dev.to, Хабр, Telegram (тексты — `docs/POSTS.md`).
 - [ ] ST-74.1 ⏸️ **P3** — Оживить Discussions (#12/#13 есть, 0 комментариев): конкретные вопросы и фактическая публикация pin-поста (`docs`-текст — `.github/DISCUSSIONS_PIN.md`).
-- [ ] ST-74.2 ⏸️ **P3** — Добавить CTA «Watch → Discussions → Issues» в `README.md` (проверено 11.12.2026: в шапке README отсутствует).
 - [ ] ST-75.1 ⏸️ **P3** — Создать на GitHub 3–5 good first issue с воспроизведением и критериями готовности, применить лейблы. Черновики с `gh issue create` — `.github/GOOD_FIRST_ISSUES.md`, шаблоны и `labels.yml` — в `.github/`; ручной шаг — только публикация.
 - [ ] ST-77.1 ⏸️ **P3** — Через 30 дней после базовой линии 2026-12-10 (ориентир ~2027-01-09) повторить замер (`gh api`, npm downloads, websearch) и сравнить с базой.
 - [ ] ST-117.4 ⏸️ **P3** — Живое демо дашборда на GitHub Pages с выдержками gate outcomes; сверить `SITE_CNAME`/каноникал с ST-69.7. Зависит от ST-72.2 и ST-69.7.
