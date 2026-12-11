@@ -57,7 +57,7 @@ import { extractScopePaths } from "./scheduler/run-now.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
   normalizeRunnerConfig,
-  resolveNodeExecutable,
+  resolveNodeExecutableAsync,
   runnerModelRequirementIssue,
   RUNNER_BRIDGE_PATH,
 } from "./runner.js";
@@ -1794,7 +1794,7 @@ export async function simulatePipeline(
     }
     const bridge = runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true;
     const prefix = bridge
-      ? `${resolveNodeExecutable()} "${RUNNER_BRIDGE_PATH}" <runner-token>`
+      ? `${await resolveNodeExecutableAsync()} "${RUNNER_BRIDGE_PATH}" <runner-token>`
       : [built.commandPath, ...built.args].join(" ");
     // ST-99.2: для невалидной задачи не показываем command «opencode run --auto ""»
     // и не предлагаем её к запуску — вместо этого пустая команда + флаг invalid.

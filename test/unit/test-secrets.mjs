@@ -29,6 +29,8 @@ const {
   redactTaskDefinitionSecrets,
   SECRET_REF_RE,
   resetSecretsCache,
+  chmodPrivateAsync,
+  restrictWindowsAclAsync,
 } = secrets;
 
 const results = [];
@@ -441,6 +443,18 @@ check(
   "после параллельной записи нет .lock-файла",
   !fs.existsSync(path.join(pluginDir, "secrets.json.lock")),
 );
+
+// --- 9b. ST-142.1: async ACL/chmod ---------------------------------------
+check("ST-142.1: chmodPrivateAsync/restrictWindowsAclAsync экспортированы", typeof chmodPrivateAsync === "function" && typeof restrictWindowsAclAsync === "function");
+const aclProbe = path.join(tempRoot, "acl-probe.txt");
+fs.writeFileSync(aclProbe, "probe");
+await chmodPrivateAsync(aclProbe);
+check("ST-142.1: chmodPrivateAsync на существующем файле не бросает", fs.existsSync(aclProbe));
+if (process.platform !== "win32") {
+  check("ST-142.1: chmodPrivateAsync на POSIX ставит 0o600", (fs.statSync(aclProbe).mode & 0o777) === 0o600);
+}
+await restrictWindowsAclAsync(path.join(tempRoot, "no-such-file.txt"));
+check("ST-142.1: restrictWindowsAclAsync на отсутствующем файле fail-open (не бросает)", true);
 
 // --- 10. Итог ----------------------------------------------------------------
 const failures = results.filter((item) => !item.ok);

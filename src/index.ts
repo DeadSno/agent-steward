@@ -27,7 +27,7 @@ import { getPluginDiagnostics, resolveTaskDefaultDirectory } from "./version.js"
 import { buildInstallationWarning } from "./shared/installation-warning.js";
 import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "./invokers/agent-invoker.js";
 import {
-  encodeRunnerAgentDefaults,
+  encodeRunnerAgentDefaultsAsync,
   normalizeRunnerConfig,
   runnerModelRequirementIssue,
   type RunnerConfig,
@@ -254,13 +254,13 @@ import { backupDatabase, restoreDatabase } from "./db/backup.js";
 import { recoverInterruptedRuns } from "./db/recovery.js";
 import { getTask, listMatrixClones, listTasks as listTaskDefinitions, saveTask } from "./db/tasks-repo.js";
 import {
-  addWorkspace,
+  addWorkspaceAsync,
   deleteWorkspace,
   getWorkspace,
   listWorkspaces,
-  updateWorkspace,
+  updateWorkspaceAsync,
   validateWorkspacePath,
-  readGitBranch,
+  readGitBranchAsync,
   writeWorkspaceEnvFile,
   maskEnvForLog,
 } from "./workspaces.js";
@@ -2690,11 +2690,13 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
   try {
     switch (args.action) {
       case "list": {
-        const workspaces = listWorkspaces().map((workspace) => ({
-          ...workspace,
-          env: maskEnvForLog(workspace.env),
-          gitBranch: readGitBranch(workspace.path) ?? null,
-        }));
+        const workspaces = await Promise.all(
+          listWorkspaces().map(async (workspace) => ({
+            ...workspace,
+            env: maskEnvForLog(workspace.env),
+            gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
+          })),
+        );
         return {
           content: JSON.stringify({
             success: true,
@@ -2712,7 +2714,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
             }),
           };
         }
-        const workspace = addWorkspace({
+        const workspace = await addWorkspaceAsync({
           name: args.name,
           path: args.path,
           color: args.color,
@@ -2725,7 +2727,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
             workspace: {
               ...workspace,
               env: maskEnvForLog(workspace.env),
-              gitBranch: readGitBranch(workspace.path) ?? null,
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
             },
           }),
         };
@@ -2739,7 +2741,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
             }),
           };
         }
-        const workspace = updateWorkspace(args.id, {
+        const workspace = await updateWorkspaceAsync(args.id, {
           name: args.name,
           path: args.path,
           color: args.color,
@@ -2764,7 +2766,7 @@ const manageWorkspacesExecute = wrapExecute<WorkspacesArgs>(async (args) => {
             workspace: {
               ...workspace,
               env: maskEnvForLog(workspace.env),
-              gitBranch: readGitBranch(workspace.path) ?? null,
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
             },
           }),
         };
@@ -6010,11 +6012,13 @@ const v2Plugin = Plugin.define({
       },
       get_workspaces: async () => {
         return {
-          workspaces: listWorkspaces().map((workspace) => ({
-            ...workspace,
-            env: maskEnvForLog(workspace.env),
-            gitBranch: readGitBranch(workspace.path) ?? null,
-          })),
+          workspaces: await Promise.all(
+            listWorkspaces().map(async (workspace) => ({
+              ...workspace,
+              env: maskEnvForLog(workspace.env),
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
+            })),
+          ),
         };
       },
       add_workspace: async (input: unknown) => {
@@ -6032,13 +6036,13 @@ const v2Plugin = Plugin.define({
             env?: Record<string, string> | null;
             envFile?: string | null;
           };
-          const workspace = addWorkspace({ name, path: workspacePath, color, env, envFile });
+          const workspace = await addWorkspaceAsync({ name, path: workspacePath, color, env, envFile });
           return {
             success: true,
             workspace: {
               ...workspace,
               env: maskEnvForLog(workspace.env),
-              gitBranch: readGitBranch(workspace.path) ?? null,
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
             },
           };
         } catch (err) {
@@ -6062,7 +6066,7 @@ const v2Plugin = Plugin.define({
             env?: Record<string, string> | null;
             envFile?: string | null;
           };
-          const workspace = updateWorkspace(id, { name, path: workspacePath, color, env, envFile });
+          const workspace = await updateWorkspaceAsync(id, { name, path: workspacePath, color, env, envFile });
           if (!workspace) {
             return { success: false, error: t("tool.workspace.notFound") };
           }
@@ -6073,7 +6077,7 @@ const v2Plugin = Plugin.define({
             workspace: {
               ...workspace,
               env: maskEnvForLog(workspace.env),
-              gitBranch: readGitBranch(workspace.path) ?? null,
+              gitBranch: (await readGitBranchAsync(workspace.path)) ?? null,
             },
           };
         } catch (err) {
@@ -7276,7 +7280,7 @@ export async function schedulerCreateTask(
     if (!gitCwd) {
       throw new Error(t("tool.error.gitCwdRequired", { task: name }));
     }
-    if (!readGitBranch(gitCwd)) {
+    if (!(await readGitBranchAsync(gitCwd))) {
       throw new Error(t("tool.error.gitNoRepo", { task: name, path: gitCwd }));
     }
   }
@@ -7496,7 +7500,7 @@ export async function schedulerCreateTask(
       ? normalizedRunner
       : undefined;
   const harnessDefaults = bridgeRunner
-    ? encodeRunnerAgentDefaults({ runner: bridgeRunner, harness: harnessCommand })
+    ? await encodeRunnerAgentDefaultsAsync({ runner: bridgeRunner, harness: harnessCommand })
     : harness && harness !== "opencode"
       ? harnessCommand
       : undefined;

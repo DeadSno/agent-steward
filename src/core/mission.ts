@@ -49,7 +49,7 @@ import { defaultBudgetSettings, evaluateInflightBudgetGate } from "./budget.js";
 import { formatCtxBlockReason, preflightLocalContext } from "./local-ctx.js";
 import { LOCAL_TASK_CLASSES, inferTaskClassFromTools, type LocalTaskClass } from "./model-profile.js";
 import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "../invokers/agent-invoker.js";
-import { encodeRunnerAgentDefaults, normalizeRunnerConfig, type RunnerConfig } from "./runner.js";
+import { encodeRunnerAgentDefaultsAsync, normalizeRunnerConfig, type RunnerConfig } from "./runner.js";
 
 /**
  * Маркер начала прогона в логе задачи/миссии.
@@ -518,13 +518,13 @@ async function prepareWrapper(
   const bridgeRunner =
     runner && (runner.kind === "docker" || runner.kind === "ssh") && runner.optOut !== true ? runner : undefined;
   const runnerDefaults = bridgeRunner
-    ? (() => {
-        const built = resolveInvoker(spec.harness ?? "opencode").buildCommand({ env: {} });
-        return encodeRunnerAgentDefaults({
-          runner: bridgeRunner,
-          harness: { commandPath: built.commandPath, args: built.args },
-        });
-      })()
+    ? await encodeRunnerAgentDefaultsAsync({
+        runner: bridgeRunner,
+        harness: (() => {
+          const built = resolveInvoker(spec.harness ?? "opencode").buildCommand({ env: {} });
+          return { commandPath: built.commandPath, args: built.args };
+        })(),
+      })
     : undefined;
 
   if (process.platform === "win32") {
