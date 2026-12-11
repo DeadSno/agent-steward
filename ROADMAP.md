@@ -132,7 +132,6 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 - [ ] ST-69.7 ⏸️ **P3** — Ручная отправка для своего домена: DNS, GSC/Яндекс.Вебмастер/IndexNow, переиндексация. Кодовая подготовка — в CHANGELOG; action — только вручную (owner=maintainer).
 - [ ] ST-71.2 ⏸️ **P3** — Подтвердить заявку в Glama: вход в аккаунт, индексация, бейдж (`glama.json` в корне репозитория, шаги — `docs/LISTINGS.md`).
 - [ ] ST-71.3 ⏸️ **P3** — После ST-71.2 один PR в `punkpeye/awesome-mcp-servers` (пакет PR — в `docs/LISTINGS.md`; нужен Glama backlink в README после клейма).
-- [ ] ST-72.1 ⏸️ **P3** — Обновить витринную статистику загрузок: свежий замер npm downloads с датой и источником вместо устаревшей ноябрьской цифры.
 - [ ] ST-72.2 ⏸️ **P3** — Записать демо-тур install → cron → dashboard → DAG и встроить в `README.md` (видео/GIF).
 - [ ] ST-72.3 ⏸️ **P3** — Опубликовать посты: Show HN, r/LocalLLaMA, r/ChatGPTCoding, dev.to, Хабр, Telegram (тексты — `docs/POSTS.md`).
 - [ ] ST-74.1 ⏸️ **P3** — Оживить Discussions (#12/#13 есть, 0 комментариев): конкретные вопросы и фактическая публикация pin-поста (`docs`-текст — `.github/DISCUSSIONS_PIN.md`).
