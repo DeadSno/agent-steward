@@ -226,7 +226,9 @@ export class CursorCliInvoker extends BaseInvoker {
  */
 function resolveClaudeExecutable(env: NodeJS.ProcessEnv): string {
   if (process.platform !== "win32") return "claude";
-  const dirs = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  // WAVE-3d pt2 P3: plain-object spread сохраняет регистр ключа ("Path" на
+  // Windows), а не "PATH" — без fallback резолвер не находит бинарь (ENOENT).
+  const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     const candidates = [
       path.join(dir, "claude.exe"),
@@ -283,7 +285,8 @@ export class ClaudeCodeInvoker extends BaseInvoker {
  */
 function resolveCodexExecutable(env: NodeJS.ProcessEnv): string {
   if (process.platform !== "win32") return "codex";
-  const dirs = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  // WAVE-3d pt2 P3: см. resolveClaudeExecutable (fallback env.Path).
+  const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
   const triple = "x86_64-pc-windows-msvc";
   for (const dir of dirs) {
     const candidates = [

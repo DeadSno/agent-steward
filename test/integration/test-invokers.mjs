@@ -323,6 +323,10 @@ check("ST-131.1: ClaudeCodeInvoker.buildCommand соответствует probe
     fs.writeFileSync(fakeExe, "");
     const resolved = invoker.buildCommand({ prompt: "hi", env: { PATH: shimDir } });
     assert.equal(resolved.commandPath, fakeExe);
+    // WAVE-3d pt2 P3: plain-object spread несёт ключ "Path", не "PATH" — резолвер
+    // обязан находить бинарь по резервному регистру (иначе ENOENT на Windows).
+    const resolvedPathCase = invoker.buildCommand({ prompt: "hi", env: { Path: shimDir } });
+    assert.equal(resolvedPathCase.commandPath, fakeExe);
     fs.rmSync(shimDir, { recursive: true, force: true });
   }
 });
