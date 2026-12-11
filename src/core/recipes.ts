@@ -118,6 +118,97 @@ steps:
     qualityGate: node test-scorecard.mjs
 `;
 
+const HYBRID_ESCALATION_RECIPE_YAML = `version: 1
+name: hybrid-escalation-recipe
+description: Ночная миссия с эскалацией локальная модель → облако внутри одного запуска (ST-143.9).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: escalate
+    schedule: "0 2 * * *"
+    prompt: >
+      Ночная миссия: локальная модель пробует первой; при провале гейта
+      эскалация на облачную ступень выполняется внутри того же запуска
+      (approval, budget и failover швы остаются на месте).
+    qualityGate: node test/integration/test-mission-run.mjs
+`;
+
+const DOCS_DRIFT_GUARD_RECIPE_YAML = `version: 1
+name: docs-drift-recipe
+description: Ночной страж документации против кода (ST-143.9).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: docs
+    schedule: "0 7 * * 1"
+    prompt: >
+      Проверить документацию против кода мета-гейтом и напечатать отчёт
+      расхождений; ничего не менять без явного решения владельца.
+    qualityGate: node test/unit/test-docs.mjs
+`;
+
+const GITHUB_RESULT_SINK_RECIPE_YAML = `version: 1
+name: github-result-sink-recipe
+description: Sink итога задачи комментарием в GitHub issue/PR (ST-143.9).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: sink
+    schedule: "0 9 * * *"
+    prompt: >
+      По завершении задачи опубликовать итог комментарием в заданный
+      issue или PR через gh; дедупликация — маркером результата (ST-143.6).
+    qualityGate: node test/unit/test-notifications-dedup.mjs
+`;
+
+const BUDGET_GUARD_NIGHTLY_RECIPE_YAML = `version: 1
+name: budget-guard-recipe
+description: Ночной прогон под бюджетными капами с прогнозом трат (ST-143.9).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: budget
+    schedule: "0 3 * * *"
+    prompt: >
+      Ночной прогон под дневным и недельным капом USD; причина отказа
+      печатает прогноз трат, а не только израсходованную сумму (ST-143.2).
+    qualityGate: node test/integration/test-budget.mjs
+`;
+
+const EXTERNAL_CONFORMANCE_RECIPE_YAML = `version: 1
+name: external-conformance-recipe
+description: Внешний conformance-кит контракта OPEN-SPEC 1.0 (ST-143.9).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: conformance
+    schedule: "0 6 * * 1"
+    prompt: >
+      Структурно проверить внешний дескриптор контракта OPEN-SPEC 1.0
+      встроенным чекером (ST-122.3) и напечатать постраничный отчёт.
+    qualityGate: node scripts/conformance-external.mjs --self
+`;
+
+const MATRIX_FANOUT_RECIPE_YAML = `version: 1
+name: matrix-fanout-recipe
+description: Matrix fan-out одной задачи по нескольким workspace (ST-143.9).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: matrix
+    schedule: "0 4 * * 1"
+    prompt: >
+      Выполнить одну задачу параллельно в нескольких workspace (matrix)
+      и собрать матричный контроль результатов по каждой копии.
+    qualityGate: node test/integration/test-matrix.mjs
+`;
+
 const RECIPES: GatePassedRecipe[] = [
   {
     id: "open-spec",
@@ -183,6 +274,144 @@ const RECIPES: GatePassedRecipe[] = [
           source: "test-scorecard.mjs",
           recordedAt: "2026-11-24T00:00:00.000Z",
           commit: "16e5606",
+        },
+      },
+    ],
+  },
+  {
+    id: "hybrid-escalation-mission",
+    title: "Ночная эскалация локал→облако",
+    taskType: "hybrid-escalation",
+    description:
+      "Гибридная миссия: локальная модель сначала, облачная ступень внутри того же запуска при провале гейта. Гейт пройден 2026-12-11 (ST-143.9): test-mission-run зелёный на коммите 9ab6cd2.",
+    yaml: HYBRID_ESCALATION_RECIPE_YAML,
+    tags: ["hybrid", "mission", "escalation"],
+    gates: [
+      {
+        stepId: "escalate",
+        command: "node test/integration/test-mission-run.mjs",
+        evidence: {
+          command: "node test/integration/test-mission-run.mjs",
+          passed: true,
+          objective: true,
+          source: "test/integration/test-mission-run.mjs",
+          recordedAt: "2026-12-11T00:00:00.000Z",
+          commit: "9ab6cd2",
+        },
+      },
+    ],
+  },
+  {
+    id: "docs-drift-guard",
+    title: "Ночной страж документации",
+    taskType: "docs-guard",
+    description:
+      "Сверка документации с кодом мета-гейтом test-docs: расхождения счётчиков, ссылок и ограничений в отчёт до правок. Гейт пройден 2026-12-11 (ST-143.9): test-docs зелёный на коммите 9ab6cd2.",
+    yaml: DOCS_DRIFT_GUARD_RECIPE_YAML,
+    tags: ["docs", "drift", "meta-gate"],
+    gates: [
+      {
+        stepId: "docs",
+        command: "node test/unit/test-docs.mjs",
+        evidence: {
+          command: "node test/unit/test-docs.mjs",
+          passed: true,
+          objective: true,
+          source: "test/unit/test-docs.mjs",
+          recordedAt: "2026-12-11T00:00:00.000Z",
+          commit: "9ab6cd2",
+        },
+      },
+    ],
+  },
+  {
+    id: "github-result-sink",
+    title: "Sink результата в GitHub",
+    taskType: "github-sink",
+    description:
+      "Публикация итога задачи комментарием в заданный issue/PR через gh с дедуп-маркером результата. Гейт пройден 2026-12-11 (ST-143.9): test-notifications-dedup зелёный на коммите 9ab6cd2.",
+    yaml: GITHUB_RESULT_SINK_RECIPE_YAML,
+    tags: ["github", "sink", "notifications"],
+    gates: [
+      {
+        stepId: "sink",
+        command: "node test/unit/test-notifications-dedup.mjs",
+        evidence: {
+          command: "node test/unit/test-notifications-dedup.mjs",
+          passed: true,
+          objective: true,
+          source: "test/unit/test-notifications-dedup.mjs",
+          recordedAt: "2026-12-11T00:00:00.000Z",
+          commit: "9ab6cd2",
+        },
+      },
+    ],
+  },
+  {
+    id: "budget-guard-nightly",
+    title: "Ночной бюджетный страж",
+    taskType: "budget-guard",
+    description:
+      "Ночной прогон под дневным и недельным капом USD: прогноз трат в причине отказа, строгий пропуск вместо перерасхода. Гейт пройден 2026-12-11 (ST-143.9): test-budget зелёный на коммите 9ab6cd2.",
+    yaml: BUDGET_GUARD_NIGHTLY_RECIPE_YAML,
+    tags: ["budget", "guard", "nightly"],
+    gates: [
+      {
+        stepId: "budget",
+        command: "node test/integration/test-budget.mjs",
+        evidence: {
+          command: "node test/integration/test-budget.mjs",
+          passed: true,
+          objective: true,
+          source: "test/integration/test-budget.mjs",
+          recordedAt: "2026-12-11T00:00:00.000Z",
+          commit: "9ab6cd2",
+        },
+      },
+    ],
+  },
+  {
+    id: "external-conformance-kit",
+    title: "Внешний conformance-кит",
+    taskType: "conformance",
+    description:
+      "Структурная проверка внешнего дескриптора контракта OPEN-SPEC 1.0 встроенным чекером перед доверием внешней реализации. Гейт пройден 2026-12-11 (ST-143.9): conformance --self зелёный на коммите 9ab6cd2.",
+    yaml: EXTERNAL_CONFORMANCE_RECIPE_YAML,
+    tags: ["conformance", "open-spec", "external-contract"],
+    gates: [
+      {
+        stepId: "conformance",
+        command: "node scripts/conformance-external.mjs --self",
+        evidence: {
+          command: "node scripts/conformance-external.mjs --self",
+          passed: true,
+          objective: true,
+          source: "scripts/conformance-external.mjs",
+          recordedAt: "2026-12-11T00:00:00.000Z",
+          commit: "9ab6cd2",
+        },
+      },
+    ],
+  },
+  {
+    id: "matrix-fanout-update",
+    title: "Matrix-обновление репозиториев",
+    taskType: "matrix",
+    description:
+      "Fan-out одной задачи по нескольким workspace с матричным контролем результатов и синхронизацией клонов. Гейт пройден 2026-12-11 (ST-143.9): test-matrix зелёный на коммите 9ab6cd2.",
+    yaml: MATRIX_FANOUT_RECIPE_YAML,
+    tags: ["matrix", "fanout", "workspaces"],
+    gates: [
+      {
+        stepId: "matrix",
+        command: "node test/integration/test-matrix.mjs",
+        evidence: {
+          command: "node test/integration/test-matrix.mjs",
+          passed: true,
+          objective: true,
+          source: "test/integration/test-matrix.mjs",
+          recordedAt: "2026-12-11T00:00:00.000Z",
+          commit: "9ab6cd2",
         },
       },
     ],

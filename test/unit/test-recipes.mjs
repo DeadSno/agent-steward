@@ -61,14 +61,15 @@ const library = getRecipeLibrary();
 assert(
   "метаданные библиотеки согласованы со списком",
   library.kind === "recipe-library" &&
-    library.recipeCount === 3 &&
+    library.recipeCount === 9 &&
     library.recipes.length === library.recipeCount &&
     library.methodologyUrl === RECIPES_METHODOLOGY_URL,
 );
 const ids = library.recipes.map((recipe) => recipe.id);
 assert(
   "рецепты отсортированы по id",
-  JSON.stringify(ids) === JSON.stringify(["capability-router", "open-spec", "reliability-scorecard"]),
+  JSON.stringify(ids) ===
+    JSON.stringify(["budget-guard-nightly", "capability-router", "docs-drift-guard", "external-conformance-kit", "github-result-sink", "hybrid-escalation-mission", "matrix-fanout-update", "open-spec", "reliability-scorecard"]),
 );
 assert(
   "у каждого рецепта есть тип, описание и теги",
@@ -143,7 +144,7 @@ assert("verifyRecipeById на неизвестный id", verifyRecipeById("miss
 const all = verifyAllRecipes();
 assert(
   "вся библиотека gate-passed",
-  all.length === 3 && all.every((item) => item.ok && item.verifiedGates === item.gateCount),
+  all.length === 9 && all.every((item) => item.ok && item.verifiedGates === item.gateCount),
 );
 assert("проверка библиотеки детерминирована", JSON.stringify(verifyAllRecipes()) === JSON.stringify(all));
 
@@ -212,8 +213,8 @@ const listJson = cli(["recipes", "list", "--json"]);
 assert("CLI recipes list --json: exit 0", listJson.status === 0, listJson.stderr);
 const listPayload = JSON.parse(listJson.stdout);
 assert(
-  "CLI recipes list --json: три рецепта",
-  listPayload.recipeCount === 3 && listPayload.recipes.length === 3,
+  "CLI recipes list --json: девять рецептов",
+  listPayload.recipeCount === 9 && listPayload.recipes.length === 9,
 );
 
 const filtered = cli(["recipes", "list", "--task-type", "routing", "--json"]);
@@ -229,7 +230,7 @@ assert("CLI recipes verify --json: exit 0", verifyAllCli.status === 0, verifyAll
 const verifyAllPayload = JSON.parse(verifyAllCli.stdout);
 assert(
   "CLI recipes verify --json: все подтверждены",
-  Array.isArray(verifyAllPayload) && verifyAllPayload.length === 3 && verifyAllPayload.every((item) => item.ok),
+  Array.isArray(verifyAllPayload) && verifyAllPayload.length === 9 && verifyAllPayload.every((item) => item.ok),
 );
 
 const verifyOneCli = cli(["recipes", "verify", "open-spec", "--json"]);
@@ -302,10 +303,12 @@ assert(
 );
 
 const anySelection = selectSmartRecipe([]);
+// ST-143.9: библиотека выросла 3 → 9 рецептов; детерминированный выбор без истории
+// закономерно сменился (balanced-выбор теперь budget-guard-nightly, проверено живым прогоном).
 assert(
   "ST-47.1: без истории выбран детерминированный gate-passed рецепт",
   anySelection.ok &&
-    anySelection.recipe?.id === "capability-router" &&
+    anySelection.recipe?.id === "budget-guard-nightly" &&
     anySelection.config.strategy === "balanced",
 );
 const routingSelection = selectSmartRecipe([], { taskType: "routing" });

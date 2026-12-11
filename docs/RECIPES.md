@@ -41,6 +41,12 @@ It exits 1 for an unknown id, a mutated gate or an uncovered `qualityGate`, and
 | `open-spec` | `pipeline-spec` | `node test-open-spec.mjs` | `9db0d75` (S-1) |
 | `capability-router` | `routing` | `node test-router.mjs` | `bb9f567` (S-2) |
 | `reliability-scorecard` | `metrics` | `node test-scorecard.mjs` | `16e5606` (S-3) |
+| `budget-guard-nightly` | `budget-guard` | `node test/integration/test-budget.mjs` | `9ab6cd2` (ST-143.9) |
+| `docs-drift-guard` | `docs-guard` | `node test/unit/test-docs.mjs` | `9ab6cd2` (ST-143.9) |
+| `external-conformance-kit` | `conformance` | `node scripts/conformance-external.mjs --self` | `9ab6cd2` (ST-143.9) |
+| `github-result-sink` | `github-sink` | `node test/unit/test-notifications-dedup.mjs` | `9ab6cd2` (ST-143.9) |
+| `hybrid-escalation-mission` | `hybrid-escalation` | `node test/integration/test-mission-run.mjs` | `9ab6cd2` (ST-143.9) |
+| `matrix-fanout-update` | `matrix` | `node test/integration/test-matrix.mjs` | `9ab6cd2` (ST-143.9) |
 
 The nightly `opencode.pipeline.yaml` example is deliberately **not** in the
 library: its `npm test` gate currently fails on unrelated profile baselines
