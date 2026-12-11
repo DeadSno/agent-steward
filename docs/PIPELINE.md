@@ -283,10 +283,11 @@ warnings do not.
 
 ## Limitations
 
-- **File, git and MCP-event triggers are not fully expressible yet.** The validator
-  accepts the trigger names, but the format has no fields for `watchPath`, globs, git
-  filters or an MCP event name. Use `schedule_task` / `update_task` for those tasks in
-  v1.
+- **File, git and MCP-event triggers have no watch details in the format yet.**
+  The YAML grammar accepts `file` / `git` / `mcp-event` / `once` / `dag` trigger
+  names, but there are no fields for `watchPath`, globs, git filters or an MCP
+  event name — a `file` step therefore carries no watch path. Use
+  `schedule_task` / `update_task` for watched or event-driven tasks in v1.
 - **No automatic deletion.** Removed steps stay as stale tasks on purpose, so a bad
   edit cannot destroy a working schedule. Clean them up by hand.
 - **Not in the format yet:** session continuity (`session` / `sessionMaxRuns`), `env`

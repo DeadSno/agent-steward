@@ -241,22 +241,32 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 
 - AD-1.2: the external surface is versioned as
   `agent-steward.external-contract@1.0` (pipeline YAML v1 + SQLite `scheduler.db`
-  schema 14). MCP, API, pipeline and native-scheduler entries all resolve to the
+  schema 18, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
   same `RunContext -> buildExecutionPlan -> executeExecutionPlan` path; no second
   engine is introduced. A golden fixture pins the descriptor hash
   (`1e05a35afdc1feff`) and `test-external-contract.mjs` checks plan parity for
   every entry. See `docs/EXTERNAL-CONTRACT.md`.
 
-- Startup recovery (`recoverInterrupted*`) marks unfinished rows as `error` without
-  a liveness check, so a plugin restart during a live run may finalize it early.
-  v8 added `owner_pid` / `owner_host` / `owner_started_at` and
-  `recoverStaleRunningOnRecorderStart` closes stale rows at recorder start, but a
-  crashed wrapper can still leave history `running` until the task timeout
-  (**PL-124**).
+- Startup recovery (`recoverInterrupted*`) checks owner liveness before
+  finalizing: a row whose `owner_pid` is alive on the same host
+  (`isProcessAlive`) is kept unless its age reaches the stale threshold
+  (default 2 h, `AGENT_STEWARD_STALE_RUN_MS`), in which case it is finalized as
+  `timeout`; rows with a dead owner are finalized as `error` with the last-run
+  stage reason (ST-128.10), and rows with an unverifiable owner are kept for up
+  to `UNVERIFIABLE_OWNER_MAX_AGE_MS` (24 h) before finalization. Finalization
+  goes through the regular `finishRun` path, not a raw UPDATE, so metrics and
+  the durable-run journal stay consistent. `recoverStaleRunningOnRecorderStart`
+  additionally closes stale rows at recorder start, but a crashed wrapper can
+  still leave history `running` until the task timeout (**PL-124**).
 - Orphaned runs (**PL-138**) are not finalized in-place: `runTaskEntry()` reaps them
   at the next launch, before the isolation gate. A run is considered orphaned when
   its task log has not been modified for `AGENT_STEWARD_STALE_RUN_LOG_SEC` seconds
   (180 by default); the record is closed as `error` with an explicit-retry reason.
+  Since ST-141.3 this reap is deferred for a run on a local model
+  (`isLocalModelRef`) whose owner process is still alive: a cold local runner
+  legitimately produces no log lines while the first token is pending, so the
+  silence limit widens to 3× the stale window (540 s by default). Dead owners
+  and `timeoutSeconds` expiry are still reaped immediately.
   When a live but idle agent keeps the wrapper open (**PL-134**), the Windows
   completion watcher writes the reason («агент не отвечает», idle window and no
   log/CPU progress) into the marker and `Write-Log`, while keeping PL-124 exit
