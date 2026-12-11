@@ -50,6 +50,7 @@ import { formatCtxBlockReason, preflightLocalContext } from "./local-ctx.js";
 import { LOCAL_TASK_CLASSES, inferTaskClassFromTools, type LocalTaskClass } from "./model-profile.js";
 import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "../invokers/agent-invoker.js";
 import { encodeRunnerAgentDefaultsAsync, normalizeRunnerConfig, type RunnerConfig } from "./runner.js";
+import { normalizePipelineApproval, type PipelineApproval, type PipelineApprovalInput } from "./pipeline-spec.js";
 
 /**
  * Маркер начала прогона в логе задачи/миссии.
@@ -226,6 +227,14 @@ export interface MissionSpec {
    * останавливает прогон целиком (ST-121.1).
    */
   tokenBudget?: number;
+  /**
+   * ST-143.3: approval перед облачной эскалацией. `true` — канал dashboard
+   * по умолчанию; объект/строка нормализуются pipeline-нормализатором.
+   * Без поля эскалация мгновенная (прежнее поведение); с полем облачная
+   * ступень ждёт решения (pending → гейт блокирует, зерно PL-103 без
+   * ожидания: таймаут/onTimeout только фиксируются в метаданных).
+   */
+  approval?: boolean | PipelineApprovalInput | PipelineApproval;
   /** Режим сессии OpenCode. */
   session?: SessionMode;
   /** Идентификатор сессии для `session=reuse`. */
@@ -402,6 +411,15 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
     tokenBudget = input.tokenBudget;
   }
 
+  // ST-143.3: boolean нормализатор pipeline не принимает (возвращает null) —
+  // `true` раскрываем здесь в дефолтный dashboard-канал.
+  const approval: PipelineApproval | undefined =
+    input.approval === true
+      ? { channel: "dashboard", timeoutSeconds: 3600, onTimeout: "wait", includeDiff: true }
+      : input.approval
+        ? (normalizePipelineApproval(input.approval) ?? undefined)
+        : undefined;
+
   return {
     prompt,
     cwd,
@@ -410,6 +428,7 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
     model: input.model?.trim() || undefined,
     cloudModel: input.cloudModel?.trim() || undefined,
     tokenBudget,
+    approval,
     session,
     sessionId: input.sessionId?.trim() || undefined,
     timeoutSeconds: positiveInt(input.timeoutSeconds, "timeoutSeconds", DEFAULT_TIMEOUT_SECONDS),
@@ -454,6 +473,8 @@ export function createMissionContext(spec: MissionSpec): RunContext {
       // ST-139.1: параметры эскалации — в provenance запуска.
       cloudModel: spec.cloudModel ?? null,
       tokenBudget: spec.tokenBudget ?? null,
+      approvalChannel:
+        spec.approval && typeof spec.approval === "object" && "channel" in spec.approval ? spec.approval.channel : null,
     },
   });
 }
@@ -831,7 +852,15 @@ export async function runMission(input: MissionSpec, dependencies: MissionDepend
       // PL-102: реальный mission-путь теперь использует тот же контур
       // retry/эскалации/обучения capability map, что и тесты PL-93/PL-94.
       gate: dependencies.gate ?? agentResultGate,
-      escalation: { enabled: true, degradation: { enabled: true }, ...(dependencies.escalation ?? {}) },
+      escalation: {
+        enabled: true,
+        degradation: { enabled: true },
+        ...(dependencies.escalation ?? {}),
+        // ST-143.3: approval из спецификации миссии выигрывает у dependencies.
+        ...(spec.approval && typeof spec.approval === "object" && "channel" in spec.approval
+          ? { approval: { channel: spec.approval.channel, includeDiff: spec.approval.includeDiff } }
+          : {}),
+      },
       ...(inflightBudget ? { inflightBudget } : {}),
       metadata: {
         adHoc: true,

@@ -457,6 +457,24 @@ export function approvalKeyFor(context: RunContext, options: Pick<ExecutePlanOpt
 }
 
 /**
+ * ST-143.3: стабильный ключ approval-запроса облачной эскалации шага.
+ * Детерминированно по контексту + имени шага + переходу executor'ов —
+ * повторный запуск той же миссии не дублирует запрос (`requestApproval`
+ * идемпотентен по requestId), а решение из первого запуска переиспользуется.
+ */
+export function escalationApprovalKeyFor(context: RunContext, stepName: string, from: string, to: string): string {
+  return `approval:${sha256({
+    origin: context.origin,
+    taskName: context.taskName,
+    mission: context.mission,
+    cwd: context.cwd,
+    trigger: context.trigger,
+    riskClass: context.riskClass,
+    escalation: { step: stepName, from, to },
+  })}`;
+}
+
+/**
  * Приводит RunTrigger к trigger_kind из docs/PIPELINE.md §3.
  * ad-hoc миссия ≠ зарегистрированная задача даже при том же prompt.
  */
@@ -1451,6 +1469,14 @@ export interface ExecutionEscalationOptions {
     /** Максимум переходов по лестнице; по умолчанию 3. */
     maxAttempts?: number;
   };
+  /**
+   * ST-143.3: approval-гейт ТОЛЬКО облачной ступени эскалации (шаг на cloud
+   * не запускается без статуса approved; аудит
+   * `execution.escalation.approval_blocked`). Whole-run гейт
+   * `ExecutePlanOptions.approval` не затрагивает; без этого поля эскалация
+   * мгновенная, как раньше.
+   */
+  approval?: ApprovalGateOptions;
 }
 
 /**
@@ -1977,6 +2003,61 @@ async function executeStepWithEscalation(
           throw new Error(
             `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
               `(ST-139.1: эскалация на cloud заблокирована бюджетом: ${budgetDecision.message})`,
+          );
+        }
+      }
+      // ST-143.3: approval-гейт облачной ступени (зеркало budget_blocked выше,
+      // но решение запрашивается у человека/канала, а не считается локально).
+      // Pending/rejected → шаг падает GATE-ошибкой, облачный исполнитель не
+      // вызывается (0 платных запусков); approved → переход как обычно.
+      if (canEscalate && nextExecutor && decision.next === "cloud" && options.escalation?.approval) {
+        const escApproval = options.escalation.approval;
+        const requestId =
+          escApproval.approvalKey ?? escalationApprovalKeyFor(plan.context, step.stepName, target, decision.next);
+        const record = requestApproval({
+          requestId,
+          taskName: plan.context.taskName,
+          riskClass: plan.context.riskClass,
+          runRef: escApproval.runRef ?? String(runId),
+          reason: escApproval.reason ?? `ST-143.3: облачная эскалация шага "${step.stepName}" (${target} → cloud)`,
+          actor: escApproval.actor ?? "execution-loop",
+          source: "executeStepWithEscalation",
+        });
+        if (record.status !== "approved") {
+          recordAudit({
+            action: "execution.escalation.approval_blocked",
+            targetType: "run",
+            target: runId,
+            actor: "execution-loop",
+            source: "executeStepWithEscalation",
+            details: {
+              step: step.stepName,
+              from: target,
+              to: decision.next,
+              approvalId: requestId,
+              status: record.status,
+              channel: escApproval.channel ?? "dashboard",
+              nextExecutorId: nextExecutor.id,
+            },
+          });
+          if (record.status === "pending" && escApproval.channel === "telegram") {
+            void import("../notifications.js")
+              .then((mod) =>
+                mod.notifyApprovalRequested({
+                  approval: record,
+                  plan,
+                  diff: escApproval.diff ?? null,
+                  includeDiff: escApproval.includeDiff !== false,
+                }),
+              )
+              .catch((err: unknown) => {
+                const text = err instanceof Error ? err.message : String(err);
+                console.error(`[agent-steward] Не удалось отправить запрос одобрения: ${text}`);
+              });
+          }
+          throw new Error(
+            `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
+              `(ST-143.3: эскалация на cloud заблокирована approval: ${record.status}, запрос ${requestId})`,
           );
         }
       }

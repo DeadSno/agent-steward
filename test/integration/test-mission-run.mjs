@@ -575,6 +575,70 @@ initDb(dbPath);
     "ST-139.1: budget_blocked записан в аудит",
     audit1391.readAuditLog({ action: "execution.escalation.budget_blocked", target: blocked1391.runId }).total >= 1,
   );
+
+  // ST-143.3: approval перед облачной эскалацией (spec.approval, гейт только cloud-ступени).
+  check(
+    "ST-143.3: normalize approval:true → dashboard-канал по умолчанию",
+    normalizeMissionSpec({ prompt: "x", cwd: root, approval: true }).approval?.channel === "dashboard",
+  );
+  let cloudApprovalCalls1433 = 0;
+  const approvalSpec1433 = {
+    prompt: "миссия с approval",
+    taskName: "ad-hoc-st1433",
+    cwd: root,
+    taskType: "mission",
+    model: "test/model",
+    riskClass: "R0",
+    approval: true,
+  };
+  const approvalDeps1433 = () => ({
+    gate: routeGate1391,
+    executors: [
+      {
+        id: "fake-local-1433",
+        supports: (route) => route.executor === "local",
+        execute: async () => ({ output: "", error: stallText1391 }),
+      },
+      {
+        id: "fake-cloud-1433",
+        supports: (route) => route.executor === "cloud",
+        execute: async () => {
+          cloudApprovalCalls1433 += 1;
+          return { output: "cloud-after-approval" };
+        },
+      },
+    ],
+  });
+  const blocked1433 = await runMission(approvalSpec1433, approvalDeps1433());
+  check("ST-143.3: без решения миссия не проходит", blocked1433.success === false, String(blocked1433.error));
+  check("ST-143.3: cloud НЕ вызван при pending approval", cloudApprovalCalls1433 === 0, `calls=${cloudApprovalCalls1433}`);
+  check(
+    "ST-143.3: ошибка называет ST-143.3",
+    String(blocked1433.error).includes("ST-143.3"),
+    String(blocked1433.error),
+  );
+  const blockedAudit1433 = audit1391.readAuditLog({
+    action: "execution.escalation.approval_blocked",
+    target: blocked1433.runId,
+  });
+  check("ST-143.3: approval_blocked записан в аудит", blockedAudit1433.total >= 1);
+  const blockedDetails1433 = (blockedAudit1433.records ?? []).map((row) =>
+    typeof row?.details === "string" ? JSON.parse(row.details) : row?.details,
+  );
+  const approvalId1433 = blockedDetails1433.find((details) => details?.approvalId)?.approvalId;
+  check(
+    "ST-143.3: approvalId извлечён из аудита",
+    typeof approvalId1433 === "string" && approvalId1433.startsWith("approval:"),
+    JSON.stringify(blockedDetails1433),
+  );
+  const decided1433 = audit1391.decideApproval(approvalId1433, "approve", { actor: "test-approver" });
+  check("ST-143.3: decideApproval одобрил pending", decided1433?.status === "approved", JSON.stringify(decided1433));
+  const approved1433 = await runMission(approvalSpec1433, approvalDeps1433());
+  check(
+    "ST-143.3: после одобрения та же миссия проходит cloud-ступенью",
+    approved1433.success === true && cloudApprovalCalls1433 === 1,
+    `${String(approved1433.error)} calls=${cloudApprovalCalls1433}`,
+  );
 }
 
 // 10. WAVE-3c pt2: паритет профильного preflight mission ↔ registered.

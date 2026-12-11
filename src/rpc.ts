@@ -339,6 +339,8 @@ const RunMissionInput = {
     cloudModel: { type: "string" },
     /** ST-139.1: токен-бюджет миссии; cloud-эскалация сверх него не запускается. */
     tokenBudget: { type: "number" },
+    /** ST-143.3: approval перед облачной эскалацией (true — dashboard; объект — pipeline-форма). */
+    approval: { type: ["boolean", "string", "object"] },
     session: { type: "string", enum: ["new", "reuse", "last"] },
     sessionId: { type: "string" },
     timeoutSeconds: { type: "number" },
