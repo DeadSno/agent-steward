@@ -481,12 +481,17 @@ const recorder = path.resolve("dist/core/record-history.js");
 
 async function prepareTask(spec) {
   const prompt = spec.prompt || "Скажи hello";
+  // ST-140.2: дефолтный бюджет исполняемого зонда — 180 с. writeWrapperCmd
+  // печёт литерал `-TimeoutSeconds ${timeoutSeconds}` без дефолта на стороне
+  // продукта: undefined запёк бы «undefined» в обёртку. Семантические зонды
+  // с малым бюджетом (2 с и т.п.) передают timeoutSeconds в spec явно.
+  const timeoutSeconds = spec.timeoutSeconds ?? 180;
   saveTask({
     name: spec.name,
     schedule: "0 9 * * *",
     prompt,
     workingDirectory: spec.workingDirectory,
-    timeoutSeconds: spec.timeoutSeconds,
+    timeoutSeconds,
     retryCount: spec.retryCount,
     retryDelay: spec.retryDelay,
   });
@@ -497,7 +502,7 @@ async function prepareTask(spec) {
     spec.sanitized,
     spec.name,
     promptFile,
-    spec.timeoutSeconds,
+    timeoutSeconds,
     lockFilePath(spec.name),
     tempRoot,
     logFile,
@@ -541,6 +546,25 @@ function runWrapper(wrapperPath, env) {
   return { ...res, elapsedMs: Date.now() - started };
 }
 
+// ST-140.2: ожидание события завершения — свежей терминальной записи истории.
+// recorder пишет запись в --finish; немедленный getHistory после runWrapper
+// под нагрузкой CI мог прочитать предыдущий прогон или пустоту (запись ещё
+// не легла). Базовая строка — JSON последнего рекорда ДО запуска: свежий
+// рекорд отличается от неё, старый — нет.
+function historyBaseline(name) {
+  return JSON.stringify(getHistory(name, 5)[0] ?? null);
+}
+
+function waitForRecord(name, baselineJson, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const record = getHistory(name, 5)[0];
+    if (record && JSON.stringify(record) !== baselineJson) return record;
+    if (Date.now() >= deadline) return record;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+}
+
 // QA-CI-6: на Windows/Node 24 лог может ещё удерживаться процессом обёртки —
 // повторяем чтение, вместо того чтобы падать с EBUSY/EPERM.
 function readLog(file) {
@@ -565,16 +589,27 @@ function readLog(file) {
   const spec = {
     name: "Exec Hardening Success",
     sanitized: "exec-hardening-success",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     beforeScript: `echo before>"${beforeMarker}"`,
     afterScript: `echo after>"${afterMarker}"`,
   };
   const { wrapperPath, logFile } = await prepareTask(spec);
+  const successBaseline = historyBaseline(spec.name);
+  const successCallsBefore = fakeCallCount();
   const run = runWrapper(wrapperPath, { FAKE_MODE: "ok" });
 
   check("успешный запуск: код 0", run.status === 0, `status=${run.status}`);
+  check(
+    "ST-140.2: обёртка Success-зонда печёт бюджет 180 (-TimeoutSeconds 180)",
+    fs.readFileSync(wrapperPath, "utf8").includes("-TimeoutSeconds 180")
+  );
+  check(
+    "ST-140.2: fake-агент вызван ровно один раз (Success-зонд)",
+    fakeCallCount() - successCallsBefore === 1,
+    `delta=${fakeCallCount() - successCallsBefore}`
+  );
 
-  const [record] = getHistory(spec.name, 5);
+  const record = waitForRecord(spec.name, successBaseline);
   check("успешный запуск: запись истории есть", Boolean(record));
   check("успешный запуск: статус success", record?.status === "success", record?.status);
   check(
@@ -621,13 +656,20 @@ function readLog(file) {
   const missingSpec = {
     name: "Exec Hardening ST65-32 Missing",
     sanitized: "exec-hardening-st65-32-missing",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     prompt: `Создай файл ${missingFile} и ответь FAKE-OPENCODE-OK`,
     workingDirectory: artifactDir,
   };
   const { wrapperPath: missingWrapper } = await prepareTask(missingSpec);
+  const missingBaseline = historyBaseline(missingSpec.name);
+  const missingCallsBefore = fakeCallCount();
   runWrapper(missingWrapper, { FAKE_MODE: "ok" });
-  const [missingRecord] = getHistory(missingSpec.name, 5);
+  const missingRecord = waitForRecord(missingSpec.name, missingBaseline);
+  check(
+    "ST-140.2: fake-агент вызван ровно один раз (ST65-missing)",
+    fakeCallCount() - missingCallsBefore === 1,
+    `delta=${fakeCallCount() - missingCallsBefore}`
+  );
   check(
     "ST-65.32: success без ожидаемого файла — partial",
     missingRecord?.status === "partial",
@@ -653,13 +695,14 @@ function readLog(file) {
   const presentSpec = {
     name: "Exec Hardening ST65-32 Present",
     sanitized: "exec-hardening-st65-32-present",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
     prompt: `Создай файл ${presentFile} и ответь FAKE-OPENCODE-OK`,
     workingDirectory: artifactDir,
   };
   const { wrapperPath: presentWrapper } = await prepareTask(presentSpec);
+  const presentBaseline = historyBaseline(presentSpec.name);
   runWrapper(presentWrapper, { FAKE_MODE: "ok" });
-  const [presentRecord] = getHistory(presentSpec.name, 5);
+  const presentRecord = waitForRecord(presentSpec.name, presentBaseline);
   check(
     "ST-65.32: success с созданным файлом остаётся success",
     presentRecord?.status === "success" && !presentRecord?.error,
@@ -907,11 +950,18 @@ function readLog(file) {
   const okSpec = {
     name: "Exec Hardening Quota Child Ok",
     sanitized: "exec-hardening-quota-child-ok",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
   };
   const { wrapperPath: okWrapper, logFile: okLog } = await prepareTask(okSpec);
+  const okBaseline = historyBaseline(okSpec.name);
+  const okCallsBefore = fakeCallCount();
   const okRun = runWrapper(okWrapper, { FAKE_MODE: "quota-child-ok" });
-  const [okRecord] = getHistory(okSpec.name, 5);
+  const okRecord = waitForRecord(okSpec.name, okBaseline);
+  check(
+    "ST-140.2: fake-агент вызван ровно один раз (Quota-ok)",
+    fakeCallCount() - okCallsBefore === 1,
+    `delta=${fakeCallCount() - okCallsBefore}`
+  );
   const okPartial = path.join(
     tempRoot,
     "reports",
@@ -936,11 +986,18 @@ function readLog(file) {
   const failSpec = {
     name: "Exec Hardening Quota Child Fail",
     sanitized: "exec-hardening-quota-child-fail",
-    timeoutSeconds: 60,
+    timeoutSeconds: 180,
   };
   const { wrapperPath: failWrapper, logFile: failLog } = await prepareTask(failSpec);
+  const failBaseline = historyBaseline(failSpec.name);
+  const failCallsBefore = fakeCallCount();
   const failRun = runWrapper(failWrapper, { FAKE_MODE: "quota-child-fail" });
-  const [failRecord] = getHistory(failSpec.name, 5);
+  const failRecord = waitForRecord(failSpec.name, failBaseline);
+  check(
+    "ST-140.2: fake-агент вызван ровно один раз (Quota-fail)",
+    fakeCallCount() - failCallsBefore === 1,
+    `delta=${fakeCallCount() - failCallsBefore}`
+  );
   const failDiff = path.join(tempRoot, "reports", `quota-${failSpec.sanitized}.diff`);
   check(
     "QA-PORT-6 exit 1: отдельный код квоты 126",
@@ -1210,7 +1267,8 @@ if (process.platform === "win32") {
     name: "Exec Hardening Streaming",
     sanitized: "exec-hardening-streaming",
     // ST-80.2: запас для загруженного раннера; сама задача спит ~20 с.
-    timeoutSeconds: 60,
+    // ST-140.2: бюджет 180 — паритет с остальными исполняемыми зондами.
+    timeoutSeconds: 180,
   };
   const { wrapperPath, logFile } = await prepareTask(spec);
   const streamStartMarker = path.join(tempRoot, "stream-start.marker");
