@@ -27,8 +27,10 @@ import {
   type Gate,
   type RunContext,
   type RunPermissionPolicy,
+  type StepExecutionResult,
   type StepExecutor,
 } from "./execution.js";
+import { recordAudit } from "./audit.js";
 import {
   buildOpencodeConfig,
   compilePermissionPolicy,
@@ -218,6 +220,8 @@ export interface MissionSpec {
    * ST-139.1 (WAVE-3c): модель cloud-ступени эскалации. Без неё — env
    * `AGENT_STEWARD_CLOUD_MODEL`, иначе модель по умолчанию хоста (обёртка
    * без `--model`). Локальная модель из `model` на cloud-ступень не уезжает.
+   * ST-143.4: через запятую — цепочка fallback-моделей эскалации (первая —
+   * основная, остальные пробуются при ошибке исполнителя ступени).
    */
   cloudModel?: string;
   /**
@@ -694,10 +698,21 @@ async function runWrapperProcess(
  * обёртка без `--model`). Локальная `model` миссии сюда не подмешивается.
  */
 export function resolveMissionCloudModel(spec: Pick<MissionSpec, "cloudModel">): string | undefined {
-  const fromSpec = spec.cloudModel?.trim();
-  if (fromSpec) return fromSpec;
-  const fromEnv = process.env.AGENT_STEWARD_CLOUD_MODEL?.trim();
-  return fromEnv ? fromEnv : undefined;
+  return resolveMissionCloudModels(spec)[0];
+}
+
+/**
+ * ST-143.4: цепочка cloud-моделей эскалации. Источник тот же, что у
+ * `resolveMissionCloudModel` (спека, иначе env), значение делится по запятой:
+ * пустые элементы отбрасываются. Одна модель (или ни одной) — прежнее
+ * поведение ST-139.1; несколько — failover-цепочка в дефолтном реестре.
+ */
+export function resolveMissionCloudModels(spec: Pick<MissionSpec, "cloudModel">): string[] {
+  const raw = spec.cloudModel?.trim() || process.env.AGENT_STEWARD_CLOUD_MODEL?.trim() || "";
+  return raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 /**
@@ -743,6 +758,48 @@ export function createMissionWrapperExecutor(
     async execute() {
       const { output, error } = await runWrapperProcess(wrapperPath, cwd, timeoutSeconds);
       return error ? { output, error } : { output };
+    },
+  };
+}
+
+/** ST-143.4: провал одной ступени цепочки cloud-моделей (для аудита). */
+export interface MissionCloudFailoverStep {
+  model: string;
+  nextModel: string | null;
+  error: string;
+}
+
+/**
+ * ST-143.4: исполнитель цепочки cloud-моделей. Пробует обёртки по порядку,
+ * пока одна не вернёт результат без ошибки (402/недоступность модели — та же
+ * ветка: любая ошибка исполнителя). Каждый провал — `onStepFailure` (аудит
+ * `mission.cloud_failover` у вызывающего). Все провалились — возвращается
+ * последний результат с его ошибкой. Дескриптор — первой ступени: resume
+ * после краша восстанавливает основную модель (полная цепочка в
+ * дескрипторе не сериализуется, PL-92).
+ */
+export function createMissionCloudFailoverExecutor(
+  entries: { model: string; executor: StepExecutor }[],
+  onStepFailure?: (step: MissionCloudFailoverStep) => void,
+): StepExecutor {
+  const first = entries[0];
+  return {
+    id: "mission-wrapper-cloud",
+    descriptor: first?.executor.descriptor,
+    supports: first ? (route) => first.executor.supports(route) : (route) => route.executor === "cloud",
+    async execute(input) {
+      let last: StepExecutionResult | undefined;
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index];
+        last = await entry.executor.execute(input);
+        if (!last.error) return last;
+        onStepFailure?.({
+          model: entry.model,
+          nextModel: entries[index + 1]?.model ?? null,
+          error: last.error,
+        });
+      }
+      return last ?? { output: "", error: "ST-143.4: цепочка cloud-моделей пуста" };
     },
   };
 }
@@ -817,21 +874,54 @@ export async function runMission(input: MissionSpec, dependencies: MissionDepend
       // (PL-102 guard видит разные id), а не только route в плане.
       const preparedLocal = await prepareWrapper(spec, context, taskName);
       logFile = preparedLocal.logFile;
-      const cloudModel = resolveMissionCloudModel(spec);
-      const preparedCloud = await prepareWrapper(spec, context, taskName, {
-        model: cloudModel ?? null,
-        nameSuffix: "-cloud",
-        skipMarker: true,
-      });
+      const cloudModels = resolveMissionCloudModels(spec);
+      let cloudExecutor: StepExecutor;
+      if (cloudModels.length > 1) {
+        // ST-143.4: цепочка провайдеров — отдельная обёртка на модель, один
+        // failover-исполнитель пробует их по порядку при ошибке ступени.
+        const entries: { model: string; executor: StepExecutor }[] = [];
+        for (let index = 0; index < cloudModels.length; index += 1) {
+          const prepared = await prepareWrapper(spec, context, taskName, {
+            model: cloudModels[index],
+            nameSuffix: `-cloud-${index + 1}`,
+            skipMarker: true,
+          });
+          entries.push({
+            model: cloudModels[index],
+            executor: createMissionWrapperExecutor(prepared.wrapperPath, spec, {
+              route: "cloud",
+              model: cloudModels[index],
+            }),
+          });
+        }
+        cloudExecutor = createMissionCloudFailoverExecutor(entries, ({ model, nextModel, error }) => {
+          recordAudit({
+            action: "mission.cloud_failover",
+            targetType: "task",
+            target: taskName,
+            actor: "execution-loop",
+            source: "runMission",
+            details: { model, nextModel, error },
+          });
+        });
+      } else {
+        const cloudModel = cloudModels[0];
+        const preparedCloud = await prepareWrapper(spec, context, taskName, {
+          model: cloudModel ?? null,
+          nameSuffix: "-cloud",
+          skipMarker: true,
+        });
+        cloudExecutor = createMissionWrapperExecutor(preparedCloud.wrapperPath, spec, {
+          route: "cloud",
+          model: cloudModel ?? null,
+        });
+      }
       executors = [
         createMissionWrapperExecutor(preparedLocal.wrapperPath, spec, {
           route: "local",
           model: spec.model ?? null,
         }),
-        createMissionWrapperExecutor(preparedCloud.wrapperPath, spec, {
-          route: "cloud",
-          model: cloudModel ?? null,
-        }),
+        cloudExecutor,
       ];
     }
     dependencies.onPrepared?.({ taskName, cwd: context.cwd });

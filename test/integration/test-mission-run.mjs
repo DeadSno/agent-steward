@@ -17,6 +17,8 @@ const {
   extractPreFlightLogLines,
   createMissionWrapperExecutor,
   resolveMissionCloudModel,
+  resolveMissionCloudModels,
+  createMissionCloudFailoverExecutor,
   resolveMissionTaskClass,
 } = await import("../../dist/core/mission.js");
 const audit1391 = await import("../../dist/core/audit.js");
@@ -811,6 +813,92 @@ try {
     fs.rmSync(legacyRoot, { recursive: true, force: true });
   } catch {
     // Windows может держать файл БД; временный каталог очистит ОС.
+  }
+}
+
+// ST-143.4: цепочка fallback cloud-моделей (comma list + failover-исполнитель).
+{
+  const prevCloudEnv = process.env.AGENT_STEWARD_CLOUD_MODEL;
+  try {
+    check(
+      "ST-143.4: resolveMissionCloudModels разбирает comma list с пробелами",
+      JSON.stringify(resolveMissionCloudModels({ cloudModel: "a, b ,c" })) === JSON.stringify(["a", "b", "c"]),
+    );
+    check(
+      "ST-143.4: одна модель — прежняя семантика resolveMissionCloudModel",
+      resolveMissionCloudModel({ cloudModel: "only/one" }) === "only/one" &&
+        JSON.stringify(resolveMissionCloudModels({ cloudModel: "only/one" })) === JSON.stringify(["only/one"]),
+    );
+    check("ST-143.4: resolveMissionCloudModel возвращает первую модель цепочки", resolveMissionCloudModel({ cloudModel: "a,b" }) === "a");
+    process.env.AGENT_STEWARD_CLOUD_MODEL = "env1,env2";
+    check(
+      "ST-143.4: env AGENT_STEWARD_CLOUD_MODEL как fallback-цепочка",
+      JSON.stringify(resolveMissionCloudModels({})) === JSON.stringify(["env1", "env2"]),
+    );
+    check(
+      "ST-143.4: spec приоритетнее env",
+      JSON.stringify(resolveMissionCloudModels({ cloudModel: "spec1" })) === JSON.stringify(["spec1"]),
+    );
+    delete process.env.AGENT_STEWARD_CLOUD_MODEL;
+    check("ST-143.4: пустая цепочка без spec/env — []", JSON.stringify(resolveMissionCloudModels({})) === "[]");
+
+    const calls1434 = [];
+    const steps1434 = [];
+    const failover1434 = createMissionCloudFailoverExecutor(
+      [
+        {
+          model: "m1",
+          executor: {
+            id: "fake-m1",
+            supports: (route) => route.executor === "cloud",
+            execute: async () => {
+              calls1434.push("m1");
+              return { output: "", error: "402 Insufficient Balance" };
+            },
+          },
+        },
+        {
+          model: "m2",
+          executor: {
+            id: "fake-m2",
+            supports: (route) => route.executor === "cloud",
+            execute: async () => {
+              calls1434.push("m2");
+              return { output: "ok2" };
+            },
+          },
+        },
+      ],
+      (step) => steps1434.push(step),
+    );
+    const res1434 = await failover1434.execute({});
+    check("ST-143.4: failover возвращает результат второй модели после 402", res1434.output === "ok2" && !res1434.error, JSON.stringify(res1434));
+    check("ST-143.4: порядок попыток [m1, m2]", JSON.stringify(calls1434) === JSON.stringify(["m1", "m2"]), JSON.stringify(calls1434));
+    check(
+      "ST-143.4: onStepFailure один раз с model/nextModel",
+      steps1434.length === 1 && steps1434[0].model === "m1" && steps1434[0].nextModel === "m2" && steps1434[0].error.includes("402"),
+      JSON.stringify(steps1434),
+    );
+    check("ST-143.4: failover supports делегирует cloud-маршрут первой ступени", failover1434.supports({ executor: "cloud" }) === true);
+
+    const stepsAllFail = [];
+    const allFail1434 = createMissionCloudFailoverExecutor(
+      [
+        { model: "x1", executor: { id: "fake-x1", supports: () => true, execute: async () => ({ output: "", error: "err-x1" }) } },
+        { model: "x2", executor: { id: "fake-x2", supports: () => true, execute: async () => ({ output: "", error: "err-x2" }) } },
+      ],
+      (step) => stepsAllFail.push(step),
+    );
+    const resAllFail = await allFail1434.execute({});
+    check("ST-143.4: все ступени упали — возвращается ошибка последней", resAllFail.error === "err-x2", JSON.stringify(resAllFail));
+    check(
+      "ST-143.4: аудит-колбэк на каждую ступень, у последней nextModel=null",
+      stepsAllFail.length === 2 && stepsAllFail[1].model === "x2" && stepsAllFail[1].nextModel === null,
+      JSON.stringify(stepsAllFail),
+    );
+  } finally {
+    if (prevCloudEnv === undefined) delete process.env.AGENT_STEWARD_CLOUD_MODEL;
+    else process.env.AGENT_STEWARD_CLOUD_MODEL = prevCloudEnv;
   }
 }
 
