@@ -2235,6 +2235,75 @@ check(
   );
 }
 
+// WAVE-3f-prep: витрина 0.1.1 — посты/листинги цитируют артефакты с generatedAt,
+// окном и знаменателями; hold-утверждений нет; PR-пакеты и SITE-OPS финальны.
+{
+  const posts = fs.readFileSync(path.join(docs, "POSTS.md"), "utf8");
+  const listings = fs.readFileSync(path.join(docs, "LISTINGS.md"), "utf8");
+  const weekly = JSON.parse(fs.readFileSync(path.join(root, "reports/weekly-compounding.json"), "utf8"));
+  const routing = JSON.parse(fs.readFileSync(path.join(root, "reports/wave3d-routing-lift.json"), "utf8"));
+  const wt = weekly.report.totals;
+  const money = (n) => `$${Number(n).toFixed(4)}`;
+  check(
+    "WAVE-3f-prep: POSTS/LISTINGS без hold-утверждений и под 0.1.1",
+    !/\bhold\b/i.test(posts) &&
+      !/\bhold\b/i.test(listings) &&
+      posts.includes("0.1.1") &&
+      listings.includes("0.1.1"),
+  );
+  check(
+    "WAVE-3f-prep: net цитируется через reports/ + generatedAt + окно + знаменатель 54/459",
+    posts.includes("reports/weekly-compounding.json") &&
+      posts.includes(weekly.generatedAt) &&
+      posts.includes("2026-10-19…2026-12-14") &&
+      posts.includes(money(wt.netEconomyUsd)) &&
+      posts.includes(money(wt.savedUsd)) &&
+      posts.includes(money(wt.verificationCostUsd)) &&
+      posts.includes(`${wt.verificationCacheHits} hits / ${wt.verificationCacheMisses} misses`) &&
+      posts.includes(`54 of ${weekly.report.sources.gateOutcomes}`) &&
+      listings.includes("reports/weekly-compounding.json") &&
+      listings.includes(weekly.generatedAt),
+  );
+  const escDen = routing.escalation.denominator;
+  check(
+    "WAVE-3f-prep: routing-proof цифры совпадают с wave3d-routing-lift.json (недели/классы со знаменателями)",
+    posts.includes("reports/wave3d-routing-lift.json") &&
+      posts.includes(routing.generatedAt) &&
+      routing.weeklySeries.every((w) =>
+        posts.includes(`${w.firstPass}/${w.outcomes}`),
+      ) &&
+      routing.perClass
+        .filter((c) => c.taskType !== "(null: pre-ST-135 legacy)")
+        .every((c) => posts.includes(`${c.firstPass}/${c.outcomes}`)) &&
+      posts.includes(`${routing.escalation.attemptsToPassGt1}/${escDen}`) &&
+      listings.includes("reports/wave3d-routing-lift.json") &&
+      listings.includes(routing.generatedAt),
+  );
+  check(
+    "WAVE-3f-prep: PR-пакеты листингов с ветками/заголовками; openorchestrators-блокеры названы",
+    (listings.match(/add-agent-steward/g) ?? []).length >= 3 &&
+      listings.includes("Add agent-steward to Autonomous Task Runners") &&
+      listings.includes("At least 10 GitHub stars") &&
+      listings.includes("custom domain") &&
+      listings.includes("glama.json") &&
+      listings.includes("backlink"),
+  );
+  const pinText = fs.readFileSync(path.join(root, ".github/DISCUSSIONS_PIN.md"), "utf8");
+  const gfiText = fs.readFileSync(path.join(root, ".github/GOOD_FIRST_ISSUES.md"), "utf8");
+  const siteOpsText = fs.readFileSync(path.join(root, ".github/SITE-OPS.md"), "utf8");
+  check(
+    "WAVE-3f-prep: pin/GFI/SITE-OPS финальны (цитаты артефактов, 4 gh issue create, DNS-проверки)",
+    pinText.includes("0.1.1") &&
+      pinText.includes(routing.generatedAt) &&
+      pinText.includes(`0/${escDen}`) &&
+      (gfiText.match(/gh issue create/g) ?? []).length >= 4 &&
+      gfiText.includes("0.1.1") &&
+      siteOpsText.includes("Resolve-DnsName") &&
+      siteOpsText.includes("Enforce HTTPS") &&
+      siteOpsText.includes("Request indexing"),
+  );
+}
+
 // ST-104.3: baseline-метрики обязаны нести дату и источник.
 const concept1043 = fs.readFileSync(path.join(docs, "CONCEPT.md"), "utf8");
 check(
