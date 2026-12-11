@@ -1,6 +1,7 @@
 /** ST-88.1/ST-128.2: reaper-диагностика, вынесена из index.ts. */
 import type { StructuredLogRecord } from "./structured-log.js";
 import { formatDelegationFailure } from "../delegation-contract.js";
+import { isLocalModelRef } from "./local-progress.js";
 
 /**
  * ST-65.7: признак «висящего» запуска. Раньше осиротевший run находили только
@@ -43,6 +44,48 @@ export function shouldReapTimedOutRun(input: { startedAt: string; nowMs?: number
     return false;
   }
   return now - started >= timeout * 1000;
+}
+
+/**
+ * ST-141.3: лимит тишины лога для локальных моделей. Обёрточный сторож
+ * прогресса (local-progress) различает фазы ожидания: холодная загрузка
+ * (180 с) → первый токен (120 с) → генерация (stall 180 с). Реапер PL-138
+ * раньше убивал дерево только по mtime лога (180 с), не дожидаясь фаз, —
+ * живые прогоны 4B/9B умирали до первого токена, пока Ollama стоял в
+ * очереди за параллельными сессиями. Для локальной модели с живым
+ * владельцем даём фазам суммарный бюджет: 3× порога тишины (540 с при
+ * дефолтных 180 с). Истёкший timeoutSeconds остаётся жёстким лимитом.
+ */
+export function localModelSilenceLimitSec(staleSeconds?: number): number {
+  const stale = Number.isFinite(staleSeconds) && staleSeconds! > 0 ? staleSeconds! : 180;
+  return stale * 3;
+}
+
+export function shouldDeferLocalSilenceReap(input: {
+  timedOut: boolean;
+  ownerAlive: boolean;
+  model?: string;
+  silenceSec: number;
+  staleSeconds?: number;
+}): boolean {
+  if (input.timedOut || !input.ownerAlive) return false;
+  if (!isLocalModelRef(input.model)) return false;
+  return input.silenceSec < localModelSilenceLimitSec(input.staleSeconds);
+}
+
+export function describeLocalReapDefer(input: {
+  taskName: string;
+  model?: string;
+  silenceSec: number;
+  staleSeconds?: number;
+}): string {
+  const limit = localModelSilenceLimitSec(input.staleSeconds);
+  return (
+    `[agent-steward] ST-141.3: PL-138 отсрочен для локального запуска ${input.taskName} ` +
+    `(модель ${input.model ?? "unknown"}): владелец жив, лог молчит ${Math.floor(input.silenceSec)} с — ` +
+    `фаза ожидания локального инференса (очередь single-flight/холодная загрузка/первый токен), ` +
+    `лимит тишины для локальных моделей ${limit} с.`
+  );
 }
 
 /**
@@ -123,9 +166,12 @@ export function describeStaleRunOutcome(input: {
     };
   }
   const idle = describeReapedRunIdle(input);
+  const localNote = isLocalModelRef(input.model)
+    ? ` ST-141.3: локальная модель ${input.model}, grace тишины для локальных ${localModelSilenceLimitSec(input.staleSeconds)} с исчерпан — фазы очереди/загрузки внешнего Ollama завершились без прогресса.`
+    : "";
   return {
     status: "error",
-    reason: `PL-138: осиротевший запуск (агент/обёртка не отвечают, ${idle}); требуется явный повтор`,
+    reason: `PL-138: осиротевший запуск (агент/обёртка не отвечают, ${idle});${localNote} требуется явный повтор`,
   };
 }
 

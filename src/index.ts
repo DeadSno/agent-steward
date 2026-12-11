@@ -174,17 +174,22 @@ import {
 } from "./db/history-repo.js";
 import { appendStructuredLog, readStructuredLogs } from "./core/structured-log.js";
 import {
+  describeLocalReapDefer,
   describeStaleRunOutcome,
   deriveHookStatusesFromLogText,
   deriveHookStatusesFromStructuredRecords,
+  shouldDeferLocalSilenceReap,
   shouldReapStaleRun,
   shouldReapTimedOutRun,
 } from "./core/reaper-diagnostics.js";
 export {
+  describeLocalReapDefer,
   describeReapedRunIdle,
   describeStaleRunOutcome,
   deriveHookStatusesFromLogText,
   deriveHookStatusesFromStructuredRecords,
+  localModelSilenceLimitSec,
+  shouldDeferLocalSilenceReap,
   shouldReapStaleRun,
   shouldReapTimedOutRun,
 } from "./core/reaper-diagnostics.js";
@@ -8242,12 +8247,41 @@ async function reapStaleRuns(): Promise<number> {
       continue;
     }
 
+    // ST-141.3: живой владелец + локальная модель = фазы ожидания инференса
+    // (очередь внешнего Ollama/холодная загрузка), а не осиротевший запуск.
+    // Откладываем реап по тишине до grace локальных моделей; timeoutSeconds
+    // и мёртвый владелец по-прежнему снимаются сразу.
+    let ownerAlive = false;
     if (rec.ownerPid != null && rec.ownerPid > 0 && rec.ownerHost === hostname) {
       try {
         process.kill(rec.ownerPid, 0);
+        ownerAlive = true;
       } catch {
-        // Процесса уже нет — дальше всё равно финализируем запись.
+        ownerAlive = false;
       }
+    }
+    if (
+      !timedOut &&
+      shouldDeferLocalSilenceReap({
+        timedOut,
+        ownerAlive,
+        model: staleDefinition?.model,
+        silenceSec: (nowMs - mtimeMs) / 1000,
+        staleSeconds: staleSec,
+      })
+    ) {
+      console.error(
+        describeLocalReapDefer({
+          taskName: rec.taskName,
+          model: staleDefinition?.model,
+          silenceSec: (nowMs - mtimeMs) / 1000,
+          staleSeconds: staleSec,
+        }),
+      );
+      continue;
+    }
+
+    if (rec.ownerPid != null && rec.ownerPid > 0 && rec.ownerHost === hostname) {
       if (process.platform === "win32") {
         // ST-85.1: spawnSync блокировал event loop сервера на время taskkill.
         // Best-effort: обёртка могла уже умереть — spawnWait возвращает null.
