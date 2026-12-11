@@ -84,6 +84,8 @@ export interface BashWrapperOptions {
   worktree?: boolean;
   /** Путь к dist/core/worktree-run.js (обязателен при worktree=true). */
   worktreeHelper?: string;
+  /** ST-143.8: opt-in merge-back ветки worktree в базовую при EXIT_CODE=0 (cleanup в trap). */
+  mergeBack?: boolean;
   /** W-3 (0.0.6): guard-условия перед запуском opencode. */
   guards?: TaskGuards;
   /** Путь к dist/core/guard-run.js (обязателен при guards). */
@@ -160,6 +162,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     gateTimeoutSeconds,
     worktree,
     worktreeHelper,
+    mergeBack,
     guards,
     guardHelper,
     gateAllowPaths,
@@ -222,6 +225,8 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     // W-1 (0.0.6): одноразовый git worktree на запуск.
     `WORKTREE_MODE=${worktree ? 1 : 0}`,
     `WORKTREE_HELPER=${shellQuote(worktreeHelper ?? "")}`,
+    // ST-143.8: merge-back только при успешном завершении (EXIT_CODE=0 в trap).
+    `MERGE_BACK=${shellQuote(mergeBack ? "1" : "")}`,
     // W-3 (0.0.6): guard-условия. Пустая строка = guard не настроен.
     `GUARD_HELPER=${shellQuote(guardHelper ?? "")}`,
     `GUARD_B64=${shellQuote(guards ? Buffer.from(JSON.stringify(guards), "utf8").toString("base64") : "")}`,
@@ -426,7 +431,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     "cleanup_worktree() {",
     '  if [ -n "${AGENT_STEWARD_WORKTREE:-}" ] && [ -n "$WORKTREE_HELPER" ] && command -v node >/dev/null 2>&1; then',
     '    cd "$REPO_DIR" 2>/dev/null || true',
-    '    node "$WORKTREE_HELPER" cleanup --path "$AGENT_STEWARD_WORKTREE" --repo "$REPO_DIR" >> "$LOG_FILE" 2>&1 || true',
+    '    if [ "$MERGE_BACK" = "1" ] && [ "$EXIT_CODE" = "0" ]; then node "$WORKTREE_HELPER" cleanup --path "$AGENT_STEWARD_WORKTREE" --repo "$REPO_DIR" --merge-back >> "$LOG_FILE" 2>&1 || true; else node "$WORKTREE_HELPER" cleanup --path "$AGENT_STEWARD_WORKTREE" --repo "$REPO_DIR" >> "$LOG_FILE" 2>&1 || true; fi',
     '    AGENT_STEWARD_WORKTREE=""',
     "  fi",
     "}",

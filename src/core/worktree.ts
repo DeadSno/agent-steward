@@ -651,6 +651,70 @@ export async function removeRunWorktree(options: RemoveWorktreeOptions): Promise
   return { ok: true };
 }
 
+/** ST-143.8: opt-in merge-back ветки worktree в базовую ветку после успешного запуска. */
+export interface MergeRunWorktreeOptions {
+  path: string;
+  repoRoot?: string;
+  branch?: string;
+  rootDir?: string;
+}
+
+export type MergeRunWorktreeResult =
+  { ok: true; merged: boolean; reason?: string; base: string; branch: string } | { ok: false; error: string };
+
+/**
+ * ST-143.8: вливает ветку worktree в текущую ветку базового репозитория.
+ * Fail-closed отказы (worktree и ветка сохраняются): неопределённые
+ * repoRoot/branch, чужая ветка (не префикс agent-steward/), detached HEAD
+ * базы, грязное дерево базы, конфликт слияния (merge --abort).
+ * Пустая ветка (нет коммитов поверх базы) — успешный no-op merged:false.
+ * Сам worktree НЕ удаляет: удаление — у вызывающего (removeRunWorktree).
+ */
+export async function mergeRunWorktree(options: MergeRunWorktreeOptions): Promise<MergeRunWorktreeResult> {
+  const sidecar = await readSidecar(options.path);
+  const repoRoot = options.repoRoot || sidecar?.repoRoot;
+  const branch = options.branch || sidecar?.branch;
+  if (!repoRoot) return { ok: false, error: "ST-143.8: не определён базовый репозиторий (нет repoRoot и sidecar)" };
+  if (!branch) return { ok: false, error: "ST-143.8: не определена ветка worktree (нет branch и sidecar)" };
+  if (!branch.startsWith(BRANCH_PREFIX)) {
+    return { ok: false, error: `ST-143.8: ветка '${branch}' не принадлежит agent-steward (префикс ${BRANCH_PREFIX})` };
+  }
+  const baseResult = await git(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (!baseResult.ok || !baseResult.stdout) {
+    return {
+      ok: false,
+      error: `ST-143.8: не удалось определить базовую ветку: ${baseResult.stderr || "пустой ответ git"}`,
+    };
+  }
+  const base = baseResult.stdout;
+  if (base === "HEAD") {
+    return { ok: false, error: "ST-143.8: базовый репозиторий в detached HEAD — merge-back отклонён" };
+  }
+  const status = await git(repoRoot, ["status", "--porcelain"]);
+  if (!status.ok) return { ok: false, error: `ST-143.8: git status базы не выполнен: ${status.stderr}` };
+  if (status.stdout) {
+    return {
+      ok: false,
+      error: "ST-143.8: дерево базового репозитория грязное (есть незакоммиченные изменения) — merge-back отклонён",
+    };
+  }
+  const ahead = await git(repoRoot, ["rev-list", "--count", `${base}..${branch}`]);
+  if (!ahead.ok) return { ok: false, error: `ST-143.8: rev-list ${base}..${branch} не выполнен: ${ahead.stderr}` };
+  if (ahead.stdout === "0") return { ok: true, merged: false, reason: "empty", base, branch };
+  const ff = await git(repoRoot, ["merge", "--ff-only", branch]);
+  if (ff.ok) return { ok: true, merged: true, base, branch };
+  const merged = await git(repoRoot, ["merge", "--no-edit", branch]);
+  if (!merged.ok) {
+    await git(repoRoot, ["merge", "--abort"]);
+    const detail = (merged.stderr || ff.stderr || "merge failed").slice(0, 300);
+    return {
+      ok: false,
+      error: `ST-143.8: merge ветки '${branch}' в '${base}' отклонён (конфликт или ошибка): ${detail}`,
+    };
+  }
+  return { ok: true, merged: true, base, branch };
+}
+
 /** Сколько живёт lock уборки, прежде чем считать его осиротевшим. */
 export const CLEANUP_LOCK_STALE_MS = 10 * 60 * 1000;
 

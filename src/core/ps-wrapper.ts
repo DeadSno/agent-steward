@@ -3479,6 +3479,8 @@ export async function writeWrapperCmd(
   selfEditFiles?: string,
   /** ST-114.6: пустой манифест явно отключает широкий allow-префикс. */
   selfEditFilesExplicit?: boolean,
+  /** ST-143.8: opt-in merge-back ветки worktree в базовую после успешного запуска (EXIT_CODE=0). */
+  mergeBack?: boolean,
 ): Promise<string> {
   await fs.mkdir(WRAPPER_DIR, { recursive: true });
   const cmdPath = path.join(WRAPPER_DIR, `run-${sanitizedName}.cmd`);
@@ -3841,7 +3843,17 @@ export async function writeWrapperCmd(
     // (перезапуск плагина / реaper) — без goto работалась только при нормальном
     // выходе из PowerShell.
     lines.push(`cd /d "${wtRepo}"`);
-    lines.push(`node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`);
+    // ST-143.8: merge-back только при успешном коде (гейт внутри PS уже отработал, EXIT_CODE=0).
+    if (mergeBack) {
+      lines.push(
+        `if "%AGENT_STEWARD_EXIT_CODE%"=="0" node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" --merge-back ${wtLogRedirect}`,
+      );
+      lines.push(
+        `if not "%AGENT_STEWARD_EXIT_CODE%"=="0" node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`,
+      );
+    } else {
+      lines.push(`node "${wtHelper}" cleanup --path "%AGENT_STEWARD_WORKTREE%" --repo "${wtRepo}" ${wtLogRedirect}`);
+    }
     lines.push(`if exist "%WT_ERR%" type "%WT_ERR%" ${wtLogRedirect}`);
     lines.push(`if exist "%WT_RESULT%" del "%WT_RESULT%"`);
     lines.push(`if exist "%WT_ERR%" del "%WT_ERR%"`);

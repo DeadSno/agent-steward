@@ -14,6 +14,7 @@ process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-s
 const {
   isGitRepository,
   createRunWorktree,
+  mergeRunWorktree,
   removeRunWorktree,
   cleanupStaleWorktrees,
   isTransientGitError,
@@ -888,6 +889,83 @@ let disposable;
     "ST-65.19: CLI list не-репозиторий → exit 1",
     (await worktreeMain(["list", "--repo", notRepo, "--json"])) === 1,
   );
+}
+
+// 17. ST-143.8: opt-in merge-back ветки worktree в базовую ветку.
+{
+  const mergeRepo = makeRepo("repo-merge1438");
+  const mergeRoot = path.join(tempRoot, "worktrees-merge1438");
+  const commitIn = (cwd, file, content, message) => {
+    fs.writeFileSync(path.join(cwd, file), content, "utf8");
+    git(cwd, ["add", file]);
+    git(cwd, ["commit", "-q", "-m", message]);
+  };
+
+  // Happy path: ff-only merge, worktree удаляется вызывающим.
+  const happy = await createRunWorktree({ repoDir: mergeRepo, taskName: "mergeprobe", rootDir: mergeRoot });
+  check("ST-143.8: worktree для merge создан", happy.ok === true);
+  if (happy.ok) {
+    const wt = happy.worktree;
+    commitIn(wt.path, "merged-file.txt", "merged by ST-143.8\n", "feature");
+    const mr = await mergeRunWorktree({ path: wt.path, repoRoot: mergeRepo });
+    check("ST-143.8: mergeRunWorktree ok и merged", mr.ok === true && mr.merged === true, mr);
+    check(
+      "ST-143.8: файл появился в базовом репозитории",
+      fs.existsSync(path.join(mergeRepo, "merged-file.txt")),
+    );
+    check(
+      "ST-143.8: removeRunWorktree после merge убирает каталог",
+      (await removeRunWorktree({ path: wt.path, rootDir: mergeRoot })).ok === true && !fs.existsSync(wt.path),
+    );
+  }
+
+  // Empty: нет коммитов впереди базы — no-op успех.
+  const empty = await createRunWorktree({ repoDir: mergeRepo, taskName: "emptyprobe", rootDir: mergeRoot });
+  check("ST-143.8: пустой worktree создан", empty.ok === true);
+  if (empty.ok) {
+    const mr = await mergeRunWorktree({ path: empty.worktree.path, repoRoot: mergeRepo });
+    check(
+      "ST-143.8: пустая ветка → merged:false reason empty",
+      mr.ok === true && mr.merged === false && mr.reason === "empty",
+      mr,
+    );
+    await removeRunWorktree({ path: empty.worktree.path, rootDir: mergeRoot });
+  }
+
+  // Dirty base: незакоммиченная правка в базе — отказ, worktree и ветка сохранены.
+  const dirty = await createRunWorktree({ repoDir: mergeRepo, taskName: "dirtyprobe", rootDir: mergeRoot });
+  check("ST-143.8: dirty-probe worktree создан", dirty.ok === true);
+  if (dirty.ok) {
+    const wt = dirty.worktree;
+    commitIn(wt.path, "dirty-file.txt", "x\n", "feature dirty");
+    fs.writeFileSync(path.join(mergeRepo, "README.md"), "uncommitted base change\n", "utf8");
+    const mr = await mergeRunWorktree({ path: wt.path, repoRoot: mergeRepo });
+    check("ST-143.8: грязная база → отказ", mr.ok === false, mr);
+    check("ST-143.8: при dirty-отказе worktree сохранён", fs.existsSync(wt.path));
+    git(mergeRepo, ["checkout", "--", "README.md"]);
+    await removeRunWorktree({ path: wt.path, rootDir: mergeRoot });
+  }
+
+  // Conflict: база и worktree diverged по одному файлу — отказ, всё сохранено.
+  const conflict = await createRunWorktree({ repoDir: mergeRepo, taskName: "conflictprobe", rootDir: mergeRoot });
+  check("ST-143.8: conflict-probe worktree создан", conflict.ok === true);
+  if (conflict.ok) {
+    const wt = conflict.worktree;
+    commitIn(wt.path, "README.md", "worktree version\n", "conflicting feature");
+    commitIn(mergeRepo, "README.md", "base version\n", "conflicting base");
+    const mr = await mergeRunWorktree({ path: wt.path, repoRoot: mergeRepo });
+    check("ST-143.8: конфликт → отказ", mr.ok === false, mr);
+    check("ST-143.8: при конфликте worktree сохранён", fs.existsSync(wt.path));
+    check(
+      "ST-143.8: при конфликте ветка сохранена",
+      git(mergeRepo, ["branch", "--list", wt.branch]).includes(wt.branch),
+    );
+    check(
+      "ST-143.8: при конфликте базовая версия не тронута",
+      fs.readFileSync(path.join(mergeRepo, "README.md"), "utf8").trim() === "base version",
+    );
+    await removeRunWorktree({ path: wt.path, rootDir: mergeRoot });
+  }
 }
 
 const failed = results.filter((entry) => !entry.ok);

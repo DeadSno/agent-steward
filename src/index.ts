@@ -550,6 +550,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     runWhenLoggedOff,
     legacyShell,
     worktree,
+    mergeBack,
     guards,
     tokenBudget,
     harness,
@@ -706,6 +707,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
       runner,
       undefined, // skipSanitizedConflictCheck
       answerExpect,
+      mergeBack === true ? true : undefined, // ST-143.8: opt-in merge-back ветки worktree
     );
   } catch (err) {
     return {
@@ -936,6 +938,7 @@ async function cancelMatrixRun(
         undefined,
         clone.harness ?? definition.harness,
         clone.runner ?? definition.runner,
+        clone.mergeBack === true ? true : undefined, // ST-143.8: клон наследует mergeBack
       );
     } catch (err) {
       warnings.push(
@@ -1788,6 +1791,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
       // только что восстановили из планировщика.
       resolved.fromOs,
       clearableList(input.answerExpect, previous.answerExpect),
+      (input.mergeBack ?? previous.mergeBack) === true ? true : undefined, // ST-143.8
     );
 
     // Матрица отключена при обновлении — убираем клонов и агрегатор.
@@ -7004,6 +7008,8 @@ export async function schedulerCreateTask(
   skipSanitizedConflictCheck?: boolean,
   /** ST-63.6: ожидаемые подстроки ответа агента. */
   answerExpect?: string[],
+  /** ST-143.8: merge-back ветки worktree в базовую после успешного запуска (EXIT_CODE=0). В конце позиционного списка — добавление в середину сломало бы вызывающих. */
+  mergeBack?: boolean,
 ): Promise<void> {
   // Спринт 27.5 (hotfix 1.5.1): проверяем имя до создания wrapper/prompt и записи
   // в БД. Недопустимые символы отклоняются с понятным сообщением, а не ошибкой
@@ -7104,6 +7110,7 @@ export async function schedulerCreateTask(
     throw new Error(parallelPlan.reason ?? "PL-77: превышен maxConcurrent.");
   }
   const normalizedWorktree = parallelPlan.worktree === false ? false : parallelPlan.worktree ? true : undefined;
+  const normalizedMergeBack = mergeBack === true ? true : undefined; // ST-143.8
   // W-3: guard-условия. Ошибка нормализации — явная ошибка создания задачи,
   // чтобы опечатка в конфигурации не превратилась в молчаливый пропуск.
   const guardsResult = normalizeTaskGuards(guards);
@@ -7544,6 +7551,7 @@ export async function schedulerCreateTask(
         // ST-114.6: точный манифест вместо широкого allow-префикса из PL-150.
         selfEditFilesFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
         true,
+        normalizedMergeBack,
       );
     } else {
       wrapperPath = await writeBashWrapper({
@@ -7572,6 +7580,7 @@ export async function schedulerCreateTask(
         sessionFile,
         worktree: normalizedWorktree,
         worktreeHelper: worktreeHelperPath,
+        mergeBack: normalizedMergeBack,
         guards: normalizedGuards,
         guardHelper: guardHelperPath,
         gateAllowPaths: gateAllowPathsFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
@@ -7720,6 +7729,7 @@ export async function schedulerCreateTask(
     deniedTools: normalizedDeniedTools,
     legacyShell: legacyShell === true ? true : undefined,
     worktree: normalizedWorktree,
+    mergeBack: normalizedMergeBack,
     guards: normalizedGuards,
     tokenBudget: normalizedTokenBudget,
     // P-3.2: харнесс задачи; undefined = opencode (обратная совместимость).

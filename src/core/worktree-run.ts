@@ -23,6 +23,7 @@ import {
   createRunWorktree,
   DEFAULT_STALE_AFTER_MS,
   listRepositoryWorktrees,
+  mergeRunWorktree,
   removeRunWorktree,
 } from "./worktree.js";
 
@@ -39,10 +40,12 @@ interface HelperArgs {
   stale: boolean;
   maxAgeHours?: number;
   json: boolean;
+  /** ST-143.8: merge ветки worktree в базовую перед удалением (только cleanup одного --path). */
+  mergeBack: boolean;
 }
 
 function parseArgs(argv: string[]): { args: HelperArgs; error?: string } {
-  const args: HelperArgs = { mode: "create", keepBranch: false, stale: false, json: false };
+  const args: HelperArgs = { mode: "create", keepBranch: false, stale: false, json: false, mergeBack: false };
   let index = 0;
 
   // Подкоманда необязательна: старые обёртки вызывают помощник без неё.
@@ -63,6 +66,9 @@ function parseArgs(argv: string[]): { args: HelperArgs; error?: string } {
         break;
       case "--stale":
         args.stale = true;
+        break;
+      case "--merge-back":
+        args.mergeBack = true;
         break;
       case "--repo":
       case "--task":
@@ -100,7 +106,7 @@ function usage(): string {
     "Использование:",
     "  worktree-run.js create --repo <dir> --task <name> [--root <dir>] [--json]",
     "  worktree-run.js --repo <dir> --task <name> [--root <dir>] [--json]  (легаси, подкоманда необязательна)",
-    "  worktree-run.js cleanup --path <worktree> [--repo <root>] [--root <dir>] [--keep-branch] [--json]",
+    "  worktree-run.js cleanup --path <worktree> [--repo <root>] [--root <dir>] [--keep-branch] [--merge-back] [--json]",
     "  worktree-run.js cleanup --stale [--root <dir>] [--max-age-hours <n>] [--json]",
     "  worktree-run.js list --repo <dir> [--json]  (все worktree репозитория, включая созданные вручную)",
   ].join("\n");
@@ -143,6 +149,10 @@ async function runCleanup(args: HelperArgs): Promise<number> {
     process.stderr.write("[worktree] Нельзя совмещать --stale и --path.\n");
     return 1;
   }
+  if (args.mergeBack && args.stale) {
+    process.stderr.write("[worktree] Нельзя совмещать --merge-back и --stale.\n");
+    return 1;
+  }
 
   if (args.stale) {
     const summary = await cleanupStaleWorktrees({
@@ -166,6 +176,22 @@ async function runCleanup(args: HelperArgs): Promise<number> {
     return 1;
   }
 
+  // ST-143.8: opt-in merge-back — сначала слияние ветки в базовую; отказ сохраняет worktree и ветку.
+  let mergedInfo: { merged: boolean; base?: string } | undefined;
+  if (args.mergeBack) {
+    const mr = await mergeRunWorktree({
+      path: args.path,
+      repoRoot: args.repo,
+      branch: args.branch,
+      rootDir: args.root,
+    });
+    if (!mr.ok) {
+      process.stderr.write(`[worktree] ST-143.8: merge-back отклонён: ${mr.error} (worktree и ветка сохранены)\n`);
+      return 1;
+    }
+    mergedInfo = { merged: mr.merged, base: mr.base };
+  }
+
   const result = await removeRunWorktree({
     path: args.path,
     repoRoot: args.repo,
@@ -177,7 +203,10 @@ async function runCleanup(args: HelperArgs): Promise<number> {
     process.stderr.write(`[worktree] ${result.error}\n`);
     return 1;
   }
-  if (args.json) process.stdout.write(`${JSON.stringify({ ok: true, path: args.path })}\n`);
+  if (args.json)
+    process.stdout.write(
+      `${JSON.stringify({ ok: true, path: args.path, ...(mergedInfo ? { merged: mergedInfo.merged, base: mergedInfo.base } : {}) })}\n`,
+    );
   return 0;
 }
 

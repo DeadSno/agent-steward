@@ -175,6 +175,11 @@ export interface TaskDefinition {
    * рабочей директории. По умолчанию выключено. Требует git-репозиторий.
    */
   worktree?: boolean;
+  /**
+   * ST-143.8: после успешного запуска в worktree (exit 0) слить рабочую ветку
+   * в базовую и удалить ветку+worktree. Требует worktree:true. По умолчанию выключено.
+   */
+  mergeBack?: boolean;
   /** W-3: guard-условия перед запуском (semantic-проверки и shell-команда). */
   guards?: TaskGuards;
   /** Настройки fan-out матрицы (родитель). */
@@ -423,6 +428,8 @@ export async function buildExportJson(tasks: ScheduledTaskInfo[]): Promise<{ dat
       ...(definition?.runWhenLoggedOff === true ? { runWhenLoggedOff: true } : {}),
       // W-1: изоляция запуска в одноразовом git worktree.
       ...(definition?.worktree === true ? { worktree: true } : {}),
+      // ST-143.8: merge-back переживает перенос между профилями.
+      ...(definition?.mergeBack === true ? { mergeBack: true } : {}),
       // W-3: guard-условия переживают перенос между профилями.
       ...(definition?.guards ? { guards: definition.guards } : {}),
       // QA-P0.1 (E-2.1): лимит токенов переживает экспорт/импорт.
@@ -759,6 +766,8 @@ export function parseImportJson(raw: string): ParsedImport {
     const runWhenLoggedOffFlag = source.runWhenLoggedOff === true;
     // W-1: одноразовый git worktree; только явный `true`.
     const worktreeFlag = source.worktree === true;
+    // ST-143.8: merge-back только явный `true`.
+    const mergeBackFlag = source.mergeBack === true;
     // W-3: guard-условия. Ошибка нормализации попадает в общий список ошибок
     // импорта; валидная конфигурация переносится вместе с задачей.
     const guardsResult = normalizeTaskGuards(source.guards);
@@ -960,6 +969,7 @@ export function parseImportJson(raw: string): ParsedImport {
       // Спринт 27.5.10: сохраняем режим входа при переносе задачи.
       ...(runWhenLoggedOffFlag ? { runWhenLoggedOff: true } : {}),
       ...(worktreeFlag ? { worktree: true } : {}),
+      ...(mergeBackFlag ? { mergeBack: true } : {}),
       ...(guards ? { guards } : {}),
       // QA-P0.1 (E-2.1): импорт сохраняет tokenBudget.
       ...(tokenBudget !== undefined ? { tokenBudget } : {}),

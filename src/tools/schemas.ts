@@ -421,6 +421,12 @@ export const scheduleTaskSchema = z
       .describe(
         "W-1: run each tick in a one-off git worktree created from HEAD of workingDirectory. Keeps fan-out runs isolated from each other and from the main checkout. Requires a git repository; creation failure fails the run closed. Default false.",
       ),
+    mergeBack: z
+      .boolean()
+      .optional()
+      .describe(
+        "ST-143.8: after a successful run (exit code 0) in a worktree, merge the worktree branch back into the base branch (ff-only, then merge) and remove branch+worktree. Requires worktree:true. Dirty base/conflicts refuse and keep branch+worktree. Default false.",
+      ),
     guards: guardsSchema
       .optional()
       .describe(
@@ -682,6 +688,10 @@ export const updateTaskSchema = z
       .boolean()
       .optional()
       .describe("W-1: run each tick in a one-off git worktree created from HEAD of workingDirectory. Default false."),
+    mergeBack: z
+      .boolean()
+      .optional()
+      .describe("ST-143.8: merge the worktree branch back after a successful run. Requires worktree. Default false."),
     guards: guardsSchema.optional().describe("W-3: pre-run guard conditions; a failed check skips the run."),
     tokenBudget: z
       .number()
@@ -789,6 +799,7 @@ const CORE_FIELD_DESCRIPTIONS: Record<string, string> = {
   workingDirectory: "Task working directory.",
   workdir: "Alias of workingDirectory.",
   worktree: "Run in an isolated git worktree.",
+  mergeBack: "Merge the worktree branch back after a successful run.",
   tokenBudget: "Maximum tokens per run.",
   harness:
     "Agent invoker: opencode (default) | dsh-headless | acp | cursor-cli | claude-code (ST-131.1) | codex (ST-133.2) | gemini (ST-122.4).",
