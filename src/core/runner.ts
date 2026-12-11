@@ -337,7 +337,9 @@ export function validateLaunch(launch: RunnerLaunch): void {
 /** Транспорт по умолчанию: фиксированный argv, без оболочки и интерполяции. */
 export const spawnInvoke: CommandInvoke = (command, args) =>
   new Promise<RunnerResult>((resolve, reject) => {
-    const child = spawn(command, [...args], { shell: false, windowsHide: true });
+    // WAVE-3g pt2: stdin — ignore (тот же класс, что invoker/mission): агентские
+    // CLI читают stdin до EOF и висли бы на открытой pipe без записи.
+    const child = spawn(command, [...args], { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout?.on("data", (chunk: Buffer) => {

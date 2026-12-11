@@ -13,17 +13,25 @@
  *   - кред есть, pong получен -> артефакт с usage/cost, exit 0.
  *
  * Артефакт: reports/probe-wave3d-cloud-smoke.json (generatedAt, без секретов).
+ * WAVE-3g: выход и волна переопределяются env AS_CLOUD_SMOKE_OUT /
+ * AS_CLOUD_SMOKE_WAVE (CI по умолчанию пишет legacy-артефакт WAVE-3d);
+ * флаг --opencode-free добавляет третий адаптер — живой смоук opencode-
+ * харнесса на бесплатной облачной модели провайдера opencode (без ключа;
+ * именно этот харнесс исполняет cloud-ступень миссий, ST-139.1).
  * Запуск локально (копия дома плагина): OPENCODE_SCHEDULER_HOME=<copy> node scripts/cloud-smoke.mjs
  */
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ClaudeCodeInvoker, CodexInvoker } from "../dist/invokers/agent-invoker.js";
+import { ClaudeCodeInvoker, CodexInvoker, resolveInvoker } from "../dist/invokers/agent-invoker.js";
 import { getSecret, redactSecretsInText } from "../dist/core/secrets.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ARTIFACT = path.join(REPO_ROOT, "reports", "probe-wave3d-cloud-smoke.json");
+const ARTIFACT = process.env.AS_CLOUD_SMOKE_OUT?.trim()
+  ? path.resolve(REPO_ROOT, process.env.AS_CLOUD_SMOKE_OUT.trim())
+  : path.join(REPO_ROOT, "reports", "probe-wave3d-cloud-smoke.json");
+const WAVE = process.env.AS_CLOUD_SMOKE_WAVE?.trim() || "WAVE-3d";
 const PROMPT = "Reply with exactly: pong";
 const TIMEOUT_MS = 180_000;
 
@@ -207,13 +215,92 @@ async function smokeCodex(secretsToScrub) {
   };
 }
 
+async function smokeOpencodeFree(secretsToScrub) {
+  // WAVE-3g: живой облачный смоук opencode-харнесса на бесплатной модели
+  // провайдера opencode (модель по умолчанию muse-ember-1.1-free; переопределение
+  // AS_OPENCODE_SMOKE_MODEL). Ключ не нужен и не читается; бинаря нет — skipped.
+  const model = process.env.AS_OPENCODE_SMOKE_MODEL?.trim() || "opencode/muse-ember-1.1-free";
+  const invoker = resolveInvoker("opencode");
+  const started = Date.now();
+  // Windows: npm ставит opencode.CMD-шим; spawn без shell его не берёт (ENOENT).
+  // Резолвим реальный opencode.exe по раскладке npm-глобалок и задаём override.
+  const env = invokerEnv();
+  if (process.platform === "win32" && !env.AGENT_COMMAND_PATH) {
+    const dirs = String(env.PATH ?? "").split(path.delimiter).filter(Boolean);
+    for (const dir of dirs) {
+      const candidates = [
+        path.join(dir, "opencode.exe"),
+        path.join(dir, "node_modules", "@opencode", "cli", "bin", "opencode.exe"),
+        path.join(dir, "..", "node_modules", "@opencode", "cli", "bin", "opencode.exe"),
+      ];
+      const found = candidates.find((c) => existsSync(c));
+      if (found) {
+        env.AGENT_COMMAND_PATH = found;
+        // BaseInvoker с override собирает args из AGENT_ARGS + commonArgs:
+        // без явного префикса команда потеряет `run --auto` (проверено живым ENOENT-пути).
+        env.AGENT_ARGS = "run --auto";
+        break;
+      }
+    }
+  }
+  let result;
+  try {
+    result = await invoker.invoke({
+      prompt: PROMPT,
+      model,
+      timeoutMs: TIMEOUT_MS,
+      env,
+    });
+  } catch (err) {
+    return {
+      adapter: "opencode",
+      mode: "cloud-free",
+      skipped: true,
+      reason: `opencode invoke failed before spawn: ${scrub(err?.message ?? err, secretsToScrub).slice(0, 200)}`,
+      model,
+      durationMs: Date.now() - started,
+    };
+  }
+  const durationMs = Date.now() - started;
+  const stdout = String(result.stdout ?? "");
+  if ((result.exitCode !== 0 && !/\bpong\b/i.test(stdout)) || /ENOENT|not recognized|не является|Cannot find/i.test(`${stdout} ${result.stderr ?? ""}`)) {
+    return {
+      adapter: "opencode",
+      mode: "cloud-free",
+      skipped: true,
+      reason: "opencode binary not resolvable or free model unavailable on this host",
+      model,
+      exitCode: result.exitCode,
+      durationMs,
+      stderrPreview: scrub(result.stderr, secretsToScrub).slice(0, 300),
+    };
+  }
+  return {
+    adapter: "opencode",
+    mode: "cloud-free",
+    skipped: false,
+    credentialSource: "none (opencode provider free model)",
+    model,
+    exitCode: result.exitCode,
+    timedOut: result.timedOut === true,
+    durationMs,
+    pong: /\bpong\b/i.test(stdout),
+    resultPreview: scrub(stdout, secretsToScrub).slice(0, 200),
+    usage: null,
+    costUsd: null,
+  };
+}
+
 async function main() {
   const secretsToScrub = [];
   const generatedAt = new Date().toISOString();
   const adapters = [await smokeClaude(secretsToScrub), await smokeCodex(secretsToScrub)];
+  if (process.argv.includes("--opencode-free")) {
+    adapters.push(await smokeOpencodeFree(secretsToScrub));
+  }
   const artifact = {
     generatedAt,
-    wave: "WAVE-3d",
+    wave: WAVE,
     task: "ST-131.4",
     prompt: PROMPT,
     secretPrinted: false,

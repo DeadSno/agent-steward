@@ -432,4 +432,28 @@ await checkAsync("ST-131.3: invoke fake-claude JSON разбирается Usage
   }
 });
 
+// WAVE-3g pt1 (P2): BaseInvoker обязан закрывать stdin дочернего процесса сразу после
+// spawn — CLI, читающие stdin до EOF (opencode run), иначе висят до timeout (live probe:
+// pipe-open = тайм-аут 25с, stdin-ended = pong за 1.7с). Fake-команда читает stdin до EOF.
+await checkAsync("WAVE-3g pt1: invoke закрывает stdin — команда, читающая до EOF, завершается", async () => {
+  const probe = path.join(os.tmpdir(), `wave3g-stdin-${process.pid}.mjs`);
+  fs.writeFileSync(
+    probe,
+    'let d="";process.stdin.on("data",(c)=>{d+=c;});process.stdin.on("end",()=>process.stdout.write(`pong:${d.length}`));',
+  );
+  try {
+    const result = await new OpencodeCliInvoker().invoke({
+      prompt: "Reply with exactly: pong",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 15000,
+    });
+    assert.equal(result.timedOut, undefined, `stdin не закрыт, команда зависла: ${JSON.stringify(result)}`);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(result.stdout, "pong:0");
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+});
+
 console.log(`test-invokers: ${checks} checks passed`);

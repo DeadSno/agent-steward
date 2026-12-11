@@ -613,11 +613,17 @@ async function runWrapperProcess(
           spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", wrapperPath], {
             cwd,
             windowsHide: true,
+            // WAVE-3g pt2: stdin — ignore, не pipe: открытая pipe без записи
+            // наследуется цепочкой cmd→powershell→opencode run, который читает
+            // stdin до EOF и виснет до таймаута (живой прогон 2c58b9f4…:
+            // cloud-ступень 150 с в ожидании при pong за 3 с через invoke).
+            stdio: ["ignore", "pipe", "pipe"],
             env: process.env,
           })
         : spawn("bash", [wrapperPath], {
             cwd,
             windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
             env: process.env,
           });
 

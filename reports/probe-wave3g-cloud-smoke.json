@@ -1,0 +1,50 @@
+{
+  "generatedAt": "2026-12-11T10:56:44.520Z",
+  "wave": "WAVE-3g",
+  "task": "ST-131.4",
+  "prompt": "Reply with exactly: pong",
+  "secretPrinted": false,
+  "adapters": [
+    {
+      "adapter": "claude-code",
+      "mode": "cloud",
+      "skipped": false,
+      "credentialSource": "secrets-store",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "model": "deepseek-chat",
+      "exitCode": 1,
+      "timedOut": false,
+      "durationMs": 2329,
+      "pong": false,
+      "isError": true,
+      "resultPreview": "API Error: 402 Insufficient Balance (request_id: 03c30d53-592f-4011-8de0-db8537d142d7)",
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "costUsd": 0,
+      "stderrPreview": "[claude-code:unrecognized_model] {\"model\":\"deepseek-chat\",\"query_source\":\"sdk\"}\n"
+    },
+    {
+      "adapter": "codex",
+      "mode": "cloud",
+      "skipped": true,
+      "reason": "no OPENAI_API_KEY in env or secrets-store",
+      "model": null
+    },
+    {
+      "adapter": "opencode",
+      "mode": "cloud-free",
+      "skipped": false,
+      "credentialSource": "none (opencode provider free model)",
+      "model": "opencode/muse-ember-1.1-free",
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 3222,
+      "pong": true,
+      "resultPreview": "pong\r\n",
+      "usage": null,
+      "costUsd": null
+    }
+  ]
+}

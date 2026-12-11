@@ -679,6 +679,29 @@ initDb(dbPath);
   check("F1-R2: wrapper по пути с пробелами запускается (cmd /d /c, без встроенных кавычек и /s)", ok, detail);
 }
 
+// 12. WAVE-3g pt2: stdin обёртки — ignore, не открытая pipe. Фейк читает stdin
+// до EOF: при pipe без записи он висит до внешнего таймаута (живой cloud-
+// ступень 2c58b9f4: 150 с ожидания вместо pong за 3 с), при ignore — завершается.
+{
+  let ok = process.platform !== "win32";
+  let detail = "";
+  if (process.platform === "win32") {
+    const readerScript = path.join(root, "stdin-eof-reader.mjs");
+    fs.writeFileSync(
+      readerScript,
+      "process.stdin.on('data', () => {});\nprocess.stdin.on('end', () => process.stdout.write('STDIN-EOF-OK\\n'));\n",
+      "utf8",
+    );
+    const eofWrapper = path.join(root, "wrap-stdin-eof.cmd");
+    fs.writeFileSync(eofWrapper, `@echo off\r\nnode "${readerScript}"\r\nexit /b %ERRORLEVEL%\r\n`, "utf8");
+    const executor = createMissionWrapperExecutor(eofWrapper, { cwd: root, timeoutSeconds: 20 });
+    const res = await executor.execute({});
+    ok = !res.error && String(res.output ?? "").includes("STDIN-EOF-OK");
+    detail = JSON.stringify(res);
+  }
+  check("WAVE-3g pt2: wrapper-stdin закрыт (stdio ignore) — фейк дочитывает stdin до EOF", ok, detail);
+}
+
 closeDb();
 try {
   fs.rmSync(root, { recursive: true, force: true });

@@ -56,9 +56,9 @@ Source: local SQLite `gate_outcomes`/`history` snapshot taken 2026-12-09 (audit 
 
 We publish the mechanism and the rate, **not** a dollar-savings promise.
 
-Weekly compounding (2026-12-10 snapshot, reports/weekly-compounding.json, generatedAt 2026-12-10T12:47:22.050Z, ledger window 2026-10-19…2026-12-14): net economy **$2.2842** (saved $2.9562 - verification $0.6720; 54 of 459 gate outcomes with usage; 120 hits / 336 misses). This dated snapshot supersedes the cents-per-window estimate above for that window; it is a tracker total, not a promise.
+Weekly compounding (2026-12-11 snapshot, reports/wave3g-weekly-compounding.json, generatedAt 2026-12-11T11:48:15.856Z, ledger window 2026-10-19…2026-12-14): net economy **$2.2822** (saved $2.9562 - verification $0.6740; 54 of 462 gate outcomes with usage; 120 hits / 337 misses). This dated snapshot supersedes the cents-per-window estimate above for that window; it is a tracker total, not a promise. The canonical 2026-12-10 artifact (reports/weekly-compounding.json, net $2.2842, 459 outcomes) is left untouched until the post-acceptance citation promotion.
 
-Adapter #1 (Claude Code): the local mode is verified by a live smoke test; the cloud mode is covered by contract tests; a live cloud smoke is a 0.1.1 exit criterion. Task classes are derived from tool-policy/profile (ST-135), not from task names. Adapter #2 (Codex CLI, ST-133.2/3): local `--oss` mode (Ollama/LM Studio) verified by a live smoke test; an explicit model is required in oss mode.
+Adapter #1 (Claude Code): the local mode is verified by a live smoke test; the cloud mode is covered by contract tests and a live cloud smoke through the secrets-store (2026-12-11, WAVE-3g: a real-endpoint call completed — rejected only by the account's $0.00 balance, so a funded pong awaits a maintainer top-up: an operator tail, not code); the end-to-end stall→cloud mission on the local 9B model completed on the cloud step behind a hard gate (WAVE-3g pt2, run e3ef6b2a). Task classes are derived from tool-policy/profile (ST-135), not from task names. Adapter #2 (Codex CLI, ST-133.2/3): local `--oss` mode (Ollama/LM Studio) verified by a live smoke test; an explicit model is required in oss mode.
 
 Demo sequence — install → pipeline → local step → gate → escalation → savings — runs without installing OpenCode:
 

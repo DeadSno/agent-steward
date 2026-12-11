@@ -128,6 +128,10 @@ abstract class BaseInvoker implements AgentInvoker {
         // QA-CONSOLE-1: windowsHide — no-op на POSIX, но убирает мигание
         // консоли при запуске дочернего агента на Windows.
         const child = spawn(command, args, { cwd, env, shell: false, windowsHide: true });
+        // WAVE-3g pt1: промпт идёт аргументом, stdin не используется — закрываем pipe сразу.
+        // Иначе CLI, читающие stdin до EOF (opencode run), висят до тайм-аута (exit 124).
+        child.stdin?.on("error", () => undefined);
+        child.stdin?.end();
         let stdout = "";
         let stderr = "";
         let timedOut = false;

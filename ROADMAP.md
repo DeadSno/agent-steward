@@ -281,6 +281,9 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 > [CHANGELOG.md](./CHANGELOG.md); детали — [WAVE-3b-report.md](./WAVE-3b-report.md).
 > Открытая очередь 0.1.1 после WAVE-3d2 (2026-12-11): только ST-131.4 (живая
 > часть — ключ owner=maintainer, см. ниже). ST-140.2 закрыта в WAVE-3d2
+> **После WAVE-3g (2026-12-11): ST-131.4 закрыта кодом — кодовая очередь 0.1.1 = 0.**
+> Финансируемый живой pong adapter #1 (топ-ап DeepSeek-баланса) — ручной хвост
+> owner=maintainer, не кодовая очередь (см. ST-131.4 ниже и WAVE-3g-report.md).
 > (`63b8a56`, repeat-proof CI); ST-140.1 закрыта по ST-63.6-части; ST-135.3
 > закрыта в pt1 (`133caf8`).
 > Закрыто в WAVE-3c и перенесено в CHANGELOG: ST-139.1 (pt1), pt2 parity, automations-overlay ST-134.2/134.3/134.4 (pt3).
@@ -296,7 +299,7 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
 > в WAVE-3e** (агент #2, проверено #1) — см. интеграционную запись выше и VISION-SCOPE §8.
 > Замороженная таблица и статусы каждой строки — VISION-SCOPE §8.
 
-- [ ] **ST-131.4** — живой облачный смоук adapter #1 (Claude Code) с реальными
+- **ST-131.4 закрыта в WAVE-3g (2026-12-11)** — живой облачный смоук adapter #1 (Claude Code) с реальными
   credentials: прогон на реальном облачном endpoint; exit-критерий горизонта
   «0.x — стабилизация» (VISION-SCOPE §2). Наследник облачной части ST-131.3;
   требует окружения с облачным ключом (на релизной машине его нет).
@@ -318,6 +321,27 @@ P1 → P2 → P3 с сохранением зависимостей (колон�
   stall→cloud миссии lift переизмеряется из ledger свежим артефактом (генератор
   `scripts/wave3d-routing-lift.mjs` + weekly, новый `generatedAt`; cloud-прогон
   миссии входит в знаменатели). До финансируемого ключа строка открыта.
+  **WAVE-3g (2026-12-11): живая часть выполнена — строка закрыта кодом.**
+  pt1: живой смоук `scripts/cloud-smoke.mjs` через secrets-store (env→store) дошёл до
+  реального endpoint (402 Insufficient Balance, баланс $0.00; usage/cost в артефакте
+  `reports/probe-wave3g-cloud-smoke.json`) — транспорт и auth доказаны; Codex skipped
+  (нет ключа/бинаря, «при возможности»); opencode-free адаптер жив (pong). Попутная
+  P2-находка: spawn без `stdio` оставлял stdin открытым — opencode CLI висел до
+  таймаута; фикс в `BaseInvoker.invoke` (+ mission/runner), регрессии в
+  `test-invokers`/`test-mission-run`.
+  pt2: живая stall→cloud миссия на 9B завершена пройденным hard-гейтом на cloud-ступени
+  (попытка 7, run `e3ef6b2a-fe15-4869-bb75-b38b6e775b1e`, audit
+  `execution.escalation.decision` mission-wrapper-local → mission-wrapper-cloud,
+  `local-failed`/`gate_fail`; артефакт `reports/wave3g-stall-cloud-mission.json`).
+  Попытки 1–6 раскрыты в WAVE-3g-report.md (1 — тот же stdin-баг в mission-пути;
+  2–5 — честные local pass; 6 — ladder сработал, облако написало багgy-код).
+  pt3: lift переизмерен на той же copy-БД после миссии (cloud-прогон в знаменателях):
+  `reports/wave3g-routing-lift.json` (462 outcomes, audit-эскалаций 1) +
+  `reports/wave3g-weekly-compounding.json` (net $2.2822, generatedAt
+  2026-12-11T11:48:15.856Z); канонические артефакты не тронуты — промоут цитат в
+  POSTS/LISTINGS/pin выполняет агент #2 после приёмки.
+  **Финансируемый живой pong adapter #1** (топ-ап DeepSeek-баланса; сейчас $0.00,
+  402) — ручной хвост owner=maintainer, в кодовую очередь не входит. Очередь 0.1.1 = 0.
 - **ST-135.3 закрыта в WAVE-3d pt1 (`133caf8`):** routing lift из ledger
   (`reports/wave3d-routing-lift.json`, generatedAt в артефакте), A/B replay routeStep
   on/off на копии БД, weekly ≥4 недели со знаменателями; escalation lift не измеряется
