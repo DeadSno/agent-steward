@@ -345,6 +345,32 @@ for (const [id, job] of Object.entries(ciDoc?.jobs ?? {})) {
   }
 }
 
+// ST-131.4 (WAVE-3d): живой облачный смоук gated by repo secret. Job обязан
+// оставаться в ci.yml, гейт обязан ссылаться на оба секрета, тяжёлая часть
+// запускает scripts/cloud-smoke.mjs, артефакт загружается always() (в т.ч.
+// skipped-запись при отсутствии секрета).
+{
+  const cloudJob = ciDoc?.jobs?.["cloud-smoke"];
+  check(Boolean(cloudJob), "ST-131.4: в ci.yml есть gated job cloud-smoke");
+  const cloudSteps = Array.isArray(cloudJob?.steps) ? cloudJob.steps : [];
+  const cloudText = JSON.stringify(cloudJob ?? {});
+  const ciRaw = fs.readFileSync(ciPath, "utf8");
+  check(
+    cloudText.includes("secrets.ANTHROPIC_API_KEY") && ciRaw.includes("secrets.OPENAI_API_KEY"),
+    "ST-131.4: cloud-smoke gated by repo secret (ANTHROPIC_API_KEY/OPENAI_API_KEY), скип с записью при отсутствии",
+  );
+  check(
+    cloudSteps.some((s) => String(s?.run ?? "").includes("scripts/cloud-smoke.mjs")),
+    "ST-131.4: cloud-smoke запускает scripts/cloud-smoke.mjs при наличии секрета",
+  );
+  check(
+    cloudSteps.some(
+      (s) => String(s?.uses ?? "").includes("upload-artifact") && String(s?.if ?? "").includes("always()"),
+    ),
+    "ST-131.4: артефакт смоука загружается always() (включая skipped-запись)",
+  );
+}
+
 if (failed > 0) {
   console.error(`\nПровалено проверок: ${failed} из ${checks}`);
   process.exit(1);

@@ -1,0 +1,36 @@
+{
+  "generatedAt": "2026-12-11T04:52:43.368Z",
+  "wave": "WAVE-3d",
+  "task": "ST-131.4",
+  "prompt": "Reply with exactly: pong",
+  "secretPrinted": false,
+  "adapters": [
+    {
+      "adapter": "claude-code",
+      "mode": "cloud",
+      "skipped": false,
+      "credentialSource": "secrets-store",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "model": "deepseek-chat",
+      "exitCode": 1,
+      "timedOut": false,
+      "durationMs": 6353,
+      "pong": false,
+      "isError": true,
+      "resultPreview": "API Error: 402 Insufficient Balance (request_id: 9fc0a56e-0b5e-45cf-bb3a-8c0dcd77d174)",
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "costUsd": 0,
+      "stderrPreview": "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n[claude-code:unrecognized_model] {\"model\":\"deepseek-chat\",\"query_source\":\"sdk\"}\n"
+    },
+    {
+      "adapter": "codex",
+      "mode": "cloud",
+      "skipped": true,
+      "reason": "no OPENAI_API_KEY in env or secrets-store",
+      "model": null
+    }
+  ]
+}
