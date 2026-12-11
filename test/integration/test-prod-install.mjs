@@ -204,6 +204,17 @@ try {
   const badLine = runNode(localCli, ["install", "--line", "9", "--dry-run"], root);
   check("CLI: неверный --line → exit 2", badLine.status === 2, `exit ${badLine.status}`);
 
+  // ST-114.3: npm в install запускается async spawn (не spawnSync), иначе
+  // event loop CLI блокировался на всё время установки.
+  const cliSource = fs.readFileSync(path.join(root, "src", "cli.ts"), "utf8");
+  check(
+    "ST-114.3: cli.ts без spawnSync, install переведён на async spawn",
+    !cliSource.includes("spawnSync(") &&
+      !/^import[^;]*\bspawnSync\b/m.test(cliSource) &&
+      cliSource.includes("async function runInstall") &&
+      cliSource.includes("spawnInherited(plan.command[0]"),
+  );
+
   // Dry-run установленного пакета: не создаёт конфиг, не обращается к npm.
   const configPath = path.join(tmp, "fresh-machine", "opencode.jsonc");
   const dry = runNode(path.join(installed, "dist", "cli.js"), ["install", "--dry-run", "--json", "--config", configPath], tmp);

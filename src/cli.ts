@@ -19,7 +19,7 @@
  *
  * Exit-коды: 0 — успех, 1 — ошибки валидации/применения, 2 — неверные аргументы.
  */
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -773,11 +773,41 @@ async function runAdHoc(args: string[]): Promise<number> {
 }
 
 /**
+ * ST-114.3: запуск npm-установщика без блокировки event loop: прежний
+ * `spawnSync` с `stdio:"inherit"` вешал процесс CLI на всё время npm install.
+ * Семантика прежняя — тот же вывод в терминал и shell на Windows; наружу
+ * возвращаются только статус и ошибка, вызывающий решает про exit code.
+ */
+function spawnInherited(
+  command: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv },
+): Promise<{ status: number | null; error?: Error }> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(command, args, {
+        cwd: options.cwd,
+        env: options.env,
+        stdio: "inherit",
+        shell: process.platform === "win32",
+      });
+    } catch (err) {
+      resolve({ status: null, error: err instanceof Error ? err : new Error(String(err)) });
+      return;
+    }
+    child.once("error", (err) => resolve({ status: null, error: err }));
+    child.once("close", (code) => resolve({ status: code }));
+  });
+}
+
+/**
  * ST-52: `agent-steward install` — одна команда вместо ручного редактирования
  * конфига. Dry-run не делает сети и не пишет файлы; exit 2 — неверные аргументы,
  * exit 1 — неподдерживаемая версия Node или провал npm, exit 0 — успех.
+ * ST-114.3: npm запускается асинхронно (`spawnInherited`).
  */
-function runInstall(args: string[]): number {
+async function runInstall(args: string[]): Promise<number> {
   const json = args.includes("--json");
   const dryRun = args.includes("--dry-run");
   const lineArg = flagValue(args, "--line");
@@ -829,11 +859,9 @@ function runInstall(args: string[]): number {
     return 0;
   }
 
-  const npmRun = spawnSync(plan.command[0], plan.command.slice(1), {
+  const npmRun = await spawnInherited(plan.command[0], plan.command.slice(1), {
     cwd,
     env: { ...process.env, ...plan.env },
-    stdio: "inherit",
-    shell: process.platform === "win32",
   });
   if (npmRun.error || npmRun.status !== 0) {
     const error = npmRun.error?.message ?? `npm завершился с кодом ${npmRun.status ?? "unknown"}`;
