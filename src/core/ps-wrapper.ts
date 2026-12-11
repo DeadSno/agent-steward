@@ -138,6 +138,10 @@ if (-not $Workdir) { $Workdir = (Get-Location).Path }
 # сохранения quota-diff: worktree удаляется после прогона.
 $script:checkoutRoot = if ($env:AGENT_STEWARD_WORKTREE_REPO) { $env:AGENT_STEWARD_WORKTREE_REPO } else { $Workdir }
 if ($env:AGENT_STEWARD_WORKTREE) { $Workdir = $env:AGENT_STEWARD_WORKTREE }
+# ST-143.7: worktree-run ключует checkout-lock по СВОЕМУ worktree (изоляция),
+# а не по исходному репозиторию; без worktree — прежний общий корень.
+# quota-diff по-прежнему считается от $script:checkoutRoot (исходный репозиторий).
+$script:checkoutLockRoot = if ($env:AGENT_STEWARD_WORKTREE) { $Workdir } else { $script:checkoutRoot }
 
 $ErrorActionPreference = "Continue"
 
@@ -415,7 +419,7 @@ $checkoutHash = ""
 try {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
-        $hashBytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($script:checkoutRoot))
+        $hashBytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($script:checkoutLockRoot))
         $checkoutHash = [System.BitConverter]::ToString($hashBytes).Replace("-", "").Substring(0, 16).ToLowerInvariant()
     } finally {
         $sha.Dispose()

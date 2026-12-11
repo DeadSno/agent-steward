@@ -2443,7 +2443,7 @@ try {
   check(
     "PL-121: checkout-lock ключ — SHA256 от Workdir, первые 16 hex",
     psWrapperScript.includes("[System.Security.Cryptography.SHA256]::Create()") &&
-      psWrapperScript.includes("[System.Text.Encoding]::UTF8.GetBytes($script:checkoutRoot)") &&
+      psWrapperScript.includes("[System.Text.Encoding]::UTF8.GetBytes($script:checkoutLockRoot)") &&
       psWrapperScript.includes(".Substring(0, 16).ToLowerInvariant()") &&
       psWrapperScript.includes('"checkout-$checkoutHash.lock"')
   );

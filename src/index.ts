@@ -4027,7 +4027,9 @@ export async function emitEventCore(
     // история о пропуске пишется позже и не годится как единственный
     // источник правдивого ответа emit_event.
     const checkoutRoot = def.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
-    const activeLock = await activeCheckoutLock(checkoutRoot).catch(() => null);
+    // ST-143.7: worktree-подписчик изолирован — основной чек-аут его не сериализует;
+    // обёртка ключует свой lock по фактическому worktree. PL-121 pre-check — только не-изолированным.
+    const activeLock = def.worktree === true ? null : await activeCheckoutLock(checkoutRoot).catch(() => null);
     if (activeLock) {
       // ST-96.3: повтор события с тем же eventId, уже отложенного из-за
       // занятого чек-аута, схлопываем — не плодим новые отложенные запуски.

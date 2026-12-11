@@ -135,41 +135,42 @@ try {
   await handlers.delete_task({ name: "st65-event-probe" });
 }
 
-// ST-114.4: подписчик с worktree:true под занятым основным чек-аутом всё
-// равно откладывается — причина и сообщение обязаны явно говорить, что
-// worktree не изолировал запуск (checkout-lock по корню репозитория).
-const wtCheckoutRoot = path.join(tempRoot, "checkout-st1144");
+// ST-143.7 (суперсессия ST-114.4): подписчик с worktree:true изолирован —
+// занятый ОСНОВНОЙ чек-аут его не откладывает на emit-слое (pre-check PL-121
+// пропускается), а PS-обёртка ключует свой lock по фактическому worktree.
+// Утверждения платформо-робастны: triggered или failed-fast запуск — оба
+// доказывают отсутствие deferral; deferredRuns/skipped не должны содержать пробу.
+const wtCheckoutRoot = path.join(tempRoot, "checkout-st1437");
 fs.mkdirSync(wtCheckoutRoot, { recursive: true });
 execFileSync("git", ["init", "-q"], { cwd: wtCheckoutRoot });
 const wtCreated = JSON.parse(
   (await handlers.schedule_task({
-    name: "st1144-event-probe",
-    prompt: "[ST-114.4] read-only worktree event probe",
+    name: "st1437-event-probe",
+    prompt: "[ST-143.7] read-only worktree event probe",
     triggerType: "mcp-event",
-    mcpEvent: { event: "st1144.probe.event" },
+    mcpEvent: { event: "st1437.probe.event" },
     workingDirectory: wtCheckoutRoot,
     worktree: true,
     allowedTools: ["read", "grep"],
   })).content
 );
-check("ST-114.4: worktree-подписчик создан", wtCreated.success === true, wtCreated);
+check("ST-143.7: worktree-подписчик создан", wtCreated.success === true, wtCreated);
 const wtLockPath = checkoutLockPath(wtCheckoutRoot);
-fs.writeFileSync(wtLockPath, `${process.pid}-${new Date().toISOString()}-owner=ST1144-OWNER`, "utf8");
+fs.writeFileSync(wtLockPath, `${process.pid}-${new Date().toISOString()}-owner=ST1437-OWNER`, "utf8");
 try {
-  const wtResult = await emitEventCore("st1144.probe.event", { marker: "st1144" });
-  const wtReason = String(wtResult.deferredRuns?.[0]?.reason ?? wtResult.skipped?.[0]?.reason ?? "");
+  const wtResult = await emitEventCore("st1437.probe.event", { marker: "st1437" });
+  const wtDeferredNames = (wtResult.deferredRuns ?? []).map((entry) => entry?.name);
+  const wtSkippedNames = (wtResult.skipped ?? []).map((entry) => (typeof entry === "string" ? entry : entry?.name));
   check(
-    "ST-114.4: worktree-подписчик отложен основным чек-аутом и предупреждён",
-    wtResult.code === "skipped" &&
-      wtResult.deferredRuns.length === 1 &&
-      wtReason.includes("ST-114.4") &&
-      wtReason.includes("ST1144-OWNER") &&
-      wtResult.message.includes("ST-114.4"),
+    "ST-143.7: worktree-подписчик НЕ отложен основным чек-аутом (изоляции нет deferral)",
+    !wtDeferredNames.includes("st1437-event-probe") &&
+      !wtSkippedNames.includes("st1437-event-probe") &&
+      !String(wtResult.message).includes("ST-114.4"),
     wtResult
   );
 } finally {
   fs.rmSync(wtLockPath, { force: true });
-  await handlers.delete_task({ name: "st1144-event-probe" });
+  await handlers.delete_task({ name: "st1437-event-probe" });
 }
 
 // ST-96.3: повтор события с тем же eventId, уже отложенного из-за PL-121,

@@ -420,8 +420,8 @@ let first;
       text.includes('set "AGENT_STEWARD_ARTIFACT_DIR=%AGENT_STEWARD_WORKTREE%"'),
   );
   check(
-    "Windows PS: checkout-lock считается по исходному репозиторию",
-    psText.includes("GetBytes($script:checkoutRoot)") &&
+    "Windows PS: checkout-lock считается по checkoutLockRoot (worktree при изоляции, иначе исходный репозиторий; ST-143.7)",
+    psText.includes("GetBytes($script:checkoutLockRoot)") &&
       psText.includes("$script:checkoutRoot = if ($env:AGENT_STEWARD_WORKTREE_REPO)"),
   );
   check(
