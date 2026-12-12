@@ -117,6 +117,10 @@ Harness usage matrisi (`HARNESS_USAGE_MATRIX`, 8 satır):
 
 Not: invoker dışındaki geçmiş/analitik yazıcıları raporlanmayan usage için hâlâ sessiz `$0` yazabilir (çevrimdışı katalog fiyatı tahmini) — ROADMAP R5'teki QA-HYB-8. HYB-3.2 yukarıdaki normalize invoker sözleşmesini tüketmelidir. Tam İngilizce/Rusça metin: [ROUTER.md](ROUTER.md).
 
+## Özellik anlık görüntüsü (HYB-1.1 shadow, 2026-12-12)
+
+Router v2'nin 2b katmanı saf bir **shadow kaydedici** olarak başlar: her öğrenme sonucundan sonra yönlendirici, yönlendirme anının özellik anlık görüntüsünü isteğe bağlı olarak yayınlar. Kararlar değişmez — `route()` saf kalır ve sink'li/sink'siz aynıdır; `learn()` kararı sonrası kaydeder ve sink hatalarını yutar. 20 alanın tümü nullable'dır (bilinmeyen = `null`, asla tahmin edilmiş `0`): `taskType`, `repoHash` (repo kimliğinin sha256'sı), `languages` (uzantıya göre), `toolPresetClass`, `budgeterContextTokens`, `gatePresent`, `gateType`, `sensitivity`, `localOnly`, `deadlineMs`, `modelResident`, `freeVramMb`, `probeTtftMs`, `probeTokPerSec`, `harnessId`, `providerId`, `modelId`, `egressAllowed`, `routedToCloud`, `providerCacheMark`; eklenen sonuç: `gatePassed`, `firstPass`, `accepted`, `attempts`, `durationMs`, `escalationReason`. `featureSink` yoksa no-op; DB geçişi yok (kalıcılık sink'e aittir, örn. bench JSONL'i); eski satırlar eksik alanlarla hoşgörülü okunur, bilinmeyen `schemaVersion` reddedilir; `hybridFeatureCompleteness()` kapsama ölçer. Bench her denemede `features` artı `stdoutTail`/`stderrTail` kaydeder (QA-HYB-3), ölçülemeyen alanlar dürüst `null` kalır. Tam İngilizce/Rusça metin: [ROUTER.md](ROUTER.md).
+
 ## Doğrulama
 
 ```bash

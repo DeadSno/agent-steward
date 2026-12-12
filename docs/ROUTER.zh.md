@@ -117,6 +117,10 @@ Harness usage 矩阵 (`HARNESS_USAGE_MATRIX`, 8 行):
 
 注: 调用器之外的历史/分析写入方仍可能为未报告 usage 记录静默 `$0` (离线目录价估算)——见 ROADMAP R5 的 QA-HYB-8. HYB-3.2 应消费上方归一化调用器契约. 完整英文/俄文文本见 [ROUTER.md](ROUTER.md).
 
+## 特征快照 (HYB-1.1 shadow, 2026-12-12)
+
+Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路由器可选地发出路由时刻的特征快照. 决策不变——`route()` 保持纯函数, 有无 sink 结果一致; `learn()` 在决策后记录, sink 错误被吞没. 20 个字段全部可为 null (未知即 `null`, 绝不猜 `0`): `taskType`、`repoHash` (仓库标识 sha256)、`languages` (按扩展名)、`toolPresetClass`、`budgeterContextTokens`、`gatePresent`、`gateType`、`sensitivity`、`localOnly`、`deadlineMs`、`modelResident`、`freeVramMb`、`probeTtftMs`、`probeTokPerSec`、`harnessId`、`providerId`、`modelId`、`egressAllowed`、`routedToCloud`、`providerCacheMark`; 附带结果 `gatePassed`/`firstPass`/`accepted`/`attempts`/`durationMs`/`escalationReason`. 无 `featureSink` 即 no-op; 不迁移数据库 (持久化归 sink, 如 bench 的 JSONL); 旧行缺字段容忍读取, 未知 `schemaVersion` 拒绝; `hybridFeatureCompleteness()` 可量化覆盖率. bench 每条 attempt 记录 `features` 与 `stdoutTail`/`stderrTail` (QA-HYB-3), 不可测字段保持 `null`. 完整英文/俄文文本见 [ROUTER.md](ROUTER.md).
+
 ## 验证
 
 ```bash

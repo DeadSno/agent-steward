@@ -208,6 +208,21 @@ Harness usage matrix (`HARNESS_USAGE_MATRIX`, 8 rows):
 
 Note: history/analytics writers outside the invoker can still record a silent `$0` for unreported usage (offline catalog-price estimation) — tracked as QA-HYB-8 in ROADMAP R5. The normalized invoker contract above is the source HYB-3.2 must consume.
 
+## Feature snapshot (HYB-1.1 shadow, 2026-12-12)
+
+Router v2 layer 2b starts as a pure **shadow recorder**: on every learning outcome the router optionally emits a feature snapshot of the moment of routing. Decisions do not change — `route()` stays pure and identical with or without a sink; `learn()` records after the decision and swallows sink errors.
+
+Snapshot fields (20, all nullable; unknown = `null`, never a guessed `0`): `taskType`, `repoHash` (sha256 of repo identity, raw path never stored), `languages` (by file extension), `toolPresetClass`, `budgeterContextTokens`, `gatePresent`, `gateType`, `sensitivity`, `localOnly`, `deadlineMs`, `modelResident`, `freeVramMb`, `probeTtftMs`, `probeTokPerSec`, `harnessId`, `providerId`, `modelId`, `egressAllowed`, `routedToCloud`, `providerCacheMark`. Attached outcome: `gatePassed`, `firstPass`, `accepted`, `attempts`, `durationMs`, `escalationReason`.
+
+Guarantees and boundaries:
+
+- **Shadow only.** No `featureSink` → no-op. A throwing sink or a throwing `featureContext` provider never reaches the caller and never changes a decision.
+- **No DB migration.** The capability DB is untouched; persistence belongs to the sink (e.g. JSONL append in `scripts/hybrid-bench.mjs`). Old lines without new fields parse tolerantly (missing → `null`); an unknown `schemaVersion` is rejected.
+- **Completeness is measurable.** `hybridFeatureCompleteness()` reports present/missing fields, so HYB-1.2 training can require a minimum coverage instead of silently learning from empty features.
+- **Bench producer.** `hybrid-bench run` records `features` plus `stdoutTail`/`stderrTail` (last 20 lines, ≤2000 chars) on every attempt (QA-HYB-3); fields the bench cannot measure (budgeter tokens, VRAM, probe, egress) stay honest `null`.
+
+HYB-1.2 will train a shadow predictor `P(local first-pass)` and expected full cost on these snapshots; HYB-1.3 may enforce only after the HYB-0.2 kill-gate passes on a re-run.
+
 ## Check
 
 ```bash

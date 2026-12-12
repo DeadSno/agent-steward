@@ -24,6 +24,7 @@ import {
   type CapabilityLearningRecord,
   type CapabilityRouteThresholds,
 } from "./core/router/capability-math.js";
+import { recordHybridFeature, type HybridFeatureInput, type HybridFeatureSink } from "./core/hybrid-features.js";
 
 export {
   CLOUD_FAILURE_THRESHOLD,
@@ -76,6 +77,13 @@ export interface CapabilityRouterOptions {
   thresholds?: CapabilityRouteThresholds;
   /** Разрешить обученной метрике перекрывать статическое правило. */
   learnedOverridesStatic?: boolean;
+  /**
+   * HYB-1.1 shadow: приёмник снимков признаков. Без sink — полный no-op,
+   * решения не меняются; ошибки sink никогда не пробрасываются.
+   */
+  featureSink?: HybridFeatureSink;
+  /** HYB-1.1 shadow: статичный контекст или поставщик контекста снимка. */
+  featureContext?: HybridFeatureInput | (() => HybridFeatureInput);
 }
 
 /** Сериализуемое состояние роутера — можно записать в файл или БД. */
@@ -180,7 +188,36 @@ export function createCapabilityRouter(
       const previous = routes.get(key) ?? null;
       const updated = applyLearningOutcome(previous, outcome);
       put(updated);
-      return buildDecision(key);
+      const decision = buildDecision(key);
+      // HYB-1.1 shadow: снимок пишется после решения и на него не влияет.
+      if (options.featureSink) {
+        let ctx: HybridFeatureInput = {};
+        try {
+          ctx =
+            typeof options.featureContext === "function" ? options.featureContext() : (options.featureContext ?? {});
+        } catch {
+          ctx = {};
+        }
+        recordHybridFeature(
+          options.featureSink,
+          {
+            ...ctx,
+            taskType: key,
+            modelId: outcome.model ?? ctx.modelId ?? null,
+            routedToCloud: decision.target === "cloud" ? true : decision.target === "local" ? false : null,
+          },
+          {
+            gatePassed: outcome.passed,
+            firstPass: outcome.firstPass ?? (outcome.passed && (outcome.attempts ?? 1) <= 1),
+            accepted: outcome.passed,
+            attempts: outcome.attempts ?? null,
+            // CapabilityLearningOutcome не несёт длительность — честный null.
+            durationMs: null,
+            escalationReason: outcome.passed ? "none" : null,
+          },
+        );
+      }
+      return decision;
     },
     get: (taskType) => {
       const record = routes.get(normalizeTaskType(taskType));

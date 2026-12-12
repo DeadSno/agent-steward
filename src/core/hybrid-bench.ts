@@ -15,6 +15,7 @@
  * задачам; null вместо 0 у пустых агрегатов.
  */
 import { createHash } from "node:crypto";
+import { isHybridFeatureSnapshot, type HybridFeatureSnapshot } from "./hybrid-features.js";
 
 export const HYBRID_BENCH_SCHEMA_VERSION = "1";
 export const HYBRID_BENCH_FORMAT = "agent-steward.report.hybrid-bench";
@@ -72,6 +73,12 @@ export interface HybridAttemptRecord {
   worktreePath: string | null;
   worktreeIsolated: boolean;
   error: string | null;
+  /** HYB-1.1: хвост stdout попытки (QA-HYB-3); null/отсутствие — не сохранён. */
+  stdoutTail?: string | null;
+  /** HYB-1.1: хвост stderr попытки (QA-HYB-3); null/отсутствие — не сохранён. */
+  stderrTail?: string | null;
+  /** HYB-1.1: снимок признаков роутинга (shadow, слой 2b). */
+  features?: HybridFeatureSnapshot | null;
 }
 
 export interface HybridParseIssue {
@@ -285,6 +292,10 @@ export function isHybridAttemptRecord(value: unknown): value is HybridAttemptRec
   if (value.worktreePath !== null && typeof value.worktreePath !== "string") return false;
   if (typeof value.worktreeIsolated !== "boolean") return false;
   if (value.error !== null && typeof value.error !== "string") return false;
+  // HYB-1.1 аддитивные поля: если отданы, обязаны быть валидны; старые строки без них валидны.
+  if (value.stdoutTail !== undefined && value.stdoutTail !== null && typeof value.stdoutTail !== "string") return false;
+  if (value.stderrTail !== undefined && value.stderrTail !== null && typeof value.stderrTail !== "string") return false;
+  if (value.features !== undefined && value.features !== null && !isHybridFeatureSnapshot(value.features)) return false;
   return true;
 }
 

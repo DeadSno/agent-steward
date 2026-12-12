@@ -38,6 +38,8 @@ import { resolveInvoker } from "../dist/invokers/agent-invoker.js";
 // HYB-0.3: нормализация usage/cost — единый путь для всех харнессов
 // (инвокер отдаёт usage сам; здесь fallback тем же нормализатором).
 import { normalizeInvocationUsage } from "../dist/core/hybrid-usage.js";
+// HYB-1.1: снимок признаков попытки (shadow) + языки по gate-команде.
+import { buildHybridFeatureSnapshot, languagesFromPaths } from "../dist/core/hybrid-features.js";
 
 const DEFAULTS = {
   timeoutMs: 600_000,
@@ -217,7 +219,34 @@ function runGate(worktreePath, gateCommand, timeoutMs) {
   };
 }
 
-async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs }) {
+// HYB-1.1: хвост вывода попытки — последние строки с капом; пусто → null.
+function tailOf(text, maxLines = 20, maxChars = 2000) {
+  const t = String(text ?? "");
+  if (t.trim() === "") return null;
+  const lines = t.split(/\r?\n/).slice(-maxLines).join("\n");
+  return lines.length > maxChars ? lines.slice(-maxChars) : lines;
+}
+
+// HYB-1.1: снимок признаков на момент попытки. Что не измерено — честный null
+// (budgeter/VRAM/probe/egress здесь недоступны и домыслами не заполняются).
+function buildAttemptFeatures({ task, harness, model, timeoutMs, isCloud, repoIdentity }) {
+  const gatePaths = [...String(task.gateCommand ?? "").matchAll(/[\w./-]+\.[a-z]+/g)].map((m) => m[0]);
+  return buildHybridFeatureSnapshot({
+    taskType: task.taskClass,
+    toolPresetClass: task.taskClass,
+    repoIdentity: repoIdentity ?? null,
+    languages: languagesFromPaths(gatePaths),
+    gatePresent: true,
+    gateType: "command",
+    deadlineMs: timeoutMs,
+    harnessId: harness,
+    providerId: model ? providerOf(model, harness) : null,
+    modelId: model ?? null,
+    routedToCloud: isCloud === true,
+  });
+}
+
+async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs, isCloud = false, repoIdentity = null }) {
   const started = Date.now();
   const promptHash = hashHybridPrompt(task.prompt);
   if (!model) {
@@ -233,6 +262,8 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
       firstPass: false, escalationReason: "infra",
       worktreePath, worktreeIsolated: worktreePath !== null,
       error: "модель не задана для этой руки (--cloud-model / --local-model)",
+      stdoutTail: null, stderrTail: null,
+      features: buildAttemptFeatures({ task, harness, model: null, timeoutMs, isCloud, repoIdentity }),
     };
   }
   const invoker = resolveInvoker(harness);
@@ -288,6 +319,9 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
     worktreePath,
     worktreeIsolated: worktreePath !== null,
     error: errorParts.length > 0 ? errorParts.join("; ") : null,
+    stdoutTail: tailOf(agent.stdout),
+    stderrTail: tailOf(agent.stderr),
+    features: buildAttemptFeatures({ task, harness, model, timeoutMs, isCloud, repoIdentity }),
   };
 }
 
@@ -348,22 +382,24 @@ async function runBench(options) {
             costUsd: null, costSource: "unknown", firstPass: false,
             escalationReason: "infra", worktreePath: null, worktreeIsolated: false,
             error: `worktree: ${created.error}`,
+            stdoutTail: null, stderrTail: null,
+            features: buildAttemptFeatures({ task, harness: options.localHarness, model: null, timeoutMs: options.timeoutMs, isCloud: arm === "always-cloud", repoIdentity: gitRoot }),
           });
           continue;
         }
         worktrees.push(created.worktree);
         const worktreePath = created.worktree.path;
         if (arm === "always-local") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, isCloud: false, repoIdentity: gitRoot }));
         } else if (arm === "always-cloud") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, isCloud: true, repoIdentity: gitRoot }));
         } else {
           // router: локальная попытка в worktree, при gate-fail — облачная
           // ступень по тому же артефакту (fix-not-redo — HYB-2.2, здесь только замер).
-          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs });
+          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, isCloud: false, repoIdentity: gitRoot });
           records.push(local);
           if (!local.gatePassed) {
-            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs }));
+            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, isCloud: true, repoIdentity: gitRoot }));
           }
         }
         const last = records[records.length - 1];

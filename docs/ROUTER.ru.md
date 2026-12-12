@@ -154,6 +154,21 @@ route.adapter.trafficShare; // всегда 0 в shadow
 
 Примечание: писатели истории/аналитики вне инвокера всё ещё могут записывать молчаливое `$0` для необъявленного usage (офлайн-оценка по каталогу цен) — это QA-HYB-8 в ROADMAP R5. Источник, который должен потреблять HYB-3.2, — нормализованный контракт инвокера выше.
 
+## Снимок признаков (HYB-1.1 shadow, 2026-12-12)
+
+Слой 2b Router v2 начинается как чистый **shadow-рекордер**: на каждый исход обучения роутер опционально эмитит снимок признаков момента роутинга. Решения не меняются — `route()` остаётся чистым и идентичным с sink и без; `learn()` записывает после решения и проглатывает ошибки sink.
+
+Поля снимка (20, все nullable; неизвестное = `null`, никогда домысленный `0`): `taskType`, `repoHash` (sha256 идентичности repo, сырой путь не хранится), `languages` (по расширениям файлов), `toolPresetClass`, `budgeterContextTokens`, `gatePresent`, `gateType`, `sensitivity`, `localOnly`, `deadlineMs`, `modelResident`, `freeVramMb`, `probeTtftMs`, `probeTokPerSec`, `harnessId`, `providerId`, `modelId`, `egressAllowed`, `routedToCloud`, `providerCacheMark`. Прикрепляемый исход: `gatePassed`, `firstPass`, `accepted`, `attempts`, `durationMs`, `escalationReason`.
+
+Гарантии и границы:
+
+- **Только shadow.** Нет `featureSink` — no-op. Падающий sink или провайдер `featureContext` никогда не достигает вызывающего и не меняет решение.
+- **Без миграции БД.** БД capability не трогается; персистентность принадлежит sink (например, JSONL-append в `scripts/hybrid-bench.mjs`). Старые строки без новых полей читаются толерантно (пропущенное → `null`); чужая `schemaVersion` отвергается.
+- **Полнота измерима.** `hybridFeatureCompleteness()` сообщает присутствующие/отсутствующие поля, поэтому HYB-1.2 сможет требовать минимальное покрытие, а не молча учиться на пустых признаках.
+- **Bench-продюсер.** `hybrid-bench run` записывает `features` плюс `stdoutTail`/`stderrTail` (последние 20 строк, ≤2000 символов) на каждую попытку (QA-HYB-3); поля, которые bench измерить не может (budgeter-токены, VRAM, probe, egress), остаются честными `null`.
+
+HYB-1.2 обучит shadow-предиктор `P(local first-pass)` и ожидаемую полную стоимость на этих снимках; HYB-1.3 сможет включать только после прохождения kill-гейта HYB-0.2 на повторном прогоне.
+
 ## Проверка
 
 ```bash

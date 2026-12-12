@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 const hb = await import("../../dist/core/hybrid-bench.js");
 const hu = await import("../../dist/core/hybrid-usage.js");
 const inv = await import("../../dist/invokers/agent-invoker.js");
+const hf = await import("../../dist/core/hybrid-features.js");
+const rt = await import("../../dist/router.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -382,6 +384,182 @@ check("HYB-0.3: нормализованный usage проходит строг
   const arm = report.arms.find((a) => a.arm === "always-local");
   assert.equal(arm.costUnknownAccepted, 1, "unknown исключён из полной стоимости, но виден");
   assert.equal(arm.avgFullCostUsd, null);
+});
+
+// ── HYB-1.1: снимок признаков (shadow, слой 2b) ──────────────────────────────
+
+check("HYB-1.1: снимок-фикстура полна (все поля измерены)", () => {
+  const snap = hf.buildHybridFeatureSnapshot(
+    {
+      taskType: "patch",
+      repoIdentity: "C:\\agent-steward",
+      languages: ["typescript"],
+      toolPresetClass: "patch",
+      budgeterContextTokens: 1200,
+      gatePresent: true,
+      gateType: "command",
+      sensitivity: "internal",
+      localOnly: false,
+      deadlineMs: 600000,
+      modelResident: true,
+      freeVramMb: 9000,
+      probeTtftMs: 120,
+      probeTokPerSec: 42.5,
+      harnessId: "opencode",
+      providerId: "ollama",
+      modelId: "ollama/mimo-v2.6:9b",
+      egressAllowed: true,
+      routedToCloud: false,
+      providerCacheMark: "miss",
+    },
+    "2026-12-12T00:00:00.000Z",
+  );
+  const done = hf.hybridFeatureCompleteness(snap);
+  assert.equal(done.missing.length, 0, `пропущено: ${done.missing.join(",")}`);
+  assert.equal(done.present, 20);
+  assert.match(snap.repoHash, /^[0-9a-f]{12}$/);
+  assert.ok(hf.isHybridFeatureSnapshot(snap));
+});
+
+check("HYB-1.1: пустой вход — все null, полнота 0, неизвестное не ноль", () => {
+  const snap = hf.buildHybridFeatureSnapshot({}, "2026-12-12T00:00:00.000Z");
+  assert.equal(snap.schemaVersion, "1");
+  assert.equal(snap.capturedAt, "2026-12-12T00:00:00.000Z");
+  for (const name of hf.HYBRID_FEATURE_FIELD_NAMES) {
+    assert.equal(snap[name], null, `${name} должно быть null`);
+  }
+  const done = hf.hybridFeatureCompleteness(snap);
+  assert.equal(done.present, 0);
+  assert.equal(done.total, 20);
+  assert.equal(done.missing.length, 20);
+});
+
+check("HYB-1.1: санитайзеры отсекают мусор в null и округляют счётчики", () => {
+  const snap = hf.buildHybridFeatureSnapshot({
+    deadlineMs: -5,
+    probeTokPerSec: 0,
+    freeVramMb: Number.NaN,
+    taskType: "   ",
+    budgeterContextTokens: 12.7,
+    gatePresent: "yes",
+  });
+  assert.equal(snap.deadlineMs, null);
+  assert.equal(snap.probeTokPerSec, null);
+  assert.equal(snap.freeVramMb, null);
+  assert.equal(snap.taskType, null);
+  assert.equal(snap.budgeterContextTokens, 13);
+  assert.equal(snap.gatePresent, null);
+});
+
+check("HYB-1.1: языки по путям + хэш идентичности repo", () => {
+  assert.deepEqual(hf.languagesFromPaths(["a.ts", "b.tsx", "c.py", "d.unknown", "README.md", "noext"]), [
+    "markdown",
+    "python",
+    "typescript",
+  ]);
+  assert.deepEqual(hf.buildHybridFeatureSnapshot({ paths: ["src/main.go"] }).languages, ["go"]);
+  const h1 = hf.hashRepoIdentity("C:/agent-steward");
+  assert.match(h1, /^[0-9a-f]{12}$/);
+  assert.equal(hf.hashRepoIdentity("C:/agent-steward"), h1);
+  assert.notEqual(hf.hashRepoIdentity("C:\\agent-steward"), h1);
+  assert.equal(hf.hashRepoIdentity("   "), null);
+});
+
+check("HYB-1.1: старые строки читаются толерантно, чужая версия отвергается", () => {
+  const old = { schemaVersion: "1", capturedAt: "2026-01-01T00:00:00.000Z", taskType: "docs" };
+  const norm = hf.normalizeHybridFeatureSnapshot(old);
+  assert.ok(norm);
+  assert.equal(norm.taskType, "docs");
+  assert.equal(norm.gatePresent, null);
+  const rec = hf.parseHybridFeatureRecord(old);
+  assert.ok(rec);
+  assert.equal(rec.outcome, null);
+  const junky = { schemaVersion: "1", capturedAt: "2026-01-01T00:00:00.000Z", freeVramMb: "много" };
+  assert.equal(hf.normalizeHybridFeatureSnapshot(junky).freeVramMb, null);
+  assert.equal(hf.normalizeHybridFeatureSnapshot({ schemaVersion: "99", capturedAt: "x" }), null);
+  assert.equal(hf.parseHybridFeatureRecord({ schemaVersion: "99", capturedAt: "x" }), null);
+  const jsonl = [
+    JSON.stringify(hf.attachHybridFeatureOutcome(norm, { gatePassed: true })),
+    "not json",
+    JSON.stringify({ schemaVersion: "99", capturedAt: "x" }),
+  ].join("\n");
+  const parsed = hf.parseHybridFeatureJsonl(jsonl);
+  assert.equal(parsed.records.length, 1);
+  assert.deepEqual(
+    parsed.errors.map((e) => e.line),
+    [2, 3],
+  );
+});
+
+check("HYB-1.1: исход прикрепляется и санитизируется", () => {
+  const snap = hf.buildHybridFeatureSnapshot({ taskType: "patch" });
+  const rec = hf.attachHybridFeatureOutcome(snap, {
+    gatePassed: true,
+    firstPass: true,
+    accepted: true,
+    attempts: 1,
+    durationMs: 500,
+    escalationReason: "bogus-xyz",
+  });
+  assert.equal(rec.outcome.escalationReason, null);
+  assert.equal(rec.outcome.gatePassed, true);
+  assert.equal(rec.outcome.durationMs, 500);
+  assert.equal(hf.attachHybridFeatureOutcome(snap, null).outcome, null);
+  const round = hf.parseHybridFeatureRecord(JSON.parse(hf.serializeHybridFeatureRecord(rec)));
+  assert.ok(round);
+  assert.equal(round.outcome.durationMs, 500);
+  assert.equal(round.snapshot.taskType, "patch");
+});
+
+check("HYB-1.1: shadow роутера не меняет решений; route() снимков не пишет", () => {
+  const records = [];
+  const withSink = rt.createCapabilityRouter({ featureSink: (r) => records.push(r) });
+  const plain = rt.createCapabilityRouter({});
+  for (const t of ["read_file", "patch", "unknown-xyz"]) {
+    assert.deepEqual(withSink.route(t), plain.route(t));
+  }
+  assert.equal(records.length, 0, "route() не должен писать снимков");
+  const d = withSink.learn({ taskType: "patch", model: "ollama/mimo-v2.6:9b", passed: true });
+  assert.equal(records.length, 1);
+  const rec = records[0];
+  assert.equal(rec.snapshot.taskType, "patch");
+  assert.equal(rec.snapshot.modelId, "ollama/mimo-v2.6:9b");
+  assert.equal(rec.snapshot.routedToCloud, d.target === "cloud" ? true : d.target === "local" ? false : null);
+  assert.equal(rec.outcome.gatePassed, true);
+  assert.equal(rec.outcome.firstPass, true);
+  assert.equal(rec.outcome.attempts, null);
+  assert.equal(rec.outcome.durationMs, null);
+  assert.equal(rec.outcome.escalationReason, "none");
+  plain.learn({ taskType: "patch", model: "ollama/mimo-v2.6:9b", passed: true });
+  assert.deepEqual(withSink.route("patch"), plain.route("patch"));
+});
+
+check("HYB-1.1: падающий sink проглатывается; без sink — no-op", () => {
+  const throwing = rt.createCapabilityRouter({
+    featureSink: () => {
+      throw new Error("sink boom");
+    },
+  });
+  const d = throwing.learn({ taskType: "read_file", passed: false });
+  assert.equal(typeof d.target, "string");
+  assert.ok(throwing.route("read_file"));
+  assert.equal(hf.recordHybridFeature(undefined, { taskType: "x" }), null);
+  assert.equal(
+    hf.recordHybridFeature(
+      () => {
+        throw new Error("boom");
+      },
+      { taskType: "x" },
+    ),
+    null,
+  );
+});
+
+check("HYB-1.1: bench-запись со снимком и хвостами валидна, с битым снимком — нет", () => {
+  const feats = hf.buildHybridFeatureSnapshot({ taskType: "docs", harnessId: "opencode", routedToCloud: false });
+  assert.ok(hb.isHybridAttemptRecord(attempt({ stdoutTail: "l1\nl2", stderrTail: null, features: feats })));
+  assert.equal(hb.isHybridAttemptRecord(attempt({ features: { schemaVersion: "99" } })), false);
+  assert.equal(hb.isHybridAttemptRecord(attempt({ stdoutTail: 42 })), false);
 });
 
 console.log(`\n${passed} checks passed`);

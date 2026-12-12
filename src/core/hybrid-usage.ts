@@ -68,7 +68,7 @@ export function validateReferencePriceBook(book: ReferencePriceBook): string[] {
     if (!PRICE_DATE_RE.test(entry.priceAsOf ?? "")) {
       errors.push(`${label}: priceAsOf обязан быть YYYY-MM-DD`);
     }
-    if (!entry.source || !entry.source.trim()) errors.push(`${label}: не указан source цены`);
+    if (!entry.source?.trim()) errors.push(`${label}: не указан source цены`);
     const hasPair = isValidPrice(entry.inputPer1kUsd) && isValidPrice(entry.outputPer1kUsd);
     const hasBlended = isValidPrice(entry.blendedPer1kUsd);
     if (!hasPair && !hasBlended) {
@@ -105,15 +105,13 @@ export function estimateCostFromBook(
   if (validateReferencePriceBook({ entries: [entry] }).length > 0) return null;
   if (isValidPrice(entry.inputPer1kUsd) && isValidPrice(entry.outputPer1kUsd)) {
     if (tokensIn === null && tokensOut === null) return null;
-    const cost =
-      ((tokensIn ?? 0) / 1000) * (entry.inputPer1kUsd as number) +
-      ((tokensOut ?? 0) / 1000) * (entry.outputPer1kUsd as number);
+    const cost = ((tokensIn ?? 0) / 1000) * entry.inputPer1kUsd! + ((tokensOut ?? 0) / 1000) * entry.outputPer1kUsd!;
     return { costUsd: Math.round(cost * 1e6) / 1e6, priceAsOf: entry.priceAsOf, source: entry.source };
   }
   if (isValidPrice(entry.blendedPer1kUsd)) {
     if (tokensIn === null && tokensOut === null) return null;
     const total = (tokensIn ?? 0) + (tokensOut ?? 0);
-    const cost = (total / 1000) * (entry.blendedPer1kUsd as number);
+    const cost = (total / 1000) * entry.blendedPer1kUsd!;
     return { costUsd: Math.round(cost * 1e6) / 1e6, priceAsOf: entry.priceAsOf, source: entry.source };
   }
   return null;
