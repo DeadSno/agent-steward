@@ -9,8 +9,12 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const reportFile = path.join(root, "reports", "ST-64-chaos.json");
 const phases = [
-  { id: "lease-race", file: "test-chaos-dag.mjs" },
-  { id: "wal-soak-property", file: "test-run-journal.mjs" },
+  // QA-HYB-12: раньше здесь были корневые имена без каталога — фазы падали
+  // MODULE_NOT_FOUND (сюиты давно лежат в test/integration/). Пути исправлены,
+  // добавлена фаза намеренно падающего qualityGate (QW-6/AU-1.2).
+  { id: "lease-race", file: "test/integration/test-chaos-dag.mjs" },
+  { id: "gate-failure", file: "test/integration/test-chaos-gate.mjs" },
+  { id: "wal-soak-property", file: "test/integration/test-run-journal.mjs" },
   { id: "cold-start-evidence", file: path.join("scripts", "verify-coldstart.mjs") },
 ];
 

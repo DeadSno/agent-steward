@@ -140,7 +140,7 @@
     "test:execution-pipeline": "node test/integration/test-execution-pipeline.mjs",
     "test:mission-run": "node test/integration/test-mission-run.mjs",
     "test:ps-watchdog": "node test/integration/test-ps-watchdog.mjs",
-    "test:chaos": "node test/integration/test-chaos-dag.mjs",
+    "test:chaos": "node test/integration/test-chaos-dag.mjs && node test/integration/test-chaos-gate.mjs",
     "test:workspaces": "node test/integration/test-workspaces.mjs",
     "test:role": "node test/unit/test-role-scoped.mjs",
     "test:dry-run": "node test/integration/test-dry-run.mjs",

@@ -1,7 +1,7 @@
 {
   "format": "agent-steward.chaos-program",
   "version": "1.0",
-  "generatedAt": "2026-11-30T13:48:07.140Z",
+  "generatedAt": "2026-12-12T18:34:32.242Z",
   "sandbox": "none",
   "ci": "none",
   "closedLoop": false,
@@ -9,17 +9,25 @@
   "phases": [
     {
       "id": "lease-race",
-      "file": "test-chaos-dag.mjs",
+      "file": "test/integration/test-chaos-dag.mjs",
       "code": 0,
-      "durationMs": 1977,
+      "durationMs": 1973,
       "ok": true,
       "outputTail": " ничего не меняет\nOK: findResumeStep указывает на test\nOK: resume начался с test\nOK: test выполнен с attempt = 2\nOK: resume выполнил только остаток: test, deploy\nOK: завершённые до краха шаги пропущены\nOK: обработчики завершённых шагов повторно не вызывались\nOK: после resume запуск passed\nOK: у завершённого запуска есть finished_at\nOK: количество шагов не изменилось (дублей нет)\nOK: все шаги цепочки passed\nOK: attempt test = 2 после повтора\nOK: шаг deploy выполнен с attempt = 1\nOK: незавершённых шагов не осталось\n\nChaos DAG: kill -9 посреди цепочки пережит, resume продолжил с прерванного шага."
     },
     {
-      "id": "wal-soak-property",
-      "file": "test-run-journal.mjs",
+      "id": "gate-failure",
+      "file": "test/integration/test-chaos-gate.mjs",
       "code": 0,
-      "durationMs": 528,
+      "durationMs": 790,
+      "ok": true,
+      "outputTail": "падения gate сохранена в результате resume\nOK: запуск завершён failed, а не passed\nOK: у завершённого запуска есть finished_at\nOK: шаг gate: failed, attempt = 2\nOK: причина падения gate сохранена в записи шага\nOK: шаг notify не выполнялся и остался pending\nOK: шаг agent не переигран: passed, attempt = 1\nOK: running-шагов не осталось после падения gate\nOK: повторное восстановление после падения gate ничего не меняет\nOK: количество шагов не изменилось (дублей нет)\n\nChaos gate: намеренно падающий qualityGate после краха и resume честно завершает запуск failed без переигрывания agent и без notify."
+    },
+    {
+      "id": "wal-soak-property",
+      "file": "test/integration/test-run-journal.mjs",
+      "code": 0,
+      "durationMs": 517,
       "ok": true,
       "outputTail": "K: ST-64.3: prop 23 lease_until валиден\nOK: ST-64.3: prop 23 живой lease не трогается recovery\nOK: ST-64.3: prop 23 истёкший lease финализируется без потери attempt\nOK: ST-64.3: prop 23 повтор увеличил attempt на один\nOK: ST-64.3: property-based прогон выполнил 24 раунда\nOK: ST-64.3: soak WAL выполнил 120 записей\nOK: ST-64.3: soak WAL запись 0 пережила чекпойнты и переоткрытия\nOK: ST-64.3: soak WAL запись 59 пережила чекпойнты и переоткрытия\nOK: ST-64.3: soak WAL запись 119 пережила чекпойнты и переоткрытия\nOK: ST-64.3: soak WAL SQLite integrity_check = ok\n\nВсе проверки журнала шагов пройдены."
     },
@@ -27,7 +35,7 @@
       "id": "cold-start-evidence",
       "file": "scripts\\verify-coldstart.mjs",
       "code": 0,
-      "durationMs": 40,
+      "durationMs": 41,
       "ok": true,
       "outputTail": "кальную модель и локальный runner\nOK   ST-64.3: зонд только read/grep, без записи и shell\nOK   ST-64.3: оба режима представлены (event-only и os-bound)\nOK   ST-64.3: event-only прогон завершён success, runId виден в отчёте\nOK   ST-64.3: os-bound прогон пережил PL-121 и завершён success\nOK   ST-64.3: оба ответа помечены как непроверенное содержание\nOK   ST-64.3: локальные прогоны не стоили денег\nOK   ST-64.3: найденные баги зафиксированы в отчёте\nOK   ST-64.3: зонды удалены и из БД, и из ОС\nOK   ST-64.3: цикл не объявлен замкнутым при ложном success\n\nST-64.3 cold-start: свидетельство корректно."
     }

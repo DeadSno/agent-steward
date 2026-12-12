@@ -3,7 +3,9 @@ name: Nightly chaos
 # Спринт 36.5: ночной chaos-тест durable DAG.
 # Убивает процесс `kill -9` посреди цепочки шагов и проверяет, что состояние
 # в SQLite пережило крах: завершённые шаги не переигрываются, прерванный шаг
-# повторяется с attempt + 1, resume доводит запуск до passed.
+# повторяется с attempt + 1, resume доводит запуск до passed. Второй сценарий
+# (QA-HYB-12): после kill -9 и resume намеренно падающий qualityGate честно
+# завершает запуск failed без переигрывания завершённых шагов.
 # Основной CI (ci.yml) этот сценарий не гоняет: он нужен раз в сутки,
 # чтобы ловить редкие гонки SQLite/WAL, а не тормозить каждый push.
 on:
@@ -46,3 +48,6 @@ jobs:
 
       - name: "Chaos: kill -9 mid-DAG"
         run: node test/integration/test-chaos-dag.mjs
+
+      - name: "Chaos: deliberate qualityGate failure after kill -9 (QA-HYB-12)"
+        run: node test/integration/test-chaos-gate.mjs

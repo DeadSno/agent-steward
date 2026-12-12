@@ -163,6 +163,14 @@ export function resumeRunSync(runId: string, options: ResumeOptions): ResumeResu
         injected.push(...context.map((injection) => injection.id));
       }
     } catch {
+      // QA-HYB-12: первый возобновлённый шаг, который сразу упал, тоже
+      // выполнялся с каким-то attempt — он уже записан в журнал
+      // (runStepStatefully инкрементирует до тела шага), поэтому честный
+      // resumedFromAttempt достаём из БД, а не оставляем null.
+      if (resumedFromAttempt === null) {
+        resumedFromAttempt =
+          listRunSteps(runId).find((candidate) => candidate.stepName === step.stepName)?.attempt ?? null;
+      }
       if (options.stopOnError === false) continue;
       return finalize(runId, resumedFrom, resumedFromAttempt, executed, skipped, injected);
     }
@@ -217,6 +225,12 @@ export async function resumeRun(runId: string, options: ResumeOptions): Promise<
         injected.push(...context.map((injection) => injection.id));
       }
     } catch {
+      // QA-HYB-12: как и в resumeRunSync — attempt упавшего первого шага
+      // берём из журнала, иначе результат врёт «первый шаг не выполнялся».
+      if (resumedFromAttempt === null) {
+        resumedFromAttempt =
+          listRunSteps(runId).find((candidate) => candidate.stepName === step.stepName)?.attempt ?? null;
+      }
       if (options.stopOnError === false) continue;
       return finalize(runId, resumedFrom, resumedFromAttempt, executed, skipped, injected);
     }

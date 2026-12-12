@@ -45,7 +45,7 @@
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
 npm run build:gui      # vite: gui-experimental.cjs (панель OpenCode)
-npm test               # 176 файлов test-*.mjs (161 npm-скриптов), полный регресс
+npm test               # 177 файлов test-*.mjs (161 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -64,7 +64,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 34 | Приложение B |
 | RPC-методов | 63 | Приложение A |
 | HTTP-эндпоинтов | 19 | Приложение C |
-| Файлов test-*.mjs | 176 | test/unit, test/integration |
+| Файлов test-*.mjs | 177 | test/unit, test/integration |
 | npm-скриптов test* | 161 | package.json |
 | Покрытие в §5 | 176 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 19 | src/db/schema.ts |
@@ -551,7 +551,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 vite | `npm run build:gui` | `gui-experimental.cjs` создан, каталоги внутри |
 | S16.1.3 | 🧪 Экспорты | `package.json.exports` | `./gui-experimental` и основные точки входа валидны |
-| S16.1.4 | 🧪 Тесты | `npm test` | 176 файлов `test-*.mjs` (161 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 177 файлов `test-*.mjs` (161 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, панель открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -884,6 +884,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-env.mjs` | D04 |
 | `test/unit/test-model-validation.mjs` | D04 (валидация идентификатора модели в tool-аргументах, P2-11) |
 | `test/integration/test-chaos-dag.mjs` | D05, D15 (nightly crash/kill-9 DAG) |
+| `test/integration/test-chaos-gate.mjs` | D05, D15 (QA-HYB-12: kill-9 посреди qualityGate, намеренное падение gate после resume — запуск failed без переигрывания завершённых шагов) |
 | `test/integration/test-task-logs.mjs` | D16 (PL-67: поиск лога задачи по короткому/префиксному имени) |
 | `test/integration/test-runner-selection.mjs` | D16 (EX-1.1: выбор runner local/docker/ssh, fail-open) |
 | `test/integration/test-native-scheduler.mjs` | D16 (AD-1.1: режим nativeScheduler, host-capability и fallback) |
