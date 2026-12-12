@@ -61,7 +61,7 @@ const library = getRecipeLibrary();
 assert(
   "метаданные библиотеки согласованы со списком",
   library.kind === "recipe-library" &&
-    library.recipeCount === 9 &&
+    library.recipeCount === 13 &&
     library.recipes.length === library.recipeCount &&
     library.methodologyUrl === RECIPES_METHODOLOGY_URL,
 );
@@ -69,7 +69,7 @@ const ids = library.recipes.map((recipe) => recipe.id);
 assert(
   "рецепты отсортированы по id",
   JSON.stringify(ids) ===
-    JSON.stringify(["budget-guard-nightly", "capability-router", "docs-drift-guard", "external-conformance-kit", "github-result-sink", "hybrid-escalation-mission", "matrix-fanout-update", "open-spec", "reliability-scorecard"]),
+    JSON.stringify(["budget-guard-nightly", "capability-router", "docs-drift-guard", "external-conformance-kit", "github-result-sink", "hybrid-deepseek-generic-http", "hybrid-dsh-conformance", "hybrid-escalation-mission", "hybrid-gigachat-generic-http", "hybrid-ru-docs-gate", "matrix-fanout-update", "open-spec", "reliability-scorecard"]),
 );
 assert(
   "у каждого рецепта есть тип, описание и теги",
@@ -144,7 +144,7 @@ assert("verifyRecipeById на неизвестный id", verifyRecipeById("miss
 const all = verifyAllRecipes();
 assert(
   "вся библиотека gate-passed",
-  all.length === 9 && all.every((item) => item.ok && item.verifiedGates === item.gateCount),
+  all.length === 13 && all.every((item) => item.ok && item.verifiedGates === item.gateCount),
 );
 assert("проверка библиотеки детерминирована", JSON.stringify(verifyAllRecipes()) === JSON.stringify(all));
 
@@ -213,8 +213,8 @@ const listJson = cli(["recipes", "list", "--json"]);
 assert("CLI recipes list --json: exit 0", listJson.status === 0, listJson.stderr);
 const listPayload = JSON.parse(listJson.stdout);
 assert(
-  "CLI recipes list --json: девять рецептов",
-  listPayload.recipeCount === 9 && listPayload.recipes.length === 9,
+  "CLI recipes list --json: тринадцать рецептов",
+  listPayload.recipeCount === 13 && listPayload.recipes.length === 13,
 );
 
 const filtered = cli(["recipes", "list", "--task-type", "routing", "--json"]);
@@ -230,7 +230,7 @@ assert("CLI recipes verify --json: exit 0", verifyAllCli.status === 0, verifyAll
 const verifyAllPayload = JSON.parse(verifyAllCli.stdout);
 assert(
   "CLI recipes verify --json: все подтверждены",
-  Array.isArray(verifyAllPayload) && verifyAllPayload.length === 9 && verifyAllPayload.every((item) => item.ok),
+  Array.isArray(verifyAllPayload) && verifyAllPayload.length === 13 && verifyAllPayload.every((item) => item.ok),
 );
 
 const verifyOneCli = cli(["recipes", "verify", "open-spec", "--json"]);

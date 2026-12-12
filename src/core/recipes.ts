@@ -209,6 +209,73 @@ steps:
     qualityGate: node test/integration/test-matrix.mjs
 `;
 
+const HYBRID_DEEPSEEK_RECIPE_YAML = `version: 1
+name: hybrid-deepseek-recipe
+description: Локальная попытка → gate → эскалация в DeepSeek direct (generic-http, HYB-5.2).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: deepseek
+    schedule: "0 8 * * *"
+    prompt: >
+      Сначала локальная модель; при провале гейта — эскалация в DeepSeek
+      direct через generic-http инвокер (HYB-3.5; egress по политике HYB-3.1,
+      секрет только через \${secret:NAME}). Облачная нога pending-auth:
+      ключ на dev-машине не настроен (2026-12-12), живой вызов не выполнялся.
+    qualityGate: node test/unit/test-hybrid.mjs
+`;
+
+const HYBRID_GIGACHAT_RECIPE_YAML = `version: 1
+name: hybrid-gigachat-recipe
+description: Локальная попытка → gate → эскалация в GigaChat (generic-http, HYB-5.2).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: gigachat
+    schedule: "0 8 * * *"
+    prompt: >
+      Сначала локальная модель; при провале гейта — эскалация в GigaChat
+      через generic-http инвокер (HYB-3.5; egress по политике HYB-3.1,
+      секрет только через \${secret:NAME}). Облачная нога pending-auth:
+      OAuth-токен на dev-машине не настроен (2026-12-12), живой вызов не выполнялся.
+    qualityGate: node test/unit/test-hybrid.mjs
+`;
+
+const HYBRID_RU_DOCS_RECIPE_YAML = `version: 1
+name: hybrid-ru-docs-recipe
+description: Русскоязычный гибридный сценарий — gate на RU-текстах и локализации (HYB-5.2).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: rudocs
+    schedule: "0 7 * * *"
+    prompt: >
+      Русскоязычный сценарий: промпт и артефакты по-русски, локальная
+      попытка с русским текстом задачи; gate проверяет RU-документацию
+      и локализацию (docs/ROUTER.ru.md, docs/RECIPES.ru.md, test:i18n).
+    qualityGate: node test/unit/test-docs.mjs
+`;
+
+const HYBRID_DSH_RECIPE_YAML = `version: 1
+name: hybrid-dsh-recipe
+description: Сценарий с dsh-исполнителем — conformance probe версии и shape (HYB-5.2, HYB-3.7).
+defaults:
+  timeoutSeconds: 300
+  allowedTools: [read, shell]
+steps:
+  - id: dsh
+    schedule: "0 8 * * *"
+    prompt: >
+      Исполнить задачу через dsh headless; перед прогоном conformance
+      probe пинит версию хедлесс-интерфейса 0.1.x и проверяет shape
+      вывода — несовместимая версия честно падает в known-incompatible
+      вместо тихого мис-парсинга (HYB-3.7).
+    qualityGate: node test/integration/test-invokers.mjs
+`;
+
 const RECIPES: GatePassedRecipe[] = [
   {
     id: "open-spec",
@@ -412,6 +479,98 @@ const RECIPES: GatePassedRecipe[] = [
           source: "test/integration/test-matrix.mjs",
           recordedAt: "2026-12-11T00:00:00.000Z",
           commit: "9ab6cd2",
+        },
+      },
+    ],
+  },
+  {
+    id: "hybrid-deepseek-generic-http",
+    title: "Локальная попытка → DeepSeek direct (generic-http)",
+    taskType: "hybrid-provider",
+    description:
+      "Гибридный путь поверх витрины HYB-5.1: локальная попытка, объективный gate, эскалация в DeepSeek direct через generic-http (HYB-3.5). Гейт локальной ноги пройден 2026-12-12 (HYB-5.2): test-hybrid зелёный на коммите 6756090 (HYB-3.5, fake-HTTP провайдер). Облачная нога — pending-auth: ключ на dev-машине не настроен, живой вызов не выполнялся; ценовых утверждений нет (referencePrices реестра пусты намеренно).",
+    yaml: HYBRID_DEEPSEEK_RECIPE_YAML,
+    tags: ["hybrid", "deepseek", "generic-http"],
+    gates: [
+      {
+        stepId: "deepseek",
+        command: "node test/unit/test-hybrid.mjs",
+        evidence: {
+          command: "node test/unit/test-hybrid.mjs",
+          passed: true,
+          objective: true,
+          source: "test/unit/test-hybrid.mjs",
+          recordedAt: "2026-12-12T00:00:00.000Z",
+          commit: "6756090",
+        },
+      },
+    ],
+  },
+  {
+    id: "hybrid-gigachat-generic-http",
+    title: "Локальная попытка → GigaChat (generic-http)",
+    taskType: "hybrid-provider",
+    description:
+      "Гибридный путь поверх витрины HYB-5.1: локальная попытка, объективный gate, эскалация в GigaChat через generic-http (HYB-3.5). Гейт локальной ноги пройден 2026-12-12 (HYB-5.2): test-hybrid зелёный на коммите 6756090 (HYB-3.5, fake-HTTP провайдер). Облачная нога — pending-auth: OAuth-токен на dev-машине не настроен, живой вызов не выполнялся; ценовых утверждений нет (referencePrices реестра пусты намеренно).",
+    yaml: HYBRID_GIGACHAT_RECIPE_YAML,
+    tags: ["hybrid", "gigachat", "generic-http"],
+    gates: [
+      {
+        stepId: "gigachat",
+        command: "node test/unit/test-hybrid.mjs",
+        evidence: {
+          command: "node test/unit/test-hybrid.mjs",
+          passed: true,
+          objective: true,
+          source: "test/unit/test-hybrid.mjs",
+          recordedAt: "2026-12-12T00:00:00.000Z",
+          commit: "6756090",
+        },
+      },
+    ],
+  },
+  {
+    id: "hybrid-ru-docs-gate",
+    title: "Русскоязычный сценарий: gate на RU-текстах",
+    taskType: "hybrid-provider",
+    description:
+      "Русскоязычный сценарий HYB-5.2: промпт и артефакты по-русски, gate на RU-текстах и локализации. Гейт пройден 2026-12-12 (HYB-5.2): test-docs зелёный на коммите af8cece (HYB-5.1), включая паритет локалей ru/en/zh/tr.",
+    yaml: HYBRID_RU_DOCS_RECIPE_YAML,
+    tags: ["hybrid", "ru", "docs"],
+    gates: [
+      {
+        stepId: "rudocs",
+        command: "node test/unit/test-docs.mjs",
+        evidence: {
+          command: "node test/unit/test-docs.mjs",
+          passed: true,
+          objective: true,
+          source: "test/unit/test-docs.mjs",
+          recordedAt: "2026-12-12T00:00:00.000Z",
+          commit: "af8cece",
+        },
+      },
+    ],
+  },
+  {
+    id: "hybrid-dsh-conformance",
+    title: "Сценарий с dsh-исполнителем (conformance probe)",
+    taskType: "hybrid-provider",
+    description:
+      "Сценарий с dsh-исполнителем: conformance probe пинит версию хедлесс-интерфейса 0.1.x и проверяет shape вывода, честно падая в known-incompatible на несовместимых версиях (HYB-3.7). Гейт пройден 2026-12-12 (HYB-5.2): test-invokers (30 проверок) зелёный на коммите 4b2e768 (HYB-3.7, probe на fake-бинах). Живой dsh на dev-машине отсутствует (verdict missing в docs/harness-matrix.json) — live-прогон pending.",
+    yaml: HYBRID_DSH_RECIPE_YAML,
+    tags: ["hybrid", "dsh", "conformance"],
+    gates: [
+      {
+        stepId: "dsh",
+        command: "node test/integration/test-invokers.mjs",
+        evidence: {
+          command: "node test/integration/test-invokers.mjs",
+          passed: true,
+          objective: true,
+          source: "test/integration/test-invokers.mjs",
+          recordedAt: "2026-12-12T00:00:00.000Z",
+          commit: "4b2e768",
         },
       },
     ],

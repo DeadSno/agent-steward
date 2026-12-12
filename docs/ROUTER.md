@@ -494,6 +494,40 @@ texts (docs/POSTS.md, §3.5/ST-72.3) carry the same dated figures instead of
 promises, and the ST-77.1 30-day re-measurement now includes a fresh Pareto
 snapshot. Publication itself remains the manual §3.5 tail.
 
+## Universal and RU evidence recipes (HYB-5.2, 2026-12-12)
+
+On top of the HYB-5.1 Pareto showcase, `docs/RECIPES.md` now carries four
+gate-passed recipes for non-OpenCode hybrid paths (`src/core/recipes.ts`,
+library 9 → 13):
+
+- `hybrid-deepseek-generic-http` — local attempt → objective gate →
+  escalation to DeepSeek direct via generic-http (HYB-3.5). Recorded gate:
+  `node test/unit/test-hybrid.mjs` at commit `6756090` (HYB-3.5 fake-HTTP
+  provider wiring). Cloud leg is **pending-auth**: no key on the dev machine
+  (2026-12-12), so no live call is claimed.
+- `hybrid-gigachat-generic-http` — same shape for GigaChat (OAuth token via
+  `${secret:NAME}` only). Same recorded local-leg gate/commit as above;
+  cloud leg **pending-auth**.
+- `hybrid-ru-docs-gate` — Russian-language scenario: prompt and artifacts in
+  Russian, gate over RU texts/localization (`node test/unit/test-docs.mjs`
+  at `af8cece`, HYB-5.1).
+- `hybrid-dsh-conformance` — `dsh` executor scenario: the conformance probe
+  pins headless interface 0.1.x and checks output shape, honestly failing as
+  `known-incompatible` instead of silent misparse (HYB-3.7). Recorded gate:
+  `node test/integration/test-invokers.mjs` at `4b2e768` (probe on fake bins).
+  The live `dsh` binary is absent on the dev machine (`missing` verdict in
+  `docs/harness-matrix.json`).
+
+Honesty contract: the recipes library requires `passed: true` evidence, so
+only legs that truly passed are recorded — unexercised legs are documented as
+pending in each recipe's YAML prompt, never claimed passed. The provider
+registry registers no dated reference prices (`referencePrices: []` by
+design), so the recipes make no price claims; when dated prices are
+registered they will be quoted from the registry only (HYB-3.5). Review gate:
+grep-check in `test/unit/test-docs.mjs` (all four ids + `pending-auth` +
+`referencePrices`, no free/cheapest claims) and `test/unit/test-recipes.mjs`
+(100 checks, library count 13, balanced pick unchanged).
+
 ## Check
 
 ```bash

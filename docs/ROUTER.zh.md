@@ -175,6 +175,17 @@ HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政�
 
 `scripts/hybrid-pareto-showcase.mjs` 从 HYB-0.2 快照（`docs/hybrid-0.2-snapshot.json`，`generatedAt` 2026-12-12T06:41:02.561Z）派生公开工件 `reports/hybrid-pareto-0.2.json`——单一来源，不重跑 bench。kill-gate 结论按既定规则**计算**得出（保留率 ≥ 95% 且全成本节约 ≥ 30%，或某类任务本地 first-pass ≥ 60% 且全成本获胜）：本语料计算为 **NOT passed**（所有节约均为 `null`，未知成本永不显示为 $0）。证据页（`scripts/build-site.mjs`，ST-122.2）的 `evidence-hybrid-pareto` 章节展示带日期的数字（相对 always-cloud 的保留率、节约或 `null` 及原因、按类 first-pass、方法论）；发布帖文本（docs/POSTS.md，§3.5/ST-72.3）承载相同日期数字而非承诺，ST-77.1 的 30 天复测现包含新的 Pareto 快照。发布本身仍为 §3.5 手动尾项。
 
+## 通用与 RU 证据配方（HYB-5.2，2026-12-12）
+
+在 HYB-5.1 Pareto 展示之上，`docs/RECIPES.md` 新增四条非 OpenCode 混合路径的
+gate-passed 配方（`src/core/recipes.ts`，配方库 9 → 13）：DeepSeek direct
+generic-http、GigaChat generic-http、俄语场景（gate 检查 RU 文本/本地化）、
+`dsh` conformance 场景（pinned 0.1.x + shape 检查，不兼容时诚实地
+`known-incompatible`）。只有真实通过的本地腿被记录（`passed: true`）；
+DeepSeek/GigaChat 云腿为 pending-auth（dev 机器无密钥，2026-12-12），
+`dsh` live 运行 pending（二进制缺失，见 `docs/harness-matrix.json`）。
+注册表无 dated reference prices（`referencePrices: []`），配方不作价格主张。
+
 ## 验证
 
 ```bash

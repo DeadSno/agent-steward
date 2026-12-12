@@ -47,6 +47,24 @@ It exits 1 for an unknown id, a mutated gate or an uncovered `qualityGate`, and
 | `github-result-sink` | `github-sink` | `node test/unit/test-notifications-dedup.mjs` | `9ab6cd2` (ST-143.9) |
 | `hybrid-escalation-mission` | `hybrid-escalation` | `node test/integration/test-mission-run.mjs` | `9ab6cd2` (ST-143.9) |
 | `matrix-fanout-update` | `matrix` | `node test/integration/test-matrix.mjs` | `9ab6cd2` (ST-143.9) |
+| `hybrid-deepseek-generic-http` | `hybrid-provider` | `node test/unit/test-hybrid.mjs` | `6756090` (HYB-3.5) |
+| `hybrid-dsh-conformance` | `hybrid-provider` | `node test/integration/test-invokers.mjs` | `4b2e768` (HYB-3.7) |
+| `hybrid-gigachat-generic-http` | `hybrid-provider` | `node test/unit/test-hybrid.mjs` | `6756090` (HYB-3.5) |
+| `hybrid-ru-docs-gate` | `hybrid-provider` | `node test/unit/test-docs.mjs` | `af8cece` (HYB-5.1) |
+
+HYB-5.2 honesty notes (recorded 2026-12-12): the four `hybrid-*` rows above
+record the **local leg** gate passes — the library requires `passed: true`
+evidence, and the cloud legs cannot honestly claim a pass yet. DeepSeek direct
+and GigaChat (generic-http, HYB-3.5) are **pending-auth**: no keys/OAuth tokens
+on the dev machine, so only fake-HTTP wiring is proven by the suites; the live
+call is documented in each recipe's YAML prompt. The `dsh` scenario's live run
+is pending for a different reason — the binary is absent on the dev machine
+(`missing` verdict in `docs/harness-matrix.json`); its conformance pin (0.1.x,
+shape check, honest `known-incompatible`) is proven on fake binaries by
+test-invokers. The provider registry (`src/core/hybrid-providers.ts`) registers
+**no dated reference prices** (`referencePrices: []` by design), so these
+recipes make no price claims at all — when dated prices are registered, they
+will be quoted from the registry only.
 
 The nightly `opencode.pipeline.yaml` example is deliberately **not** in the
 library: its `npm test` gate currently fails on unrelated profile baselines

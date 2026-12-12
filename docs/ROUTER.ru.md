@@ -435,6 +435,41 @@ ST-122.2) показывает датированные цифры — retention
 теперь включает свежий Pareto-снапшот. Сама публикация остаётся ручным
 хвостом §3.5.
 
+## Универсальные и RU evidence-рецепты (HYB-5.2, 2026-12-12)
+
+Поверх Pareto-витрины HYB-5.1 в `docs/RECIPES.md` добавлены четыре
+gate-passed рецепта гибрида для не-OpenCode путей (`src/core/recipes.ts`,
+библиотека 9 → 13):
+
+- `hybrid-deepseek-generic-http` — локальная попытка → объективный gate →
+  эскалация в DeepSeek direct через generic-http (HYB-3.5). Записанный gate:
+  `node test/unit/test-hybrid.mjs` на коммите `6756090` (fake-HTTP проводка
+  провайдера HYB-3.5). Облачная нога — **pending-auth**: ключа на dev-машине
+  нет (2026-12-12), живой вызов не заявлен.
+- `hybrid-gigachat-generic-http` — та же форма для GigaChat (OAuth-токен
+  только через `${secret:NAME}`). Тот же записанный gate локальной ноги;
+  облачная нога **pending-auth**.
+- `hybrid-ru-docs-gate` — русскоязычный сценарий: промпт и артефакты
+  по-русски, gate на RU-текстах и локализации (`node test/unit/test-docs.mjs`
+  на `af8cece`, HYB-5.1).
+- `hybrid-dsh-conformance` — сценарий с `dsh`-исполнителем: conformance
+  probe пинит хедлесс-интерфейс 0.1.x и проверяет shape вывода, честно
+  падая в `known-incompatible` вместо тихого мис-парсинга (HYB-3.7).
+  Записанный gate: `node test/integration/test-invokers.mjs` на `4b2e768`
+  (probe на fake-бинах). Живой бинарь `dsh` на dev-машине отсутствует
+  (verdict `missing` в `docs/harness-matrix.json`).
+
+Контракт честности: библиотека рецептов требует `passed: true`, поэтому
+записаны только ноги, которые действительно прошли; непроверенные ноги
+помечены pending в промптах YAML рецептов и никогда не заявляются
+пройденными. Реестр провайдеров не регистрирует датированных цен
+(`referencePrices: []` намеренно), поэтому рецепты не содержат ценовых
+утверждений; когда датированные цены появятся, они будут цитироваться
+только из реестра HYB-3.5. Гейты ревью: grep-чек в `test/unit/test-docs.mjs`
+(все четыре id + `pending-auth` + `referencePrices`, без утверждений
+«бесплатно/дешевле всех») и `test/unit/test-recipes.mjs` (100 проверок,
+размер библиотеки 13).
+
 ## Проверка
 
 ```bash

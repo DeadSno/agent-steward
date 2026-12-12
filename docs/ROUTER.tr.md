@@ -206,6 +206,19 @@ HYB-1.3 gated enforce (2026-12-12): `decideHybridRouterV2Enforce` katı politika
 
 `scripts/hybrid-pareto-showcase.mjs`, genel eseri `reports/hybrid-pareto-0.2.json` dosyasını HYB-0.2 anlık görüntüsünden (`docs/hybrid-0.2-snapshot.json`, `generatedAt` 2026-12-12T06:41:02.561Z) türetir — tek kaynak, bench yeniden çalıştırılmaz. Kill-gate kararı kayıtlı kurala göre **hesaplanır** (saklama ≥ %95 ile ≥ %30 tam maliyet tasarrufu veya yerel first-pass ≥ %60 olan bir görev sınıfı ile tam maliyet kazancı): bu derlemde **NOT passed** olarak hesaplanır (tüm tasarruflar `null` — hiçbir kol fiyat bildirmedi ve bilinmeyen maliyet asla $0 olarak gösterilmez). Kanıt sayfası (`scripts/build-site.mjs`, ST-122.2) tarihli sayıları `evidence-hybrid-pareto` bölümünde gösterir (always-cloud'a göre saklama, tasarruf veya nedenleriyle birlikte `null`, sınıfa göre first-pass, yöntem); lansman yazısı metinleri (docs/POSTS.md, §3.5/ST-72.3) vaatler yerine aynı tarihli sayıları taşır ve ST-77.1'in 30 günlük yeniden ölçümü artık taze bir Pareto anlık görüntüsü içerir. Yayınlamanın kendisi §3.5'in manuel kuyruğu olarak kalır.
 
+## Evrensel ve RU kanıt tarifleri (HYB-5.2, 2026-12-12)
+
+HYB-5.1 Pareto vitrini üzerine `docs/RECIPES.md`, OpenCode dışı hibrit yollar
+için dört gate-passed tarif ekler (`src/core/recipes.ts`, kütüphane 9 → 13):
+DeepSeek direct generic-http, GigaChat generic-http, Rusça senaryo (gate RU
+metinleri/yerelleştirmeyi denetler) ve `dsh` conformance senaryosu (pinlenmiş
+0.1.x + shape denetimi, uyumsuzda dürüstçe `known-incompatible`). Yalnızca
+gerçekten geçen yerel bacak kaydedilir (`passed: true`); DeepSeek/GigaChat
+bulut bacakları pending-auth (dev makinesinde anahtar yok, 2026-12-12), canlı
+`dsh` çalıştırma pending (binary yok, `docs/harness-matrix.json` verdict
+`missing`). Registry tarihli referans fiyatı kayıt etmez
+(`referencePrices: []`), tarifler fiyat iddiası içermez.
+
 ## Doğrulama
 
 ```bash

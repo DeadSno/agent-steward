@@ -1233,9 +1233,8 @@ check(
       roadmap.includes("kill-гейт"),
   );
   check(
-    "HYB-STRATEGY: универсальные исполнители в очереди (HYB-5.2; HYB-3.7 и HYB-5.1 закрыты 12.12.2026) и стратегии",
-    roadmap.includes("- [ ] HYB-5.2") &&
-      strategy.includes("HYB-3.5") &&
+    "HYB-STRATEGY: универсальные исполнители (HYB-5.2 закрыт 12.12.2026; очередь — заблокированные kill-gate HYB-4.1/HYB-4.2) и стратегии",
+    strategy.includes("HYB-3.5") &&
       strategy.includes("HYB-3.7") &&
       /DeepSeek/.test(strategy) &&
       /GigaChat/.test(strategy) &&
@@ -1252,6 +1251,16 @@ check(
       !faq.includes("built-in scheduler is opt-in") &&
       faq.includes("automations by default") &&
       readme.includes("automations: false"),
+  );
+  const recipesDoc = fs.readFileSync(path.join(root, "docs", "RECIPES.md"), "utf8");
+  check(
+    "HYB-5.2: RECIPES несёт 4 гибридных рецепта (DeepSeek/GigaChat generic-http, RU-сценарий, dsh) с честным pending-auth и без ценовых утверждений",
+    ["hybrid-deepseek-generic-http", "hybrid-gigachat-generic-http", "hybrid-ru-docs-gate", "hybrid-dsh-conformance"].every(
+      (id) => recipesDoc.includes(`| \`${id}\` |`),
+    ) &&
+      recipesDoc.includes("pending-auth") &&
+      recipesDoc.includes("referencePrices") &&
+      !/бесплатно|дешевле всех/i.test(recipesDoc),
   );
   const harnessMatrixJson = JSON.parse(fs.readFileSync(path.join(root, "docs", "harness-matrix.json"), "utf8"));
   check(
