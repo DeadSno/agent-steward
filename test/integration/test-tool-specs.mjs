@@ -20,6 +20,21 @@ import { z } from "zod";
 process.env.OPENCODE_SCHEDULER_LOCALE = "en";
 const { coreScheduleTaskSchema, createToolSpecs } = await import("../../dist/index.js");
 const { SchedulerRpc } = await import("../../dist/rpc.js");
+const { resolveToolProfile, toolProfileHint } = await import("../../dist/core/tool-profile.js");
+
+// QA-HYB-10: подсказка профиля для get_dashboard_info — unknown tool для
+// get_analytics/get_metrics в core/admin должен объясняться, а не выглядеть
+// как поломка плагина; в all объяснять нечего.
+assert.equal(resolveToolProfile({}), "core");
+assert.equal(resolveToolProfile({ AGENT_STEWARD_TOOL_PROFILE: "all" }), "all");
+assert.equal(toolProfileHint("all"), null);
+for (const profile of ["core", "admin"]) {
+  const hint = toolProfileHint(profile);
+  assert.ok(hint?.includes(profile), `QA-HYB-10: hint называет профиль ${profile}`);
+  assert.ok(hint.includes("get_analytics") && hint.includes("get_metrics"), "QA-HYB-10: hint называет отсутствующие инструменты");
+  assert.ok(hint.includes("get_history"), "QA-HYB-10: hint называет core-fallback get_history");
+  assert.ok(hint.includes("AGENT_STEWARD_TOOL_PROFILE=all"), "QA-HYB-10: hint говорит, как включить полный реестр");
+}
 
 const EXPECTED_NAMES = ["backup_db", "cleanup_history","delete_task","dry_run","emit_event","get_analytics","get_audit_log","get_dashboard_info","get_history","get_metrics","get_task_logs","list_tasks","manage_local_ai","manage_profiles","manage_secrets","manage_settings","manage_templates","manage_workspaces","matrix_control","pause_task","pipeline_apply","pipeline_export","pipeline_validate","report_bug","restore_db","resume_task","run_task_now","schedule_advanced","schedule_task","self_analysis","send_notification","transfer_tasks","update_advanced","update_task"];
 

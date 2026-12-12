@@ -26,6 +26,7 @@ import { getPluginDiagnostics, resolveTaskDefaultDirectory } from "./version.js"
 // DEEP-3: общее fail-open предупреждение о рассинхrone установки.
 import { buildInstallationWarning } from "./shared/installation-warning.js";
 import { HARNESS_VALUES, resolveInvoker, opencodeBinaryIsV2, type HarnessName } from "./invokers/agent-invoker.js";
+import { resolveToolProfile, toolProfileHint } from "./core/tool-profile.js";
 import {
   encodeRunnerAgentDefaultsAsync,
   normalizeRunnerConfig,
@@ -3622,6 +3623,11 @@ const getDashboardInfoExecute = wrapExecute<DashboardInfoArgs>(async () => {
       platform: scheduler.platform,
       title: scheduler.title,
       profile: getProfileName(),
+      // QA-HYB-10: профиль инструментов — отдельный от профиля планировщика
+      // (`profile` выше). Подсказка объясняет, почему get_analytics/get_metrics
+      // могут отсутствовать, и называет core-fallback (get_history).
+      toolProfile: resolveToolProfile(),
+      ...(toolProfileHint(resolveToolProfile()) ? { toolProfileHint: toolProfileHint(resolveToolProfile()) } : {}),
       reachable: probe?.dashboard ?? false,
       // QA-P1: если OpenCode грузит плагин по старому пути, агент видит
       // рассинхрон между работающим кодом и текущим чек-аутом.

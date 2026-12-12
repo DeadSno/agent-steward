@@ -2177,6 +2177,14 @@ check(
       typeof diag.distStale === "boolean" &&
       dash.plugin?.distStale === diag.distStale
   );
+  // QA-HYB-10: ответ несёт toolProfile и (вне all) подсказку про отсутствующие
+  // в профиле инструменты + core-fallback get_history.
+  check(
+    "QA-HYB-10: get_dashboard_info отдаёт toolProfile и подсказку профиля",
+    typeof dash.toolProfile === "string" &&
+      dash.toolProfile.length > 0 &&
+      (dash.toolProfile === "all" || (typeof dash.toolProfileHint === "string" && dash.toolProfileHint.includes("get_history")))
+  );
   // Имитируем рабочий каталог с манифестом другой версии того же пакета.
   const staleRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ws-stale-plugin-"));
   const originalCwd = process.cwd();

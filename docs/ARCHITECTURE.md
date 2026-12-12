@@ -625,6 +625,11 @@ semantics:
   `watch*`, `git*`, `activeDays`, `windowPolicy`, `runWhenLoggedOff`,
   `sessionMaxRuns`, `workspaceId`) are declared only on `schedule_advanced` /
   `update_advanced`, saving about 4.5k tokens per core-profile request.
+  Full-registry diagnostics (`get_analytics`, `get_metrics`, `self_analysis`) require
+  `AGENT_STEWARD_TOOL_PROFILE=all`; in `core`/`admin` an "unknown tool" error for them is
+  expected profile filtering, not a plugin failure (QA-HYB-10). `get_dashboard_info`
+  reports the active `toolProfile` plus a `toolProfileHint` naming the core fallback:
+  `get_history` records carry `tokens`/`costUsd` (absent `costUsd` = unknown cost, never $0).
   - **QA-PORT-4 / PL-129 — event-driven tasks in the core profile**: `mcpEvent`
     is a short field of `coreScheduleTaskSchema`, so `schedule_task` in the core
     profile can create `triggerType: "mcp-event"` tasks, and `emit_event` is a

@@ -51,6 +51,22 @@ export function resolveToolProfile(env: NodeJS.ProcessEnv = process.env): ToolPr
   return raw === "admin" || raw === "all" ? raw : "core";
 }
 
+/**
+ * QA-HYB-10: подсказка для ответа `get_dashboard_info`, когда активный
+ * профиль не `all`. Без неё вызов `get_analytics`/`get_metrics` в core/admin
+ * выглядит как «инструмент сломан» (хост отвечает unknown tool), хотя это
+ * ожидаемая фильтрация реестра. `null` для `all` — объяснять нечего.
+ */
+export function toolProfileHint(profile: ToolProfile): string | null {
+  if (profile === "all") return null;
+  return (
+    `Tool profile '${profile}': full-registry tools such as get_analytics, get_metrics and self_analysis ` +
+    `are not registered in this profile, so an 'unknown tool' error for them is expected — not a plugin failure. ` +
+    `Core fallback: get_history records carry tokens/costUsd (absent costUsd means unknown cost, never $0). ` +
+    `Restart the session with ${TOOL_PROFILE_ENV}=all to expose the full registry.`
+  );
+}
+
 /** Пустой набор означает «без фильтрации» (профиль `all`). */
 export function profileToolNames(profile: ToolProfile): ReadonlySet<string> {
   if (profile === "all") return new Set<string>();
