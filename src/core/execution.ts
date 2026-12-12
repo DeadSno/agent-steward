@@ -94,6 +94,7 @@ import {
   type HybridPriorAttemptSummaryInput,
 } from "./hybrid-bundle.js";
 import { classifyEscalationReason } from "./hybrid-bench.js";
+import { hybridDegradationEnabled, resolveHybridStepPreset } from "./hybrid-presets.js";
 import {
   classifyDegradationTrigger,
   degradationHistoryFields,
@@ -1691,7 +1692,17 @@ async function executeStepWithEscalation(
   let target = gateTargetForRoute(step.route);
   let escalations = 0;
   let compiledContext = step.compiledContext;
-  const degradationEnabled = options.escalation?.enabled === true && options.escalation?.degradation?.enabled === true;
+  // HYB-2.3: per-step hybrid preset (null вне hybrid — прежнее поведение).
+  const hybridStepPreset = resolveHybridStepPreset({
+    hybrid: options.metadata?.hybrid === true,
+    taskType: step.route.taskType,
+  });
+  const hybridEnabled = hybridStepPreset !== null;
+  const degradationEnabled = hybridDegradationEnabled({
+    hybrid: hybridEnabled,
+    escalationEnabled: options.escalation?.enabled === true,
+    degradationEnabled: options.escalation?.degradation?.enabled === true,
+  });
   const maxDegradationAttempts = Math.max(
     1,
     Math.min(10, Math.floor(options.escalation?.degradation?.maxAttempts ?? 3)),
@@ -1735,6 +1746,7 @@ async function executeStepWithEscalation(
     const promptPrefix = [
       patchActive ? patchRepairPrompt || buildPatchContractInstruction() : "",
       degradationInstruction,
+      hybridStepPreset?.instruction ?? "",
       escalationPackText,
     ]
       .filter((part): part is string => part.length > 0)

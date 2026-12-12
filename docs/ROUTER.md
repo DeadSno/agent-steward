@@ -440,6 +440,21 @@ Drift: consecutive ISO weeks (≥2 samples each) compared by total variation dis
 
 CLI: `node scripts/hybrid-bench.mjs calibrate --input <attempts.jsonl> [--out <calibration.json>]`. Physical snapshot: `docs/hybrid-1.4-calibration-report.{md,json}` generated from the HYB-0.2 dataset (2 samples, 0 applicable — confidence `insufficient-data`, both recommendations null). Tests: `node test/unit/test-hybrid.mjs` (81/81), covering bins/ECE, the separable sweep fixture, drift flip detection, policy-unchanged, and the real-data insufficient-data path.
 
+## Per-step hybrid presets (HYB-2.3, 2026-12-12)
+
+`resolveHybridStepPreset` (src/core/hybrid-presets.ts) resolves per-step presets when the task/step flag `hybrid: true` is set — a routing flag distinct from the tool-permission policy also named "hybrid". The gate is always `objective`.
+
+| Step kind | Task types | Preset | Target | Tools mode |
+|---|---|---|---|---|
+| planner/explore | read_file, explore/planner aliases | planner-explore-local-readonly | local | read-only (rung hint local-readonly) |
+| edit | write_file, apply_diff, mission, run_tests | edit-local-patch | local | diff-first/schema-first (rung hint local-full) |
+| review | review, github_create_pr, jira_update_task | review-policy | by HYB-3.1 policy | policy |
+| other | anything else | policy-fallback | by HYB-3.1 policy | policy |
+
+Degradation ladder: `hybridDegradationEnabled` turns the ladder on by default only in hybrid mode (hybrid + escalation enabled); outside hybrid mode the previous explicit opt-in (`escalation.degradation.enabled`) is unchanged. When `hybrid` is not exactly true the resolver returns null and execution behaves byte-identically to before (the empty instruction is filtered out of the prompt prefix) — non-hybrid regression covered by the existing escalation/dry-run suites.
+
+Flags: `TaskDefinition.hybrid` (scheduled tasks, persisted as part of the whole definition) and `MissionSpec.hybrid` (ad-hoc missions, forwarded as `metadata.hybrid` which execution reads). Dry-run preview: when a task definition carries `hybrid: true`, its `DryRunTaskItem` gains an additive `plannedRoute` {preset, target, toolsMode, gate, degradationDefaultOn, taskClass}; the RPC `DryRunTaskItem` schema has no `additionalProperties: false`, so the extra field passes untouched (rpc.ts unchanged). The run-panel path is not wired this task — callers there may set `metadata.hybrid` directly. Tests: `node test/unit/test-hybrid.mjs` (87/87) — resolver table, degradation table, dry-run `plannedRoute` present/absent.
+
 ## Check
 
 ```bash

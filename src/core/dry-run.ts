@@ -56,6 +56,11 @@ import { isLocalModelRef } from "./local-progress.js";
 import { extractScopePaths } from "./scheduler/run-now.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
+  resolveHybridStepPreset,
+  toHybridDryRunPlannedRoute,
+  type HybridDryRunPlannedRoute,
+} from "./hybrid-presets.js";
+import {
   normalizeRunnerConfig,
   resolveNodeExecutableAsync,
   runnerModelRequirementIssue,
@@ -170,6 +175,12 @@ export interface DryRunTaskItem {
   roleScoped?: DryRunRoleScoped | null;
   /** ST-129.12: эффективный пресет инструментов и причина сужения. */
   toolPolicy?: TaskToolPolicy;
+  /**
+   * HYB-2.3: запланированный маршрут шага в hybrid-режиме (пресет, цель,
+   * toolsMode, объективный gate). Заполняется только при `hybrid: true`
+   * в определении задачи; вне hybrid поле отсутствует целиком.
+   */
+  plannedRoute?: HybridDryRunPlannedRoute;
   estimatedDurationSec?: number | null;
   estimatedCostUsd?: number | null;
   estimatedTokens?: number | null;
@@ -1759,6 +1770,9 @@ export async function simulatePipeline(
       allowedTools: def.allowedTools,
       deniedTools: def.deniedTools,
     });
+    // HYB-2.3: запланированный маршрут шага виден в dry_run только в hybrid-режиме.
+    const hybridResolution = resolveHybridStepPreset({ hybrid: def.hybrid === true, taskType: taskClass });
+    const plannedRoute = hybridResolution ? toHybridDryRunPlannedRoute(hybridResolution, taskClass) : undefined;
     if (toolPolicy.capped) taskWarnings.push(formatToolPolicySummary(toolPolicy));
     // ST-130.1: тот же вердикт, что и у живого preflight. Раньше dry_run
     // показывал отказ только предупреждением и оставлял `success:true`, поэтому
@@ -2072,6 +2086,7 @@ export async function simulatePipeline(
         availableModels,
         modelContext,
       ),
+      ...(plannedRoute ? { plannedRoute } : {}),
       ...(emptyPromptInvalid ? { invalid: true, invalidReason: t("dryRun.emptyPrompt") } : {}),
       ...(localBlockReason && !emptyPromptInvalid
         ? { invalid: true, invalidReason: localBlockReason, localBlocked: true }

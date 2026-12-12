@@ -155,6 +155,10 @@ HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政�
 
 `evaluateHybridRouterV2Calibration`（`src/core/hybrid-router-v2.ts`）在 shadow 样本上评估 HYB-1.2 预测器并 sweep 决策阈值：10 个校准 bin（预测均值/观测率，null 显示为 —、绝不伪装成 0）、整体及按类/按周的 Brier 与 ECE（带分母）。预测为样本内值（类别统计包含样本本身；leave-one-out 见 HYB-1.2 shadow 报告）。阈值网格 [0.3…0.8] 以 always-cloud 接受任务为反事实：retention proxy、期望总成本（未知成本任务排除并计数、绝非 $0）、相对 always-cloud 的节省；推荐阈值在 retention ≥ `retentionTarget`（默认 0.95）约束下最大化节省。Explore 网格 [0, 0.02, 0.05, 0.1, 0.2] 为信息性混合。相邻 ISO 周（各 ≥2 样本）的 taskClass/language/repoHash 分布用 TVD 比较，>0.3 标记。推荐对象恒为 `applied:false, requiresPolicy:true`（置信度按适用样本 <6 insufficient-data / <20 low / 其余 ok；不足时推荐强制 null）；方法学注记：「Контрфактическая оценка ≠ бухгалтерская цифра」。CLI：`node scripts/hybrid-bench.mjs calibrate --input <attempts.jsonl> [--out <calibration.json>]`。快照：`docs/hybrid-1.4-calibration-report.{md,json}`（HYB-0.2 数据：2 样本、0 适用 → insufficient-data）。详见 [ROUTER.md](./ROUTER.md)。
 
+## 逐步 hybrid 预设（HYB-2.3，2026-12-12）
+
+`resolveHybridStepPreset`（`src/core/hybrid-presets.ts`）在任务/步骤标志 `hybrid: true`（路由标志，不同于同名的工具权限策略）下按步解析预设，gate 恒为 `objective`：planner/explore（read_file 及 explore/planner 别名）→ `planner-explore-local-readonly`（local、read-only）；edit（write_file/apply_diff/mission/run_tests）→ `edit-local-patch`（local、diff-first/schema-first）；review（review/github_create_pr/jira_update_task）→ `review-policy` 按 HYB-3.1 策略；其余 → `policy-fallback` 按策略。`hybridDegradationEnabled` 让降级阶梯仅在 hybrid 模式默认开启（hybrid 且 escalation 启用），非 hybrid 沿用原显式 opt-in；`hybrid` 非 true 时解析器返回 null，执行路径逐字节不变。标志来源：`TaskDefinition.hybrid`（持久化于整体定义）与 `MissionSpec.hybrid`（转发为 `metadata.hybrid`）。dry_run 预览：定义带 `hybrid: true` 时 `DryRunTaskItem` 增带 `plannedRoute`（preset/target/toolsMode/gate/degradationDefaultOn/taskClass），RPC schema 无 `additionalProperties:false` 故不改 rpc.ts。run-panel 路径本次未接线（调用方直接设 `metadata.hybrid`）。测试：`node test/unit/test-hybrid.mjs`（87/87）。详见 [ROUTER.md](./ROUTER.md)。
+
 ## 验证
 
 ```bash

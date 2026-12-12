@@ -23,6 +23,7 @@ const ri = await import("../../dist/rpc.js");
 const hw = await import("../../dist/core/hybrid-weekly.js");
 const hp2 = await import("../../dist/core/hybrid-providers.js");
 const ghi = await import("../../dist/invokers/generic-http-invoker.js");
+const presets = await import("../../dist/core/hybrid-presets.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -1673,6 +1674,94 @@ await checkAsync("HYB-1.4: физический CLI calibrate по HYB-0.2 да�
   const written = JSON.parse(fs.readFileSync(outPath, "utf8"));
   assert.equal(written.format, v2.HYBRID_ROUTER_V2_CALIBRATION_FORMAT);
   fs.rmSync(outPath, { force: true });
+});
+
+// --- HYB-2.3: per-step hybrid presets ---------------------------------------
+
+check("HYB-2.3: не-hybrid всегда null (регресс неизменности)", () => {
+  for (const taskType of ["read_file", "write_file", "review", "mission"]) {
+    assert.equal(presets.resolveHybridStepPreset({ hybrid: false, taskType }), null);
+    assert.equal(presets.resolveHybridStepPreset({ hybrid: undefined, taskType }), null);
+  }
+});
+
+check("HYB-2.3: planner/explore — local read-only, gate объективный", () => {
+  const r = presets.resolveHybridStepPreset({ hybrid: true, taskType: "read_file" });
+  assert.ok(r);
+  assert.equal(r.preset, "planner-explore-local-readonly");
+  assert.equal(r.kind, "planner-explore");
+  assert.equal(r.target, "local");
+  assert.equal(r.toolsMode, "read-only");
+  assert.equal(r.gate, "objective");
+  assert.equal(r.gate, presets.HYBRID_STEP_PRESET_GATE);
+  assert.equal(r.degradationDefaultOn, true);
+  assert.equal(r.rungHint, "local-readonly");
+  assert.ok(r.instruction.length > 0);
+  assert.equal(presets.classifyHybridStepKind("explore"), "planner-explore");
+  assert.equal(presets.classifyHybridStepKind("planner"), "planner-explore");
+});
+
+check("HYB-2.3: edit-классы — local patch diff-first", () => {
+  for (const taskType of ["write_file", "apply_diff", "mission", "run_tests"]) {
+    const r = presets.resolveHybridStepPreset({ hybrid: true, taskType });
+    assert.ok(r, taskType);
+    assert.equal(r.preset, "edit-local-patch");
+    assert.equal(r.kind, "edit");
+    assert.equal(r.target, "local");
+    assert.equal(r.toolsMode, "diff-first");
+    assert.equal(r.gate, "objective");
+  }
+});
+
+check("HYB-2.3: review — по политике, unknown — policy-fallback", () => {
+  const review = presets.resolveHybridStepPreset({ hybrid: true, taskType: "review" });
+  assert.ok(review);
+  assert.equal(review.preset, "review-policy");
+  assert.equal(review.kind, "review");
+  assert.equal(review.target, "cloud");
+  assert.equal(review.toolsMode, "policy");
+  const gh = presets.resolveHybridStepPreset({ hybrid: true, taskType: "github_create_pr" });
+  assert.ok(gh);
+  assert.equal(gh.kind, "review");
+  const unknown = presets.resolveHybridStepPreset({ hybrid: true, taskType: "zzz-custom" });
+  assert.ok(unknown);
+  assert.equal(unknown.preset, "policy-fallback");
+  assert.equal(unknown.kind, "other");
+  assert.equal(unknown.target, "cloud");
+});
+
+check("HYB-2.3: лестница деградации по умолчанию — только hybrid", () => {
+  assert.equal(presets.hybridDegradationEnabled({ hybrid: true, escalationEnabled: true, degradationEnabled: false }), true);
+  assert.equal(presets.hybridDegradationEnabled({ hybrid: true, escalationEnabled: false, degradationEnabled: false }), false);
+  assert.equal(presets.hybridDegradationEnabled({ hybrid: false, escalationEnabled: true, degradationEnabled: true }), true);
+  assert.equal(presets.hybridDegradationEnabled({ hybrid: false, escalationEnabled: false, degradationEnabled: false }), false);
+});
+
+await checkAsync("HYB-2.3: dry_run preview plannedRoute (hybrid vs нет)", async () => {
+  const db = await import("../../dist/db/index.js");
+  const dryRun = await import("../../dist/core/dry-run.js");
+  const dbPath = path.join(os.tmpdir(), `hybrid-23-dryrun-${process.pid}.db`);
+  db.initDb(dbPath);
+  try {
+    const baseDef = {
+      name: "hyb23-task",
+      schedule: "0 9 * * *",
+      prompt: "Прочитай файл README и выпиши заголовки",
+    };
+    const withHybrid = await dryRun.simulatePipeline("hyb23-task", [{ ...baseDef, hybrid: true }]);
+    const itemH = withHybrid.tasks.find((t) => t.name === "hyb23-task");
+    assert.ok(itemH, "задача hyb23-task в dry-run отчёте");
+    assert.ok(itemH.plannedRoute, "plannedRoute присутствует при hybrid:true");
+    assert.equal(itemH.plannedRoute.gate, "objective");
+    assert.equal(itemH.plannedRoute.degradationDefaultOn, true);
+    const withoutHybrid = await dryRun.simulatePipeline("hyb23-task", [{ ...baseDef }]);
+    const itemN = withoutHybrid.tasks.find((t) => t.name === "hyb23-task");
+    assert.ok(itemN, "задача hyb23-task в dry-run отчёте (без hybrid)");
+    assert.equal(itemN.plannedRoute, undefined);
+  } finally {
+    db.closeDb();
+    fs.rmSync(dbPath, { force: true });
+  }
 });
 
 console.log(`\n${passed} checks passed`);

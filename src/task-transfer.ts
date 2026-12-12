@@ -282,6 +282,13 @@ export interface TaskDefinition {
    * конфигурация означает local (fail-open) и сохраняет совместимость выгрузок.
    */
   runner?: RunnerConfig;
+  /**
+   * HYB-2.3: hybrid-пресеты по шагам (planner/explore — local read-only,
+   * edit — local patch, review — по политике; деградация по умолчанию).
+   * Отсутствие поля = прежнее поведение целиком. Не путать с permission
+   * policy "hybrid" в permissions.ts.
+   */
+  hybrid?: boolean;
 }
 
 const PREFIX = `\\OpenCode\\${TASK_FOLDER_NAME}\\`;

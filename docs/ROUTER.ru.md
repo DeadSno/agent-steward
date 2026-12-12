@@ -380,6 +380,21 @@ Sweep: сетка порогов [0.3 … 0.8] ведёт локально пр�
 
 CLI: `node scripts/hybrid-bench.mjs calibrate --input <attempts.jsonl> [--out <calibration.json>]`. Физический снимок: `docs/hybrid-1.4-calibration-report.{md,json}` по датасету HYB-0.2 (2 выборки, 0 применимых — confidence `insufficient-data`, обе рекомендации null). Тесты: `node test/unit/test-hybrid.mjs` (81/81) — бины/ECE, sweep на сепарабельной фикстуре, детект дрейфа, неизменность политики и путь insufficient-data на реальных данных.
 
+## Пресеты гибридного режима по шагам (HYB-2.3, 2026-12-12)
+
+`resolveHybridStepPreset` (src/core/hybrid-presets.ts) разрешает пресеты шагов при флаге задачи/шага `hybrid: true` — это флаг маршрутизации, отличный от tool-permission policy с тем же именем "hybrid". Gate всегда `objective`.
+
+| Вид шага | Типы задач | Пресет | Цель | Режим инструментов |
+|---|---|---|---|---|
+| planner/explore | read_file, алиасы explore/planner | planner-explore-local-readonly | local | read-only (подсказка ступени local-readonly) |
+| edit | write_file, apply_diff, mission, run_tests | edit-local-patch | local | diff-first/schema-first (подсказка local-full) |
+| review | review, github_create_pr, jira_update_task | review-policy | по политике HYB-3.1 | policy |
+| other | всё остальное | policy-fallback | по политике HYB-3.1 | policy |
+
+Лестница деградации: `hybridDegradationEnabled` включает её по умолчанию только в hybrid-режиме (hybrid + включённая эскалация); вне hybrid прежний явный opt-in (`escalation.degradation.enabled`) не меняется. Когда `hybrid` не является ровно true, резолвер возвращает null, и исполнение ведёт себя байт-в-байт как раньше (пустая инструкция отфильтровывается из префикса промпта) — регресс не-hybrid покрыт существующими сьютами эскалации/dry-run.
+
+Флаги: `TaskDefinition.hybrid` (запланированные задачи, персистится в составе целого определения) и `MissionSpec.hybrid` (ad-hoc миссии, пробрасывается как `metadata.hybrid`, который читает исполнение). Dry-run превью: когда определение задачи несёт `hybrid: true`, его `DryRunTaskItem` получает аддитивный `plannedRoute` {preset, target, toolsMode, gate, degradationDefaultOn, taskClass}; RPC-схема `DryRunTaskItem` не имеет `additionalProperties: false`, поэтому лишнее поле проходит без изменений (rpc.ts не тронут). Путь run-panel в этой задаче не проведён — вызывающие там могут ставить `metadata.hybrid` напрямую. Тесты: `node test/unit/test-hybrid.mjs` (87/87) — таблица резолвера, таблица деградации, наличие/отсутствие `plannedRoute` в dry-run.
+
 ## Проверка
 
 ```bash

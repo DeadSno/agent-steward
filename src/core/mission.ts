@@ -263,6 +263,13 @@ export interface MissionSpec {
   runner?: RunnerConfig;
   /** ST-131.2: харнесс исполнения; undefined = opencode (прежнее поведение). */
   harness?: HarnessName;
+  /**
+   * HYB-2.3: per-step hybrid presets (planner/explore — local read-only,
+   * edit — local patch, review — по политике HYB-3.1; деградация по
+   * умолчанию). Не путать с permission policy "hybrid" в permissions.ts.
+   * Отсутствие поля = прежнее поведение целиком.
+   */
+  hybrid?: boolean;
 }
 
 /** Результат ad-hoc миссии. */
@@ -958,6 +965,7 @@ export async function runMission(input: MissionSpec, dependencies: MissionDepend
         timeoutSeconds: spec.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
         cloudModel: spec.cloudModel ?? null,
         tokenBudget: spec.tokenBudget ?? null,
+        ...(spec.hybrid === true ? { hybrid: true } : {}),
       },
     });
 
