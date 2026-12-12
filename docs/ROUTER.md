@@ -477,6 +477,23 @@ The conformance probe (`probeHarnessConformance`) runs `--version` (fallback `-v
 
 Tests: `test/integration/test-invokers.mjs` (matrix = registry parity, version parsing + dsh pinning table, probe on fake binaries of every harness) and the HYB-3.7 grep-gate in `test-docs`. No new suite: counters unchanged (165/176/161).
 
+## Public Pareto showcase (HYB-5.1, 2026-12-12)
+
+`scripts/hybrid-pareto-showcase.mjs` derives the public snapshot artifact
+`reports/hybrid-pareto-0.2.json` from the HYB-0.2 snapshot
+(`docs/hybrid-0.2-snapshot.json`, `generatedAt` 2026-12-12T06:41:02.561Z) —
+one source, no bench re-run. The kill-gate verdict is **computed** from the
+recorded rule (retention ≥ 95% with ≥ 30% full-cost saving, or a task class
+with local first-pass ≥ 60% and a full-cost win), not pasted: on this corpus
+it computes **NOT passed** (all savings are `null` — no arm reported a price,
+and unknown cost is never shown as $0). The evidence page
+(`scripts/build-site.mjs`, ST-122.2) renders the dated numbers — retention
+vs always-cloud, full-cost saving or `null` with the reason, first-pass by
+class, methodology — in an `evidence-hybrid-pareto` section; launch post
+texts (docs/POSTS.md, §3.5/ST-72.3) carry the same dated figures instead of
+promises, and the ST-77.1 30-day re-measurement now includes a fresh Pareto
+snapshot. Publication itself remains the manual §3.5 tail.
+
 ## Check
 
 ```bash

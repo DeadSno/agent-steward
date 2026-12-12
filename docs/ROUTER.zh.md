@@ -171,6 +171,10 @@ HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政�
 
 `src/core/harness-matrix.ts` 从调用方注册表（`HARNESS_VALUES`/`resolveInvoker`）构建能力矩阵：二进制与无头参数取自 `buildCommand({env:{}})`，usage/cost 取自 `HARNESS_USAGE_MATRIX`（HYB-0.3 单一来源）。`node scripts/harness-matrix.mjs` 一条命令再生 `docs/harness-matrix.json` 与 `docs/COMPATIBILITY.md` 中的日期表；`--check` 在注册表漂移时失败。探针运行 `--version` 并解析版本；本机实测（2026-12-12）：opencode 2.2.3、claude-code 2.1.337、gemini 0.73.0 为 `compatible`，codex/dsh-headless/acp/cursor-cli 不在 PATH 中并诚实标记 `missing`。dsh 额外校验 headless shape 并固定在 0.1.x：其他版本或 shape 丢失为 `known-incompatible`，绝不静默误解析。
 
+## 公开 Pareto 展示（HYB-5.1，2026-12-12）
+
+`scripts/hybrid-pareto-showcase.mjs` 从 HYB-0.2 快照（`docs/hybrid-0.2-snapshot.json`，`generatedAt` 2026-12-12T06:41:02.561Z）派生公开工件 `reports/hybrid-pareto-0.2.json`——单一来源，不重跑 bench。kill-gate 结论按既定规则**计算**得出（保留率 ≥ 95% 且全成本节约 ≥ 30%，或某类任务本地 first-pass ≥ 60% 且全成本获胜）：本语料计算为 **NOT passed**（所有节约均为 `null`，未知成本永不显示为 $0）。证据页（`scripts/build-site.mjs`，ST-122.2）的 `evidence-hybrid-pareto` 章节展示带日期的数字（相对 always-cloud 的保留率、节约或 `null` 及原因、按类 first-pass、方法论）；发布帖文本（docs/POSTS.md，§3.5/ST-72.3）承载相同日期数字而非承诺，ST-77.1 的 30 天复测现包含新的 Pareto 快照。发布本身仍为 §3.5 手动尾项。
+
 ## 验证
 
 ```bash

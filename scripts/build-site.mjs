@@ -501,13 +501,13 @@ Base URL: ${base}
  * Нет файла, нет generatedAt или битый JSON — сборка падает, а не печатает
  * придуманные или вчерашние цифры под видом свежих.
  */
-export const EVIDENCE_ARTIFACTS = ["weekly-compounding.json", "wave3a-per-model-gates.json"];
+export const EVIDENCE_ARTIFACTS = ["weekly-compounding.json", "wave3a-per-model-gates.json", "hybrid-pareto-0.2.json"];
 
 function evidenceFail(message) {
   throw new Error(`ST-122.2 evidence: ${message}`);
 }
 
-function assertEvidenceArtifactShape(weekly, perModel) {
+function assertEvidenceArtifactShape(weekly, perModel, pareto) {
   if (!weekly || typeof weekly !== "object") evidenceFail("weekly-compounding.json не объект");
   if (!weekly.generatedAt) evidenceFail("weekly-compounding.json без generatedAt — цифры без даты не публикуем");
   if (!weekly.report || !Array.isArray(weekly.report.points)) evidenceFail("weekly-compounding.json без report.points[]");
@@ -516,6 +516,20 @@ function assertEvidenceArtifactShape(weekly, perModel) {
   if (!perModel.generatedAt) evidenceFail("wave3a-per-model-gates.json без generatedAt — цифры без даты не публикуем");
   if (!Array.isArray(perModel.models)) evidenceFail("wave3a-per-model-gates.json без models[]");
   if (!perModel.totals || typeof perModel.totals !== "object") evidenceFail("wave3a-per-model-gates.json без totals");
+  // HYB-5.1: Pareto-витрина обязательна в сборке, но тело страницы может
+  // вызываться без неё (тесты ST-122.2) — тогда секция просто не рендерится.
+  if (pareto !== undefined) {
+    if (!pareto || typeof pareto !== "object") evidenceFail("hybrid-pareto-0.2.json не объект");
+    if (!pareto.generatedAt) evidenceFail("hybrid-pareto-0.2.json без generatedAt — цифры без даты не публикуем");
+    if (!Array.isArray(pareto.arms)) evidenceFail("hybrid-pareto-0.2.json без arms[]");
+    if (!Array.isArray(pareto.byClass)) evidenceFail("hybrid-pareto-0.2.json без byClass[]");
+    if (!pareto.retentionVsAlwaysCloud || typeof pareto.retentionVsAlwaysCloud !== "object")
+      evidenceFail("hybrid-pareto-0.2.json без retentionVsAlwaysCloud");
+    if (!pareto.fullCostSavingVsAlwaysCloud || typeof pareto.fullCostSavingVsAlwaysCloud !== "object")
+      evidenceFail("hybrid-pareto-0.2.json без fullCostSavingVsAlwaysCloud");
+    if (!pareto.killGate || typeof pareto.killGate !== "object" || typeof pareto.killGate.passed !== "boolean")
+      evidenceFail("hybrid-pareto-0.2.json без killGate.passed (boolean)");
+  }
 }
 
 export function loadEvidenceArtifacts(reportsDir = path.join(root, "reports")) {
@@ -531,8 +545,9 @@ export function loadEvidenceArtifacts(reportsDir = path.join(root, "reports")) {
   };
   const weekly = readJson("weekly-compounding.json");
   const perModel = readJson("wave3a-per-model-gates.json");
-  assertEvidenceArtifactShape(weekly, perModel);
-  return { weekly, perModel };
+  const pareto = readJson("hybrid-pareto-0.2.json");
+  assertEvidenceArtifactShape(weekly, perModel, pareto);
+  return { weekly, perModel, pareto };
 }
 
 function fmtEvidenceInt(value) {
@@ -559,8 +574,8 @@ function evidencePassRate(pass, gates) {
  * Тело evidence-страницы. Все числа берутся из переданных артефактов;
  * производные — только арифметика над ними (pass/gates, суммы), без констант.
  */
-export function buildEvidenceBody({ weekly, perModel, base = defaultBase } = {}) {
-  assertEvidenceArtifactShape(weekly, perModel);
+export function buildEvidenceBody({ weekly, perModel, pareto, base = defaultBase } = {}) {
+  assertEvidenceArtifactShape(weekly, perModel, pareto);
   const report = weekly.report;
   const totals = report.totals;
   const siteBase = normalizeBase(base);
@@ -635,6 +650,87 @@ export function buildEvidenceBody({ weekly, perModel, base = defaultBase } = {})
     `<td><strong>${fmtEvidenceInt(perModel.totals.tokens)}</strong></td>` +
     `<td><strong>${fmtEvidenceUsd(perModelCostTotal)}</strong></td></tr>`;
 
+  // HYB-5.1: публичная Pareto-витрина HYB-0.2. Все числа — из
+  // reports/hybrid-pareto-0.2.json; null-экономия рендерится как unknown,
+  // никогда как $0.
+  const fmtParetoSeconds = (ms) => (typeof ms === "number" && Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : "—");
+  const fmtParetoRate = (rate) => (typeof rate === "number" && Number.isFinite(rate) ? `${(rate * 100).toFixed(1)}%` : "—");
+  const paretoHtml = pareto
+    ? (() => {
+        const armRows = pareto.arms
+          .map((arm) => {
+            const costCell =
+              typeof arm.avgFullCostUsd === "number" && Number.isFinite(arm.avgFullCostUsd)
+                ? fmtEvidenceUsd(arm.avgFullCostUsd)
+                : `— (unknown: ${fmtEvidenceInt(arm.costKnownAccepted)} known / ${fmtEvidenceInt(arm.costUnknownAccepted)} unknown accepted)`;
+            return (
+              `<tr><td>${escapeHtml(arm.arm ?? "—")}</td>` +
+              `<td>${fmtEvidenceInt(arm.tasks)}</td>` +
+              `<td>${fmtEvidenceRate(arm.passRate, arm.accepted, arm.tasks)}</td>` +
+              `<td>${fmtEvidenceRate(arm.firstPassRate, arm.firstPassTasks, arm.tasks)}</td>` +
+              `<td>${costCell}</td>` +
+              `<td>${fmtParetoSeconds(arm.p50TimeToAcceptedMs)}</td>` +
+              `<td>${fmtParetoSeconds(arm.p95TimeToAcceptedMs)}</td>` +
+              `<td>${fmtEvidenceInt(arm.attempts)}</td></tr>`
+            );
+          })
+          .join("\n              ");
+        const classRows = Array.isArray(pareto.byClass)
+          ? pareto.byClass
+              .map((row) => {
+                const firstPassCount =
+                  typeof row.firstPassRate === "number" && typeof row.tasks === "number" && row.tasks > 0
+                    ? Math.round(row.firstPassRate * row.tasks)
+                    : undefined;
+                return (
+                  `<tr><td>${escapeHtml(row.taskClass ?? "—")}</td>` +
+                  `<td>${escapeHtml(row.arm ?? "—")}</td>` +
+                  `<td>${fmtEvidenceInt(row.tasks)}</td>` +
+                  `<td>${fmtEvidenceRate(row.passRate, row.accepted, row.tasks)}</td>` +
+                  `<td>${fmtEvidenceRate(row.firstPassRate, firstPassCount, row.tasks)}</td></tr>`
+                );
+              })
+              .join("\n              ")
+          : "";
+        const retention = pareto.retentionVsAlwaysCloud;
+        const saving = pareto.fullCostSavingVsAlwaysCloud;
+        const savingText = (value) =>
+          typeof value === "number" && Number.isFinite(value)
+            ? `${(value * 100).toFixed(1)}%`
+            : "null (all accepted costs unknown — unknown is never shown as $0)";
+        const methodologyHtml = Array.isArray(pareto.methodology)
+          ? `<ul>${pareto.methodology.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`
+          : "";
+        const gate = pareto.killGate;
+        return `<section>
+<h2 id="evidence-hybrid-pareto">Hybrid Pareto snapshot (HYB-0.2, ${escapeHtml(String(pareto.generatedAt).slice(0, 10))})</h2>
+<p>Fixed ${fmtEvidenceInt(pareto.corpus?.tasks)}-task corpus (${escapeHtml(Array.isArray(pareto.corpus?.classes) ? pareto.corpus.classes.join(", ") : "—")}), generatedAt <code>${escapeHtml(pareto.generatedAt)}</code>. Source: <code>docs/hybrid-0.2-snapshot.json</code> via <code>node scripts/hybrid-pareto-showcase.mjs</code>; every percentage carries its denominator.</p>
+<table>
+<thead><tr><th scope="col">Arm</th><th scope="col">Tasks</th><th scope="col">Accepted</th><th scope="col">First-pass</th><th scope="col">Avg full cost (accepted)</th><th scope="col">p50 to accepted</th><th scope="col">p95 to accepted</th><th scope="col">Attempts</th></tr></thead>
+<tbody>
+              ${armRows}
+</tbody>
+</table>
+<p>Retention vs always-cloud: router <strong>${fmtParetoRate(retention.router)}</strong> over the cloud-accepted denominator ${fmtEvidenceInt(retention.cloudAccepted)}; always-local <strong>${fmtParetoRate(retention.alwaysLocal)}</strong>. Full-cost saving vs always-cloud: router ${savingText(saving.router)}; always-local ${savingText(saving.alwaysLocal)}.</p>
+<h3>First-pass by task class</h3>
+<table>
+<thead><tr><th scope="col">Class</th><th scope="col">Arm</th><th scope="col">Tasks</th><th scope="col">Accepted</th><th scope="col">First-pass rate</th></tr></thead>
+<tbody>
+              ${classRows}
+</tbody>
+</table>
+<p><strong>Kill-gate: ${gate.passed ? "PASSED" : "NOT PASSED"}</strong> — ${escapeHtml(gate.decision ?? "")}</p>
+<ul>
+<li>Criterion 1 (≥30% full-cost saving at ≥95% retention): <strong>${gate.criterion1Passed ? "demonstrated" : "not demonstrated"}</strong>.</li>
+<li>Criterion 2 (a class with local first-pass ≥60% plus a full-cost win): <strong>${gate.criterion2Passed ? "demonstrated" : "not demonstrated"}</strong>.</li>
+</ul>
+<h3>Methodology</h3>
+${methodologyHtml}
+<p><small>Showcase artifact: <a href="${artifactLink("hybrid-pareto-0.2.json")}">reports/hybrid-pareto-0.2.json</a>. Re-running the snapshot is a bench re-measurement, not an edit of these numbers.</small></p>
+</section>`;
+      })()
+    : "";
+
   const warningsHtml = warnings.length
     ? `<section><h2 id="evidence-warnings">Warnings from the artifact</h2><ul>${warnings
         .map((warning) => `<li>${escapeHtml(warning)}</li>`)
@@ -649,7 +745,8 @@ export function buildEvidenceBody({ weekly, perModel, base = defaultBase } = {})
 <ul>
 <li><a href="${artifactLink("weekly-compounding.json")}">reports/weekly-compounding.json</a> — generatedAt <code>${escapeHtml(weekly.generatedAt)}</code>${weekly.baselineHead ? ` · baseline <code>${escapeHtml(weekly.baselineHead)}</code>` : ""}</li>
 <li><a href="${artifactLink("wave3a-per-model-gates.json")}">reports/wave3a-per-model-gates.json</a> — generatedAt <code>${escapeHtml(perModel.generatedAt)}</code></li>
-</ul>
+${pareto ? `<li><a href="${artifactLink("hybrid-pareto-0.2.json")}">reports/hybrid-pareto-0.2.json</a> — generatedAt <code>${escapeHtml(pareto.generatedAt)}</code></li>
+` : ""}</ul>
 ${windowInfo && windowInfo.from && windowInfo.to ? `<p>Ledger window: <code>${escapeHtml(windowInfo.from)}</code> … <code>${escapeHtml(windowInfo.to)}</code> (${fmtEvidenceInt(windowInfo.runs)} runs, ${fmtEvidenceInt(windowInfo.gateOutcomes)} gate outcomes, ${fmtEvidenceInt(windowInfo.gateOutcomesWithUsage)} with token usage).</p>` : ""}
 </section>
 <section>
@@ -681,8 +778,9 @@ ${windowInfo && windowInfo.from && windowInfo.to ? `<p>Ledger window: <code>${es
 </tbody>
 </table>
 </section>
+${paretoHtml}
 ${warningsHtml}
-<p><small>Generated by <code>npm run docs:build</code> from <code>reports/weekly-compounding.json</code> (<code>${escapeHtml(weekly.generatedAt)}</code>) and <code>reports/wave3a-per-model-gates.json</code> (<code>${escapeHtml(perModel.generatedAt)}</code>). Regenerate the artifacts, then rebuild the site — this page never edits numbers by hand.</small></p>
+<p><small>Generated by <code>npm run docs:build</code> from <code>reports/weekly-compounding.json</code> (<code>${escapeHtml(weekly.generatedAt)}</code>) and <code>reports/wave3a-per-model-gates.json</code> (<code>${escapeHtml(perModel.generatedAt)}</code>)${pareto ? ` and <code>reports/hybrid-pareto-0.2.json</code> (<code>${escapeHtml(pareto.generatedAt)}</code>)` : ""}. Regenerate the artifacts, then rebuild the site — this page never edits numbers by hand.</small></p>
 </main>`;
 }
 
@@ -784,6 +882,7 @@ export function buildSite({
       body: `<nav class="langs"><a href="${siteBase}en/index.html">English documentation</a></nav>\n${buildEvidenceBody({
         weekly: evidence.weekly,
         perModel: evidence.perModel,
+        pareto: evidence.pareto,
         base: siteBase,
       })}`,
       jsonLd: {

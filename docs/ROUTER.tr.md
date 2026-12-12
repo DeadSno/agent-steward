@@ -202,6 +202,10 @@ HYB-1.3 gated enforce (2026-12-12): `decideHybridRouterV2Enforce` katı politika
 
 `src/core/harness-matrix.ts`, yetenek matrisini çağıran kaydından (`HARNESS_VALUES`/`resolveInvoker`) kurar: ikili ve headless argümanlar `buildCommand({env:{}})`'den, usage/cost `HARNESS_USAGE_MATRIX`'ten (HYB-0.3, tek kaynak) gelir. `node scripts/harness-matrix.mjs` tek komutla `docs/harness-matrix.json`'u ve `docs/COMPATIBILITY.md`'deki tarihli tabloyu yeniden üretir; `--check` kayıt sapmasında başarısız olur. Prob `--version` çalıştırıp sürümü ayrıştırır; bu makinede canlı prob (2026-12-12): opencode 2.2.3, claude-code 2.1.337, gemini 0.73.0 `compatible`; codex/dsh-headless/acp/cursor-cli PATH'te yok ve dürüstçe `missing` işaretli. dsh ayrıca headless shape'ini doğrular ve 0.1.x'e sabitlidir: başka sürüm veya kaybolan shape `known-incompatible` olur, asla sessizce yanlış ayrıştırılmaz.
 
+## Genel Pareto vitrini (HYB-5.1, 2026-12-12)
+
+`scripts/hybrid-pareto-showcase.mjs`, genel eseri `reports/hybrid-pareto-0.2.json` dosyasını HYB-0.2 anlık görüntüsünden (`docs/hybrid-0.2-snapshot.json`, `generatedAt` 2026-12-12T06:41:02.561Z) türetir — tek kaynak, bench yeniden çalıştırılmaz. Kill-gate kararı kayıtlı kurala göre **hesaplanır** (saklama ≥ %95 ile ≥ %30 tam maliyet tasarrufu veya yerel first-pass ≥ %60 olan bir görev sınıfı ile tam maliyet kazancı): bu derlemde **NOT passed** olarak hesaplanır (tüm tasarruflar `null` — hiçbir kol fiyat bildirmedi ve bilinmeyen maliyet asla $0 olarak gösterilmez). Kanıt sayfası (`scripts/build-site.mjs`, ST-122.2) tarihli sayıları `evidence-hybrid-pareto` bölümünde gösterir (always-cloud'a göre saklama, tasarruf veya nedenleriyle birlikte `null`, sınıfa göre first-pass, yöntem); lansman yazısı metinleri (docs/POSTS.md, §3.5/ST-72.3) vaatler yerine aynı tarihli sayıları taşır ve ST-77.1'in 30 günlük yeniden ölçümü artık taze bir Pareto anlık görüntüsü içerir. Yayınlamanın kendisi §3.5'in manuel kuyruğu olarak kalır.
+
 ## Doğrulama
 
 ```bash

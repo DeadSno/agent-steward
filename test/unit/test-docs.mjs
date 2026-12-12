@@ -1233,7 +1233,7 @@ check(
       roadmap.includes("kill-гейт"),
   );
   check(
-    "HYB-STRATEGY: универсальные исполнители в очереди (HYB-5.2; HYB-3.7 закрыт 12.12.2026) и стратегии",
+    "HYB-STRATEGY: универсальные исполнители в очереди (HYB-5.2; HYB-3.7 и HYB-5.1 закрыты 12.12.2026) и стратегии",
     roadmap.includes("- [ ] HYB-5.2") &&
       strategy.includes("HYB-3.5") &&
       strategy.includes("HYB-3.7") &&
@@ -2060,10 +2060,17 @@ check(
       Array.isArray(evidence.weekly.report.points) &&
       evidence.weekly.report.points.length > 0 &&
       Array.isArray(evidence.perModel.models) &&
-      evidence.perModel.models.length > 0,
+      evidence.perModel.models.length > 0 &&
+      evidence.pareto.generatedAt === "2026-12-12T06:41:02.561Z" &&
+      evidence.pareto.killGate.passed === false,
   );
 
-  const body = site.buildEvidenceBody({ weekly: evidence.weekly, perModel: evidence.perModel, base: "https://example.com/" });
+  const body = site.buildEvidenceBody({
+    weekly: evidence.weekly,
+    perModel: evidence.perModel,
+    pareto: evidence.pareto,
+    base: "https://example.com/",
+  });
   const totals = evidence.weekly.report.totals;
   const lastPoint = evidence.weekly.report.points[evidence.weekly.report.points.length - 1];
   const firstModel = evidence.perModel.models[0];
@@ -2154,6 +2161,31 @@ check(
   check(
     "ST-122.2: llms.txt перечисляет evidence-дашборд",
     llms.includes("/en/evidence.html") && llms.includes("Evidence dashboard"),
+  );
+
+  // HYB-5.1: публичная Pareto-витрина HYB-0.2 на evidence-странице.
+  check(
+    "HYB-5.1: evidence-страница несёт Pareto-снапшот HYB-0.2 (retention 33.3%, kill-gate NOT PASSED)",
+    body.includes("evidence-hybrid-pareto") &&
+      body.includes("NOT PASSED") &&
+      body.includes("33.3%") &&
+      body.includes("hybrid-pareto-0.2.json"),
+  );
+  check(
+    "HYB-5.1: посты §3.5 и замер ST-77.1 несут датированные цифры HYB-0.2",
+    (() => {
+      const posts = fs.readFileSync(path.join(root, "docs/POSTS.md"), "utf8");
+      const roadmapText = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
+      const st771 = roadmapText.split("\n").find((line) => line.includes("ST-77.1")) ?? "";
+      return (
+        posts.includes("reports/hybrid-pareto-0.2.json") &&
+        posts.includes("33.3%") &&
+        posts.includes("3/6") &&
+        posts.includes("NOT passed") &&
+        !/\bhold\b/i.test(posts) &&
+        st771.includes("гибрид")
+      );
+    })(),
   );
 }
 
