@@ -1395,4 +1395,127 @@ await checkAsync("HYB-3.5: физический CLI providers (список exit
   }
 });
 
+// HYB-1.3: gated enforce Router v2 за политикой HYB-3.1.
+check("HYB-1.3: текущий гейт закрыт (insufficient-data/false) — enforce выключен", () => {
+  assert.deepEqual(v2.HYBRID_ROUTER_V2_CURRENT_GATE, { shadowVerdict: "insufficient-data", killGatePassed: false });
+  const decision = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: v2.HYBRID_ROUTER_V2_CURRENT_GATE,
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+  });
+  assert.equal(decision.enforced, false);
+  assert.equal(decision.gateOpen, false);
+  assert.equal(decision.canaryShare, 0);
+  assert.equal(decision.target, "cloud");
+  assert.ok(decision.reasons.some((r) => r.includes("гейт закрыт")));
+});
+
+check("HYB-1.3: shadow-win без kill-gate — enforce всё ещё выключен", () => {
+  const decision = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: false },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+  });
+  assert.equal(decision.enforced, false);
+  assert.equal(decision.canaryShare, 0);
+});
+
+check("HYB-1.3: открытый гейт + ожидаемая стоимость ниже облачной — canary локально", () => {
+  const decision = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+  });
+  assert.equal(decision.enforced, true);
+  assert.equal(decision.gateOpen, true);
+  assert.equal(decision.target, "local");
+  assert.equal(decision.canaryShare, 0.05);
+  assert.equal(decision.canaryCohort, true);
+  assert.equal(decision.approvalRequired, false);
+});
+
+check("HYB-1.3: ожидаемая стоимость выше облачной или неизвестна — облако", () => {
+  const pricier = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.09 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+  });
+  assert.equal(pricier.target, "cloud");
+  assert.equal(pricier.enforced, true);
+  const unknown = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: null },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+  });
+  assert.equal(unknown.target, "cloud");
+  assert.ok(unknown.reasons.some((r) => /неизвестна/.test(r)));
+});
+
+check("HYB-1.3: rollback при удержании ниже цели политики", () => {
+  const decision = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+    observedRetention: 0.8,
+  });
+  assert.equal(decision.target, "cloud");
+  assert.equal(decision.enforced, true);
+  assert.equal(decision.rolledBack, true);
+  assert.equal(decision.canaryShare, 0);
+});
+
+check("HYB-1.3: local-only жёстко локально; вне canary-доли и неприменимый предиктор — fallback по политике", () => {
+  const localOnlyPolicy = hp.validateHybridPolicy({ localOnlyClasses: ["patch"] }).policy;
+  const closed = v2.decideHybridRouterV2Enforce({
+    policy: localOnlyPolicy,
+    gate: v2.HYBRID_ROUTER_V2_CURRENT_GATE,
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+  });
+  assert.equal(closed.target, "local");
+  assert.equal(closed.enforced, false);
+  const openLocal = v2.decideHybridRouterV2Enforce({
+    policy: localOnlyPolicy,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+  });
+  assert.equal(openLocal.target, "local");
+  const outsideCanary = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "docs",
+    canarySlot: 0.99,
+  });
+  assert.equal(outsideCanary.enforced, false);
+  assert.equal(outsideCanary.canaryCohort, false);
+  assert.equal(outsideCanary.canaryShare, 0.05);
+  assert.equal(outsideCanary.target, "cloud");
+  const notApplicable = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: false, pLocalFirstPass: null, expectedFullCostUsd: null },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "docs",
+  });
+  assert.equal(notApplicable.enforced, false);
+  assert.ok(notApplicable.reasons.some((r) => /не применим/.test(r)));
+});
+
 console.log(`\n${passed} checks passed`);

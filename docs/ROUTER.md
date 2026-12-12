@@ -413,6 +413,21 @@ invoke + normalized usage, dated-book estimated cost, probe models/freshness,
 egress refusal with unchanged hit count, echo-secret 500 redaction). Live
 smokes stay honestly pending-auth for both presets until keys exist.
 
+## Gated Router v2 enforce (HYB-1.3, 2026-12-12)
+
+`decideHybridRouterV2Enforce` (src/core/hybrid-router-v2.ts) combines the HYB-1.2 shadow predictor with HYB-3.1 policy evaluation. It is machinery only: activation is gated, and the current gate is closed.
+
+Decision layers, in order:
+
+1. **Hard policy first.** Local-only classes, egress denial (sensitive class without an allowlisted provider, missing endpoint host, provider not allowlisted), or an exceeded full-cost ceiling force `local` regardless of the gate or the predictor.
+2. **Gate.** Enforce requires a recorded gate `{shadowVerdict: 'win', killGatePassed: true}`. The frozen current record `HYBRID_ROUTER_V2_CURRENT_GATE` is `{shadowVerdict: 'insufficient-data', killGatePassed: false}` because HYB-1.2 on real data ended `insufficient-data` (2 samples, classes below the minimum of 3) and the HYB-0.2 kill-gate was NOT PASSED (saving unprovable with unknown cloud cost, local first-pass 0/2). With the gate closed every decision is `enforced: false`, `canaryShare: 0`, and routes by policy alone.
+3. **Predictor applicability.** Below 3 samples per class the predictor does not apply; the decision falls back to policy without pretending a v2 choice was made.
+4. **Retention rollback.** When observed retention falls below `policy.retentionTarget` (default 0.95) the decision rolls back to `cloud` with `rolledBack: true` and `canaryShare: 0`.
+5. **Canary slot.** Inside the gate the cohort share is `policy.exploreShare` (economy 0.02 / balanced 0.05 / quality 0.1); slots at or above the share fall back to policy.
+6. **Expected full cost under the retention constraint.** The cohort routes `local` only when the expected full cost is known and does not exceed the known cloud mean; unknown cost routes `cloud` — cheapness is never assumed from missing data (unknown ≠ $0, HYB-0.3). `approvalRequired` follows policy and applies to cloud targets only.
+
+Production `route()` in src/router.ts is unchanged; the enforce decision is a pure function for callers, and execution wiring stays off until a shadow win and a passed kill-gate re-run are recorded. Tests: `node test/unit/test-hybrid.mjs` (76/76), covering the closed current gate, win-without-kill-gate, open-gate local/cloud/unknown-cost choices, rollback, local-only precedence, canary slot, and non-applicable classes.
+
 ## Check
 
 ```bash

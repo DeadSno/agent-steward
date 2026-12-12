@@ -15,6 +15,7 @@
 
 import type { HybridFeatureSnapshot } from "./hybrid-features.js";
 import type { HybridAttemptRecord } from "./hybrid-bench.js";
+import { evaluateHybridPolicy, type HybridPolicy } from "./hybrid-policy.js";
 
 export const HYBRID_ROUTER_V2_SCHEMA_VERSION = "1";
 export const HYBRID_ROUTER_V2_FORMAT = "agent-steward.report.hybrid-router-v2-shadow";
@@ -406,4 +407,161 @@ export function formatHybridRouterV2Markdown(report: HybridRouterV2ShadowReport)
     "",
   ];
   return lines.join("\n");
+}
+
+// ── HYB-1.3: gated enforce Router v2 за политикой HYB-3.1 ──
+// Механика enforce реализована, но активация требует одновременно
+// shadow-выигрыша HYB-1.2 (verdict 'win') и пройденного kill-гейта HYB-0.2.
+// На текущих реальных данных гейт закрыт (см. HYBRID_ROUTER_V2_CURRENT_GATE),
+// поэтому enforced остаётся false, а решения принимает только политика.
+// Production-роутер (src/router.ts) не тронут: route() остаётся чистым L1–L3.
+
+export interface HybridRouterV2GateRecord {
+  shadowVerdict: "win" | "no-win" | "insufficient-data";
+  killGatePassed: boolean;
+}
+
+/** Текущий гейт по реальным результатам HYB-1.2/HYB-0.2: активация запрещена. */
+export const HYBRID_ROUTER_V2_CURRENT_GATE: HybridRouterV2GateRecord = Object.freeze({
+  shadowVerdict: "insufficient-data",
+  killGatePassed: false,
+});
+
+export interface HybridRouterV2PredictionLike {
+  applies: boolean;
+  pLocalFirstPass: number | null;
+  expectedFullCostUsd: number | null;
+}
+
+export interface HybridRouterV2EnforceInput {
+  policy: HybridPolicy;
+  gate: HybridRouterV2GateRecord;
+  prediction: HybridRouterV2PredictionLike;
+  cloudMeanCostUsd?: number | null;
+  taskClass: string;
+  providerId?: string | null;
+  endpointHost?: string | null;
+  observedRetention?: number | null;
+  canarySlot?: number | null;
+}
+
+export interface HybridRouterV2EnforceDecision {
+  enforced: boolean;
+  gateOpen: boolean;
+  target: "local" | "cloud";
+  canaryShare: number;
+  canaryCohort: boolean;
+  pLocalFirstPass: number | null;
+  expectedFullCostUsd: number | null;
+  cloudMeanCostUsd: number | null;
+  retentionTarget: number;
+  approvalRequired: boolean;
+  rolledBack: boolean;
+  reasons: string[];
+}
+
+export function decideHybridRouterV2Enforce(input: HybridRouterV2EnforceInput): HybridRouterV2EnforceDecision {
+  const { policy, gate, prediction } = input;
+  const cloudMean = input.cloudMeanCostUsd ?? null;
+  const gateOpen = gate.shadowVerdict === "win" && gate.killGatePassed === true;
+  const policyEval = evaluateHybridPolicy(policy, {
+    taskClass: input.taskClass,
+    providerId: input.providerId ?? undefined,
+    endpointHost: input.endpointHost ?? undefined,
+    expectedFullCostUsd: prediction.expectedFullCostUsd,
+  });
+  const base = {
+    gateOpen,
+    canaryShare: 0,
+    canaryCohort: false,
+    pLocalFirstPass: prediction.pLocalFirstPass,
+    expectedFullCostUsd: prediction.expectedFullCostUsd,
+    cloudMeanCostUsd: cloudMean,
+    retentionTarget: policy.retentionTarget,
+    rolledBack: false,
+  };
+  const hardPolicyLocal =
+    policyEval.target === "local" && (policyEval.egressAllowed === false || policyEval.costCeilingExceeded === true);
+
+  if (!gateOpen) {
+    return {
+      ...base,
+      enforced: false,
+      target: policyEval.target,
+      approvalRequired: policyEval.approvalRequired,
+      reasons: [
+        `enforce выключен: гейт закрыт (shadow=${gate.shadowVerdict}, killGatePassed=${gate.killGatePassed}) — нужен shadow-win HYB-1.2 и пройденный kill-гейт HYB-0.2`,
+        ...policyEval.reasons,
+      ],
+    };
+  }
+  if (hardPolicyLocal) {
+    return {
+      ...base,
+      enforced: prediction.applies,
+      target: "local",
+      approvalRequired: false,
+      reasons: ["жёсткая политика HYB-3.1 запрещает облако для этого маршрута", ...policyEval.reasons],
+    };
+  }
+  if (!prediction.applies) {
+    return {
+      ...base,
+      enforced: false,
+      target: policyEval.target,
+      approvalRequired: policyEval.approvalRequired,
+      reasons: [
+        `предиктор не применим к классу ${input.taskClass} (выборок меньше ${HYBRID_ROUTER_V2_MIN_CLASS_SAMPLES}) — решение по политике`,
+        ...policyEval.reasons,
+      ],
+    };
+  }
+  const observed = input.observedRetention ?? null;
+  if (observed !== null && observed < policy.retentionTarget) {
+    return {
+      ...base,
+      enforced: true,
+      target: "cloud",
+      approvalRequired: policyEval.approvalRequired || policy.approvalBeforeCloudEscalation,
+      rolledBack: true,
+      reasons: [
+        `rollback: наблюдаемое удержание ${observed} ниже цели политики ${policy.retentionTarget} — возврат на облако`,
+        ...policyEval.reasons,
+      ],
+    };
+  }
+  const canaryShare = policy.exploreShare;
+  const slot = input.canarySlot ?? null;
+  if (slot !== null && slot >= canaryShare) {
+    return {
+      ...base,
+      enforced: false,
+      target: policyEval.target,
+      canaryShare,
+      approvalRequired: policyEval.approvalRequired,
+      reasons: [
+        `вне canary-доли политики (${slot} >= ${canaryShare}) — решение по политике без v2`,
+        ...policyEval.reasons,
+      ],
+    };
+  }
+  const expected = prediction.expectedFullCostUsd;
+  const chooseLocal = expected !== null && cloudMean !== null && expected <= cloudMean;
+  const unknownCost = expected === null || cloudMean === null;
+  return {
+    ...base,
+    enforced: true,
+    target: chooseLocal ? "local" : "cloud",
+    canaryShare,
+    canaryCohort: true,
+    approvalRequired: chooseLocal ? false : policyEval.approvalRequired || policy.approvalBeforeCloudEscalation,
+    reasons: [
+      chooseLocal
+        ? `canary: ожидаемая полная стоимость ${expected} <= облачной средней ${cloudMean} при удержании цели ${policy.retentionTarget} — локально`
+        : unknownCost
+          ? "canary: полная стоимость неизвестна (unknown ≠ $0) — облако, локальную дешевизну не предполагаем"
+          : `canary: ожидаемая полная стоимость ${expected} > облачной средней ${cloudMean} — облако`,
+      ...policyEval.reasons,
+    ],
+  };
 }

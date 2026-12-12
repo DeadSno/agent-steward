@@ -149,6 +149,8 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 `src/core/hybrid-providers.ts`：注册表（预设 deepseek：openai+anthropic 双模式、gigachat）、严格配置校验（https 强制、metadata/link-local/私有主机拦截、loopback 仅测试显式允许、URL 凭据拒绝、密钥仅 `${secret:NAME}` 引用、全部 fetch 使用 `redirect: 'error'`）、两种兼容模式的请求构建器（输出不含任何密钥）、能力探测 `probeHybridProvider`（模型列表来自响应；`contextTokens`/tools/streaming/structured 诚实为 `null`；`usageReturned` 仅在显式 completion ping 时判定；`isHybridProviderProbeFresh` 默认 TTL 7 天）。`src/invokers/generic-http-invoker.ts` 的 `GenericHttpInvoker`：`providerId` 是独立维度，故意不加入 `HARNESS_VALUES`/`resolveInvoker`（执行回路接线属于 HYB-3.6）；首次请求前先以 `evaluateHybridPolicy` 检查 egress（拒绝/local-only → exit 2 且零请求；`approvalRequired` → 拒绝）；密钥仅经注入的 resolver 按引用名解析，错误中脱敏为 `***`；usage 经 HYB-0.3 `normalizeParsedUsage` 与提供商的带日期价格簿归一化（未知成本保持 `null`，绝非 $0）。预设故意 `referencePrices: []`——不从博客或记忆硬编码价格；带日期条目（`priceAsOf`+`source`）可由提供商添加，`isSecondaryPriceEntry` 标记未经验证的二手来源。两预设 live-smoke 诚实标记 pending-auth（本机无密钥）。CLI：`node scripts/hybrid-bench.mjs providers [--input <provider.json>]`。验收证据：`test/unit/test-hybrid.mjs` fake `node:http` 环回服务器测试（70 项：双模式 invoke+usage 归一化、带日期簿 estimated、probe/新鲜度、egress 拒绝时 hit 计数不变、echo-secret 500 脱敏）。详见 [ROUTER.md](./ROUTER.md)。
 
+HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政策→gate（shadow win + kill-gate）→预测器适用性→retention rollback→canary slot（exploreShare）→期望全成本分层决策；当前门记录为 insufficient-data + 未通过，enforce 关闭、canaryShare 0，生产 router.ts 不变。详见 [ROUTER.md](./ROUTER.md)。
+
 ## 验证
 
 ```bash
