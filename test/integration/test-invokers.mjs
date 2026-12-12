@@ -48,7 +48,9 @@ check("P-3.3/ST-131.1/ST-133.2/ST-122.4: семь инвокеров досту�
 });
 
 check("P-3.1/P-3.2: buildCommand opencode совместим со старой командой", () => {
-  const cmd = new OpencodeCliInvoker().buildCommand({ model: "opencode/hy4-flash-free", prompt: "hi" });
+  // QA-HYB-3: env:{} обязателен — без него на Windows-хосте с реальным PATH
+  // резолвер находит настоящий bin/opencode.exe, и голое имя здесь не гарантировано.
+  const cmd = new OpencodeCliInvoker().buildCommand({ model: "opencode/hy4-flash-free", prompt: "hi", env: {} });
   assert.deepEqual(cmd.args, ["run", "--auto", "--model", "opencode/hy4-flash-free", "--", "hi"]);
   assert.equal(cmd.commandPath, "opencode");
 });
@@ -61,6 +63,79 @@ check("P-3.2: env-переопределение AGENT_COMMAND_PATH/AGENT_ARGS",
   assert.equal(cmd.commandPath, "dsh");
   assert.deepEqual(cmd.args, ["--headless", "run", "--", "hi"]);
   assert.deepEqual(cmd.env, { AGENT_COMMAND_PATH: "dsh", AGENT_ARGS: "--headless run" });
+});
+
+// QA-HYB-3: Windows-резолв настоящего opencode.exe (V2 в приоритете — бинарь V1
+// отклоняет V2-конфиг репозитория с permissions error) и семантика override без
+// AGENT_ARGS (harness-префикс не теряется в локальном spawn).
+check("QA-HYB-3: opencode резолвит bin/opencode.exe (V2 > прямой > V1), override без AGENT_ARGS сохраняет префикс", () => {
+  const invoker = new OpencodeCliInvoker();
+  // Override без AGENT_ARGS: spawn сохраняет префикс (раньше оставался только prompt).
+  const overridden = invoker.buildCommand({ prompt: "hi", env: { AGENT_COMMAND_PATH: "/custom/opencode" } });
+  assert.deepEqual(overridden.args.slice(0, 2), ["run", "--auto"]);
+  assert.equal(overridden.env.AGENT_ARGS, "run --auto");
+  // Явный пустой AGENT_ARGS — намеренная голая команда, префикс не выдумываем.
+  const bare = invoker.buildCommand({ prompt: "hi", env: { AGENT_COMMAND_PATH: "/custom/opencode", AGENT_ARGS: "" } });
+  assert.deepEqual(bare.args, ["--", "hi"]);
+  // Та же семантика у остальных override-инвокеров.
+  assert.deepEqual(
+    new ClaudeCodeInvoker().buildCommand({ prompt: "x", env: { AGENT_COMMAND_PATH: "/fake/claude" } }).args.slice(0, 3),
+    ["-p", "--output-format", "json"],
+  );
+  assert.deepEqual(
+    new CodexInvoker().buildCommand({ prompt: "x", env: { AGENT_COMMAND_PATH: "/fake/codex" } }).args.slice(0, 2),
+    ["exec", "--json"],
+  );
+  assert.deepEqual(
+    new GeminiInvoker().buildCommand({ prompt: "x", env: { AGENT_COMMAND_PATH: "/fake/gemini" } }).args.slice(0, 2),
+    ["--output-format", "json"],
+  );
+  // Пустой env (контракт harness-matrix): голое имя, резолвер не выдумывает путь.
+  assert.equal(invoker.buildCommand({ prompt: "hi", env: {} }).commandPath, "opencode");
+  if (process.platform !== "win32") return;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb3-opencode-shim-"));
+  try {
+    const mkExe = (...segments) => {
+      const file = path.join(...segments);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "");
+      return file;
+    };
+    // V2+V1 в одной раскладке → побеждает V2 (@opencode/cli).
+    const both = path.join(base, "both");
+    const bothV2 = mkExe(both, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+    mkExe(both, "node_modules", "opencode-ai", "bin", "opencode.exe");
+    assert.equal(invoker.buildCommand({ prompt: "hi", env: { PATH: both } }).commandPath, bothV2);
+    // Только V1 → откат к opencode-ai/bin.
+    const v1Only = path.join(base, "v1-only");
+    const v1Exe = mkExe(v1Only, "node_modules", "opencode-ai", "bin", "opencode.exe");
+    assert.equal(invoker.buildCommand({ prompt: "hi", env: { PATH: v1Only } }).commandPath, v1Exe);
+    // Прямой opencode.exe в каталоге PATH.
+    const direct = path.join(base, "direct");
+    const directExe = mkExe(direct, "opencode.exe");
+    assert.equal(invoker.buildCommand({ prompt: "hi", env: { PATH: direct } }).commandPath, directExe);
+    // Ключ "Path" вместо "PATH" (plain-object spread на Windows).
+    const pathCase = path.join(base, "path-case");
+    const pathCaseV2 = mkExe(pathCase, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+    assert.equal(invoker.buildCommand({ prompt: "hi", env: { Path: pathCase } }).commandPath, pathCaseV2);
+    // Раскладка node_modules/.bin → ../@opencode/cli/bin.
+    const dotbinRoot = path.join(base, "dotbin");
+    const dotbinV2 = mkExe(dotbinRoot, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+    const dotbinDir = path.join(dotbinRoot, "node_modules", ".bin");
+    fs.mkdirSync(dotbinDir, { recursive: true });
+    assert.equal(invoker.buildCommand({ prompt: "hi", env: { PATH: dotbinDir } }).commandPath, dotbinV2);
+    // Приоритет V2 глобальный: V2 в позднем каталоге бьёт V1 в раннем.
+    const earlyV1 = path.join(base, "early-v1");
+    mkExe(earlyV1, "node_modules", "opencode-ai", "bin", "opencode.exe");
+    const lateV2 = path.join(base, "late-v2");
+    const lateV2Exe = mkExe(lateV2, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+    assert.equal(
+      invoker.buildCommand({ prompt: "hi", env: { PATH: earlyV1 + path.delimiter + lateV2 } }).commandPath,
+      lateV2Exe,
+    );
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });
 
 check("P-3.2: оба wrapper'а параметризованы, дефолт сохранён", () => {

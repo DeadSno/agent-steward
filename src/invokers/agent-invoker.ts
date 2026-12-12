@@ -116,18 +116,36 @@ function splitEnvArgs(value: string | undefined): string[] {
   return (value ?? "").split(/\s+/).filter(Boolean);
 }
 
+/**
+ * QA-HYB-3: аргументы override-пути (`AGENT_COMMAND_PATH` задан).
+ * `AGENT_ARGS` задан явно (включая пустую строку) — используем его как есть;
+ * не задан — локальный spawn сохраняет harness-префикс. Раньше без
+ * `AGENT_ARGS` spawn терял префикс (`run --auto` у opencode и т.п.), а
+ * возвращаемый `env.AGENT_ARGS` при этом уже подставлял префикс — spawn и
+ * wrapper-путь расходились.
+ */
+function overrideArgs(env: NodeJS.ProcessEnv, prefix: readonly string[]): string[] {
+  return env.AGENT_ARGS !== undefined ? splitEnvArgs(env.AGENT_ARGS) : [...prefix];
+}
+
 abstract class BaseInvoker implements AgentInvoker {
   abstract readonly name: HarnessName;
   protected abstract readonly command: string;
   protected abstract readonly prefix: string[];
 
+  /** QA-HYB-3: точка расширения резолва бинаря (по умолчанию — голое имя). */
+  protected resolveCommandPath(env: NodeJS.ProcessEnv): string {
+    void env;
+    return this.command;
+  }
+
   buildCommand(options: BuildCommandOptions = {}): BuiltCommand {
     const env = options.env ?? process.env;
     const override = env.AGENT_COMMAND_PATH;
     return {
-      commandPath: override || this.command,
+      commandPath: override || this.resolveCommandPath(env),
       args: override
-        ? (env.AGENT_ARGS ?? "").split(/\s+/).filter(Boolean).concat(commonArgs(options))
+        ? [...overrideArgs(env, this.prefix), ...commonArgs(options)]
         : [...this.prefix, ...commonArgs(options)],
       env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
     };
@@ -223,11 +241,53 @@ abstract class BaseInvoker implements AgentInvoker {
   }
 }
 
+/**
+ * QA-HYB-3: Windows npm-установка OpenCode кладёт в PATH только шимы
+ * (`opencode.cmd`/`opencode.ps1`/extensionless), а `spawn(shell:false)`
+ * их не запускает — живой смоук 2026-12-12 падал с ENOENT за миллисекунды.
+ * Настоящий бинарь — `bin/opencode.exe` внутри пакета. Приоритет — V2
+ * (`@opencode/cli`): бинарь V1 (`opencode-ai`) отклоняет V2-конфиг репозитория
+ * с permissions error. Ищем по каталогам PATH в обеих npm-раскладках
+ * (глобальный префикс и `node_modules/.bin`), приоритет V2 — глобальный (все
+ * каталоги), затем прямой `opencode.exe`, затем V1; не найден — откат к
+ * голому `"opencode"` (POSIX и оболочки, где он работает; пустой env
+ * harness-matrix тоже даёт голое имя). Паттерн — соседние резолверы
+ * claude/codex ниже.
+ */
+function resolveOpencodeExecutable(env: NodeJS.ProcessEnv): string {
+  if (process.platform !== "win32") return "opencode";
+  // WAVE-3d pt2 P3: см. resolveClaudeExecutable (fallback env.Path).
+  const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
+  const seg = (dir: string, ...rest: string[]): [string, ...string[]] => [dir, ...rest];
+  const passes: [string, ...string[]][][] = [
+    // V2: глобальный префикс `<npm>/node_modules/@opencode/cli/bin/opencode.exe`
+    // и `node_modules/.bin` (`<npm>/node_modules/.bin/../@opencode/cli/...`).
+    dirs.map((dir) => seg(dir, "node_modules", "@opencode", "cli", "bin", "opencode.exe")),
+    dirs.map((dir) => seg(dir, "..", "@opencode", "cli", "bin", "opencode.exe")),
+    // Прямой бинарь в каталоге PATH.
+    dirs.map((dir) => seg(dir, "opencode.exe")),
+    // V1 (`opencode-ai`): обе раскладки, только если V2 нигде нет.
+    dirs.map((dir) => seg(dir, "node_modules", "opencode-ai", "bin", "opencode.exe")),
+    dirs.map((dir) => seg(dir, "..", "opencode-ai", "bin", "opencode.exe")),
+  ];
+  for (const pass of passes) {
+    for (const segments of pass) {
+      const candidate = path.join(...segments);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return "opencode";
+}
+
 /** OpenCode CLI — поведение по умолчанию, полностью совместимое с wrapper'ом. */
 export class OpencodeCliInvoker extends BaseInvoker {
   readonly name = "opencode" as const;
   protected readonly command = "opencode";
   protected readonly prefix = ["run", "--auto"];
+
+  protected override resolveCommandPath(env: NodeJS.ProcessEnv): string {
+    return resolveOpencodeExecutable(env);
+  }
 }
 
 /** DeepSeek Harness в headless-режиме. */
@@ -305,7 +365,7 @@ export class ClaudeCodeInvoker extends BaseInvoker {
     if (options.prompt) claudeArgs.push(options.prompt);
     return {
       commandPath: override || resolveClaudeExecutable(env),
-      args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...claudeArgs] : [...this.prefix, ...claudeArgs],
+      args: override ? [...overrideArgs(env, this.prefix), ...claudeArgs] : [...this.prefix, ...claudeArgs],
       env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
     };
   }
@@ -379,7 +439,7 @@ export class CodexInvoker extends BaseInvoker {
     if (options.prompt) codexArgs.push(options.prompt);
     return {
       commandPath: override || resolveCodexExecutable(env),
-      args: override ? [...splitEnvArgs(env.AGENT_ARGS), ...codexArgs] : [...this.prefix, ...codexArgs],
+      args: override ? [...overrideArgs(env, this.prefix), ...codexArgs] : [...this.prefix, ...codexArgs],
       env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
     };
   }
@@ -441,7 +501,7 @@ export class GeminiInvoker extends BaseInvoker {
     return {
       commandPath: override || (bundle ? "node" : "gemini"),
       args: override
-        ? [...splitEnvArgs(env.AGENT_ARGS), ...geminiArgs]
+        ? [...overrideArgs(env, this.prefix), ...geminiArgs]
         : [...(bundle ? [bundle] : []), ...this.prefix, ...geminiArgs],
       env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? this.prefix.join(" ") } : {},
     };
