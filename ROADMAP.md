@@ -116,7 +116,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### R5 — Инфраструктура, тесты, диагностика [P2–P3]
 
-- [ ] QA-HYB-5 **P2** — Wrapper-прогоны локальной `mimo-v2.6:9b` в HYB-0.2 сжигают полный бюджет молча: en-readonly-search — PL-138 stall 897 с (лог замёрз после опенера и утечки compaction-строки «I've compressed the earlier context… What would you like to work on?», grace тишины ST-141.3 540 с исчерпан), ru-triage-classify — ST-102.1 timeout 901 с; токенов 0 в обоих случаях (история 12.12.2026, задачи HYB02-L-*): `src/core/` watchdog локальных моделей (ST-141.3 grace), PL-138 orphan-detector (лимит тишины лога 180 с) — P2. Действие: воспроизвести пробой с no-tool-call молчанием, сокращать grace для bench-проб и/или детектить открывающую строку без tool-call раньше; compaction-утечка в пост-opener выводе — отдельный симптом для разбора с провайдером.
 
 #### R6 — Локальная модель: инфраструктура, инференс, качество, эскалация [P1–P3]
 

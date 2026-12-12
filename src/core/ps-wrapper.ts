@@ -1447,6 +1447,7 @@ function Invoke-OpenCodeOnce {
             param([int]$RootId, [string]$Marker, [string]$LogPath, [int]$PollSec, [int]$StallSec, [string]$TaskNameW, [string]$RecorderPath, [string]$ModelName, [bool]$IsLocal, [int]$ColdStartSec, [int]$FirstTokenSec, [double]$CpuDeltaSec, [int]$GpuBusyPercent, [string]$OllamaUrl)
             $baselineStamp = ""
             $stallTicks = 0
+            $openerTicks = 0
             $budgetTicks = 0
             $forcedReason = ""
             $maxTicks = [Math]::Ceiling($StallSec / [double]$PollSec)
@@ -1559,7 +1560,32 @@ function Invoke-OpenCodeOnce {
                         }
                         if ($modelPresent -and (Test-GpuBusy -Threshold $GpuBusyPercent)) { $activity = $true }
                     }
-                    if ($activity) {
+                    # QA-HYB-5: compaction-opener без содержательного вывода после —
+                    # не прогресс, даже если GPU/CPU активны: модель выдала сессионный
+                    # opener («I've compressed the earlier context…») вместо работы и
+                    # tool-call'ов. Держимся 60 с без вывода после opener — убиваем,
+                    # не дожидаясь timeoutSeconds (~900 с).
+                    $openerOnly = $false
+                    try {
+                        $tailNow = @(Get-Content -LiteralPath $LogPath -Tail 40 -ErrorAction Stop)
+                        $lastContent = ""
+                        for ($lineIndex2 = $tailNow.Count - 1; $lineIndex2 -ge 0; $lineIndex2--) {
+                            $candidate2 = ([string]$tailNow[$lineIndex2]).Trim()
+                            if (-not $candidate2) { continue }
+                            if ($candidate2 -match '^\[agent-steward\]') { continue }
+                            if ($candidate2 -match '^={3,}') { continue }
+                            if ($candidate2 -match '^\[') { continue }
+                            $lastContent = $candidate2
+                            break
+                        }
+                        if ($lastContent -match 'compressed the earlier context|What would you like to work on\?') { $openerOnly = $true }
+                    } catch {}
+                    if ($openerOnly) { $openerTicks++ } else { $openerTicks = 0 }
+                    $openerMaxTicks = [Math]::Max(3, [Math]::Ceiling(60 / [double]$PollSec))
+                    if ($openerTicks -ge $openerMaxTicks) {
+                        $forcedReason = "QA-HYB-5: после compaction-opener'а запуск не дал содержательного вывода и tool-call'ов за 60 с — остановлен сторожем прогресса, а не дожидался timeoutSeconds."
+                    }
+                    if ($activity -and -not $forcedReason) {
                         $stallTicks = 0
                         $lastActivityTicks = $nowUtc.Ticks
                         continue
@@ -1567,13 +1593,13 @@ function Invoke-OpenCodeOnce {
                     # ST-129.1: grace холодной загрузки — пока модели нет в
                     # /api/ps, отсутствие лога не считается зависанием.
                     $elapsedSec = ($nowUtc - $startedUtc).TotalSeconds
-                    if ($IsLocal -and -not $modelPresent -and $elapsedSec -lt $ColdStartSec) {
+                    if (-not $forcedReason -and $IsLocal -and -not $modelPresent -and $elapsedSec -lt $ColdStartSec) {
                         $stallTicks = 0
                         continue
                     }
                     # ST-129.1: grace первого токена — модель уже загружена, но
                     # ещё не выдала ни одного признака активности.
-                    if ($IsLocal -and $modelPresent -and $lastActivityTicks -eq 0) {
+                    if (-not $forcedReason -and $IsLocal -and $modelPresent -and $lastActivityTicks -eq 0) {
                         $sinceLoadSec = 0.0
                         if ($modelLoadedTicks -gt 0) { $sinceLoadSec = ($nowUtc.Ticks - $modelLoadedTicks) / [double][TimeSpan]::TicksPerSecond }
                         if ($sinceLoadSec -lt $FirstTokenSec) {
@@ -1582,7 +1608,7 @@ function Invoke-OpenCodeOnce {
                         }
                     }
                     $stallTicks++
-                    if ($stallTicks -lt $maxTicks) { continue }
+                    if (-not $forcedReason -and $stallTicks -lt $maxTicks) { continue }
                 }
                 # ST-82.1: сохраняем последний содержательный вывод до kill —
                 # вызывающий должен видеть, что успела сказать модель.

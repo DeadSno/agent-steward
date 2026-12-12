@@ -290,6 +290,34 @@ export function classifyLocalProgress(
   };
 }
 
+/**
+ * QA-HYB-5: compaction-opener — сессионный артефакт («I've compressed the
+ * earlier context… What would you like to work on?»), который локальная
+ * модель может выдать вместо работы. GPU/CPU при этом активны, поэтому
+ * обычный stall-сторож видит «прогресс» и жжёт до timeoutSeconds (~900 с).
+ * Детект: последняя содержательная строка хвоста — opener, содержательного
+ * вывода после него нет (tool-call'ов не было).
+ */
+export const COMPACTION_OPENER_RE = /compressed the earlier context|What would you like to work on\?/i;
+
+const WRAPPER_SERVICE_LINE_RE = /^\s*(?:\[[a-z0-9_:-]+\]\s*)+/i;
+
+/** QA-HYB-5: хвост заканчивается compaction-opener'ом без содержательного вывода после. */
+export function hasCompactionOpenerTail(tailText: string): boolean {
+  const content = String(tailText ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !/^=== Run\b/.test(line) && !WRAPPER_SERVICE_LINE_RE.test(line));
+  if (content.length === 0) return false;
+  return COMPACTION_OPENER_RE.test(content[content.length - 1]);
+}
+
+/** QA-HYB-5: сколько тиков сторожа opener должен держаться без вывода после, чтобы убить. */
+export function compactionOpenerStallTicksRequired(pollSec: number, graceSec = 60): number {
+  const poll = Number.isFinite(pollSec) && pollSec > 0 ? pollSec : LOCAL_PROGRESS_DEFAULTS.pollSec;
+  return Math.max(3, Math.ceil(graceSec / poll));
+}
+
 /** Причина для маркера/лога в формате ST-129.1. */
 export function formatLocalProgressReason(
   verdict: LocalProgressVerdict,

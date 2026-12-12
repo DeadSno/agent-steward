@@ -3,6 +3,9 @@
  * Запуск: node test/unit/test-local-progress.mjs (после npm run build).
  */
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const {
   isLocalModelRef,
@@ -15,6 +18,8 @@ const {
   formatLocalProgressReason,
   parseStallFallbackModels,
   planStallModelRetry,
+  hasCompactionOpenerTail,
+  compactionOpenerStallTicksRequired,
   LOCAL_PROGRESS_DEFAULTS,
 } = await import("../../dist/core/local-progress.js");
 
@@ -293,6 +298,41 @@ check("ST-102.2: частичный ответ и не-stall не дают по�
     planStallModelRetry({ failureReason: "stall", attemptedModel: "a", candidates: ["a", "ollama/a:latest"] }),
     null,
   );
+});
+
+// QA-HYB-5: compaction-opener вместо работы — сторож не должен ждать timeoutSeconds.
+check("QA-HYB-5: хвост с compaction-opener без вывода после детектируется", () => {
+  const tail =
+    "[agent-steward] === Run started ===\n" +
+    "[stage:run][run:42] Ответ модели получен: код=0\n" +
+    "I've compressed the earlier context into a summary. What would you like to work on?\n";
+  assert.equal(hasCompactionOpenerTail(tail), true);
+});
+
+check("QA-HYB-5: содержательный вывод после opener и обычный ответ не детектятся", () => {
+  assert.equal(
+    hasCompactionOpenerTail("I've compressed the earlier context.\nНастоящий ответ с FINDING: x\nVERDICT: PASS\n"),
+    false,
+  );
+  assert.equal(hasCompactionOpenerTail("[agent-steward] работа идёт\nFINDING: готово\n"), false);
+  assert.equal(hasCompactionOpenerTail(""), false);
+  assert.equal(hasCompactionOpenerTail("[agent-steward] только служебное\n[stage:run] ещё служебное\n"), false);
+});
+
+check("QA-HYB-5: порог тиков opener — 60 с grace при polling 10 с, минимум 3", () => {
+  assert.equal(compactionOpenerStallTicksRequired(10), 6);
+  assert.equal(compactionOpenerStallTicksRequired(30), 3);
+  assert.equal(compactionOpenerStallTicksRequired(0), 6);
+});
+
+check("QA-HYB-5: PS-сторож зеркалит opener-детект (regex + тики + forcedReason)", () => {
+  const ps = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "../..", "src/core/ps-wrapper.ts"),
+    "utf8",
+  );
+  assert.match(ps, /compressed the earlier context\|What would you like to work on\\\?/);
+  assert.match(ps, /\$openerTicks/);
+  assert.match(ps, /QA-HYB-5:/);
 });
 
 console.log(`\nST-129.1/ST-102.2 local-progress: ${passed} checks passed`);
