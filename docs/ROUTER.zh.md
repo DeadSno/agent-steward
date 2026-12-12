@@ -121,6 +121,10 @@ Harness usage 矩阵 (`HARNESS_USAGE_MATRIX`, 8 行):
 
 Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路由器可选地发出路由时刻的特征快照. 决策不变——`route()` 保持纯函数, 有无 sink 结果一致; `learn()` 在决策后记录, sink 错误被吞没. 20 个字段全部可为 null (未知即 `null`, 绝不猜 `0`): `taskType`、`repoHash` (仓库标识 sha256)、`languages` (按扩展名)、`toolPresetClass`、`budgeterContextTokens`、`gatePresent`、`gateType`、`sensitivity`、`localOnly`、`deadlineMs`、`modelResident`、`freeVramMb`、`probeTtftMs`、`probeTokPerSec`、`harnessId`、`providerId`、`modelId`、`egressAllowed`、`routedToCloud`、`providerCacheMark`; 附带结果 `gatePassed`/`firstPass`/`accepted`/`attempts`/`durationMs`/`escalationReason`. 无 `featureSink` 即 no-op; 不迁移数据库 (持久化归 sink, 如 bench 的 JSONL); 旧行缺字段容忍读取, 未知 `schemaVersion` 拒绝; `hybridFeatureCompleteness()` 可量化覆盖率. bench 每条 attempt 记录 `features` 与 `stdoutTail`/`stderrTail` (QA-HYB-3), 不可测字段保持 `null`. 完整英文/俄文文本见 [ROUTER.md](ROUTER.md).
 
+## Router v2 shadow 预测器 (HYB-1.2, 2026-12-12)
+
+纯函数、无模型 (`src/core/hybrid-router-v2.ts`): 基于 HYB-1.1 特征预测 `P(local first-pass)` 与期望全成本, 在 shadow 中与 L2 `task_type` 基线校准; 报告未显示胜出前禁止 enforce (HYB-1.3 还需 HYB-3.1 策略与 HYB-0.2 kill 门在复跑中通过). 类别 лок样本 ≥3 时平滑率 `(k+1)/(n+2)` 才适用, 调整: gate 有 +0.05/无 −0.05、模型未 resident −0.15、probe <5 tok/s −0.10、≥20 +0.05, clamp [0.01,0.99]; 期望全成本 = 本地均值 + (1−p)·云均值, 任一均值未知即 `null` (绝非 $0, HYB-0.3). 评估为 leave-one-out Brier (按类 + ISO 周行), 裁决 `win`/`no-win`/`insufficient-data`. 真实数据 (HYB-0.2 快照): 数据不足——本地样本 2 个 (read-only n=1、triage n=1), 无适用类; 诚实收窄: 候选类 read-only/patch/triage, 待真实 shadow 数据积累. 工件: `docs/hybrid-1.2-shadow-report.{md,json}`. 完整英文/俄文文本见 [ROUTER.md](ROUTER.md).
+
 ## 验证
 
 ```bash

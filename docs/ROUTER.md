@@ -223,6 +223,16 @@ Guarantees and boundaries:
 
 HYB-1.2 will train a shadow predictor `P(local first-pass)` and expected full cost on these snapshots; HYB-1.3 may enforce only after the HYB-0.2 kill-gate passes on a re-run.
 
+## Router v2 shadow predictor (HYB-1.2, 2026-12-12)
+
+Pure function, no model (`src/core/hybrid-router-v2.ts`): predicts `P(local first-pass)` and expected full cost from HYB-1.1 features, calibrated in shadow against the L2 `task_type` baseline. Enforce is forbidden until a report shows a win; HYB-1.3 additionally needs HYB-3.1 policy and a passed HYB-0.2 kill-gate on a re-run.
+
+**Prediction.** Applies only when the class has ≥3 local samples (smoothed rate `(k+1)/(n+2)`). Adjustments to the class rate: gate present +0.05 / absent −0.05; model not resident −0.15; probe <5 tok/s −0.10; probe ≥20 tok/s +0.05; result clamped to [0.01, 0.99]. Expected full cost = local mean + (1−p)·cloud mean; if either mean is unknown the estimate is `null` (never $0, HYB-0.3). Samples are the first local attempt per task (arm `always-local`, fallback `router` attempt 1), so the derived HYB-0.2 router records are not double-counted.
+
+**Shadow evaluation.** Leave-one-out Brier score vs the same smoothed L2 baseline, per class and in weekly ISO rows. Verdicts: `win` / `no-win` / `insufficient-data`.
+
+**Real data (HYB-0.2 snapshot): insufficient data.** 2 local samples (read-only n=1, triage n=1), no applicable class. Honest narrowing: the candidate classes are read-only/patch/triage; the predictor stays shadow-only until real shadow data accumulates. Artifacts: `docs/hybrid-1.2-shadow-report.{md,json}`; reproduce with `node scripts/hybrid-bench.mjs shadow --input docs/hybrid-0.2-attempts.jsonl --out docs/hybrid-1.2-shadow-report.json`.
+
 ## Check
 
 ```bash

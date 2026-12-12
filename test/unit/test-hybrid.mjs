@@ -14,6 +14,7 @@ const hu = await import("../../dist/core/hybrid-usage.js");
 const inv = await import("../../dist/invokers/agent-invoker.js");
 const hf = await import("../../dist/core/hybrid-features.js");
 const rt = await import("../../dist/router.js");
+const v2 = await import("../../dist/core/hybrid-router-v2.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -560,6 +561,137 @@ check("HYB-1.1: bench-запись со снимком и хвостами ва�
   assert.ok(hb.isHybridAttemptRecord(attempt({ stdoutTail: "l1\nl2", stderrTail: null, features: feats })));
   assert.equal(hb.isHybridAttemptRecord(attempt({ features: { schemaVersion: "99" } })), false);
   assert.equal(hb.isHybridAttemptRecord(attempt({ stdoutTail: 42 })), false);
+});
+
+// ── HYB-1.2: shadow-предиктор Router v2 ─────────────────────────────────────
+
+const v2Record = (overrides, features) => ({
+  ...attempt(overrides),
+  ...(features ? { features } : {}),
+});
+const v2Snap = (input) => hf.buildHybridFeatureSnapshot({ taskType: "patch", ...input }, "2026-12-12T00:00:00.000Z");
+
+check("HYB-1.2: выборки — первая локальная попытка на задачу, класс из снимка", () => {
+  const records = [
+    v2Record({ taskId: "a", taskClass: "docs", arm: "always-local" }),
+    v2Record({ taskId: "a", taskClass: "docs", arm: "router", attemptIndex: 1, verdict: "fail", gatePassed: false, firstPass: false }),
+    v2Record({ taskId: "a", taskClass: "docs", arm: "router", attemptIndex: 2, harness: "claude-code", model: "claude-sonnet-4-5", costUsd: null, costSource: "unknown" }),
+    v2Record({ taskId: "b", taskClass: "docs", arm: "router", attemptIndex: 1 }, v2Snap({ taskType: "patch" })),
+  ];
+  const samples = v2.collectHybridRouterV2Samples(records);
+  assert.equal(samples.length, 2, "производная router-запись не двоит выборку");
+  assert.equal(samples.find((s) => s.taskId === "a").firstPass, true);
+  assert.equal(samples.find((s) => s.taskId === "b").taskClass, "patch", "класс берётся из снимка HYB-1.1");
+});
+
+check("HYB-1.2: класс с малым числом выборок — предиктор не применяется", () => {
+  const samples = v2.collectHybridRouterV2Samples([v2Record({ taskId: "a" })]);
+  const stats = v2.buildHybridRouterV2ClassStats(samples);
+  const pred = v2.predictHybridRouterV2({ snapshot: null, taskClass: "docs" }, stats, 0.05);
+  assert.equal(pred.applies, false);
+  assert.equal(pred.pLocalFirstPass, null);
+  assert.ok(Math.abs(pred.baselineRate - 2 / 3) < 1e-12, "базлайн виден даже при неприменимости");
+  assert.equal(pred.expectedFullCostUsd, null);
+});
+
+check("HYB-1.2: сдвиги по признакам двигают P в обе стороны; P клампится", () => {
+  const records = Array.from({ length: 10 }, (_, i) =>
+    v2Record({ taskId: `p${i}`, taskClass: "patch" }),
+  );
+  const stats = v2.buildHybridRouterV2ClassStats(v2.collectHybridRouterV2Samples(records));
+  assert.equal(stats.get("patch").samples, 10);
+  const good = v2.predictHybridRouterV2(
+    { snapshot: v2Snap({ gatePresent: true, modelResident: true, probeTokPerSec: 30 }), taskClass: "patch" },
+    stats,
+    0.05,
+  );
+  const bad = v2.predictHybridRouterV2(
+    { snapshot: v2Snap({ gatePresent: false, modelResident: false, probeTokPerSec: 2 }), taskClass: "patch" },
+    stats,
+    0.05,
+  );
+  assert.equal(good.pLocalFirstPass, 0.99, "11/12 + 0.05 + 0.05 клампится в 0.99");
+  assert.ok(good.adjustments.includes("gate+") && good.adjustments.includes("fast-probe"));
+  assert.ok(bad.pLocalFirstPass < good.baselineRate, "плохие признаки снижают P ниже базлайна");
+  assert.ok(bad.adjustments.includes("not-resident") && bad.adjustments.includes("slow-probe"));
+});
+
+check("HYB-1.2: ожидаемая стоимость честно null при неизвестных ценах", () => {
+  const unknownRecords = Array.from({ length: 3 }, (_, i) =>
+    v2Record({ taskId: `u${i}`, taskClass: "patch", costUsd: null, costSource: "unknown" }),
+  );
+  const unknownStats = v2.buildHybridRouterV2ClassStats(v2.collectHybridRouterV2Samples(unknownRecords));
+  const predUnknown = v2.predictHybridRouterV2({ snapshot: null, taskClass: "patch" }, unknownStats, 0.05);
+  assert.equal(predUnknown.applies, true);
+  assert.equal(predUnknown.expectedFullCostUsd, null, "нет известных локальных цен — нет оценки, не $0");
+
+  const knownRecords = Array.from({ length: 3 }, (_, i) =>
+    v2Record({ taskId: `k${i}`, taskClass: "patch", costUsd: 0.002 }),
+  );
+  const knownStats = v2.buildHybridRouterV2ClassStats(v2.collectHybridRouterV2Samples(knownRecords));
+  const noCloudMean = v2.predictHybridRouterV2({ snapshot: null, taskClass: "patch" }, knownStats, null);
+  assert.equal(noCloudMean.expectedFullCostUsd, null, "без облачной средней оценки нет тоже");
+  const stated = v2.predictHybridRouterV2({ snapshot: null, taskClass: "patch" }, knownStats, 0.05);
+  assert.ok(stated.pLocalFirstPass !== null);
+  assert.ok(Math.abs(stated.expectedFullCostUsd - (0.002 + (1 - stated.pLocalFirstPass) * 0.05)) < 1e-12);
+});
+
+check("HYB-1.2: синтетика с корреляцией признаков — выигрыш над базой L2", () => {
+  const mk = (i, good) =>
+    v2Record(
+      {
+        taskId: `s${i}`,
+        taskClass: "patch",
+        firstPass: good,
+        verdict: good ? "pass" : "fail",
+        gatePassed: good,
+        gateExitCode: good ? 0 : 1,
+        escalationReason: good ? "none" : "stable-fail",
+        costUsd: null,
+        costSource: "unknown",
+      },
+      v2Snap(
+        good
+          ? { gatePresent: true, modelResident: true, probeTokPerSec: 30 }
+          : { gatePresent: false, modelResident: false, probeTokPerSec: 2 },
+      ),
+    );
+  const records = [mk(0, true), mk(1, true), mk(2, true), mk(3, false), mk(4, false), mk(5, false)];
+  const report = v2.evaluateHybridRouterV2Shadow(records);
+  assert.equal(report.samples, 6);
+  assert.equal(report.applicableSamples, 6);
+  assert.equal(report.verdict, "win");
+  assert.deepEqual(report.applicableClasses, ["patch"]);
+  assert.equal(report.classes[0].win, true);
+  assert.ok(report.classes[0].predictorBrier < report.classes[0].baselineBrier);
+  assert.match(v2.formatHybridRouterV2Markdown(report), /ВЫИГРЫШ/);
+});
+
+checkAsync("HYB-1.2: реальные данные HYB-0.2 — недостаточно выборок, скрипт shadow работает", async () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const input = path.resolve(here, "../../docs/hybrid-0.2-attempts.jsonl");
+  const parsed = hb.parseHybridBenchJsonl(fs.readFileSync(input, "utf8"));
+  assert.equal(parsed.errors.length, 0);
+  const before = JSON.stringify(parsed.records);
+  const report = v2.evaluateHybridRouterV2Shadow(parsed.records);
+  assert.equal(JSON.stringify(parsed.records), before, "оценка не мутирует вход");
+  assert.equal(report.samples, 2);
+  assert.equal(report.verdict, "insufficient-data");
+  assert.deepEqual(report.applicableClasses, []);
+  assert.equal(report.cloudMeanCostUsd, null, "облачные цены HYB-0.2 неизвестны — честный null");
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyb12-"));
+  const out = path.join(tmp, "shadow.json");
+  const script = path.resolve(here, "../../scripts/hybrid-bench.mjs");
+  const run = spawnSync(process.execPath, [script, "shadow", "--input", input, "--out", out], {
+    encoding: "utf8",
+    timeout: 120000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /НЕДОСТАТОЧНО ДАННЫХ/);
+  const written = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(written.verdict, "insufficient-data");
+  assert.equal(written.format, v2.HYBRID_ROUTER_V2_FORMAT);
 });
 
 console.log(`\n${passed} checks passed`);

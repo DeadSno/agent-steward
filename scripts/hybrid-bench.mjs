@@ -10,6 +10,7 @@
  * Режимы:
  *   corpus   — печать корпуса задач (JSON)
  *   report   — агрегация готового JSONL в отчёт без запуска агентов
+ *   shadow   — HYB-1.2: shadow-оценка предиктора Router v2 по готовому JSONL
  *   run      — живой прогон рук по корпусу (нужен билд dist/)
  *
  * Примеры:
@@ -40,6 +41,8 @@ import { resolveInvoker } from "../dist/invokers/agent-invoker.js";
 import { normalizeInvocationUsage } from "../dist/core/hybrid-usage.js";
 // HYB-1.1: снимок признаков попытки (shadow) + языки по gate-команде.
 import { buildHybridFeatureSnapshot, languagesFromPaths } from "../dist/core/hybrid-features.js";
+// HYB-1.2: shadow-предиктор Router v2 по готовому JSONL.
+import { evaluateHybridRouterV2Shadow, formatHybridRouterV2Markdown } from "../dist/core/hybrid-router-v2.js";
 
 const DEFAULTS = {
   timeoutMs: 600_000,
@@ -58,6 +61,8 @@ function usage() {
     "Запуск:",
     "  node scripts/hybrid-bench.mjs corpus",
     "  node scripts/hybrid-bench.mjs report --input <jsonl> [--out <report.json>] [--md <report.md>]",
+    "  node scripts/hybrid-bench.mjs shadow --input <jsonl> [--out <shadow.json>]",
+
     "  node scripts/hybrid-bench.mjs run [--tasks <id,id>] [--arms <arm,arm>] [options]",
     "",
     "Опции run:",
@@ -148,6 +153,28 @@ function runReport(options) {
     return 1;
   }
   return parsed.records.length > 0 ? 0 : 2;
+}
+
+/** HYB-1.2: shadow-предиктор Router v2 по готовому JSONL (без запуска агентов). */
+function runShadow(options) {
+  if (!options.input) {
+    console.error("hybrid-bench shadow: укажите --input <jsonl>");
+    return 2;
+  }
+  const input = path.resolve(options.input);
+  if (!fs.existsSync(input)) {
+    console.error(`hybrid-bench shadow: файл не найден: ${input}`);
+    return 2;
+  }
+  const parsed = parseHybridBenchJsonl(fs.readFileSync(input, "utf8"));
+  const report = evaluateHybridRouterV2Shadow(parsed.records);
+  if (options.out) console.error(`hybrid-bench: shadow-отчёт ${writeText(options.out, `${JSON.stringify(report, null, 2)}\n`)}`);
+  console.log(formatHybridRouterV2Markdown(report));
+  if (parsed.errors.length > 0) {
+    console.error(`hybrid-bench shadow: ${parsed.errors.length} битых строк(и) в ${input}`);
+    return 1;
+  }
+  return 0;
 }
 
 /**
@@ -450,6 +477,7 @@ async function main() {
   if (mode === "corpus") return runCorpus();
   if (mode === "report") return runReport(options);
   if (mode === "run") return runBench(options);
+  if (mode === "shadow") return runShadow(options);
   console.error(`hybrid-bench: неизвестный режим ${mode}`);
   return 2;
 }

@@ -1,0 +1,43 @@
+{
+  "format": "agent-steward.report.hybrid-router-v2-shadow",
+  "version": "1.0",
+  "schemaVersion": "1",
+  "generatedAt": "2026-12-12T07:00:15.948Z",
+  "samples": 2,
+  "applicableSamples": 0,
+  "cloudMeanCostUsd": null,
+  "verdict": "insufficient-data",
+  "applicableClasses": [],
+  "classes": [
+    {
+      "taskClass": "read-only",
+      "samples": 1,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false,
+      "applicable": false
+    },
+    {
+      "taskClass": "triage",
+      "samples": 1,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false,
+      "applicable": false
+    }
+  ],
+  "weekly": [
+    {
+      "isoWeek": "2026-W50",
+      "samples": 2,
+      "baselineBrier": null,
+      "predictorBrier": null
+    }
+  ],
+  "methodology": [
+    "Выборки — первая локальная попытка на задачу (рука always-local, fallback — первая попытка производной руки router); двойного учёта производных записей нет.",
+    "Базлайн L2 — сглаженная first-pass ставка класса (k+1)/(n+2) в leave-one-out; предиктор добавляет документированные сдвиги по признакам снимка HYB-1.1 и применяется только при ≥3 выборках класса.",
+    "Brier сравнивается на применимых выборках (0); знаменатели указаны в каждой строке. Ожидаемая стоимость предиктора не входит в вердикт этого этапа.",
+    "Enforce запрещён до выигрыша над базой в shadow и политики HYB-3.1 (HYB-1.3); kill-гейт HYB-0.2 не пройдён — применимость сужается до классов с доказанным выигрышем."
+  ]
+}
