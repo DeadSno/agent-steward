@@ -328,14 +328,14 @@ check("ST-134.3 слоты: повторная доставка не запус�
   assert.equal(binding.lastSlot, null);
 });
 
-await checkAsync("ST-134.2 репозиторий: карта в БД, миграция 18, tombstone", async () => {
+await checkAsync("ST-134.2 репозиторий: карта в БД, миграция 19, tombstone", async () => {
   const { initDb, closeDb } = await import("../../dist/db/index.js");
   const repo = await import("../../dist/db/automations-overlay-repo.js");
   const schema = await import("../../dist/db/schema.js");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-steward-overlay-"));
   const dbPath = path.join(dir, "overlay.db");
   try {
-    assert.equal(schema.SCHEMA_VERSION, 18);
+    assert.equal(schema.SCHEMA_VERSION, 19);
     initDb(dbPath);
     assert.deepEqual(repo.listOverlayBindings(), []);
     const binding = createOverlayBinding(cronDesired, { hostId: "aut_repo_1" });
