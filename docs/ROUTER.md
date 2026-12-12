@@ -325,6 +325,38 @@ Acceptance evidence: fake-invoker contract tests in `test/unit/test-hybrid.mjs` 
 не пройден), поэтому здесь политика только описывает и проверяет решение,
 не включая его.
 
+## Pareto weekly report (HYB-3.2, 2026-12-12)
+
+`src/core/hybrid-weekly.ts` builds a weekly Pareto report over HYB-0.1 bench
+attempt records (`HybridAttemptRecord[]`), complementing `weekly-compounding.ts`
+(ST-121.4), which aggregates steward history/gate-outcome rows. Records are
+grouped by ISO week (UTC) of `recordedAt`; records with an unparseable timestamp
+count only in the overall slice and increment `totals.invalidRecordedAt`.
+
+Each week slice reuses `buildHybridBenchReport`: per-arm accepted/tasks with
+denominators, paired retention vs the always-cloud counterfactual
+(`cloudAccepted`/`cloudTasks`, `pairedTasks`), full-cost saving vs always-cloud,
+p50/p95 time-to-accepted, first-pass rates, escalation-reason distribution, and
+per-class rows. Full cost includes double-pay: a router-arm task accepted on the
+cloud attempt after a local failure is charged the local attempt plus the cloud
+attempt (the HYB-0.1 outcome builder stops counting at acceptance). Unknown cost
+is excluded from averages and stays visible (`costUnknownAccepted`,
+`costUnknownAttempts`); when no known cost exists the saving is `null`, never $0
+(HYB-0.3).
+
+The methodology caveat stands next to the numbers verbatim:
+«Контрфактическая оценка ≠ бухгалтерская цифра» — always-cloud is a
+counterfactual baseline on the same corpus tasks, not an invoice.
+
+CLI: `node scripts/hybrid-bench.mjs weekly --input <attempts.jsonl> [--out <weekly.json>]`
+prints the Russian markdown report; exit 1 if the input had parse errors (the
+report is still written).
+
+Real-data snapshot: `docs/hybrid-3.2-weekly-report.{md,json}` generated from the
+HYB-0.2 dataset (`docs/hybrid-0.2-attempts.jsonl`): 1 week (2026-W50),
+always-cloud 3/6 accepted, always-local 0/2, saving `null` (cloud cost
+unreported). Aggregation tests: `test/unit/test-hybrid.mjs` (60 checks).
+
 ## Check
 
 ```bash

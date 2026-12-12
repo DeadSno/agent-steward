@@ -55,6 +55,8 @@ function bundleModeOf(harness) {
 import { evaluateHybridRouterV2Shadow, formatHybridRouterV2Markdown } from "../dist/core/hybrid-router-v2.js";
 // HYB-3.1: пользовательская hybrid-политика — CLI-паритет той же схемы ядра.
 import { validateHybridPolicy } from "../dist/core/hybrid-policy.js";
+// HYB-3.2: недельный Pareto-отчёт по готовому JSONL (без запуска агентов).
+import { buildHybridParetoWeeklyReport, formatHybridParetoWeeklyMarkdown } from "../dist/core/hybrid-weekly.js";
 
 const DEFAULTS = {
   timeoutMs: 600_000,
@@ -75,6 +77,7 @@ function usage() {
     "  node scripts/hybrid-bench.mjs report --input <jsonl> [--out <report.json>] [--md <report.md>]",
     "  node scripts/hybrid-bench.mjs shadow --input <jsonl> [--out <shadow.json>]",
     "  node scripts/hybrid-bench.mjs policy --input <policy.json>",
+    "  node scripts/hybrid-bench.mjs weekly --input <jsonl> [--out <weekly.json>]",
 
     "  node scripts/hybrid-bench.mjs run [--tasks <id,id>] [--arms <arm,arm>] [options]",
     "",
@@ -185,6 +188,28 @@ function runShadow(options) {
   console.log(formatHybridRouterV2Markdown(report));
   if (parsed.errors.length > 0) {
     console.error(`hybrid-bench shadow: ${parsed.errors.length} битых строк(и) в ${input}`);
+    return 1;
+  }
+  return 0;
+}
+
+/** HYB-3.2: недельный Pareto-отчёт по готовому JSONL (CLI = тот же билдер ядра). */
+function runWeekly(options) {
+  if (!options.input) {
+    console.error("hybrid-bench weekly: укажите --input <jsonl>");
+    return 2;
+  }
+  const input = path.resolve(options.input);
+  if (!fs.existsSync(input)) {
+    console.error(`hybrid-bench weekly: файл не найден: ${input}`);
+    return 2;
+  }
+  const parsed = parseHybridBenchJsonl(fs.readFileSync(input, "utf8"));
+  const report = buildHybridParetoWeeklyReport(parsed.records);
+  if (options.out) console.error(`hybrid-bench: weekly-отчёт ${writeText(options.out, `${JSON.stringify(report, null, 2)}\n`)}`);
+  console.log(formatHybridParetoWeeklyMarkdown(report));
+  if (parsed.errors.length > 0) {
+    console.error(`hybrid-bench weekly: ${parsed.errors.length} битых строк(и) в ${input}`);
     return 1;
   }
   return 0;
@@ -522,6 +547,7 @@ async function main() {
   if (mode === "run") return runBench(options);
   if (mode === "shadow") return runShadow(options);
   if (mode === "policy") return runPolicy(options);
+  if (mode === "weekly") return runWeekly(options);
   console.error(`hybrid-bench: неизвестный режим ${mode}`);
   return 2;
 }

@@ -157,6 +157,25 @@ $0). Şema ile RPC aynası `HybridPolicySchema` testle zorlanır; CLI:
 değişmez (şema hazır). Yönlendirmede uygulama (enforce) HYB-1.3'e aittir ve
 hâlâ HYB-1.2/HYB-0.2 kapılarına tabidir. Ayrıntı: [ROUTER.md](./ROUTER.md).
 
+## Pareto haftalık raporu (HYB-3.2, 2026-12-12)
+
+`src/core/hybrid-weekly.ts`, HYB-0.1 bench deneme kayıtları (`HybridAttemptRecord[]`)
+üzerinde haftalık Pareto raporu kurar; kayıtlar `recordedAt` alanının ISO
+haftasına (UTC) göre gruplanır, geçersiz zaman damgalı kayıtlar yalnızca genel
+dilimde sayılır ve `totals.invalidRecordedAt` artırılır. Her hafta dilimi
+`buildHybridBenchReport`'u yeniden kullanır: kollar başına kabul/toplam
+(paydalı), always-cloud karşı-olgusuna karşı eşli saklama, tam maliyet tasarrufu,
+kabul edilen artefakta p50/p95, first-pass oranları, yükseltme-nedeni dağılımı ve
+sınıf satırları. Tam maliyet double-pay'i içerir (router kolunda yerel başarısızlık
+sonrası bulut kabulü = iki denemenin maliyeti); bilinmeyen maliyet ortalamaların
+dışında tutulur ve görünür kalır, bilinen maliyet yoksa tasarruf `null`'dur,
+asla $0 değildir. Yöntem uyarısı sayıların yanında aynen durur: «Контрфактическая
+оценка ≠ бухгалтерская цифра» (karşı-olgusal tahmin ≠ muhasebe rakamı). CLI:
+`node scripts/hybrid-bench.mjs weekly --input <attempts.jsonl> [--out <weekly.json>]`.
+Gerçek-veri anlık görüntüsü: `docs/hybrid-3.2-weekly-report.{md,json}` (HYB-0.2
+veri kümesinden: 1 hafta 2026-W50, always-cloud 3/6, tasarruf `null`). Ayrıntı:
+[ROUTER.md](./ROUTER.md).
+
 ## Doğrulama
 
 ```bash

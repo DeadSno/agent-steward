@@ -1,0 +1,563 @@
+{
+  "format": "agent-steward.report.hybrid-pareto-weekly",
+  "version": "1.0",
+  "schemaVersion": "1",
+  "generatedAt": "2026-12-12T07:24:57.262Z",
+  "totals": {
+    "records": 16,
+    "weeks": 1,
+    "invalidRecordedAt": 0
+  },
+  "weeks": [
+    {
+      "week": "2026-W50",
+      "records": 16,
+      "tasks": 6,
+      "arms": [
+        {
+          "arm": "always-local",
+          "tasks": 2,
+          "accepted": 0,
+          "passRate": 0,
+          "firstPassTasks": 0,
+          "firstPassRate": 0,
+          "avgFullCostUsd": null,
+          "costKnownAccepted": 0,
+          "costUnknownAccepted": 0,
+          "totalKnownCostUsd": 0,
+          "p50TimeToAcceptedMs": null,
+          "p95TimeToAcceptedMs": null,
+          "attempts": 2,
+          "costUnknownAttempts": 2,
+          "tokensUnknownAttempts": 2,
+          "escalationDistribution": {
+            "none": 0,
+            "stable-fail": 0,
+            "flake": 0,
+            "infra": 2,
+            "ctx_overflow": 0,
+            "tool-invalid": 0,
+            "unknown": 0
+          }
+        },
+        {
+          "arm": "always-cloud",
+          "tasks": 6,
+          "accepted": 3,
+          "passRate": 0.5,
+          "firstPassTasks": 2,
+          "firstPassRate": 0.333,
+          "avgFullCostUsd": null,
+          "costKnownAccepted": 0,
+          "costUnknownAccepted": 3,
+          "totalKnownCostUsd": 0,
+          "p50TimeToAcceptedMs": 114555,
+          "p95TimeToAcceptedMs": 399698,
+          "attempts": 9,
+          "costUnknownAttempts": 9,
+          "tokensUnknownAttempts": 5,
+          "escalationDistribution": {
+            "none": 0,
+            "stable-fail": 0,
+            "flake": 0,
+            "infra": 5,
+            "ctx_overflow": 0,
+            "tool-invalid": 1,
+            "unknown": 0
+          }
+        },
+        {
+          "arm": "router",
+          "tasks": 2,
+          "accepted": 1,
+          "passRate": 0.5,
+          "firstPassTasks": 0,
+          "firstPassRate": 0,
+          "avgFullCostUsd": null,
+          "costKnownAccepted": 0,
+          "costUnknownAccepted": 1,
+          "totalKnownCostUsd": 0,
+          "p50TimeToAcceptedMs": 971816,
+          "p95TimeToAcceptedMs": 971816,
+          "attempts": 5,
+          "costUnknownAttempts": 5,
+          "tokensUnknownAttempts": 3,
+          "escalationDistribution": {
+            "none": 0,
+            "stable-fail": 0,
+            "flake": 0,
+            "infra": 3,
+            "ctx_overflow": 0,
+            "tool-invalid": 1,
+            "unknown": 0
+          }
+        }
+      ],
+      "retentionVsAlwaysCloud": {
+        "router": 0.333,
+        "alwaysLocal": 0,
+        "cloudAccepted": 3,
+        "cloudTasks": 6,
+        "pairedTasks": 6
+      },
+      "fullCostSavingVsAlwaysCloud": {
+        "router": null,
+        "alwaysLocal": null
+      },
+      "byClass": [
+        {
+          "taskClass": "docs",
+          "arm": "always-cloud",
+          "tasks": 1,
+          "accepted": 0,
+          "passRate": 0,
+          "firstPassRate": 0
+        },
+        {
+          "taskClass": "patch",
+          "arm": "always-cloud",
+          "tasks": 2,
+          "accepted": 2,
+          "passRate": 1,
+          "firstPassRate": 0.5
+        },
+        {
+          "taskClass": "read-only",
+          "arm": "always-cloud",
+          "tasks": 1,
+          "accepted": 1,
+          "passRate": 1,
+          "firstPassRate": 1
+        },
+        {
+          "taskClass": "read-only",
+          "arm": "always-local",
+          "tasks": 1,
+          "accepted": 0,
+          "passRate": 0,
+          "firstPassRate": 0
+        },
+        {
+          "taskClass": "read-only",
+          "arm": "router",
+          "tasks": 1,
+          "accepted": 1,
+          "passRate": 1,
+          "firstPassRate": 0
+        },
+        {
+          "taskClass": "test-fix",
+          "arm": "always-cloud",
+          "tasks": 1,
+          "accepted": 0,
+          "passRate": 0,
+          "firstPassRate": 0
+        },
+        {
+          "taskClass": "triage",
+          "arm": "always-cloud",
+          "tasks": 1,
+          "accepted": 0,
+          "passRate": 0,
+          "firstPassRate": 0
+        },
+        {
+          "taskClass": "triage",
+          "arm": "always-local",
+          "tasks": 1,
+          "accepted": 0,
+          "passRate": 0,
+          "firstPassRate": 0
+        },
+        {
+          "taskClass": "triage",
+          "arm": "router",
+          "tasks": 1,
+          "accepted": 0,
+          "passRate": 0,
+          "firstPassRate": 0
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "format": "agent-steward.report.hybrid-bench",
+    "version": "1.0",
+    "schemaVersion": "1",
+    "generatedAt": "2026-12-12T07:24:57.262Z",
+    "corpus": {
+      "tasks": 6,
+      "taskIds": [
+        "ru-docs-drift",
+        "ru-triage-classify",
+        "ru-patch-i18n",
+        "en-patch-small",
+        "en-readonly-search",
+        "en-test-weekly"
+      ],
+      "classes": [
+        "docs",
+        "patch",
+        "read-only",
+        "test-fix",
+        "triage"
+      ],
+      "ruTasks": 3,
+      "languages": [
+        "en",
+        "ru"
+      ]
+    },
+    "arms": [
+      {
+        "arm": "always-local",
+        "tasks": 2,
+        "accepted": 0,
+        "passRate": 0,
+        "firstPassTasks": 0,
+        "firstPassRate": 0,
+        "avgFullCostUsd": null,
+        "costKnownAccepted": 0,
+        "costUnknownAccepted": 0,
+        "totalKnownCostUsd": 0,
+        "p50TimeToAcceptedMs": null,
+        "p95TimeToAcceptedMs": null,
+        "attempts": 2,
+        "costUnknownAttempts": 2,
+        "tokensUnknownAttempts": 2,
+        "escalationDistribution": {
+          "none": 0,
+          "stable-fail": 0,
+          "flake": 0,
+          "infra": 2,
+          "ctx_overflow": 0,
+          "tool-invalid": 0,
+          "unknown": 0
+        }
+      },
+      {
+        "arm": "always-cloud",
+        "tasks": 6,
+        "accepted": 3,
+        "passRate": 0.5,
+        "firstPassTasks": 2,
+        "firstPassRate": 0.333,
+        "avgFullCostUsd": null,
+        "costKnownAccepted": 0,
+        "costUnknownAccepted": 3,
+        "totalKnownCostUsd": 0,
+        "p50TimeToAcceptedMs": 114555,
+        "p95TimeToAcceptedMs": 399698,
+        "attempts": 9,
+        "costUnknownAttempts": 9,
+        "tokensUnknownAttempts": 5,
+        "escalationDistribution": {
+          "none": 0,
+          "stable-fail": 0,
+          "flake": 0,
+          "infra": 5,
+          "ctx_overflow": 0,
+          "tool-invalid": 1,
+          "unknown": 0
+        }
+      },
+      {
+        "arm": "router",
+        "tasks": 2,
+        "accepted": 1,
+        "passRate": 0.5,
+        "firstPassTasks": 0,
+        "firstPassRate": 0,
+        "avgFullCostUsd": null,
+        "costKnownAccepted": 0,
+        "costUnknownAccepted": 1,
+        "totalKnownCostUsd": 0,
+        "p50TimeToAcceptedMs": 971816,
+        "p95TimeToAcceptedMs": 971816,
+        "attempts": 5,
+        "costUnknownAttempts": 5,
+        "tokensUnknownAttempts": 3,
+        "escalationDistribution": {
+          "none": 0,
+          "stable-fail": 0,
+          "flake": 0,
+          "infra": 3,
+          "ctx_overflow": 0,
+          "tool-invalid": 1,
+          "unknown": 0
+        }
+      }
+    ],
+    "byClass": [
+      {
+        "taskClass": "docs",
+        "arm": "always-cloud",
+        "tasks": 1,
+        "accepted": 0,
+        "passRate": 0,
+        "firstPassRate": 0
+      },
+      {
+        "taskClass": "patch",
+        "arm": "always-cloud",
+        "tasks": 2,
+        "accepted": 2,
+        "passRate": 1,
+        "firstPassRate": 0.5
+      },
+      {
+        "taskClass": "read-only",
+        "arm": "always-cloud",
+        "tasks": 1,
+        "accepted": 1,
+        "passRate": 1,
+        "firstPassRate": 1
+      },
+      {
+        "taskClass": "read-only",
+        "arm": "always-local",
+        "tasks": 1,
+        "accepted": 0,
+        "passRate": 0,
+        "firstPassRate": 0
+      },
+      {
+        "taskClass": "read-only",
+        "arm": "router",
+        "tasks": 1,
+        "accepted": 1,
+        "passRate": 1,
+        "firstPassRate": 0
+      },
+      {
+        "taskClass": "test-fix",
+        "arm": "always-cloud",
+        "tasks": 1,
+        "accepted": 0,
+        "passRate": 0,
+        "firstPassRate": 0
+      },
+      {
+        "taskClass": "triage",
+        "arm": "always-cloud",
+        "tasks": 1,
+        "accepted": 0,
+        "passRate": 0,
+        "firstPassRate": 0
+      },
+      {
+        "taskClass": "triage",
+        "arm": "always-local",
+        "tasks": 1,
+        "accepted": 0,
+        "passRate": 0,
+        "firstPassRate": 0
+      },
+      {
+        "taskClass": "triage",
+        "arm": "router",
+        "tasks": 1,
+        "accepted": 0,
+        "passRate": 0,
+        "firstPassRate": 0
+      }
+    ],
+    "retentionVsAlwaysCloud": {
+      "router": 0.333,
+      "alwaysLocal": 0,
+      "cloudAccepted": 3,
+      "cloudTasks": 6,
+      "pairedTasks": 6
+    },
+    "fullCostSavingVsAlwaysCloud": {
+      "router": null,
+      "alwaysLocal": null
+    },
+    "outcomes": [
+      {
+        "taskId": "en-patch-small",
+        "taskClass": "patch",
+        "language": "en",
+        "arm": "always-cloud",
+        "accepted": true,
+        "attempts": 1,
+        "firstPass": true,
+        "timeToAcceptedMs": 114555,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 1,
+        "totalTokens": 1400,
+        "escalationReasons": []
+      },
+      {
+        "taskId": "en-readonly-search",
+        "taskClass": "read-only",
+        "language": "en",
+        "arm": "always-cloud",
+        "accepted": true,
+        "attempts": 1,
+        "firstPass": true,
+        "timeToAcceptedMs": 74905,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 1,
+        "totalTokens": 1094,
+        "escalationReasons": []
+      },
+      {
+        "taskId": "en-test-weekly",
+        "taskClass": "test-fix",
+        "language": "en",
+        "arm": "always-cloud",
+        "accepted": false,
+        "attempts": 1,
+        "firstPass": false,
+        "timeToAcceptedMs": null,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 1,
+        "totalTokens": null,
+        "escalationReasons": [
+          "infra"
+        ]
+      },
+      {
+        "taskId": "ru-docs-drift",
+        "taskClass": "docs",
+        "language": "ru",
+        "arm": "always-cloud",
+        "accepted": false,
+        "attempts": 2,
+        "firstPass": false,
+        "timeToAcceptedMs": null,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 2,
+        "totalTokens": null,
+        "escalationReasons": [
+          "infra",
+          "infra"
+        ]
+      },
+      {
+        "taskId": "ru-patch-i18n",
+        "taskClass": "patch",
+        "language": "ru",
+        "arm": "always-cloud",
+        "accepted": true,
+        "attempts": 2,
+        "firstPass": false,
+        "timeToAcceptedMs": 399698,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 2,
+        "totalTokens": null,
+        "escalationReasons": [
+          "infra"
+        ]
+      },
+      {
+        "taskId": "ru-triage-classify",
+        "taskClass": "triage",
+        "language": "ru",
+        "arm": "always-cloud",
+        "accepted": false,
+        "attempts": 2,
+        "firstPass": false,
+        "timeToAcceptedMs": null,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 2,
+        "totalTokens": null,
+        "escalationReasons": [
+          "tool-invalid",
+          "infra"
+        ]
+      },
+      {
+        "taskId": "en-readonly-search",
+        "taskClass": "read-only",
+        "language": "en",
+        "arm": "always-local",
+        "accepted": false,
+        "attempts": 1,
+        "firstPass": false,
+        "timeToAcceptedMs": null,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 1,
+        "totalTokens": null,
+        "escalationReasons": [
+          "infra"
+        ]
+      },
+      {
+        "taskId": "ru-triage-classify",
+        "taskClass": "triage",
+        "language": "ru",
+        "arm": "always-local",
+        "accepted": false,
+        "attempts": 1,
+        "firstPass": false,
+        "timeToAcceptedMs": null,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 1,
+        "totalTokens": null,
+        "escalationReasons": [
+          "infra"
+        ]
+      },
+      {
+        "taskId": "en-readonly-search",
+        "taskClass": "read-only",
+        "language": "en",
+        "arm": "router",
+        "accepted": true,
+        "attempts": 2,
+        "firstPass": false,
+        "timeToAcceptedMs": 971816,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 2,
+        "totalTokens": null,
+        "escalationReasons": [
+          "infra"
+        ]
+      },
+      {
+        "taskId": "ru-triage-classify",
+        "taskClass": "triage",
+        "language": "ru",
+        "arm": "router",
+        "accepted": false,
+        "attempts": 3,
+        "firstPass": false,
+        "timeToAcceptedMs": null,
+        "fullCostUsd": null,
+        "knownCostUsd": 0,
+        "costUnknownAttempts": 3,
+        "totalTokens": null,
+        "escalationReasons": [
+          "infra",
+          "tool-invalid",
+          "infra"
+        ]
+      }
+    ],
+    "methodology": [
+      "Принятый артефакт пары (рука, задача) — первая попытка с gatePassed=true; попытки после принятия в стоимость не входят.",
+      "Полная стоимость принятого артефакта суммирует все попытки до принятой включительно (double-pay эскалации включён); любой costUsd=null в цепочке даёт полную стоимость null, известная часть видна отдельно — молчаливое $0 запрещено.",
+      "Retention vs always-cloud — парная: среди задач, принятых always-cloud, доля также принятых сравниваемой рукой; знаменатели печатаются рядом.",
+      "p50/p95 времени до принятого артефакта считаются только по принятым задачам с известной длительностью; пустой агрегат — null, не 0.",
+      "Причины эскалации классифицируются classifyEscalationReason по наблюдаемым сигналам попытки (HYB-0.1); нормализация usage/cost по харнессам — HYB-0.3."
+    ]
+  },
+  "methodology": [
+    "Неделя = ISO-неделя (UTC) по recordedAt попытки; записи с невалидной датой идут только в общий итог и считаются в invalidRecordedAt.",
+    "Удержание — парное против always-cloud на тех же задачах (HYB-0.1); знаменатель всегда рядом с числом, малые выборки не интерпретируются как тренд.",
+    "Полная стоимость включает double-pay эскалаций: рука router платит локальную попытку и облачную при эскалации; неизвестная стоимость исключается из средних и видна счётчиками, никогда не $0 (HYB-0.3).",
+    "Контрфактическая оценка ≠ бухгалтерская цифра: always-cloud — моделируемый контрфакт по тем же задачам бенча, а не фактический расход продакшна.",
+    "p50/p95 — время до принятого артефакта среди принятых исходов; null при нуле принятых или неизвестных длительностях."
+  ]
+}

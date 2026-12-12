@@ -19,6 +19,7 @@ const hb2 = await import("../../dist/core/hybrid-bundle.js");
 const esc = await import("../../dist/core/escalation-context.js");
 const hp = await import("../../dist/core/hybrid-policy.js");
 const ri = await import("../../dist/rpc.js");
+const hw = await import("../../dist/core/hybrid-weekly.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -1058,6 +1059,86 @@ await checkAsync("HYB-3.1: CLI policy режим физически валиди
     assert.ok(badRun.stderr.includes("hybrid-bench policy:"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- HYB-3.2: Pareto weekly report ------------------------------------------
+
+check("HYB-3.2: пустой набор — нет недель, удержание/экономия честно null", () => {
+  const report = hw.buildHybridParetoWeeklyReport([], { generatedAt: "2026-12-12T00:00:00.000Z" });
+  assert.equal(report.format, hw.HYBRID_PARETO_WEEKLY_FORMAT);
+  assert.deepEqual(report.totals, { records: 0, weeks: 0, invalidRecordedAt: 0 });
+  assert.deepEqual(report.weeks, []);
+  assert.equal(report.overall.retentionVsAlwaysCloud.router, null);
+  assert.equal(report.overall.fullCostSavingVsAlwaysCloud.router, null);
+  assert.ok(report.methodology.some((m) => m.includes("≠ бухгалтерская цифра")));
+});
+
+check("HYB-3.2: ISO-ключ недели на границе года и на мусоре", () => {
+  assert.equal(hw.hybridIsoWeekKey("2023-01-01T00:00:00.000Z"), "2022-W52");
+  assert.equal(hw.hybridIsoWeekKey("2026-12-12T10:00:00.000Z"), "2026-W50");
+  assert.equal(hw.hybridIsoWeekKey("not-a-date"), null);
+});
+
+check("HYB-3.2: две недели — удержание и double-pay экономия по неделям", () => {
+  const records = fixtureRecords().map((r) => ({
+    ...r,
+    recordedAt: r.taskId === "t1" ? "2026-12-07T10:00:00.000Z" : "2026-12-14T10:00:00.000Z",
+  }));
+  const report = hw.buildHybridParetoWeeklyReport(records);
+  assert.deepEqual(
+    report.weeks.map((w) => w.week),
+    ["2026-W50", "2026-W51"],
+  );
+  const [w50, w51] = report.weeks;
+  assert.equal(w50.retentionVsAlwaysCloud.cloudAccepted, 1);
+  assert.equal(w50.retentionVsAlwaysCloud.router, 1);
+  assert.ok(Math.abs(w50.fullCostSavingVsAlwaysCloud.router - 0.8) < 1e-9);
+  assert.equal(w51.retentionVsAlwaysCloud.cloudAccepted, 1);
+  assert.ok(Math.abs(w51.fullCostSavingVsAlwaysCloud.router) < 1e-9);
+  const md = hw.formatHybridParetoWeeklyMarkdown(report);
+  assert.ok(md.includes("2026-W50") && md.includes("2026-W51"));
+  assert.ok(md.includes("Контрфактическая оценка ≠ бухгалтерская цифра"));
+});
+
+check("HYB-3.2: неизвестная стоимость — экономия null, средняя цена null, не $0", () => {
+  const records = fixtureRecords().map((r) => ({ ...r, costUsd: null, costSource: "unknown" }));
+  const report = hw.buildHybridParetoWeeklyReport(records);
+  assert.equal(report.overall.fullCostSavingVsAlwaysCloud.router, null);
+  assert.equal(report.overall.fullCostSavingVsAlwaysCloud.alwaysLocal, null);
+  for (const arm of report.overall.arms) assert.equal(arm.avgFullCostUsd, null);
+  assert.ok(hw.formatHybridParetoWeeklyMarkdown(report).includes("—"));
+});
+
+await checkAsync("HYB-3.2: реальные данные HYB-0.2 и CLI weekly работают физически", async () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const input = path.resolve(here, "../../docs/hybrid-0.2-attempts.jsonl");
+  const parsed = hb.parseHybridBenchJsonl(fs.readFileSync(input, "utf8"));
+  assert.equal(parsed.errors.length, 0);
+  const report = hw.buildHybridParetoWeeklyReport(parsed.records);
+  assert.equal(report.weeks.length, 1);
+  assert.equal(report.weeks[0].week, "2026-W50");
+  const cloud = report.overall.arms.find((a) => a.arm === "always-cloud");
+  assert.equal(cloud.tasks, 6);
+  assert.equal(cloud.accepted, 3);
+  assert.equal(report.overall.fullCostSavingVsAlwaysCloud.router, null);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyb32-"));
+  try {
+    const out = path.join(tmp, "weekly.json");
+    const script = path.resolve(here, "../../scripts/hybrid-bench.mjs");
+    const run = spawnSync(process.execPath, [script, "weekly", "--input", input, "--out", out], {
+      encoding: "utf8",
+      timeout: 120000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.includes("2026-W50"));
+    assert.ok(run.stdout.includes("Контрфактическая оценка ≠ бухгалтерская цифра"));
+    const written = JSON.parse(fs.readFileSync(out, "utf8"));
+    assert.equal(written.weeks[0].week, "2026-W50");
+    assert.equal(written.format, hw.HYBRID_PARETO_WEEKLY_FORMAT);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 

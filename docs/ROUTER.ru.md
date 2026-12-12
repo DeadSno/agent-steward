@@ -263,6 +263,39 @@ CLI: `node scripts/hybrid-bench.mjs policy --input <policy.json>` (exit 1
 HYB-1.3, по-прежнему блокировано гейтами HYB-1.2/HYB-0.2 (shadow —
 insufficient-data, kill-gate не пройден).
 
+## Pareto weekly-отчёт (HYB-3.2, 2026-12-12)
+
+`src/core/hybrid-weekly.ts` собирает недельный Pareto-отчёт по записям попыток
+hybrid-bench (`HybridAttemptRecord[]`, HYB-0.1) — в дополнение к
+`weekly-compounding.ts` (ST-121.4), который агрегирует строки истории steward и
+gate-outcomes. Записи группируются по ISO-неделе (UTC) поля `recordedAt`;
+записи с непарсируемой меткой учитываются только в общем срезе и увеличивают
+`totals.invalidRecordedAt`.
+
+Каждый недельный срез повторно использует `buildHybridBenchReport`: по рукам —
+принято/всего задач со знаменателями, парное удержание vs контрфактика
+always-cloud (`cloudAccepted`/`cloudTasks`, `pairedTasks`), экономия полной
+стоимости vs always-cloud, p50/p95 времени до принятого артефакта, доли
+first-pass, распределение причин эскалаций и строки по классам. Полная стоимость
+включает double-pay: задача router-руки, принятая облачной попыткой после
+локальной неудачи, оплачивается локальной + облачной попытками (билдер исходов
+HYB-0.1 перестаёт считать после принятия). Неизвестная стоимость исключается из
+средних и остаётся видимой (`costUnknownAccepted`, `costUnknownAttempts`); когда
+известной стоимости нет, экономия — `null`, никогда не $0 (HYB-0.3).
+
+Оговорка методики стоит рядом с числами дословно: «Контрфактическая оценка ≠
+бухгалтерская цифра» — always-cloud является контрфактическим базисом на том же
+корпусе задач, а не счётом-фактурой.
+
+CLI: `node scripts/hybrid-bench.mjs weekly --input <attempts.jsonl>
+[--out <weekly.json>]` печатает русский markdown-отчёт; exit 1 при ошибках
+парсинга входа (отчёт при этом всё равно пишется).
+
+Снимок по реальным данным: `docs/hybrid-3.2-weekly-report.{md,json}` сгенерирован
+из датасета HYB-0.2 (`docs/hybrid-0.2-attempts.jsonl`): 1 неделя (2026-W50),
+always-cloud 3/6 принято, always-local 0/2, экономия `null` (стоимость облака не
+отчитывается). Тесты агрегации: `test/unit/test-hybrid.mjs` (60 проверок).
+
 ## Проверка
 
 ```bash

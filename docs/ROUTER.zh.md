@@ -141,6 +141,10 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 `src/core/hybrid-policy.ts`：架构（`HYBRID_POLICY_JSON_SCHEMA`）、严格校验器 `validateHybridPolicy` 与纯决策函数 `evaluateHybridPolicy`。决策基于预期总成本与保留约束，而非单一成功率。字段：`retentionTarget`（默认 0.95）、`maxFullCostPerAcceptedUsd`、`localOnlyClasses`（完全禁止云端 egress）、`sensitiveClasses`（仅 allowlist 提供商）、`costTier`（economy/balanced/quality）、`exploreShare`（按 tier：0.02/0.05/0.1）、`providerAllowlist`、`egressAllowlist`（精确或 `*.` 后缀）、`approvalBeforeCloudEscalation`、`referencePriceOverrides`（带日期，复用 HYB-0.3 价格簿）。无效组合被拒绝：local-only 与 sensitive 重叠、sensitive 无 provider allowlist、egress 非空但 provider 为空、价格 override 无日期、未知键。成本未知 + 设了上限 → `ceilingUnverifiable: true`（未知 ≠ $0）。架构与 RPC 镜像 `HybridPolicySchema` 由测试强制一致；CLI：`node scripts/hybrid-bench.mjs policy --input <policy.json>`。GUI 未在此任务变更（模式已就绪）。路由执行（enforce）属于 HYB-1.3，仍受 HYB-1.2/HYB-0.2 门禁约束。详见 [ROUTER.md](./ROUTER.md)。
 
+## Pareto 周报（HYB-3.2，2026-12-12）
+
+`src/core/hybrid-weekly.ts` 基于 HYB-0.1 bench 尝试记录（`HybridAttemptRecord[]`）生成周度 Pareto 报告，按 `recordedAt` 的 ISO 周（UTC）分组；时间戳无效的记录只计入整体切片并累加 `totals.invalidRecordedAt`。每周切片复用 `buildHybridBenchReport`：各臂接受数/总数（带分母）、相对 always-cloud 反事实的配对保留率、总成本节省、到接受工件的 p50/p95、first-pass 率、升级原因分布与按类行。总成本包含 double-pay（router 臂本地失败后云端接受 = 两次尝试费用，HYB-0.1 结果构建器在接受点停止计数）；未知成本不进入平均且保持可见，无已知成本时节省为 `null`、绝非 $0。方法学注记原文置于数字旁：「Контрфактическая оценка ≠ бухгалтерская цифра」（反事实评估 ≠ 会计数字）。CLI：`node scripts/hybrid-bench.mjs weekly --input <attempts.jsonl> [--out <weekly.json>]`。真实数据快照：`docs/hybrid-3.2-weekly-report.{md,json}`（源自 HYB-0.2 数据集：1 周 2026-W50，always-cloud 3/6，节省为 `null`）。详见 [ROUTER.md](./ROUTER.md)。
+
 ## 验证
 
 ```bash
