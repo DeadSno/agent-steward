@@ -321,6 +321,53 @@ check(
     indexSrc.includes("...deferred"),
 );
 
+// QA-HYB-7: deferred без подтверждения старта называл «принят» вслепую —
+// вызывающий не отличал медленный старт от потерянного запуска.
+const hyb7Now = new Date("2026-12-12T00:00:00.000Z");
+const hyb7Lost = describeDeferredRun({
+  taskName: "QA-HYB7-PROBE",
+  triggerType: "once",
+  nextRun: "2030-01-01T00:00:00.000Z",
+  pollMs: 2500,
+  startConfirmed: false,
+  confirmWindowMs: 10000,
+  now: hyb7Now,
+});
+check("QA-HYB-7: без подтверждения startConfirmed=false", hyb7Lost.startConfirmed === false);
+check(
+  "QA-HYB-7: lostAfter = now + FORCE_FILE_TTL_MS (120 с)",
+  hyb7Lost.lostAfter === "2026-12-12T00:02:00.000Z",
+  hyb7Lost.lostAfter,
+);
+check(
+  "QA-HYB-7: reason называет потерю и безопасный повтор после lostAfter",
+  hyb7Lost.reason.includes("запуск потерян") && hyb7Lost.reason.includes(hyb7Lost.lostAfter),
+  hyb7Lost.reason,
+);
+const hyb7Confirmed = describeDeferredRun({
+  taskName: "QA-HYB7-PROBE",
+  triggerType: "once",
+  nextRun: null,
+  pollMs: 2500,
+  startConfirmed: true,
+  confirmationSource: "force-marker",
+  now: hyb7Now,
+});
+check(
+  "QA-HYB-7: подтверждённый старт называет источник и не объявляет потерю",
+  hyb7Confirmed.startConfirmed === true &&
+    hyb7Confirmed.confirmationSource === "force-marker" &&
+    hyb7Confirmed.lostAfter === undefined &&
+    hyb7Confirmed.reason.includes("force-marker"),
+);
+check(
+  "QA-HYB-7: хендлер опрашивает force-маркер/лог и пишет аудит неподтверждённого старта",
+  indexSrc.includes("AGENT_STEWARD_RUN_START_CONFIRM_MS") &&
+    indexSrc.includes("forceFilePath(name)") &&
+    indexSrc.includes("run.start_unconfirmed") &&
+    indexSrc.includes("confirmationSource"),
+);
+
 // ST-113.2: голый ID задачи в SCOPE — это ссылка на находку, а не путь.
 // Раньше `.2` в `ST-86.2` проходил проверку расширения, и pre-flight PL-79/PL-82
 // отклонял задачу как «несуществующий путь».

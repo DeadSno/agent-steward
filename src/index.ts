@@ -76,6 +76,7 @@ import {
   writePromptFile,
   writeWrapperCmd,
   lockFilePath,
+  forceFilePath,
   requestImmediateRun,
   gateAllowPathsFromScope,
   selfEditFilesFromScope,
@@ -1305,6 +1306,14 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   // может не успеть отразить старт в коротком окне, а дублирование запуска
   // недопустимо: вызывающий должен получить реальный runId, а не «deferred».
   const beforeRunning = listRunningRecords();
+  // QA-HYB-7: снимок лога до запуска — фаза подтверждения сверяет mtime.
+  const logPathBefore = await resolveTaskLogPath(name).catch(() => undefined);
+  const logMtimeBefore = logPathBefore
+    ? await fs
+        .stat(logPathBefore)
+        .then((s) => s.mtimeMs)
+        .catch(() => null)
+    : null;
   try {
     const result = await runTaskEntry(name);
     alreadyRunning = result.alreadyRunning;
@@ -1329,10 +1338,10 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
   // ST-65.35: планировщик ОС возвращается до того, как обёртка допишет
   // history. Ищем новую запись по числовому id тем же окном, что и emit_event.
   let runInfo: ReturnType<typeof findNewRunSince> = null;
+  const pollRun = (): typeof runInfo =>
+    findNewRunSince(beforeRows, historyRunSnapshot(name), name) ??
+    findNewRunningRunSince(beforeRunning, listRunningRecords(), name);
   if (!skipped) {
-    const pollRun = (): typeof runInfo =>
-      findNewRunSince(beforeRows, historyRunSnapshot(name), name) ??
-      findNewRunningRunSince(beforeRunning, listRunningRecords(), name);
     runInfo = pollRun();
     for (let attempt = 0; attempt < EVENT_RUN_POLL_ATTEMPTS && !runInfo; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, EVENT_RUN_POLL_INTERVAL_MS));
@@ -1370,6 +1379,45 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
     // восстановлении — это не «уже сработавшая» once-задача.
     (recreatedOsTask ? " Задание планировщика ОС пересоздано." : "");
 
+  // QA-HYB-7: фаза подтверждения старта. Короткое окно опроса (2,5 с) не
+  // отличает «обёртка ещё не дошла» от «запуск потерян» (инцидент: два
+  // deferred-принятия без обёртки, истории и лога). Подтверждаем старт по
+  // трём сигналам: history/durable, поглощённому force-маркеру, продвинувшемуся логу.
+  let startConfirmed = false;
+  let confirmationSource: string | undefined;
+  let confirmMsUsed = 0;
+  if (!runInfo && !alreadyRunning) {
+    const rawConfirm = Number(process.env.AGENT_STEWARD_RUN_START_CONFIRM_MS);
+    confirmMsUsed = Number.isFinite(rawConfirm) ? Math.min(60_000, Math.max(0, Math.floor(rawConfirm))) : 10_000;
+    const markerPath = forceFilePath(name);
+    const deadline = Date.now() + confirmMsUsed;
+    while (Date.now() < deadline) {
+      runInfo = pollRun();
+      if (runInfo) {
+        startConfirmed = true;
+        confirmationSource = "history";
+        break;
+      }
+      if (!existsSync(markerPath)) {
+        startConfirmed = true;
+        confirmationSource = "force-marker";
+        break;
+      }
+      if (logMtimeBefore !== null && logPathBefore) {
+        const mtimeNow = await fs
+          .stat(logPathBefore)
+          .then((s) => s.mtimeMs)
+          .catch(() => null);
+        if (mtimeNow !== null && mtimeNow > logMtimeBefore) {
+          startConfirmed = true;
+          confirmationSource = "task-log";
+          break;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+
   if (runInfo) {
     return {
       content: JSON.stringify({
@@ -1379,6 +1427,7 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
         // get_task_logs без опроса по имени (неоднозначного при параллельных запусках).
         runId: runInfo.runId,
         status: runInfo.status,
+        ...(startConfirmed ? { startConfirmed: true, confirmationSource } : {}),
         ...(runInfo.startedAt ? { startedAt: runInfo.startedAt } : {}),
         // ST-101.2: отказ делегирования и план fallback видны прямо в результате.
         ...(runInfo.delegationFailure
@@ -1430,11 +1479,28 @@ const runTaskNowExecute = wrapExecute<RunNowArgs>(async (args) => {
       }),
     };
   }
+  // QA-HYB-7: неподтверждённый старт виден в аудите, а не только в ответе.
+  if (!startConfirmed) {
+    try {
+      recordAudit({
+        action: "run.start_unconfirmed",
+        targetType: "task",
+        target: name,
+        actor: "agent",
+        source: "run_task_now",
+      });
+    } catch {
+      // Аудит не должен ломать ответ вызывающему.
+    }
+  }
   const deferred = describeDeferredRun({
     taskName: name,
     triggerType: definition?.triggerType,
     nextRun: computeTaskNextRun(definition),
     pollMs: EVENT_RUN_POLL_ATTEMPTS * EVENT_RUN_POLL_INTERVAL_MS,
+    startConfirmed,
+    confirmationSource,
+    confirmWindowMs: confirmMsUsed,
   });
   return {
     content: JSON.stringify({

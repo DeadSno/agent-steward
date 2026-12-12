@@ -3,7 +3,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { execFileText } from "../async-shell.js";
 import { createHash } from "node:crypto";
-import { requestImmediateRun } from "../ps-wrapper.js";
+import { requestImmediateRun, FORCE_FILE_TTL_MS } from "../ps-wrapper.js";
 import { isProcessAlive, parseLockToken } from "../lock.js";
 import type { LockToken } from "../lock.js";
 import { LOCK_DIR, STALE_LOCK_MAX_AGE_MS, sanitizeName } from "../../types.js";
@@ -572,6 +572,12 @@ export interface DeferredRunDescription {
   deferred: true;
   reason: string;
   nextRun: string | null;
+  /** QA-HYB-7: обёртка подтвердила старт (force-маркер поглощён или лог продвинулся). */
+  startConfirmed?: boolean;
+  /** Откуда пришло подтверждение: history / durable / force-marker / task-log. */
+  confirmationSource?: string;
+  /** QA-HYB-7: после этого времени отсутствие истории/лога = запуск потерян. */
+  lostAfter?: string;
 }
 
 export function describeDeferredRun(input: {
@@ -579,6 +585,10 @@ export function describeDeferredRun(input: {
   triggerType?: string;
   nextRun?: string | null;
   pollMs?: number;
+  startConfirmed?: boolean;
+  confirmationSource?: string;
+  confirmWindowMs?: number;
+  now?: Date;
 }): DeferredRunDescription {
   const pollMs = typeof input.pollMs === "number" && Number.isFinite(input.pollMs) ? Math.max(0, input.pollMs) : 2500;
   const seconds = Math.max(0.1, pollMs / 1000);
@@ -586,14 +596,38 @@ export function describeDeferredRun(input: {
   const trigger = input.triggerType?.trim() || "cron";
   const nextRun = input.nextRun?.trim() || null;
   const scheduled = nextRun ? ` Ближайший запланированный запуск: ${nextRun}.` : "";
-  return {
-    deferred: true,
-    reason:
-      `Планировщик принял запуск задачи "${input.taskName}" (тип триггера: ${trigger}), ` +
-      `но запись в истории не появилась за ${windowLabel} с — обёртка ещё не дошла до ` +
-      `маркера Run started (пересоздание задания ОС, очередь или гонка старта).${scheduled} ` +
-      "Проверьте get_history и get_task_logs по имени задачи; если запуск так и не " +
-      "появился, повторите run_task_now.",
-    nextRun,
-  };
+  const reason =
+    `Планировщик принял запуск задачи "${input.taskName}" (тип триггера: ${trigger}), ` +
+    `но запись в истории не появилась за ${windowLabel} с — обёртка ещё не дошла до ` +
+    `маркера Run started (пересоздание задания ОС, очередь или гонка старта).${scheduled} ` +
+    "Проверьте get_history и get_task_logs по имени задачи; если запуск так и не " +
+    "появился, повторите run_task_now.";
+  const result: DeferredRunDescription = { deferred: true, reason, nextRun };
+  // QA-HYB-7: фаза подтверждения отделяет «стартовал, но история не успела»
+  // от «потерян»: без подтверждения называем явный горизонт потери.
+  if (input.startConfirmed === true) {
+    result.startConfirmed = true;
+    result.confirmationSource = input.confirmationSource?.trim() || "history";
+    result.reason =
+      reason +
+      ` Старт обёртки подтверждён (${result.confirmationSource}), запись истории ещё не появилась — ` +
+      "подождите и проверьте get_history; повторный run_task_now не нужен.";
+  } else if (input.startConfirmed === false) {
+    const confirmMs =
+      typeof input.confirmWindowMs === "number" && Number.isFinite(input.confirmWindowMs)
+        ? Math.max(0, input.confirmWindowMs)
+        : 0;
+    const confirmSeconds = Math.max(0.1, confirmMs / 1000);
+    const confirmLabel = Number.isInteger(confirmSeconds) ? String(confirmSeconds) : confirmSeconds.toFixed(1);
+    const now = input.now ?? new Date();
+    const lostAfter = new Date(now.getTime() + FORCE_FILE_TTL_MS).toISOString();
+    result.startConfirmed = false;
+    result.lostAfter = lostAfter;
+    result.reason =
+      reason +
+      ` Подтверждения старта обёртки нет: force-маркер не поглощён и лог не продвинулся за окно подтверждения ${confirmLabel} с. ` +
+      `Если до ${lostAfter} не появятся ни история, ни лог, запуск потерян — после этого времени повторите run_task_now ` +
+      "(прежний force-маркер к нему истечёт, дубля не будет).";
+  }
+  return result;
 }
