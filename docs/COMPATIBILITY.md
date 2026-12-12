@@ -264,6 +264,24 @@ automations without widening the plugin API surface:
 
 HYB-3.4 (OpenCode 2.4+ automations): the host's built-in automations are enabled by default in 2.4+ and are disabled with the top-level `"automations": false` config key; older keys (`experimental.schedules` and friends) are legacy and produce a host warning. In host overlay mode the hybrid keeps the steward side — quality gate, ledger/history and routing — while the host owns schedule execution; payloads the plugin hands to the planner never duplicate the schedule (one registration, no double firing). When the built-in automations are disabled, steward-registered `cron`/`once` tasks still run through the native OS scheduler exactly as before.
 
+## Harness capability matrix (HYB-3.7, 2026-12-12)
+
+Machine-readable twin: `docs/harness-matrix.json`. Regenerate with `node scripts/harness-matrix.mjs` (add `--probe` to refresh live binary versions; `--check` verifies drift against the registry). The `dsh-headless` row is pinned to the DeepSeek Harness 0.1.x headless interface — any other version or a missing headless shape is reported as `known-incompatible`, never silently misparsed.
+
+<!-- HYB-3.7 harness-matrix:start -->
+Generated 2026-12-12 from the invoker registry (`src/core/harness-matrix.ts`, HYB-3.7) — regenerate with `node scripts/harness-matrix.mjs` (add `--probe` to refresh binary versions). Binary/headless columns are derived from `resolveInvoker().buildCommand()`; usage/cost from `HARNESS_USAGE_MATRIX` (HYB-0.3).
+
+| Harness | Binary | Headless invocation | Worktree isolation | Session resume | Structured output | Usage tokens / cost (HYB-0.3) | Tool policy | Binary version (probe) |
+|---|---|---|---|---|---|---|---|---|
+| opencode | opencode | `run --auto` | steward worktree (cwd per step) | --session <id> / --continue | text (no format flag) | text-regex / none | --auto (auto-approve) | 2.2.3 (compatible) |
+| dsh-headless | dsh | `--headless run` | steward worktree (cwd per step) | --session <id> / --continue | text (no format flag) | none / none | harness defaults (no policy flag) | missing |
+| acp | acp | `run --stdio` | steward worktree (cwd per step) | --session <id> / --continue | ACP stdio protocol | none / none | harness defaults (no policy flag) | missing |
+| cursor-cli | cursor | `agent --print` | steward worktree (cwd per step) | --session <id> / --continue | text (--print) | none / none | harness defaults (no policy flag) | missing |
+| claude-code | claude | `-p --output-format json --permission-mode bypassPermissions` | steward worktree (cwd per step) | --resume <id> / --continue | JSON (one result object) | structured / reported | --permission-mode bypassPermissions | 2.1.337 (compatible) |
+| codex | codex | `exec --json --dangerously-bypass-approvals-and-sandbox` | steward worktree; harness sandbox OFF | resume <id> / resume --last | JSONL events (--json) | structured-jsonl / none | --dangerously-bypass-approvals-and-sandbox | missing |
+| gemini | gemini | `--output-format json --approval-mode yolo` | steward worktree (cwd per step) | --resume <id> / --resume latest | JSON (response + stats) | structured-json-stats / none | --approval-mode yolo | 0.73.0 (compatible) |
+<!-- HYB-3.7 harness-matrix:end -->
+
 ## Related documents
 
 - Final state of V1/V2 compatibility: the "Dual export" section of this document

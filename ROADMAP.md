@@ -38,13 +38,12 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | Блок | ID | Статус | Приоритет | Задача | Зависит от |
 |---|------|-----|--------|-----------|--------|------------|
-| 1 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
-| 2 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
-| 3 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
-| 4 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
-| 5 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
+| 1 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
+| 2 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
+| 3 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
+| 4 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
 
-Итого в очереди **5 строк** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-3.6; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
+Итого в очереди **4 строки** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-3.7; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
 
 Действующий инвариант ST-88.1: `src/index.ts` — менее 9000 строк (гейт в
 `test/integration/test-tool-specs.mjs`, порог не ослаблять). Это не задача очереди,
@@ -166,8 +165,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 
 #### Ф3 — Политика, Pareto-отчётность, Local Lab
-
-- [ ] HYB-3.7 **P2** — Матрица возможностей харнессов и conformance-probe. Машиночитаемая матрица (`scripts/harness-matrix.mjs` → JSON + датированная таблица в `docs/COMPATIBILITY.md`): по каждому исполнителю — гарантии worktree-изоляции, resume сессии, structured output, отдача usage/cost (источник по HYB-0.3), tool-policy, headless-режим, версия бинаря. Для `dsh` — пиннинг проверяемой версии хeдлесс-интерфейса: DeepSeek Harness v0.1 — developer preview с ожидаемыми breaking changes (вторичные анализы rc.8 фиксируют несовместимый формат хранилища), поэтому probe проверяет версию иshape вывода и честно падает в known-incompatible вместо тихого мис-парсинга. Приёмка: probe на fake-бинах каждого харнесса, матрица обновляется одной командой, `test-docs`/invoker-тесты сверяют таблицу с реестром харнессов. Зависит от HYB-0.3.
 
 #### Ф4 — Flywheel и LoRA (только после доказанного Pareto)
 

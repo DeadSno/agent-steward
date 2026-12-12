@@ -167,6 +167,10 @@ HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政�
 
 `src/core/hybrid-failover.ts`：`resolveHybridFailoverChain` 按 HYB-3.1 策略解析有序链（注册表预设顺序 [deepseek, gigachat] + 已知 custom，按 `providerAllowlist` 过滤；allowlist 清洗时被排序，故链序为注册表序）。仅传输错误推进链（`classifyHybridTransportFailure`：402/429/5xx、timeout（timedOut/124）、网络错误（exit 1 + ECONN*/ETIMEDOUT 等标记））；每次切换经 `onSwitch` 上报审计（仿 ST-143.4）；gate-`fail` 不进链（调用方关心的裁决，infra ≠ stable-fail）；本地拒绝（exit 2：egress/approval/secret/model）立即停链。全链传输失败 → `infraFail: true`（基础设施失败，非任务失败）。Cooldown：连续 3 次传输错误（`DEFAULT_HYBRID_FAILOVER_THRESHOLD`）后跳过至 `cooldownUntil`（默认 5 分钟 `DEFAULT_HYBRID_FAILOVER_COOLDOWN_MS`，均可由调用方参数覆盖）；状态存 SQLite `provider_cooldown_ledger`（schema to:19，`SCHEMA_VERSION=19`；`src/db/cooldown-ledger.ts`），matrix 克隆共享同一账本、不重复锤打死端点；到期半开试探一次，成功清零、再错从当前时刻重装。时间经 `now` 注入，测试确定性。入口：`invokeWithHybridFailover` 与 `createHybridFailoverExecutor`（仿 ST-143.4 的 StepExecutor 包装，仅传输错误推进）。测试：`node test/unit/test-hybrid.mjs`（93/93）。详见 [ROUTER.md](./ROUTER.md)。
 
+## Harness 能力矩阵与一致性探针（HYB-3.7，2026-12-12）
+
+`src/core/harness-matrix.ts` 从调用方注册表（`HARNESS_VALUES`/`resolveInvoker`）构建能力矩阵：二进制与无头参数取自 `buildCommand({env:{}})`，usage/cost 取自 `HARNESS_USAGE_MATRIX`（HYB-0.3 单一来源）。`node scripts/harness-matrix.mjs` 一条命令再生 `docs/harness-matrix.json` 与 `docs/COMPATIBILITY.md` 中的日期表；`--check` 在注册表漂移时失败。探针运行 `--version` 并解析版本；本机实测（2026-12-12）：opencode 2.2.3、claude-code 2.1.337、gemini 0.73.0 为 `compatible`，codex/dsh-headless/acp/cursor-cli 不在 PATH 中并诚实标记 `missing`。dsh 额外校验 headless shape 并固定在 0.1.x：其他版本或 shape 丢失为 `known-incompatible`，绝不静默误解析。
+
 ## 验证
 
 ```bash

@@ -1233,9 +1233,8 @@ check(
       roadmap.includes("kill-гейт"),
   );
   check(
-    "HYB-STRATEGY: универсальные исполнители в очереди (HYB-3.7/HYB-5.2) и стратегии",
-    roadmap.includes("- [ ] HYB-3.7") &&
-      roadmap.includes("- [ ] HYB-5.2") &&
+    "HYB-STRATEGY: универсальные исполнители в очереди (HYB-5.2; HYB-3.7 закрыт 12.12.2026) и стратегии",
+    roadmap.includes("- [ ] HYB-5.2") &&
       strategy.includes("HYB-3.5") &&
       strategy.includes("HYB-3.7") &&
       /DeepSeek/.test(strategy) &&
@@ -1253,6 +1252,17 @@ check(
       !faq.includes("built-in scheduler is opt-in") &&
       faq.includes("automations by default") &&
       readme.includes("automations: false"),
+  );
+  const harnessMatrixJson = JSON.parse(fs.readFileSync(path.join(root, "docs", "harness-matrix.json"), "utf8"));
+  check(
+    "HYB-3.7: матрица харнессов в COMPATIBILITY (генерируемая область) и JSON покрывают реестр из 7 харнессов",
+    compatibility.includes("<!-- HYB-3.7 harness-matrix:start -->") &&
+      compatibility.includes("## Harness capability matrix (HYB-3.7") &&
+      Array.isArray(harnessMatrixJson.rows) &&
+      harnessMatrixJson.rows.length === 7 &&
+      ["opencode", "dsh-headless", "acp", "cursor-cli", "claude-code", "codex", "gemini"].every(
+        (h) => harnessMatrixJson.rows.some((row) => row.harness === h) && compatibility.includes(`| ${h} |`),
+      ),
   );
   check(
     "HYB-STRATEGY: CONCEPT §13.5 фиксирует Hybrid Gate Router",

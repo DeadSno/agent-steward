@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-12",
+  "source": "src/core/harness-matrix.ts",
+  "rows": [
+    {
+      "harness": "opencode",
+      "binary": "opencode",
+      "headlessArgs": [
+        "run",
+        "--auto"
+      ],
+      "worktreeIsolation": "steward worktree (cwd per step)",
+      "sessionResume": "--session <id> / --continue",
+      "structuredOutput": "text (no format flag)",
+      "usageTokens": "text-regex",
+      "usageCost": "none",
+      "toolPolicy": "--auto (auto-approve)",
+      "binaryVersion": "2.2.3",
+      "conformance": "compatible"
+    },
+    {
+      "harness": "dsh-headless",
+      "binary": "dsh",
+      "headlessArgs": [
+        "--headless",
+        "run"
+      ],
+      "worktreeIsolation": "steward worktree (cwd per step)",
+      "sessionResume": "--session <id> / --continue",
+      "structuredOutput": "text (no format flag)",
+      "usageTokens": "none",
+      "usageCost": "none",
+      "toolPolicy": "harness defaults (no policy flag)",
+      "binaryVersion": null,
+      "conformance": "missing"
+    },
+    {
+      "harness": "acp",
+      "binary": "acp",
+      "headlessArgs": [
+        "run",
+        "--stdio"
+      ],
+      "worktreeIsolation": "steward worktree (cwd per step)",
+      "sessionResume": "--session <id> / --continue",
+      "structuredOutput": "ACP stdio protocol",
+      "usageTokens": "none",
+      "usageCost": "none",
+      "toolPolicy": "harness defaults (no policy flag)",
+      "binaryVersion": null,
+      "conformance": "missing"
+    },
+    {
+      "harness": "cursor-cli",
+      "binary": "cursor",
+      "headlessArgs": [
+        "agent",
+        "--print"
+      ],
+      "worktreeIsolation": "steward worktree (cwd per step)",
+      "sessionResume": "--session <id> / --continue",
+      "structuredOutput": "text (--print)",
+      "usageTokens": "none",
+      "usageCost": "none",
+      "toolPolicy": "harness defaults (no policy flag)",
+      "binaryVersion": null,
+      "conformance": "missing"
+    },
+    {
+      "harness": "claude-code",
+      "binary": "claude",
+      "headlessArgs": [
+        "-p",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "bypassPermissions"
+      ],
+      "worktreeIsolation": "steward worktree (cwd per step)",
+      "sessionResume": "--resume <id> / --continue",
+      "structuredOutput": "JSON (one result object)",
+      "usageTokens": "structured",
+      "usageCost": "reported",
+      "toolPolicy": "--permission-mode bypassPermissions",
+      "binaryVersion": "2.1.337",
+      "conformance": "compatible"
+    },
+    {
+      "harness": "codex",
+      "binary": "codex",
+      "headlessArgs": [
+        "exec",
+        "--json",
+        "--dangerously-bypass-approvals-and-sandbox"
+      ],
+      "worktreeIsolation": "steward worktree; harness sandbox OFF",
+      "sessionResume": "resume <id> / resume --last",
+      "structuredOutput": "JSONL events (--json)",
+      "usageTokens": "structured-jsonl",
+      "usageCost": "none",
+      "toolPolicy": "--dangerously-bypass-approvals-and-sandbox",
+      "binaryVersion": null,
+      "conformance": "missing"
+    },
+    {
+      "harness": "gemini",
+      "binary": "gemini",
+      "headlessArgs": [
+        "--output-format",
+        "json",
+        "--approval-mode",
+        "yolo"
+      ],
+      "worktreeIsolation": "steward worktree (cwd per step)",
+      "sessionResume": "--resume <id> / --resume latest",
+      "structuredOutput": "JSON (response + stats)",
+      "usageTokens": "structured-json-stats",
+      "usageCost": "none",
+      "toolPolicy": "--approval-mode yolo",
+      "binaryVersion": "0.73.0",
+      "conformance": "compatible"
+    }
+  ]
+}

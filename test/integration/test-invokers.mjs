@@ -17,6 +17,11 @@ import { ToolPolicy } from "../../dist/invokers/tool-policy.js";
 import { scheduleTaskSchema, updateTaskSchema } from "../../dist/index.js";
 import { buildBashWrapperScript } from "../../dist/core/wrappers/bash.js";
 import { encodeRunnerAgentDefaults, RUNNER_BRIDGE_PATH } from "../../dist/core/runner.js";
+import {
+  buildHarnessCapabilityMatrix, formatHarnessMatrixMarkdown, parseHarnessVersion,
+  assessHarnessConformance, probeHarnessConformance,
+} from "../../dist/core/harness-matrix.js";
+import { HARNESS_USAGE_MATRIX } from "../../dist/core/hybrid-usage.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
@@ -526,6 +531,82 @@ await checkAsync("WAVE-3g pt1: invoke закрывает stdin — команд�
     assert.equal(result.stdout, "pong:0");
   } finally {
     fs.rmSync(probe, { force: true });
+  }
+});
+
+// HYB-3.7: матрица возможностей харнессов обязана выводиться ИЗ реестра —
+// binary/headlessArgs из resolveInvoker().buildCommand(), usage/cost из
+// HARNESS_USAGE_MATRIX (HYB-0.3); дрейф реестра ломает матрицу, а не наоборот.
+check("HYB-3.7: матрица = реестр (binary/headless из buildCommand, usage из HYB-0.3)", () => {
+  const rows = buildHarnessCapabilityMatrix();
+  assert.deepEqual(rows.map((row) => row.harness), [...HARNESS_VALUES]);
+  for (const row of rows) {
+    const built = resolveInvoker(row.harness).buildCommand({ env: {} });
+    assert.equal(row.binary, built.commandPath, row.harness);
+    assert.deepEqual(row.headlessArgs, built.args, row.harness);
+    const usage = HARNESS_USAGE_MATRIX.find((entry) => entry.harness === row.harness);
+    assert.ok(usage, `usage-строка реестра для ${row.harness}`);
+    assert.equal(row.usageTokens, usage.tokens, row.harness);
+    assert.equal(row.usageCost, usage.cost, row.harness);
+    assert.equal(row.binaryVersion, null, row.harness);
+    assert.equal(row.conformance, "unprobed", row.harness);
+  }
+});
+
+check("HYB-3.7: parseHarnessVersion + assessHarnessConformance (пиннинг dsh 0.1.x)", () => {
+  assert.equal(parseHarnessVersion("claude-code 2.1.337"), "2.1.337");
+  assert.equal(parseHarnessVersion("codex-cli 0.175.0"), "0.175.0");
+  assert.equal(parseHarnessVersion("gemini 0.73.0\nmore"), "0.73.0");
+  assert.equal(parseHarnessVersion("version unknown"), null);
+  assert.equal(assessHarnessConformance("dsh-headless", "0.1.9", true), "compatible");
+  assert.equal(assessHarnessConformance("dsh-headless", "0.1.9", false), "known-incompatible");
+  assert.equal(assessHarnessConformance("dsh-headless", "0.2.0", true), "known-incompatible");
+  assert.equal(assessHarnessConformance("dsh-headless", "0.10.0", true), "known-incompatible");
+  assert.equal(assessHarnessConformance("dsh-headless", null, true), "known-incompatible");
+  assert.equal(assessHarnessConformance("claude-code", "2.1.337", null), "compatible");
+  assert.equal(assessHarnessConformance("codex", null, null), "unverified");
+});
+
+check("HYB-3.7: markdown-таблица полна (все харнессы, дата)", () => {
+  const markdown = formatHarnessMatrixMarkdown(buildHarnessCapabilityMatrix(), "2026-12-12");
+  assert.ok(markdown.includes("2026-12-12"));
+  for (const harness of HARNESS_VALUES) assert.ok(markdown.includes(`| ${harness} |`), harness);
+});
+
+await checkAsync("HYB-3.7: conformance-probe на fake-бинах каждого харнесса", async () => {
+  const fakes = [];
+  const makeFakeBin = (versionText, helpText) => {
+    const script = path.join(os.tmpdir(), `hyb37-fake-${process.pid}-${fakes.length}.mjs`);
+    fs.writeFileSync(
+      script,
+      `const a = process.argv.slice(2); process.stdout.write(a.includes("--help") ? ${JSON.stringify(helpText)} : ${JSON.stringify(versionText)});`,
+    );
+    fakes.push(script);
+    return script;
+  };
+  try {
+    const cases = [
+      ["claude-code", "claude-code 2.1.337", "", "compatible", "2.1.337"],
+      ["codex", "codex-cli 0.175.0", "", "compatible", "0.175.0"],
+      ["gemini", "0.73.0", "", "compatible", "0.73.0"],
+      ["opencode", "1.2.3", "", "compatible", "1.2.3"],
+      ["dsh-headless", "dsh 0.1.9", "usage: dsh --headless run <prompt>", "compatible", "0.1.9"],
+      ["dsh-headless", "dsh 0.2.0", "usage: dsh --headless run <prompt>", "known-incompatible", "0.2.0"],
+      ["dsh-headless", "dsh 0.1.9", "usage: dsh run <prompt>", "known-incompatible", "0.1.9"],
+    ];
+    for (const [harness, versionText, helpText, verdict, version] of cases) {
+      const result = probeHarnessConformance(harness, {
+        binary: process.execPath,
+        argvPrefix: [makeFakeBin(versionText, helpText)],
+      });
+      assert.equal(result.verdict, verdict, `${harness} (${versionText})`);
+      assert.equal(result.version, version, `${harness} (${versionText})`);
+    }
+    const missing = probeHarnessConformance("dsh-headless", { binary: "definitely-absent-harness-bin-37xyz" });
+    assert.equal(missing.verdict, "missing");
+    assert.equal(missing.version, null);
+  } finally {
+    for (const script of fakes) fs.rmSync(script, { force: true });
   }
 });
 
