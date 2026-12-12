@@ -151,6 +151,10 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政策→gate（shadow win + kill-gate）→预测器适用性→retention rollback→canary slot（exploreShare）→期望全成本分层决策；当前门记录为 insufficient-data + 未通过，enforce 关闭、canaryShare 0，生产 router.ts 不变。详见 [ROUTER.md](./ROUTER.md)。
 
+## Router v2 校准与阈值 sweep（HYB-1.4，2026-12-12）
+
+`evaluateHybridRouterV2Calibration`（`src/core/hybrid-router-v2.ts`）在 shadow 样本上评估 HYB-1.2 预测器并 sweep 决策阈值：10 个校准 bin（预测均值/观测率，null 显示为 —、绝不伪装成 0）、整体及按类/按周的 Brier 与 ECE（带分母）。预测为样本内值（类别统计包含样本本身；leave-one-out 见 HYB-1.2 shadow 报告）。阈值网格 [0.3…0.8] 以 always-cloud 接受任务为反事实：retention proxy、期望总成本（未知成本任务排除并计数、绝非 $0）、相对 always-cloud 的节省；推荐阈值在 retention ≥ `retentionTarget`（默认 0.95）约束下最大化节省。Explore 网格 [0, 0.02, 0.05, 0.1, 0.2] 为信息性混合。相邻 ISO 周（各 ≥2 样本）的 taskClass/language/repoHash 分布用 TVD 比较，>0.3 标记。推荐对象恒为 `applied:false, requiresPolicy:true`（置信度按适用样本 <6 insufficient-data / <20 low / 其余 ok；不足时推荐强制 null）；方法学注记：「Контрфактическая оценка ≠ бухгалтерская цифра」。CLI：`node scripts/hybrid-bench.mjs calibrate --input <attempts.jsonl> [--out <calibration.json>]`。快照：`docs/hybrid-1.4-calibration-report.{md,json}`（HYB-0.2 数据：2 样本、0 适用 → insufficient-data）。详见 [ROUTER.md](./ROUTER.md)。
+
 ## 验证
 
 ```bash

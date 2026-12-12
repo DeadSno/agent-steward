@@ -52,7 +52,12 @@ function bundleModeOf(harness) {
   }
 }
 // HYB-1.2: shadow-предиктор Router v2 по готовому JSONL.
-import { evaluateHybridRouterV2Shadow, formatHybridRouterV2Markdown } from "../dist/core/hybrid-router-v2.js";
+import {
+  evaluateHybridRouterV2Shadow,
+  formatHybridRouterV2Markdown,
+  evaluateHybridRouterV2Calibration,
+  formatHybridRouterV2CalibrationMarkdown,
+} from "../dist/core/hybrid-router-v2.js";
 // HYB-3.1: пользовательская hybrid-политика — CLI-паритет той же схемы ядра.
 import { validateHybridPolicy } from "../dist/core/hybrid-policy.js";
 // HYB-3.2: недельный Pareto-отчёт по готовому JSONL (без запуска агентов).
@@ -80,6 +85,7 @@ function usage() {
     "  node scripts/hybrid-bench.mjs shadow --input <jsonl> [--out <shadow.json>]",
     "  node scripts/hybrid-bench.mjs policy --input <policy.json>",
     "  node scripts/hybrid-bench.mjs weekly --input <jsonl> [--out <weekly.json>]",
+    "  node scripts/hybrid-bench.mjs calibrate --input <jsonl> [--out <calibration.json>]",
 
     "  node scripts/hybrid-bench.mjs run [--tasks <id,id>] [--arms <arm,arm>] [options]",
     "",
@@ -212,6 +218,28 @@ function runWeekly(options) {
   console.log(formatHybridParetoWeeklyMarkdown(report));
   if (parsed.errors.length > 0) {
     console.error(`hybrid-bench weekly: ${parsed.errors.length} битых строк(и) в ${input}`);
+    return 1;
+  }
+  return 0;
+}
+
+/** HYB-1.4: калибровка Router v2, sweep порогов и дрейф признаков (CLI = тот же билдер ядра). */
+function runCalibrate(options) {
+  if (!options.input) {
+    console.error("hybrid-bench calibrate: укажите --input <jsonl>");
+    return 2;
+  }
+  const input = path.resolve(options.input);
+  if (!fs.existsSync(input)) {
+    console.error(`hybrid-bench calibrate: файл не найден: ${input}`);
+    return 2;
+  }
+  const parsed = parseHybridBenchJsonl(fs.readFileSync(input, "utf8"));
+  const report = evaluateHybridRouterV2Calibration(parsed.records);
+  if (options.out) console.error(`hybrid-bench: калибровка ${writeText(options.out, `${JSON.stringify(report, null, 2)}\n`)}`);
+  console.log(formatHybridRouterV2CalibrationMarkdown(report));
+  if (parsed.errors.length > 0) {
+    console.error(`hybrid-bench calibrate: ${parsed.errors.length} битых строк(и) в ${input}`);
     return 1;
   }
   return 0;
@@ -587,6 +615,7 @@ async function main() {
   if (mode === "shadow") return runShadow(options);
   if (mode === "policy") return runPolicy(options);
   if (mode === "weekly") return runWeekly(options);
+  if (mode === "calibrate") return runCalibrate(options);
   if (mode === "providers") return runProviders(options);
   console.error(`hybrid-bench: неизвестный режим ${mode}`);
   return 2;

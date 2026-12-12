@@ -182,6 +182,10 @@ veri kümesinden: 1 hafta 2026-W50, always-cloud 3/6, tasarruf `null`). Ayrınt�
 
 HYB-1.3 gated enforce (2026-12-12): `decideHybridRouterV2Enforce` katı politika→gate (shadow win + kill-gate)→tahminci uygulanabilirliği→retention rollback→canary slot (exploreShare)→beklenen tam maliyet katmanlarıyla karar verir; güncel gate kaydı insufficient-data + geçilemedi olduğundan enforce kapalı, canaryShare 0 ve üretim router.ts değişmez. Ayrıntı: [ROUTER.md](./ROUTER.md).
 
+## Router v2 kalibrasyonu ve eşik sweep'i (HYB-1.4, 2026-12-12)
+
+`evaluateHybridRouterV2Calibration` (`src/core/hybrid-router-v2.ts`), HYB-1.2 tahmincisini shadow örneklerinde puanlar ve karar eşiklerini süpürür: tahmin edilen P(local first-pass) üzerinden 10 kalibrasyon bin'i (bin başına sayı, ortalama tahmin, gözlenen oran; null değerler — olarak, asla 0 olarak gösterilmez), toplam ve sınıf/hafta başına Brier ile ECE (paydalı). Tahminler örneklem içi değerlerdir (sınıf istatistikleri örneği de içerir; leave-one-out görünümü HYB-1.2 shadow raporundadır). Eşik ızgarası [0.3…0.8], always-cloud tarafından kabul edilen görevlerde yerel/cloud yönlendirmesini, retention proxy'yi, beklenen tam maliyeti (bilinmeyen maliyetli görevler dışlanır ve sayılır, asla $0 değil) ve always-cloud'a karşı tasarrufu raporlar; önerilen eşik, retention ≥ `retentionTarget` (varsayılan 0.95) koşuluyla tasarrufu en üstler. Explore ızgarası [0, 0.02, 0.05, 0.1, 0.2] bilgilendiricidir. Ardışık ISO haftaları (hafta başına ≥2 örnek) taskClass/dil/repoHash dağılımlarıyla TVD üzerinden karşılaştırılır; TVD > 0.3 işaretlenir. Öneri nesnesi her zaman `applied:false, requiresPolicy:true` taşır; güven düzeyleri uygulanabilir örnek sayısına göredir (<6 insufficient-data — öneriler zorla null —, <20 low, aksi halde ok). Yöntem uyarısı sayıların yanında aynen durur: «Контрфактическая оценка ≠ бухгалтерская цифра». CLI: `node scripts/hybrid-bench.mjs calibrate --input <attempts.jsonl> [--out <calibration.json>]`. Anlık görüntü: `docs/hybrid-1.4-calibration-report.{md,json}` (HYB-0.2 veri kümesi: 2 örnek, 0 uygulanabilir → insufficient-data). Ayrıntı: [ROUTER.md](./ROUTER.md).
+
 ## Doğrulama
 
 ```bash

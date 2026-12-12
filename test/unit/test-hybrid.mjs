@@ -1518,4 +1518,161 @@ check("HYB-1.3: local-only жёстко локально; вне canary-доли
   assert.ok(notApplicable.reasons.some((r) => /не применим/.test(r)));
 });
 
+// --- HYB-1.4: калибровка Router v2, sweep порогов, дрейф признаков ----------
+check("HYB-1.4: bins/ECE на чистых парах (perfect <0.15, degenerate >0.5, пустой null)", () => {
+  const perfect = [
+    ...Array.from({ length: 9 }, () => ({ p: 0.9, y: 1 })),
+    ...Array.from({ length: 9 }, () => ({ p: 0.1, y: 0 })),
+  ];
+  const ecePerfect = v2.hybridRouterV2Ece(v2.hybridRouterV2CalibrationBins(perfect), perfect.length);
+  assert.ok(ecePerfect !== null && ecePerfect < 0.15, `ecePerfect=${ecePerfect}`);
+  const degenerate = Array.from({ length: 10 }, () => ({ p: 0.9, y: 0 }));
+  const eceDegenerate = v2.hybridRouterV2Ece(
+    v2.hybridRouterV2CalibrationBins(degenerate),
+    degenerate.length,
+  );
+  assert.ok(eceDegenerate !== null && eceDegenerate > 0.5, `eceDegenerate=${eceDegenerate}`);
+  assert.equal(v2.hybridRouterV2Ece(v2.hybridRouterV2CalibrationBins([]), 0), null);
+});
+
+check("HYB-1.4: sweep на синтетике — рекомендация есть, политика не тронута", () => {
+  const featuresPass = {
+    taskType: "patch",
+    gatePresent: true,
+    modelResident: true,
+    probeTokPerSec: 30,
+    languages: ["typescript"],
+    repoHash: "repo-a",
+  };
+  const featuresFail = {
+    taskType: "patch",
+    gatePresent: false,
+    modelResident: false,
+    probeTokPerSec: 2,
+    languages: ["typescript"],
+    repoHash: "repo-a",
+  };
+  const records = [];
+  for (let i = 1; i <= 8; i += 1) {
+    const pass = i <= 4;
+    records.push(
+      attempt({
+        taskId: `hyb14-t${i}`,
+        taskClass: "patch",
+        arm: "always-local",
+        attemptIndex: 1,
+        recordedAt: "2026-12-07T10:00:00.000Z",
+        verdict: pass ? "pass" : "fail",
+        gatePassed: pass,
+        gateExitCode: pass ? 0 : 1,
+        firstPass: pass,
+        escalationReason: pass ? "none" : "stable-fail",
+        costUsd: 0.002,
+        costSource: "reported",
+        features: pass ? featuresPass : featuresFail,
+      }),
+    );
+    records.push(
+      attempt({
+        taskId: `hyb14-t${i}`,
+        taskClass: "patch",
+        arm: "always-cloud",
+        attemptIndex: 1,
+        harness: "claude-code",
+        providerId: "anthropic",
+        model: "claude-code/fake",
+        recordedAt: "2026-12-07T10:00:00.000Z",
+        verdict: "pass",
+        gatePassed: true,
+        gateExitCode: 0,
+        firstPass: true,
+        costUsd: 0.05,
+        costSource: "reported",
+      }),
+    );
+  }
+  const policyBefore = JSON.stringify(hp.DEFAULT_HYBRID_POLICY);
+  const report = v2.evaluateHybridRouterV2Calibration(records);
+  assert.equal(report.applicableSamples, 8);
+  assert.equal(report.recommendation.confidence, "low");
+  assert.ok(report.recommendation.recommendedThreshold !== null);
+  assert.ok(
+    v2.HYBRID_ROUTER_V2_THRESHOLD_GRID.includes(report.recommendation.recommendedThreshold),
+  );
+  assert.equal(report.recommendation.applied, false);
+  assert.equal(report.recommendation.requiresPolicy, true);
+  assert.equal(JSON.stringify(hp.DEFAULT_HYBRID_POLICY), policyBefore);
+});
+
+check("HYB-1.4: дрейф языка флагается на синтетическом сдвиге, стабильный — нет", () => {
+  const mk = (taskId, recordedAt, lang) =>
+    attempt({
+      taskId,
+      taskClass: "patch",
+      arm: "always-local",
+      attemptIndex: 1,
+      recordedAt,
+      verdict: "pass",
+      gatePassed: true,
+      firstPass: true,
+      costUsd: 0.002,
+      costSource: "reported",
+      features: {
+        taskType: "patch",
+        gatePresent: true,
+        modelResident: true,
+        probeTokPerSec: 30,
+        languages: [lang],
+        repoHash: "repo-a",
+      },
+    });
+  const flip = [
+    mk("hyb14-d1", "2026-12-07T10:00:00.000Z", "typescript"),
+    mk("hyb14-d2", "2026-12-07T10:00:00.000Z", "typescript"),
+    mk("hyb14-d3", "2026-12-07T10:00:00.000Z", "typescript"),
+    mk("hyb14-d4", "2026-12-14T10:00:00.000Z", "python"),
+    mk("hyb14-d5", "2026-12-14T10:00:00.000Z", "python"),
+    mk("hyb14-d6", "2026-12-14T10:00:00.000Z", "python"),
+  ];
+  const flipReport = v2.evaluateHybridRouterV2Calibration(flip);
+  const langRow = flipReport.drift.find((row) => row.feature === "language");
+  assert.ok(langRow?.flagged, `language drift row=${JSON.stringify(langRow)}`);
+  assert.ok((langRow?.tvd ?? 0) > 0.9);
+  const stable = [
+    mk("hyb14-s1", "2026-12-07T10:00:00.000Z", "typescript"),
+    mk("hyb14-s2", "2026-12-07T10:00:00.000Z", "typescript"),
+    mk("hyb14-s3", "2026-12-14T10:00:00.000Z", "typescript"),
+    mk("hyb14-s4", "2026-12-14T10:00:00.000Z", "typescript"),
+  ];
+  const stableReport = v2.evaluateHybridRouterV2Calibration(stable);
+  assert.ok(stableReport.drift.every((row) => !row.flagged));
+});
+
+check("HYB-1.4: реальные HYB-0.2 данные — insufficient-data, рекомендации null", () => {
+  const raw = fs.readFileSync(new URL("../../docs/hybrid-0.2-attempts.jsonl", import.meta.url), "utf8");
+  const parsed = hb.parseHybridBenchJsonl(raw);
+  assert.deepEqual(parsed.errors, []);
+  const report = v2.evaluateHybridRouterV2Calibration(parsed.records);
+  assert.equal(report.sampleCount, 2);
+  assert.equal(report.recommendation.confidence, "insufficient-data");
+  assert.equal(report.recommendation.recommendedThreshold, null);
+  assert.equal(report.recommendation.recommendedExploreShare, null);
+  assert.equal(report.recommendation.applied, false);
+});
+
+await checkAsync("HYB-1.4: физический CLI calibrate по HYB-0.2 данным", async () => {
+  const outPath = path.join(os.tmpdir(), `hybrid-1.4-calibration-${process.pid}.json`);
+  const res = spawnSync(
+    process.execPath,
+    ["scripts/hybrid-bench.mjs", "calibrate", "--input", "docs/hybrid-0.2-attempts.jsonl", "--out", outPath],
+    { encoding: "utf8", timeout: 60_000 },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stdout.includes("insufficient-data"));
+  assert.ok(res.stdout.includes("Brier") && res.stdout.includes("ECE"));
+  const written = JSON.parse(fs.readFileSync(outPath, "utf8"));
+  assert.equal(written.format, v2.HYBRID_ROUTER_V2_CALIBRATION_FORMAT);
+  fs.rmSync(outPath, { force: true });
+});
+
 console.log(`\n${passed} checks passed`);

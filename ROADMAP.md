@@ -38,18 +38,17 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | Блок | ID | Статус | Приоритет | Задача | Зависит от |
 |---|------|-----|--------|-----------|--------|------------|
-| 1 | HYB·Ф1 | HYB-1.4 | ⬜ | **P2** | Калибровка и sweep порогов Router v2: Brier/ECE, drift-отчёт, рекомендованные дефолты политики (без авто-применения) | HYB-1.2 |
-| 2 | HYB·Ф2 | HYB-2.3 | ⬜ | **P2** | Hybrid-пресеты по шагам и деградация по умолчанию при `hybrid: true` | HYB-2.2 |
-| 3 | HYB·Ф3 | HYB-3.3 | ⬜ | **P2** | Local Lab wedge: doctor/setup/probe, авто-`num_ctx`, тиеры по VRAM, детект CPU-spill | HYB-0.2 |
-| 4 | HYB·Ф3 | HYB-3.4 | ⬜ | **P2** | Совместимость с OpenCode 2.4 automations: `automations: false`, overlay-режим гибрида | — |
-| 5 | HYB·Ф3 | HYB-3.6 | ⬜ | **P2** | Failover-цепочки провайдеров и cooldown-леджер в эскалации исполнения (402/429/5xx/сеть ≠ gate-fail) | HYB-3.5 |
-| 6 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
-| 7 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
-| 8 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
-| 9 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
-| 10 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
+| 1 | HYB·Ф2 | HYB-2.3 | ⬜ | **P2** | Hybrid-пресеты по шагам и деградация по умолчанию при `hybrid: true` | HYB-2.2 |
+| 2 | HYB·Ф3 | HYB-3.3 | ⬜ | **P2** | Local Lab wedge: doctor/setup/probe, авто-`num_ctx`, тиеры по VRAM, детект CPU-spill | HYB-0.2 |
+| 3 | HYB·Ф3 | HYB-3.4 | ⬜ | **P2** | Совместимость с OpenCode 2.4 automations: `automations: false`, overlay-режим гибрида | — |
+| 4 | HYB·Ф3 | HYB-3.6 | ⬜ | **P2** | Failover-цепочки провайдеров и cooldown-леджер в эскалации исполнения (402/429/5xx/сеть ≠ gate-fail) | HYB-3.5 |
+| 5 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
+| 6 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
+| 7 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
+| 8 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
+| 9 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
 
-Итого в очереди **10 строк** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-1.3; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
+Итого в очереди **9 строк** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-1.4; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
 
 Действующий инвариант ST-88.1: `src/index.ts` — менее 9000 строк (гейт в
 `test/integration/test-tool-specs.mjs`, порог не ослаблять). Это не задача очереди,
@@ -166,7 +165,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Ф1 — Router v2 (решение по признакам исхода, не по одному task_type)
 
-- [ ] HYB-1.4 **P2** — Калибровка и sweep порогов Router v2. По shadow-данным HYB-1.2: калибровочные кривые/Brier/ECE по классам, sweep порогов локаль/облако и explore-бюджета, drift-отчёт (дрейф распределения признаков repo/язык/пресет по неделям). Выход — рекомендованные дефолты политики HYB-3.1 с доверительными оговорками; применять автоматически запрещено (пороги меняет только политика пользователя или canary HYB-1.3). Приёмка: weekly-отчёт калибровки на фикстурах, детект дрейфа на синтетическом сдвиге, тест «рекомендация не применяется без политики».
 
 #### Ф2 — Эскалация по артефакту (fix-not-redo)
 

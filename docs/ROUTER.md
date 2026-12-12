@@ -428,6 +428,18 @@ Decision layers, in order:
 
 Production `route()` in src/router.ts is unchanged; the enforce decision is a pure function for callers, and execution wiring stays off until a shadow win and a passed kill-gate re-run are recorded. Tests: `node test/unit/test-hybrid.mjs` (76/76), covering the closed current gate, win-without-kill-gate, open-gate local/cloud/unknown-cost choices, rollback, local-only precedence, canary slot, and non-applicable classes.
 
+## Router v2 calibration and threshold sweep (HYB-1.4, 2026-12-12)
+
+`evaluateHybridRouterV2Calibration` (src/core/hybrid-router-v2.ts) scores the HYB-1.2 predictor on shadow samples and sweeps decision thresholds. It only recommends: the recommendation object always carries `applied: false, requiresPolicy: true`, and no threshold or explore share changes without a user policy (HYB-3.1) or the HYB-1.3 canary.
+
+Calibration: 10 bins over predicted P(local first-pass) with per-bin counts, mean predicted and observed rate (nulls rendered as —, never as 0), overall and per-class/per-week Brier and ECE with denominators. Predictions are in-sample (class statistics include the sample itself; the leave-one-out view lives in the HYB-1.2 shadow report), so ECE/Brier here are calibration diagnostics, not out-of-sample guarantees. Counterfactual caveat, verbatim next to the numbers: «контрфактическая оценка ≠ бухгалтерская цифра» — sweep retention/cost are counterfactuals against the always-cloud arm, not accounting figures.
+
+Sweeps: threshold grid [0.3 … 0.8] routes local iff p ≥ t over the always-cloud-accepted tasks, reporting retention proxy, expected full cost (unknown-cost tasks excluded and counted, never $0) and saving vs always-cloud; the recommended threshold maximises saving subject to retention ≥ `retentionTarget` (default 0.95). Explore grid [0, 0.02, 0.05, 0.1, 0.2] blends the all-cloud mean with the routed cost at the recommended threshold; a recommended explore share is emitted only at confidence `ok`.
+
+Drift: consecutive ISO weeks (≥2 samples each) compared by total variation distance over task-class shares, language multi-label shares (approximate TVD), and repo-hash shares; rows with TVD > 0.3 are flagged. Confidence tiers by applicable samples: <6 `insufficient-data` (recommendations forced null), <20 `low`, otherwise `ok`.
+
+CLI: `node scripts/hybrid-bench.mjs calibrate --input <attempts.jsonl> [--out <calibration.json>]`. Physical snapshot: `docs/hybrid-1.4-calibration-report.{md,json}` generated from the HYB-0.2 dataset (2 samples, 0 applicable — confidence `insufficient-data`, both recommendations null). Tests: `node test/unit/test-hybrid.mjs` (81/81), covering bins/ECE, the separable sweep fixture, drift flip detection, policy-unchanged, and the real-data insufficient-data path.
+
 ## Check
 
 ```bash

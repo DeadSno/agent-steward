@@ -14,7 +14,7 @@
  */
 
 import type { HybridFeatureSnapshot } from "./hybrid-features.js";
-import type { HybridAttemptRecord } from "./hybrid-bench.js";
+import { buildHybridBenchReport, type HybridAttemptRecord } from "./hybrid-bench.js";
 import { evaluateHybridPolicy, type HybridPolicy } from "./hybrid-policy.js";
 
 export const HYBRID_ROUTER_V2_SCHEMA_VERSION = "1";
@@ -564,4 +564,562 @@ export function decideHybridRouterV2Enforce(input: HybridRouterV2EnforceInput): 
       ...policyEval.reasons,
     ],
   };
+}
+
+// ── HYB-1.4: калибровка, sweep порогов и дрейф признаков ─────────────────────
+//
+// Рекомендации, а не применение: nothing here mutates policy or routing.
+// Пороги меняет только пользовательская политика HYB-3.1 или canary HYB-1.3
+// при открытом гейте. Вход p — внутривыборочная оценка предиктора HYB-1.2
+// (классовая статистика включает саму выборку); честный LOO — shadow HYB-1.2.
+
+export const HYBRID_ROUTER_V2_CALIBRATION_FORMAT = "agent-steward.report.hybrid-router-v2-calibration";
+export const HYBRID_ROUTER_V2_CALIBRATION_VERSION = "1.0";
+export const HYBRID_ROUTER_V2_DRIFT_FLAG_THRESHOLD = 0.3;
+export const HYBRID_ROUTER_V2_THRESHOLD_GRID: readonly number[] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+export const HYBRID_ROUTER_V2_EXPLORE_GRID: readonly number[] = [0, 0.02, 0.05, 0.1, 0.2];
+
+export interface HybridRouterV2CalibrationPair {
+  p: number;
+  y: number;
+}
+
+export interface HybridRouterV2CalibrationBin {
+  bin: number;
+  from: number;
+  to: number;
+  count: number;
+  meanPredicted: number | null;
+  observedRate: number | null;
+}
+
+/** 10 калибровочных бинов [0,0.1)…[0.9,1.01] по парам (p — прогноз, y — факт). */
+export function hybridRouterV2CalibrationBins(
+  pairs: readonly HybridRouterV2CalibrationPair[],
+): HybridRouterV2CalibrationBin[] {
+  const counts = new Array<number>(10).fill(0);
+  const sumP = new Array<number>(10).fill(0);
+  const sumY = new Array<number>(10).fill(0);
+  for (const pair of pairs) {
+    const p = Number.isFinite(pair.p) ? Math.min(1, Math.max(0, pair.p)) : 0;
+    const idx = Math.min(9, Math.floor(p * 10));
+    counts[idx] = (counts[idx] ?? 0) + 1;
+    sumP[idx] = (sumP[idx] ?? 0) + p;
+    sumY[idx] = (sumY[idx] ?? 0) + pair.y;
+  }
+  return counts.map((count, bin) => ({
+    bin,
+    from: bin / 10,
+    to: (bin + 1) / 10,
+    count,
+    meanPredicted: count > 0 ? (sumP[bin] ?? 0) / count : null,
+    observedRate: count > 0 ? (sumY[bin] ?? 0) / count : null,
+  }));
+}
+
+/** ECE = Σ (count/N)·|observedRate − meanPredicted|; null при N=0. */
+export function hybridRouterV2Ece(bins: readonly HybridRouterV2CalibrationBin[], total: number): number | null {
+  if (!(total > 0)) {
+    return null;
+  }
+  let ece = 0;
+  for (const bin of bins) {
+    if (bin.count > 0 && bin.meanPredicted !== null && bin.observedRate !== null) {
+      ece += (bin.count / total) * Math.abs(bin.observedRate - bin.meanPredicted);
+    }
+  }
+  return ece;
+}
+
+export interface HybridRouterV2CalibrationClassRow {
+  taskClass: string;
+  samples: number;
+  brier: number | null;
+  ece: number | null;
+  meanPredicted: number | null;
+  observedRate: number | null;
+}
+
+export interface HybridRouterV2CalibrationWeekRow {
+  isoWeek: string;
+  samples: number;
+  brier: number | null;
+  ece: number | null;
+}
+
+export interface HybridRouterV2DriftRow {
+  feature: "taskClass" | "language" | "repoHash";
+  fromWeek: string;
+  toWeek: string;
+  tvd: number | null;
+  flagged: boolean;
+  samplesFrom: number;
+  samplesTo: number;
+}
+
+export interface HybridRouterV2ThresholdRow {
+  threshold: number;
+  retentionProxy: number | null;
+  expectedCostUsd: number | null;
+  savingVsAlwaysCloud: number | null;
+  unknownCostTasks: number;
+}
+
+export interface HybridRouterV2ExploreRow {
+  share: number;
+  expectedCostUsd: number | null;
+}
+
+export interface HybridRouterV2CalibrationRecommendation {
+  recommendedThreshold: number | null;
+  recommendedExploreShare: number | null;
+  confidence: "insufficient-data" | "low" | "ok";
+  caveats: string[];
+  applied: false;
+  requiresPolicy: true;
+}
+
+export interface HybridRouterV2CalibrationReport {
+  format: string;
+  version: string;
+  schemaVersion: string;
+  generatedAt: string;
+  sampleCount: number;
+  applicableSamples: number;
+  cloudMeanCostUsd: number | null;
+  overall: { bins: HybridRouterV2CalibrationBin[]; brier: number | null; ece: number | null };
+  classes: HybridRouterV2CalibrationClassRow[];
+  weekly: HybridRouterV2CalibrationWeekRow[];
+  drift: HybridRouterV2DriftRow[];
+  thresholdSweep: HybridRouterV2ThresholdRow[];
+  exploreSweep: HybridRouterV2ExploreRow[];
+  recommendation: HybridRouterV2CalibrationRecommendation;
+  methodology: string[];
+}
+
+function calibrationBrier(pairs: readonly HybridRouterV2CalibrationPair[]): number | null {
+  if (pairs.length === 0) {
+    return null;
+  }
+  let sum = 0;
+  for (const pair of pairs) {
+    sum += (pair.p - pair.y) ** 2;
+  }
+  return sum / pairs.length;
+}
+
+function summarizeCalibrationPairs(pairs: readonly HybridRouterV2CalibrationPair[]): {
+  brier: number | null;
+  ece: number | null;
+  meanPredicted: number | null;
+  observedRate: number | null;
+} {
+  if (pairs.length === 0) {
+    return { brier: null, ece: null, meanPredicted: null, observedRate: null };
+  }
+  let sumP = 0;
+  let sumY = 0;
+  for (const pair of pairs) {
+    sumP += pair.p;
+    sumY += pair.y;
+  }
+  return {
+    brier: calibrationBrier(pairs),
+    ece: hybridRouterV2Ece(hybridRouterV2CalibrationBins(pairs), pairs.length),
+    meanPredicted: sumP / pairs.length,
+    observedRate: sumY / pairs.length,
+  };
+}
+
+function meanKnownCalibration(values: readonly (number | null)[]): number | null {
+  const known = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (known.length === 0) {
+    return null;
+  }
+  return known.reduce((acc, value) => acc + value, 0) / known.length;
+}
+
+function tvdFromCounts(
+  countsA: ReadonlyMap<string, number>,
+  totalA: number,
+  countsB: ReadonlyMap<string, number>,
+  totalB: number,
+): number | null {
+  if (totalA <= 0 || totalB <= 0) {
+    return null;
+  }
+  const keys = new Set<string>([...countsA.keys(), ...countsB.keys()]);
+  let sum = 0;
+  for (const key of keys) {
+    sum += Math.abs((countsA.get(key) ?? 0) / totalA - (countsB.get(key) ?? 0) / totalB);
+  }
+  return 0.5 * sum;
+}
+
+function countShares(
+  samples: readonly HybridRouterV2Sample[],
+  keysOf: (sample: HybridRouterV2Sample) => string[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const sample of samples) {
+    for (const key of keysOf(sample)) {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
+ * HYB-1.4: калибровочный отчёт по shadow-данным HYB-1.2 — bins/Brier/ECE
+ * (overall, по классам, по неделям), sweep порога локаль/облако и
+ * explore-доли, дрейф признаков. Рекомендация — только выходной сигнал:
+ * `applied: false`, `requiresPolicy: true` всегда.
+ */
+export function evaluateHybridRouterV2Calibration(
+  records: readonly HybridAttemptRecord[],
+  options: { generatedAt?: Date | string; retentionTarget?: number } = {},
+): HybridRouterV2CalibrationReport {
+  const retentionTarget = options.retentionTarget ?? 0.95;
+  const samples = collectHybridRouterV2Samples(records);
+  const stats = buildHybridRouterV2ClassStats(samples);
+  const cloudMean = meanKnownCloudCostUsd(records);
+
+  interface Entry {
+    sample: HybridRouterV2Sample;
+    pair: HybridRouterV2CalibrationPair;
+    applies: boolean;
+  }
+  const entries: Entry[] = samples.map((sample) => {
+    const pred = predictHybridRouterV2({ snapshot: sample.features, taskClass: sample.taskClass }, stats, cloudMean);
+    return {
+      sample,
+      pair: { p: pred.pLocalFirstPass ?? pred.baselineRate ?? 0.5, y: sample.firstPass ? 1 : 0 },
+      applies: pred.applies,
+    };
+  });
+  const applicableSamples = entries.filter((entry) => entry.applies).length;
+  const allPairs = entries.map((entry) => entry.pair);
+  const overallBins = hybridRouterV2CalibrationBins(allPairs);
+  const overallSummary = summarizeCalibrationPairs(allPairs);
+
+  const classes: HybridRouterV2CalibrationClassRow[] = [...new Set(samples.map((s) => s.taskClass))]
+    .sort()
+    .map((taskClass) => {
+      const classPairs = entries.filter((e) => e.sample.taskClass === taskClass).map((e) => e.pair);
+      const summary = summarizeCalibrationPairs(classPairs);
+      return {
+        taskClass,
+        samples: classPairs.length,
+        brier: summary.brier,
+        ece: summary.ece,
+        meanPredicted: summary.meanPredicted,
+        observedRate: summary.observedRate,
+      };
+    });
+
+  const byWeek = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    const week = isoWeekKey(entry.sample.recordedAt);
+    if (week === "unknown") {
+      continue;
+    }
+    const arr = byWeek.get(week) ?? [];
+    arr.push(entry);
+    byWeek.set(week, arr);
+  }
+  const weekly: HybridRouterV2CalibrationWeekRow[] = [...byWeek.keys()].sort().map((isoWeek) => {
+    const weekPairs = (byWeek.get(isoWeek) ?? []).map((e) => e.pair);
+    const summary = summarizeCalibrationPairs(weekPairs);
+    return { isoWeek, samples: weekPairs.length, brier: summary.brier, ece: summary.ece };
+  });
+
+  // Sweep по контрфактике always-cloud (исходы HYB-0.1).
+  const bench = buildHybridBenchReport(records);
+  const costByArmTask = new Map<string, number | null>();
+  for (const outcome of bench.outcomes) {
+    const key = `${outcome.arm}:${outcome.taskId}`;
+    if (!costByArmTask.has(key)) {
+      costByArmTask.set(key, outcome.fullCostUsd);
+    }
+  }
+  const cloudAcceptedIds = [
+    ...new Set(bench.outcomes.filter((o) => o.arm === "always-cloud" && o.accepted).map((o) => o.taskId)),
+  ];
+  const sampleByTask = new Map(samples.map((s) => [s.taskId, s] as const));
+  const pByTask = new Map(entries.map((e) => [e.sample.taskId, e.pair.p] as const));
+  const cloudMeanAll = meanKnownCalibration(
+    cloudAcceptedIds.map((taskId) => costByArmTask.get(`always-cloud:${taskId}`) ?? null),
+  );
+  const thresholdSweep: HybridRouterV2ThresholdRow[] = HYBRID_ROUTER_V2_THRESHOLD_GRID.map((threshold) => {
+    let retained = 0;
+    let costSum = 0;
+    let costKnown = 0;
+    let unknownCostTasks = 0;
+    for (const taskId of cloudAcceptedIds) {
+      const p = pByTask.get(taskId);
+      const routedLocal = p !== undefined && p >= threshold;
+      if (!routedLocal || sampleByTask.get(taskId)?.firstPass) {
+        retained += 1;
+      }
+      const cost = routedLocal
+        ? (costByArmTask.get(`always-local:${taskId}`) ?? null)
+        : (costByArmTask.get(`always-cloud:${taskId}`) ?? null);
+      if (cost === null) {
+        unknownCostTasks += 1;
+      } else {
+        costSum += cost;
+        costKnown += 1;
+      }
+    }
+    const expectedCostUsd = costKnown > 0 ? costSum / costKnown : null;
+    return {
+      threshold,
+      retentionProxy: cloudAcceptedIds.length > 0 ? retained / cloudAcceptedIds.length : null,
+      expectedCostUsd,
+      savingVsAlwaysCloud:
+        expectedCostUsd !== null && cloudMeanAll !== null ? 1 - expectedCostUsd / cloudMeanAll : null,
+      unknownCostTasks,
+    };
+  });
+
+  const confidence: HybridRouterV2CalibrationRecommendation["confidence"] =
+    applicableSamples < 6 ? "insufficient-data" : applicableSamples < 20 ? "low" : "ok";
+  let recommendedThreshold: number | null = null;
+  if (confidence !== "insufficient-data") {
+    let best: HybridRouterV2ThresholdRow | null = null;
+    for (const row of thresholdSweep) {
+      if (row.retentionProxy === null || row.retentionProxy < retentionTarget || row.savingVsAlwaysCloud === null) {
+        continue;
+      }
+      if (
+        best === null ||
+        row.savingVsAlwaysCloud > (best.savingVsAlwaysCloud ?? -Infinity) ||
+        (row.savingVsAlwaysCloud === best.savingVsAlwaysCloud && row.threshold > best.threshold)
+      ) {
+        best = row;
+      }
+    }
+    recommendedThreshold = best?.threshold ?? null;
+  }
+
+  const baseRow =
+    thresholdSweep.find((row) => row.threshold === recommendedThreshold) ??
+    thresholdSweep.find((row) => row.threshold === 0.5) ??
+    null;
+  const baseCost = baseRow?.expectedCostUsd ?? null;
+  const exploreSweep: HybridRouterV2ExploreRow[] = HYBRID_ROUTER_V2_EXPLORE_GRID.map((share) => ({
+    share,
+    expectedCostUsd: cloudMeanAll === null || baseCost === null ? null : (1 - share) * cloudMeanAll + share * baseCost,
+  }));
+  const recommendedExploreShare = confidence === "ok" ? 0.05 : null;
+
+  // Дрейф по соседним ISO-неделям (каждая ≥2 выборки).
+  const samplesByWeek = new Map<string, HybridRouterV2Sample[]>();
+  for (const sample of samples) {
+    const week = isoWeekKey(sample.recordedAt);
+    if (week === "unknown") {
+      continue;
+    }
+    const arr = samplesByWeek.get(week) ?? [];
+    arr.push(sample);
+    samplesByWeek.set(week, arr);
+  }
+  const sortedWeeks = [...samplesByWeek.keys()].sort();
+  const drift: HybridRouterV2DriftRow[] = [];
+  for (let i = 0; i + 1 < sortedWeeks.length; i += 1) {
+    const fromWeek = sortedWeeks[i] ?? "";
+    const toWeek = sortedWeeks[i + 1] ?? "";
+    const fromSamples = samplesByWeek.get(fromWeek) ?? [];
+    const toSamples = samplesByWeek.get(toWeek) ?? [];
+    if (fromSamples.length < 2 || toSamples.length < 2) {
+      continue;
+    }
+    const pushRow = (feature: HybridRouterV2DriftRow["feature"], tvd: number | null): void => {
+      drift.push({
+        feature,
+        fromWeek,
+        toWeek,
+        tvd,
+        flagged: tvd !== null && tvd > HYBRID_ROUTER_V2_DRIFT_FLAG_THRESHOLD,
+        samplesFrom: fromSamples.length,
+        samplesTo: toSamples.length,
+      });
+    };
+    pushRow(
+      "taskClass",
+      tvdFromCounts(
+        countShares(fromSamples, (s) => [s.taskClass]),
+        fromSamples.length,
+        countShares(toSamples, (s) => [s.taskClass]),
+        toSamples.length,
+      ),
+    );
+    pushRow(
+      "language",
+      tvdFromCounts(
+        countShares(fromSamples, (s) => s.features?.languages ?? []),
+        fromSamples.length,
+        countShares(toSamples, (s) => s.features?.languages ?? []),
+        toSamples.length,
+      ),
+    );
+    const fromHashed = fromSamples.filter((s) => s.features?.repoHash);
+    const toHashed = toSamples.filter((s) => s.features?.repoHash);
+    pushRow(
+      "repoHash",
+      fromHashed.length > 0 && toHashed.length > 0
+        ? tvdFromCounts(
+            countShares(fromHashed, (s) => [s.features?.repoHash ?? "(none)"]),
+            fromHashed.length,
+            countShares(toHashed, (s) => [s.features?.repoHash ?? "(none)"]),
+            toHashed.length,
+          )
+        : null,
+    );
+  }
+
+  const caveats: string[] = [];
+  if (confidence === "insufficient-data") {
+    caveats.push(
+      `Применимых выборок ${applicableSamples} (<6): рекомендации не выдаются — копятся shadow-данные HYB-1.2.`,
+    );
+  }
+  if (confidence === "low") {
+    caveats.push(
+      `Применимых выборок ${applicableSamples} (<20): порог ориентировочный, доверительный интервал широкий.`,
+    );
+  }
+  if (confidence !== "insufficient-data" && recommendedThreshold === null) {
+    caveats.push(`Ни один порог сетки не удерживает retentionProxy >= ${retentionTarget} при известной стоимости.`);
+  }
+  if (confidence !== "ok") {
+    caveats.push("Explore-share не рекомендуется при уверенности ниже ok.");
+  }
+  caveats.push("Рекомендация информационная: пороги меняет только политика пользователя HYB-3.1 или canary HYB-1.3.");
+
+  const methodology = [
+    "p — внутривыборочная оценка HYB-1.2 (классовая статистика включает саму выборку); честная LOO-оценка — в shadow-отчёте HYB-1.2.",
+    "Retention в sweep — контрфактическая оценка на тех же задачах: контрфактическая оценка ≠ бухгалтерская цифра.",
+    "Рекомендации не применяются автоматически (applied:false, requiresPolicy:true); пороги меняет только политика HYB-3.1 или canary HYB-1.3.",
+    "Неизвестная стоимость исключается из средних и считается отдельно (unknownCostTasks); $0 вместо unknown не подставляется.",
+    "Дрейф языка — мультилейбл-приближение TVD=0.5·Σ|Δshare| (доли могут суммироваться >1); repoHash — только выборки с хэшем.",
+  ];
+
+  return {
+    format: HYBRID_ROUTER_V2_CALIBRATION_FORMAT,
+    version: HYBRID_ROUTER_V2_CALIBRATION_VERSION,
+    schemaVersion: HYBRID_ROUTER_V2_SCHEMA_VERSION,
+    generatedAt:
+      options.generatedAt instanceof Date
+        ? options.generatedAt.toISOString()
+        : (options.generatedAt ?? new Date().toISOString()),
+    sampleCount: samples.length,
+    applicableSamples,
+    cloudMeanCostUsd: cloudMean,
+    overall: { bins: overallBins, brier: overallSummary.brier, ece: overallSummary.ece },
+    classes,
+    weekly,
+    drift,
+    thresholdSweep,
+    exploreSweep,
+    recommendation: {
+      recommendedThreshold,
+      recommendedExploreShare,
+      confidence,
+      caveats,
+      applied: false,
+      requiresPolicy: true,
+    },
+    methodology,
+  };
+}
+
+function fmtCalibrationNumber(value: number | null, digits = 3): string {
+  return value === null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
+}
+
+/** HYB-1.4: markdown калибровочного отчёта (null → «—», знаменатели рядом с числами). */
+export function formatHybridRouterV2CalibrationMarkdown(report: HybridRouterV2CalibrationReport): string {
+  const lines: string[] = [];
+  lines.push("# Калибровка Router v2 (HYB-1.4)", "");
+  lines.push(`Сформировано: ${report.generatedAt}`);
+  lines.push(
+    `Выборок: ${report.sampleCount}; применимых (класс ≥ ${HYBRID_ROUTER_V2_MIN_CLASS_SAMPLES}): ${report.applicableSamples}; облачная средняя (known-only): ${fmtCalibrationNumber(report.cloudMeanCostUsd, 4)}`,
+    "",
+  );
+  lines.push(
+    "> Рекомендации не применяются автоматически: пороги меняет только политика пользователя HYB-3.1 или canary HYB-1.3 (applied:false, requiresPolicy:true).",
+    "",
+  );
+  lines.push(
+    "## Общая калибровка",
+    "",
+    `Brier: ${fmtCalibrationNumber(report.overall.brier)}; ECE: ${fmtCalibrationNumber(report.overall.ece)}`,
+    "",
+    "| Бин | Диапазон | N | meanPredicted | observedRate |",
+    "|---|---|---|---|---|",
+  );
+  for (const bin of report.overall.bins) {
+    lines.push(
+      `| ${bin.bin} | [${bin.from.toFixed(1)}, ${bin.to.toFixed(1)}) | ${bin.count} | ${fmtCalibrationNumber(bin.meanPredicted)} | ${fmtCalibrationNumber(bin.observedRate)} |`,
+    );
+  }
+  lines.push("", "## По классам", "");
+  if (report.classes.length === 0) {
+    lines.push("- нет данных");
+  } else {
+    lines.push("| Класс | N | Brier | ECE | meanPredicted | observedRate |", "|---|---|---|---|---|---|");
+    for (const row of report.classes) {
+      lines.push(
+        `| ${row.taskClass} | ${row.samples} | ${fmtCalibrationNumber(row.brier)} | ${fmtCalibrationNumber(row.ece)} | ${fmtCalibrationNumber(row.meanPredicted)} | ${fmtCalibrationNumber(row.observedRate)} |`,
+      );
+    }
+  }
+  lines.push("", "## По неделям", "");
+  if (report.weekly.length === 0) {
+    lines.push("- нет данных");
+  } else {
+    lines.push("| Неделя | N | Brier | ECE |", "|---|---|---|---|");
+    for (const row of report.weekly) {
+      lines.push(
+        `| ${row.isoWeek} | ${row.samples} | ${fmtCalibrationNumber(row.brier)} | ${fmtCalibrationNumber(row.ece)} |`,
+      );
+    }
+  }
+  lines.push("", "## Sweep порога локаль/облако", "");
+  lines.push("| Порог | Retention | Стоимость | Экономия vs cloud | Неизвестно задач |", "|---|---|---|---|---|");
+  for (const row of report.thresholdSweep) {
+    lines.push(
+      `| ${row.threshold} | ${fmtCalibrationNumber(row.retentionProxy)} | ${fmtCalibrationNumber(row.expectedCostUsd, 4)} | ${fmtCalibrationNumber(row.savingVsAlwaysCloud)} | ${row.unknownCostTasks} |`,
+    );
+  }
+  lines.push("", "## Sweep explore-доли", "", "| Доля | Стоимость (blend) |", "|---|---|");
+  for (const row of report.exploreSweep) {
+    lines.push(`| ${row.share} | ${fmtCalibrationNumber(row.expectedCostUsd, 4)} |`);
+  }
+  lines.push("", "## Дрейф признаков", "");
+  if (report.drift.length === 0) {
+    lines.push("- нет данных (нужны ≥2 соседних недель с ≥2 выборками)");
+  } else {
+    lines.push("| Признак | Недели | TVD | Флаг | Выборки |", "|---|---|---|---|---|");
+    for (const row of report.drift) {
+      lines.push(
+        `| ${row.feature} | ${row.fromWeek} → ${row.toWeek} | ${fmtCalibrationNumber(row.tvd)} | ${row.flagged ? "⚠ дрейф" : "—"} | ${row.samplesFrom} → ${row.samplesTo} |`,
+      );
+    }
+  }
+  const rec = report.recommendation;
+  lines.push("", "## Рекомендация (не применяется автоматически)", "");
+  lines.push(`Уверенность: ${rec.confidence}`);
+  lines.push(
+    `Порог локаль/облако: ${rec.recommendedThreshold === null ? "—" : rec.recommendedThreshold}; explore-share: ${rec.recommendedExploreShare === null ? "—" : rec.recommendedExploreShare}`,
+  );
+  for (const caveat of rec.caveats) {
+    lines.push(`- ${caveat}`);
+  }
+  lines.push("", "## Методика", "");
+  for (const note of report.methodology) {
+    lines.push(`- ${note}`);
+  }
+  return lines.join("\n");
 }
