@@ -96,6 +96,27 @@ always-cloud'a göre tutma: router için derleyici değeri, bulutça kabul edile
 
 Kill-gate değerlendirmesi: Ölçüt 1 (en az %95 tutma ve en az %30 tam maliyet tasarrufu) gösterilemedi — tasarruf null. Ölçüt 2 (yerel first-pass ≥%60 ve tam maliyet kazancı olan bir sınıf) gösterilemedi — yerel first-pass 0/2. **Karar: kapı GEÇİLEMEDİ → hibrit daralır/durur; hiçbir sınıf yerel-öncelikli olarak kanıtlanmadı, varsayılan yönlendirme değişmez; HYB-4.1/HYB-4.2, yeniden bir koşu kapıyı geçene kadar yasaktır.** Deneme dökümü ve yöntem için bkz. `docs/ROUTER.md` ve `docs/hybrid-0.2-snapshot.md` (artifacts: `docs/hybrid-0.2-attempts.jsonl`, `docs/hybrid-0.2-snapshot.json`).
 
+## Usage/maliyet normalizasyonu (HYB-0.3, 2026-12-12)
+
+Her invoker sonucu artık normalize edilmiş tek usage kaydı taşır (`NormalizedUsage`, `src/core/hybrid-usage.ts`, `BaseInvoker` tarafından `InvocationResult.usage` olarak eklenir): `tokensIn`/`tokensOut`/`tokensTotal` (raporlanmayan taraf `null` — uydurma sıfır asla), `latencyMs`, `costUsd` (USD veya `null` — sessiz `$0` asla), `costSource` (`reported` | `estimated` | `unknown`), `priceAsOf` (yalnızca `estimated`).
+
+Kurallar: `unknown` HYB-3.2 tasarruf hesabına girmez ve açık unknown payı olarak görünür (`costUnknownShare`); `estimated` yalnızca tarihli fiyat defterinden (`ReferencePriceBook`, her kayıt `priceAsOf` + `source` gerektirir) — varsayılan defter HYB-3.5 sağlayıcı kaydını doldurana kadar boştur; sıfır/boş usage `null`/`unknown` olur.
+
+Harness usage matrisi (`HARNESS_USAGE_MATRIX`, 8 satır):
+
+| Harness | Usage sinyali | Maliyet sinyali |
+|---|---|---|
+| `claude-code` | yapılandırılmış JSON usage | reported |
+| `codex` | JSONL `turn.completed` | yok → unknown |
+| `gemini` | JSON stats | yok → unknown |
+| `opencode` | metin regex yedeği | yok → unknown |
+| `cursor-cli` | yok | unknown |
+| `dsh-headless` | yok | unknown |
+| `acp` | yok | unknown |
+| `generic-http` | HYB-3.5 bekliyor | HYB-3.5 bekliyor |
+
+Not: invoker dışındaki geçmiş/analitik yazıcıları raporlanmayan usage için hâlâ sessiz `$0` yazabilir (çevrimdışı katalog fiyatı tahmini) — ROADMAP R5'teki QA-HYB-8. HYB-3.2 yukarıdaki normalize invoker sözleşmesini tüketmelidir. Tam İngilizce/Rusça metin: [ROUTER.md](ROUTER.md).
+
 ## Doğrulama
 
 ```bash

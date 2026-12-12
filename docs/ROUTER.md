@@ -175,6 +175,39 @@ Artifacts (regenerable): `docs/hybrid-0.2-attempts.jsonl` (16 records:
 `docs/hybrid-0.2-snapshot.md`. Reproduce with:
 `node scripts/hybrid-bench.mjs report --input docs/hybrid-0.2-attempts.jsonl --out docs/hybrid-0.2-snapshot.json --md docs/hybrid-0.2-snapshot.md`.
 
+## Usage/cost normalization (HYB-0.3, 2026-12-12)
+
+Every invoker result now carries one normalized usage record (`NormalizedUsage`, `src/core/hybrid-usage.ts`, attached as `InvocationResult.usage` by `BaseInvoker`):
+
+| Field | Meaning |
+|---|---|
+| `tokensIn` / `tokensOut` / `tokensTotal` | Tokens per side; `null` when the harness did not report that side — never invented zeros |
+| `latencyMs` | Wall-clock invocation latency (ms) |
+| `costUsd` | Full cost in USD, or `null` — never a silent `$0` |
+| `costSource` | `reported` (harness reported the price) \| `estimated` (dated reference price book only) \| `unknown` |
+| `priceAsOf` | Price-book date (`YYYY-MM-DD`) for `estimated`, else `null` |
+
+Rules:
+
+- `unknown` cost is excluded from HYB-3.2 savings and shown as an explicit unknown share (`costUnknownShare`; bench report `costKnownAccepted`/`costUnknownAccepted`). HYB-0.1 full cost is computed only from normalized fields.
+- `estimated` is allowed only from a validated dated price book (`ReferencePriceBook`: every entry needs `priceAsOf` + `source`). The default book is empty until HYB-3.5 populates the provider registry, so today unreported costs stay `unknown`.
+- Zero/empty usage fixtures (no usage at all, cost-null parsers, all-zero usage) normalize to `null`/`unknown`, not zeros.
+
+Harness usage matrix (`HARNESS_USAGE_MATRIX`, 8 rows):
+
+| Harness | Usage signal | Cost signal |
+|---|---|---|
+| `claude-code` | structured JSON usage (`input_tokens`/`output_tokens`/`total_cost_usd`) | reported |
+| `codex` | JSONL `turn.completed` usage | none → unknown |
+| `gemini` | JSON stats (`stats.models.*.tokens`) | none → unknown |
+| `opencode` | text-regex fallback over CLI output | none → unknown |
+| `cursor-cli` | none | unknown |
+| `dsh-headless` | none | unknown |
+| `acp` | none | unknown |
+| `generic-http` | pending HYB-3.5 provider registry | pending HYB-3.5 |
+
+Note: history/analytics writers outside the invoker can still record a silent `$0` for unreported usage (offline catalog-price estimation) — tracked as QA-HYB-8 in ROADMAP R5. The normalized invoker contract above is the source HYB-3.2 must consume.
+
 ## Check
 
 ```bash

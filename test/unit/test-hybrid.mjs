@@ -10,6 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const hb = await import("../../dist/core/hybrid-bench.js");
+const hu = await import("../../dist/core/hybrid-usage.js");
+const inv = await import("../../dist/invokers/agent-invoker.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -250,6 +252,136 @@ await checkAsync("HYB-0.1: scripts/hybrid-bench.mjs corpus и report работ�
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+check("HYB-0.3: фикстура «usage нет» — unknown/null, никогда молчаливые 0/$0", () => {
+  const fromNull = hu.normalizeParsedUsage(null, { latencyMs: 42 });
+  assert.deepEqual(
+    [fromNull.tokensIn, fromNull.tokensOut, fromNull.tokensTotal, fromNull.costUsd, fromNull.priceAsOf],
+    [null, null, null, null, null],
+  );
+  assert.equal(fromNull.costSource, "unknown");
+  assert.equal(fromNull.latencyMs, 42);
+  const fromText = hu.normalizeInvocationUsage({ stdout: "just some agent prose, no usage here" }, "opencode");
+  assert.equal(fromText.costSource, "unknown");
+  assert.equal(fromText.tokensTotal, null);
+  assert.equal(fromText.costUsd, null);
+});
+
+check("HYB-0.3: фикстура «usage нулевой» и cost-only отчёт", () => {
+  const zero = hu.normalizeParsedUsage({ inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: null });
+  assert.equal(zero.costSource, "unknown", "нулевой usage без цены — не «бесплатно»");
+  assert.equal(zero.tokensTotal, null);
+  const costOnly = hu.normalizeParsedUsage(
+    { inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0.5 },
+    { textFallback: true },
+  );
+  assert.equal(costOnly.costSource, "reported");
+  assert.equal(costOnly.costUsd, 0.5);
+  assert.equal(costOnly.tokensIn, null, "домысленные текстовым парсером нули не выдаются за токены");
+  assert.equal(costOnly.tokensTotal, null);
+});
+
+check("HYB-0.3: фикстура «cost null» — codex JSONL сохраняет токены, цена unknown", () => {
+  const jsonl = [
+    JSON.stringify({ type: "turn.started" }),
+    JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1000, output_tokens: 500 } }),
+  ].join("\n");
+  const usage = hu.normalizeInvocationUsage({ stdout: jsonl }, "codex");
+  assert.equal(usage.tokensIn, 1000);
+  assert.equal(usage.tokensOut, 500);
+  assert.equal(usage.tokensTotal, 1500);
+  assert.equal(usage.costUsd, null);
+  assert.equal(usage.costSource, "unknown");
+});
+
+check("HYB-0.3: claude-code structured JSON — reported cost и точные токены", () => {
+  const json = JSON.stringify({
+    type: "result",
+    usage: { input_tokens: 1200, output_tokens: 300 },
+    total_cost_usd: 0.0042,
+  });
+  const usage = hu.normalizeInvocationUsage({ stdout: json }, "claude-code");
+  assert.equal(usage.costSource, "reported");
+  assert.equal(usage.costUsd, 0.0042);
+  assert.equal(usage.tokensIn, 1200);
+  assert.equal(usage.tokensOut, 300);
+  assert.equal(usage.tokensTotal, 1500);
+});
+
+check("HYB-0.3: текстовый fallback opencode — reported только при явной цене; доля unknown считается", () => {
+  const text = "input tokens: 1,200\noutput tokens: 300\ncost $0.0042";
+  const usage = hu.normalizeInvocationUsage({ stdout: text }, "opencode");
+  assert.equal(usage.costSource, "reported");
+  assert.equal(usage.tokensTotal, 1500);
+  const noPrice = hu.normalizeInvocationUsage({ stdout: "input tokens: 10\noutput tokens: 5" }, "cursor-cli");
+  assert.equal(noPrice.costUsd, null);
+  assert.equal(noPrice.costSource, "unknown");
+  const share = hu.costUnknownShare([usage, noPrice]);
+  assert.deepEqual(share, { total: 2, unknown: 1, share: 0.5 });
+  assert.equal(hu.costUnknownShare([]).share, null);
+});
+
+check("HYB-0.3: estimated — только по датированной книге цен HYB-3.5", () => {
+  const entry = {
+    modelId: "fake/model-1",
+    inputPer1kUsd: 0.002,
+    outputPer1kUsd: 0.004,
+    priceAsOf: "2026-12-01",
+    source: "fake official price list (test fixture)",
+  };
+  const book = { entries: [entry] };
+  assert.deepEqual(hu.validateReferencePriceBook(book), []);
+  const parsed = { inputTokens: 1000, outputTokens: 500, totalTokens: 1500, costUsd: null };
+  const estimated = hu.normalizeParsedUsage(parsed, { modelId: "fake/model-1", priceBook: book });
+  assert.equal(estimated.costSource, "estimated");
+  assert.equal(estimated.costUsd, 0.004);
+  assert.equal(estimated.priceAsOf, "2026-12-01");
+  assert.match(estimated.methodology, /price-book:/);
+
+  const undated = hu.normalizeParsedUsage(parsed, {
+    modelId: "fake/model-1",
+    priceBook: { entries: [{ ...entry, priceAsOf: "" }] },
+  });
+  assert.equal(undated.costSource, "unknown", "без даты оценки нет");
+  assert.equal(undated.costUsd, null);
+  const emptyBook = hu.normalizeParsedUsage(parsed, { modelId: "fake/model-1", priceBook: hu.DEFAULT_REFERENCE_PRICE_BOOK });
+  assert.equal(emptyBook.costSource, "unknown", "пустой реестр до HYB-3.5 не оценивает");
+  assert.ok(hu.validateReferencePriceBook({ entries: [{ ...entry, source: "" }] }).length > 0);
+  assert.ok(hu.validateReferencePriceBook({ entries: [{ ...entry, inputPer1kUsd: -1 }] }).length > 0);
+  assert.ok(hu.validateReferencePriceBook({ entries: [entry, entry] }).length > 0, "дубликат modelId запрещён");
+});
+
+check("HYB-0.3: матрица харнессов покрывает HARNESS_VALUES + generic-http", () => {
+  const rows = new Map(hu.HARNESS_USAGE_MATRIX.map((row) => [row.harness, row]));
+  for (const harness of inv.HARNESS_VALUES) {
+    assert.ok(rows.has(harness), `нет строки матрицы для ${harness}`);
+  }
+  assert.equal(rows.get("generic-http").tokens, "pending", "generic-http появится в HYB-3.5");
+  assert.equal(rows.get("claude-code").cost, "reported");
+  assert.equal(rows.get("codex").cost, "none");
+  assert.equal(rows.get("gemini").cost, "none");
+  // Инвокерная сборка команды не пострадала от подключения нормализатора.
+  const built = new inv.OpencodeCliInvoker().buildCommand({ prompt: "hi" });
+  assert.equal(built.commandPath, "opencode");
+});
+
+check("HYB-0.3: нормализованный usage проходит строгую схему записи HYB-0.1", () => {
+  const jsonl = JSON.stringify({ type: "turn.completed", usage: { input_tokens: 7, output_tokens: 3 } });
+  const n = hu.normalizeInvocationUsage({ stdout: jsonl }, "codex");
+  const record = attempt({
+    taskId: "t1",
+    tokensIn: n.tokensIn,
+    tokensOut: n.tokensOut,
+    totalTokens: n.tokensTotal,
+    costUsd: n.costUsd,
+    costSource: n.costSource,
+  });
+  assert.ok(hb.isHybridAttemptRecord(record));
+  const report = hb.buildHybridBenchReport([record], { generatedAt: "2026-12-12T00:00:00.000Z" });
+  const arm = report.arms.find((a) => a.arm === "always-local");
+  assert.equal(arm.costUnknownAccepted, 1, "unknown исключён из полной стоимости, но виден");
+  assert.equal(arm.avgFullCostUsd, null);
 });
 
 console.log(`\n${passed} checks passed`);

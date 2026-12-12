@@ -35,6 +35,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
+import { normalizeInvocationUsage, type NormalizedUsage } from "../core/hybrid-usage.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
 export const HARNESS_VALUES = [
@@ -89,6 +90,8 @@ export interface InvocationResult {
   stderr: string;
   /** ST-131.3: true, когда invoke прерван по `timeoutMs` (exitCode тогда 124). */
   timedOut?: boolean;
+  /** HYB-0.3: нормализованный usage/cost запуска; unknown — null, никогда не $0. */
+  usage?: NormalizedUsage;
 }
 
 export interface AgentInvoker {
@@ -131,6 +134,7 @@ abstract class BaseInvoker implements AgentInvoker {
   }
 
   invoke(options: BuildCommandOptions = {}): Promise<InvocationResult> {
+    const startedAt = Date.now();
     const cmd = this.buildCommand(options);
     const cwd = options.env?.AGENT_CWD ?? process.cwd();
     // ST-65.45: dsh-headless/acp/cursor-cli наследовали OPENCODE_SESSION_ID
@@ -201,12 +205,21 @@ abstract class BaseInvoker implements AgentInvoker {
       });
     return resolveRunner(options.runner)
       .runner.execute({ command: cmd.commandPath, args: cmd.args, workdir: cwd, env }, invoke)
-      .then((result) => ({
-        exitCode: result.exitCode,
-        stdout: result.stdout ?? "",
-        stderr: result.stderr ?? "",
-        ...((result as InvocationResult).timedOut ? { timedOut: true } : {}),
-      }));
+      .then((result) => {
+        const stdout = result.stdout ?? "";
+        const stderr = result.stderr ?? "";
+        return {
+          exitCode: result.exitCode,
+          stdout,
+          stderr,
+          ...((result as InvocationResult).timedOut ? { timedOut: true } : {}),
+          // HYB-0.3: любой запуск отдаёт нормализованный usage/cost.
+          usage: normalizeInvocationUsage({ stdout, stderr }, this.name, {
+            modelId: options.model ?? undefined,
+            latencyMs: Date.now() - startedAt,
+          }),
+        };
+      });
   }
 }
 

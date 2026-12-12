@@ -121,6 +121,39 @@ route.adapter.trafficShare; // всегда 0 в shadow
 
 Артефакты (пересоздаваемы): `docs/hybrid-0.2-attempts.jsonl` (16 записей: 11 реальных попыток + 5 производных router-записей), `docs/hybrid-0.2-snapshot.json`, `docs/hybrid-0.2-snapshot.md`. Воспроизведение: `node scripts/hybrid-bench.mjs report --input docs/hybrid-0.2-attempts.jsonl --out docs/hybrid-0.2-snapshot.json --md docs/hybrid-0.2-snapshot.md`.
 
+## Нормализация usage/cost (HYB-0.3, 2026-12-12)
+
+Каждый результат инвокера теперь несёт одну нормализованную запись usage (`NormalizedUsage`, `src/core/hybrid-usage.ts`; прикрепляется как `InvocationResult.usage` в `BaseInvoker`):
+
+| Поле | Смысл |
+|---|---|
+| `tokensIn` / `tokensOut` / `tokensTotal` | Токены по сторонам; `null`, когда харнесс не сообщил сторону, — домысленные нули запрещены |
+| `latencyMs` | Wall-clock латентность вызова (мс) |
+| `costUsd` | Полная стоимость в USD или `null` — никогда молчаливое `$0` |
+| `costSource` | `reported` (цена сообщена харнессом) \| `estimated` (только датированная книга цен) \| `unknown` |
+| `priceAsOf` | Дата книги цен (`YYYY-MM-DD`) для `estimated`, иначе `null` |
+
+Правила:
+
+- `unknown` исключён из экономии HYB-3.2 и виден как явная доля unknown (`costUnknownShare`; в bench-отчёте `costKnownAccepted`/`costUnknownAccepted`). HYB-0.1 считает полную стоимость только по нормализованным полям.
+- `estimated` разрешён только по валидированной датированной книге цен (`ReferencePriceBook`: каждая запись требует `priceAsOf` + `source`). Книга по умолчанию пуста до HYB-3.5 (реестр провайдеров), поэтому сегодня необъявленная стоимость остаётся `unknown`.
+- Фикстуры нулевого/пустого usage (usage нет, парсер без цены, нулевой usage) нормализуются в `null`/`unknown`, а не в нули.
+
+Матрица usage по харнессам (`HARNESS_USAGE_MATRIX`, 8 строк):
+
+| Харнесс | Сигнал usage | Сигнал стоимости |
+|---|---|---|
+| `claude-code` | структурированный JSON usage (`input_tokens`/`output_tokens`/`total_cost_usd`) | reported |
+| `codex` | JSONL usage `turn.completed` | нет → unknown |
+| `gemini` | JSON-статистика (`stats.models.*.tokens`) | нет → unknown |
+| `opencode` | текстовый regex-fallback по выводу CLI | нет → unknown |
+| `cursor-cli` | нет | unknown |
+| `dsh-headless` | нет | unknown |
+| `acp` | нет | unknown |
+| `generic-http` | отложен до реестра HYB-3.5 | отложен до HYB-3.5 |
+
+Примечание: писатели истории/аналитики вне инвокера всё ещё могут записывать молчаливое `$0` для необъявленного usage (офлайн-оценка по каталогу цен) — это QA-HYB-8 в ROADMAP R5. Источник, который должен потреблять HYB-3.2, — нормализованный контракт инвокера выше.
+
 ## Проверка
 
 ```bash

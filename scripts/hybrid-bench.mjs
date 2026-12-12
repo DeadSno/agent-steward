@@ -35,10 +35,9 @@ import {
 } from "../dist/core/hybrid-bench.js";
 import { createRunWorktree, isGitRepository, removeRunWorktree } from "../dist/core/worktree.js";
 import { resolveInvoker } from "../dist/invokers/agent-invoker.js";
-// NB: parseClaudeJsonUsage не экспортируется (приватна в usage-parser.ts) —
-// её JSON-ветку первым пробует parseUsageFromText, поэтому cloud/claude-code
-// usage достаётся через fallback, а не отдельным вызовом.
-import { parseCodexJsonlUsage, parseGeminiJsonUsage, parseUsageFromText } from "../dist/invokers/usage-parser.js";
+// HYB-0.3: нормализация usage/cost — единый путь для всех харнессов
+// (инвокер отдаёт usage сам; здесь fallback тем же нормализатором).
+import { normalizeInvocationUsage } from "../dist/core/hybrid-usage.js";
 
 const DEFAULTS = {
   timeoutMs: 600_000,
@@ -177,27 +176,25 @@ function providerOf(model, harness) {
   return slash > 0 ? model.slice(0, slash) : harness;
 }
 
-function extractUsage(harness, stdout) {
-  const text = String(stdout ?? "");
-  // Нормальное разделение источников по HYB-0.3 ещё впереди: здесь только
-  // сырая фиксация того, что отдал харнесс; отсутствие usage — null честно.
-  let parsed = null;
-  try {
-    if (harness === "codex") parsed = parseCodexJsonlUsage(text);
-    else if (harness === "gemini") parsed = parseGeminiJsonUsage(text);
-    if (!parsed) parsed = parseUsageFromText(text);
-  } catch {
-    parsed = null;
+function extractUsage(harness, stdout, model, preNormalized) {
+  // HYB-0.3: полная стоимость считается только по нормализованным полям.
+  let normalized = preNormalized ?? null;
+  if (!normalized) {
+    try {
+      normalized = normalizeInvocationUsage({ stdout: String(stdout ?? "") }, harness, { modelId: model });
+    } catch {
+      normalized = null;
+    }
   }
-  if (!parsed || (parsed.totalTokens === 0 && parsed.costUsd === null)) {
+  if (!normalized) {
     return { tokensIn: null, tokensOut: null, totalTokens: null, costUsd: null, costSource: "unknown" };
   }
   return {
-    tokensIn: parsed.inputTokens || null,
-    tokensOut: parsed.outputTokens || null,
-    totalTokens: parsed.totalTokens || null,
-    costUsd: parsed.costUsd,
-    costSource: parsed.costUsd !== null ? "reported" : "unknown",
+    tokensIn: normalized.tokensIn,
+    tokensOut: normalized.tokensOut,
+    totalTokens: normalized.tokensTotal,
+    costUsd: normalized.costUsd,
+    costSource: normalized.costSource,
   };
 }
 
@@ -265,7 +262,7 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
     stdout: `${agent.stdout ?? ""}\n${gate?.stdout ?? ""}`,
     stderr: `${agent.stderr ?? ""}\n${gate?.stderr ?? ""}`,
   });
-  const usage = extractUsage(harness, agent.stdout);
+  const usage = extractUsage(harness, agent.stdout, model, agent.usage);
   const errorParts = [];
   if (agent.timedOut) errorParts.push(`agent timeout ${timeoutMs} ms`);
   else if (agent.exitCode !== 0) errorParts.push(`agent exit ${agent.exitCode ?? "null"}`);

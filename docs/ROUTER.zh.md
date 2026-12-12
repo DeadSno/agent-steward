@@ -96,6 +96,27 @@ route.adapter.trafficShare; // shadow 中始终为 0
 
 Kill-gate 评估：标准 1（保持率 ≥95% 且完整成本节省 ≥30%）未证明——节省为 null；标准 2（某类别 local first-pass ≥60% 且完整成本有赢）未证明——local first-pass 为 0/2。**结论：门槛未通过 → 混合模式收缩/暂停；无类别被证明可本地优先，默认路由不变；HYB-4.1/HYB-4.2 在重新运行通过门槛前禁止。** 尝试明细与方法学见 `docs/ROUTER.md` 与 `docs/hybrid-0.2-snapshot.md`（构件：`docs/hybrid-0.2-attempts.jsonl`、`docs/hybrid-0.2-snapshot.json`）。
 
+## Usage/成本归一化 (HYB-0.3, 2026-12-12)
+
+每个调用器结果现在都带一条归一化 usage 记录 (`NormalizedUsage`, `src/core/hybrid-usage.ts`, 由 `BaseInvoker` 附加为 `InvocationResult.usage`): `tokensIn`/`tokensOut`/`tokensTotal` (未报告的一侧为 `null`, 绝不虚构零值), `latencyMs`, `costUsd` (USD 或 `null`, 绝不静默 `$0`), `costSource` (`reported` | `estimated` | `unknown`), `priceAsOf` (仅 `estimated`).
+
+规则: `unknown` 不计入 HYB-3.2 节省, 以显式 unknown 占比显示 (`costUnknownShare`); `estimated` 仅允许来自带日期的价格表 (`ReferencePriceBook`, 每条必须有 `priceAsOf` + `source`)——默认价格表在 HYB-3.5 填充提供者注册表之前为空; 零/空 usage 归一化为 `null`/`unknown`.
+
+Harness usage 矩阵 (`HARNESS_USAGE_MATRIX`, 8 行):
+
+| Harness | Usage 信号 | 成本信号 |
+|---|---|---|
+| `claude-code` | 结构化 JSON usage | reported |
+| `codex` | JSONL `turn.completed` | 无 → unknown |
+| `gemini` | JSON stats | 无 → unknown |
+| `opencode` | 文本正则回退 | 无 → unknown |
+| `cursor-cli` | 无 | unknown |
+| `dsh-headless` | 无 | unknown |
+| `acp` | 无 | unknown |
+| `generic-http` | 待 HYB-3.5 | 待 HYB-3.5 |
+
+注: 调用器之外的历史/分析写入方仍可能为未报告 usage 记录静默 `$0` (离线目录价估算)——见 ROADMAP R5 的 QA-HYB-8. HYB-3.2 应消费上方归一化调用器契约. 完整英文/俄文文本见 [ROUTER.md](ROUTER.md).
+
 ## 验证
 
 ```bash
