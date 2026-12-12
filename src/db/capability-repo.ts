@@ -246,7 +246,10 @@ export function recordCapabilityOutcome(outcome: CapabilityOutcome): CapabilityR
   if (typeof outcome.passed !== "boolean") {
     throw new Error("Исход гейта должен быть boolean (passed).");
   }
-  const cost = outcome.costUsd === undefined ? 0 : requireNonNegative(outcome.costUsd, "costUsd");
+  // QA-HYB-8: неизвестная стоимость — не 0-слагаемое, разбавляющее среднее.
+  // При обновлении текущее avg_cost_usd сохраняется как есть; 0 допустим
+  // только при первой строке (колонка NOT NULL DEFAULT 0).
+  const cost = outcome.costUsd === undefined ? undefined : requireNonNegative(outcome.costUsd, "costUsd");
   const time = outcome.timeMs === undefined ? 0 : requireNonNegative(outcome.timeMs, "timeMs");
   const model = (outcome.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
   const passed = outcome.passed ? 1 : 0;
@@ -269,11 +272,23 @@ export function recordCapabilityOutcome(outcome: CapabilityOutcome): CapabilityR
            task_type, model, runs_total, runs_passed, first_pass_count, success_rate,
            avg_cost_usd, avg_time_ms, last_10_runs, created_at, updated_at
          ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(key, model, passed, firstPassIncrement, passed, cost, time, JSON.stringify([passed]), timestamp, timestamp);
+      ).run(
+        key,
+        model,
+        passed,
+        firstPassIncrement,
+        passed,
+        cost ?? 0,
+        time,
+        JSON.stringify([passed]),
+        timestamp,
+        timestamp,
+      );
     } else {
       const runsTotal = existing.runsTotal + 1;
       const runsPassed = existing.runsPassed + passed;
-      const avgCost = (existing.avgCostUsd * existing.runsTotal + cost) / runsTotal;
+      const avgCost =
+        cost === undefined ? existing.avgCostUsd : (existing.avgCostUsd * existing.runsTotal + cost) / runsTotal;
       const avgTime = (existing.avgTimeMs * existing.runsTotal + time) / runsTotal;
       const recent = [...existing.last10Runs, passed].slice(-RECENT_RUNS_LIMIT);
       db.prepare(
@@ -476,7 +491,8 @@ export function recordLoraAdapterCapability(input: LoraAdapterCapabilityInput): 
   ) {
     throw new Error("LORA_METRICS_INVALID: нужны successRate/firstPassRate в [0,1] и cases > 0.");
   }
-  const cost = input.costUsd === undefined ? 0 : requireNonNegative(input.costUsd, "costUsd");
+  // QA-HYB-8: как в recordCapabilityOutcome — unknown не разбавляет среднее.
+  const cost = input.costUsd === undefined ? undefined : requireNonNegative(input.costUsd, "costUsd");
   const time = input.timeMs === undefined ? 0 : requireNonNegative(input.timeMs, "timeMs");
   const key = loraAdapterTaskType(adapterId);
   const runsTotal = Math.max(1, Math.round(metrics.cases));
@@ -494,7 +510,18 @@ export function recordLoraAdapterCapability(input: LoraAdapterCapabilityInput): 
            task_type, model, runs_total, runs_passed, first_pass_count, success_rate,
            avg_cost_usd, avg_time_ms, last_10_runs, created_at, updated_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
-      ).run(key, model, runsTotal, runsPassed, firstPassCount, metrics.successRate, cost, time, timestamp, timestamp);
+      ).run(
+        key,
+        model,
+        runsTotal,
+        runsPassed,
+        firstPassCount,
+        metrics.successRate,
+        cost ?? 0,
+        time,
+        timestamp,
+        timestamp,
+      );
     } else {
       db.prepare(
         `UPDATE capability_map
@@ -502,7 +529,17 @@ export function recordLoraAdapterCapability(input: LoraAdapterCapabilityInput): 
                 success_rate = ?, avg_cost_usd = ?, avg_time_ms = ?, last_10_runs = '[]',
                 updated_at = ?
           WHERE task_type = ?`,
-      ).run(model, runsTotal, runsPassed, firstPassCount, metrics.successRate, cost, time, timestamp, key);
+      ).run(
+        model,
+        runsTotal,
+        runsPassed,
+        firstPassCount,
+        metrics.successRate,
+        cost ?? existing.avgCostUsd,
+        time,
+        timestamp,
+        key,
+      );
     }
     const record = getCapability(key);
     if (!record) {

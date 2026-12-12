@@ -170,6 +170,8 @@ export interface DailyMetricsRow {
   interrupted: number;
   tokens: number;
   costUsd: number;
+  /** QA-HYB-8: записи дня с токенами >0 при cost_usd IS NULL (цена неизвестна, не $0). */
+  costUnknown: number;
   avgDurationMs: number;
 }
 
@@ -206,6 +208,7 @@ export function getDailyMetrics(days = 14, now = new Date()): DailyMetricsRow[] 
                             THEN 1 ELSE 0 END), 0) AS error,
          COALESCE(SUM(CASE WHEN tokens > 0 THEN CAST(tokens AS INTEGER) ELSE 0 END), 0) AS tokens,
          COALESCE(SUM(CASE WHEN cost_usd > 0 THEN cost_usd ELSE 0 END), 0) AS cost_usd,
+         COALESCE(SUM(CASE WHEN cost_usd IS NULL AND tokens > 0 THEN 1 ELSE 0 END), 0) AS cost_unknown,
          COALESCE(AVG(CASE WHEN duration_ms > 0 THEN duration_ms END), 0) AS avg_duration_ms
        FROM history
        WHERE started_at >= ?
@@ -225,6 +228,7 @@ export function getDailyMetrics(days = 14, now = new Date()): DailyMetricsRow[] 
     interrupted: Number(row.interrupted) || 0,
     tokens: Number(row.tokens) || 0,
     costUsd: Number(row.cost_usd) || 0,
+    costUnknown: Number(row.cost_unknown) || 0,
     avgDurationMs: Math.round(Number(row.avg_duration_ms) || 0),
   }));
 }

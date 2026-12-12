@@ -381,12 +381,6 @@ export function aggregateModels(
   };
 }
 
-/**
- * Оценка стоимости токенов, если OpenCode не напечатал цену в логе:
- * примерно $3 за 1M токенов (используется только для карточки «Примерная стоимость»).
- */
-const ESTIMATED_COST_PER_1K_TOKENS_USD = 0.003;
-
 /** Единственный активный экземпляр сервера (защита от двойного запуска). */
 let running: { server: http.Server; port: number } | null = null;
 
@@ -1296,21 +1290,25 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
 
     if (req.method === "GET" && (pathname === "/api/metrics" || pathname === "/api/summary")) {
       const metrics = await loadMetrics();
-      // Токены и стоимость суммируем по history.json (как требует спринт):
-      // если в записи есть costUsd — берём его, иначе оцениваем по токенам.
+      // QA-HYB-8: суммируем только известную стоимость (явный costUsd,
+      // включая 0); оценка по токенам в сумму больше не подмешивается
+      // молча — неизвестные записи считаются отдельно и отдаются рядом.
       const history = await loadHistory();
       let tokens = 0;
       let costUsd = 0;
+      let costKnownRecords = 0;
+      let costUnknownRecords = 0;
       for (const record of history) {
         const recordTokens = typeof record.tokens === "number" && record.tokens > 0 ? record.tokens : 0;
         tokens += recordTokens;
-        if (typeof record.costUsd === "number" && record.costUsd > 0) {
+        if (typeof record.costUsd === "number" && Number.isFinite(record.costUsd) && record.costUsd >= 0) {
           costUsd += record.costUsd;
+          costKnownRecords += 1;
         } else if (recordTokens > 0) {
-          costUsd += (recordTokens / 1000) * ESTIMATED_COST_PER_1K_TOKENS_USD;
+          costUnknownRecords += 1;
         }
       }
-      sendJson(res, 200, { ...metrics, tokens, costUsd });
+      sendJson(res, 200, { ...metrics, tokens, costUsd, costKnownRecords, costUnknownRecords });
       return;
     }
 

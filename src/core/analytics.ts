@@ -50,6 +50,8 @@ export interface DailyBucket {
   interrupted: number;
   tokens: number;
   costUsd: number;
+  /** QA-HYB-8: записи дня с токенами, но неизвестной стоимостью (costUsd отсутствует). */
+  costUnknown?: number;
   avgDurationMs: number;
 }
 
@@ -65,6 +67,8 @@ export interface DailyAggregateInput {
   interrupted?: number;
   tokens?: number;
   costUsd?: number;
+  /** QA-HYB-8: сколько записей дня имеют токены при неизвестной стоимости. */
+  costUnknown?: number;
   avgDurationMs?: number;
 }
 
@@ -96,6 +100,7 @@ export function buildDailyBuckets(rows: readonly DailyAggregateInput[], days = 1
       interrupted: row?.interrupted ?? 0,
       tokens: row?.tokens ?? 0,
       costUsd: row?.costUsd ?? 0,
+      costUnknown: row?.costUnknown ?? 0,
       avgDurationMs: row?.avgDurationMs ?? 0,
     });
   }
@@ -112,6 +117,8 @@ export interface TaskAnalyticsRow {
   avgDurationMs: number;
   tokens: number;
   costUsd: number;
+  /** QA-HYB-8: записи задачи с токенами, но неизвестной стоимостью. */
+  costUnknownRecords?: number;
   /** Задача — клон матрицы (matrixParentId задан). */
   isMatrixClone: boolean;
   matrixParentId: string | null;
@@ -165,6 +172,10 @@ export interface AnalyticsReport {
     avgGateDurationMs: number;
     tokens: number;
     costUsd: number;
+    /** QA-HYB-8: сколько записей окна имеют известную стоимость (явный costUsd, включая 0). */
+    costKnownRecords: number;
+    /** QA-HYB-8: записи с токенами >0, но неизвестной стоимостью — рядом с экономией, не вместо неё. */
+    costUnknownRecords: number;
   };
   daily: DailyBucket[];
   tasks: TaskAnalyticsRow[];
@@ -217,10 +228,18 @@ function toNumber(value: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** Стоимость записи: явная цена, иначе оценка по токенам. */
+/**
+ * QA-HYB-8: стоимость записи известна, только если costUsd — конечное
+ * неотрицательное число (включая явный 0 от провайдера/локальной модели).
+ * Отсутствие поля = unknown, а не «бесплатно».
+ */
+export function hasKnownCost(record: AnalyticsRecord): boolean {
+  return typeof record.costUsd === "number" && Number.isFinite(record.costUsd) && record.costUsd >= 0;
+}
+
+/** Стоимость записи: явная цена (включая 0), иначе оценка по токенам. */
 export function recordCost(record: AnalyticsRecord): number {
-  const cost = toNumber(record.costUsd);
-  if (cost > 0) return cost;
+  if (hasKnownCost(record)) return record.costUsd!;
   const tokens = toNumber(record.tokens);
   return tokens > 0 ? (tokens / 1000) * ESTIMATED_COST_PER_1K_TOKENS_USD : 0;
 }
@@ -280,6 +299,7 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
       interrupted: 0,
       tokens: 0,
       costUsd: 0,
+      costUnknown: 0,
       avgDurationMs: 0,
     });
   }
@@ -306,6 +326,8 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
   let totalsInterrupted = 0;
   let totalsTokens = 0;
   let totalsCost = 0;
+  let totalsCostKnown = 0;
+  let totalsCostUnknown = 0;
   let durationsSum = 0;
   let durationsCount = 0;
   let gateDurationsSum = 0;
@@ -332,6 +354,11 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
     bucket.total += 1;
     bucket.tokens += tokens;
     bucket.costUsd += cost;
+    // QA-HYB-8: метка неизвестной стоимости — токены есть, цены нет.
+    const costUnknown = !hasKnownCost(record) && tokens > 0;
+    if (hasKnownCost(record)) totalsCostKnown += 1;
+    else if (costUnknown) totalsCostUnknown += 1;
+    if (costUnknown) bucket.costUnknown = (bucket.costUnknown ?? 0) + 1;
     if (status === "success") bucket.success += 1;
     else if (status === "partial") bucket.partial += 1;
     else if (status === "skipped") bucket.skipped += 1;
@@ -369,6 +396,7 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
       avgDurationMs: 0,
       tokens: 0,
       costUsd: 0,
+      costUnknownRecords: 0,
       isMatrixClone: cloneParent.has(taskKey),
       matrixParentId: cloneParent.get(taskKey) ?? null,
       tokenBudget: taskTokenBudget.get(taskKey),
@@ -381,6 +409,7 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
     else existing.error += 1;
     existing.tokens += tokens;
     existing.costUsd += cost;
+    if (costUnknown) existing.costUnknownRecords = (existing.costUnknownRecords ?? 0) + 1;
     if (duration > 0) {
       existing.avgDurationMs = (existing.avgDurationMs * (existing.total - 1) + duration) / existing.total;
     }
@@ -471,6 +500,8 @@ export function buildAnalytics(records: AnalyticsRecord[], options: BuildAnalyti
       avgGateDurationMs: gateDurationsCount > 0 ? Math.round(gateDurationsSum / gateDurationsCount) : 0,
       tokens: totalsTokens,
       costUsd: Math.round(totalsCost * 1e6) / 1e6,
+      costKnownRecords: totalsCostKnown,
+      costUnknownRecords: totalsCostUnknown,
     },
     daily,
     tasks,

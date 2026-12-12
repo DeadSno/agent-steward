@@ -62,7 +62,7 @@ import type { HistoryRecord } from "../history.js";
 import { advanceMatrixAfterClone, finalizeMatrixIfComplete } from "./matrix.js";
 import { appendStructuredLog } from "./structured-log.js";
 import { collectOpenCodeUsage } from "./opencode-usage.js";
-import { catalogPricePerMillion } from "./opencode-models.js";
+import { catalogPricePerMillion, zeroCostReason } from "./opencode-models.js";
 import { estimateRunUsage } from "./usage-surface.js";
 
 type Status = "success" | "error" | "timeout" | "partial" | "skipped";
@@ -754,12 +754,20 @@ function resolveUsageWithOfflineFallback(
   });
   if (estimate.tokens <= 0) return resolved;
 
+  // QA-HYB-8: офлайн-оценка не пишет молчаливое $0 для облачных моделей
+  // (цена каталога 0/unknown → cost остаётся undefined → null в истории).
+  // Структурный ноль положен только локальному провайдеру (ollama и т.п.):
+  // там счёт не выставляется по построению, а не «неизвестна цена».
+  let estimatedCost = estimate.costUsd;
+  if (estimatedCost === undefined && zeroCostReason(model ?? definition?.model) === "local") {
+    estimatedCost = 0;
+  }
   const result: UsageInfo = {
     tokens: resolved.tokens ?? estimate.tokens,
-    costUsd: resolved.costUsd ?? estimate.costUsd,
+    costUsd: resolved.costUsd ?? estimatedCost,
   };
   logRecorderEvent("usage.offline_estimate", taskName, {
-    reason: `tokens=${estimate.tokens} input=${estimate.inputTokens} output=${estimate.outputTokens} cost=${estimate.costUsd ?? "unknown"}`,
+    reason: `tokens=${estimate.tokens} input=${estimate.inputTokens} output=${estimate.outputTokens} cost=${estimatedCost ?? "unknown"}`,
   });
   return result;
 }

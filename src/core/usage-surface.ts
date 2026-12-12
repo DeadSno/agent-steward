@@ -31,7 +31,13 @@ export function estimateTokens(text: string): number {
 export interface RunUsageEstimateOptions {
   prompt?: string;
   logText?: string;
-  /** Цена за 1M токенов; 0 для локальных/free, null/undefined — цена неизвестна. */
+  /**
+   * Цена за 1M токенов; null/undefined — цена неизвестна.
+   * QA-HYB-8: цена 0 от каталога для облачной модели — не «бесплатно», а
+   * отсутствие цены: стоимость не выдумываем (остаётся undefined → null в
+   * истории). Структурный локальный ноль проставляет вызывающий отдельно
+   * (zeroCostReason === "local" в record-history).
+   */
   pricePerMillion?: number | null;
   /** Реальный офлайн-токенайзер; по умолчанию ~4 символа на токен. */
   countTokens?: (text: string) => number;
@@ -52,7 +58,9 @@ export function estimateRunUsage(options: RunUsageEstimateOptions = {}): RunUsag
   const tokens = inputTokens + outputTokens;
   const price = options.pricePerMillion;
   let costUsd: number | undefined;
-  if (tokens > 0 && typeof price === "number" && Number.isFinite(price) && price >= 0) {
+  // QA-HYB-8: price === 0 больше не даёт молчаливое $0 — неизвестная цена
+  // облачной модели неотличима от бесплатной по одному нулю каталога.
+  if (tokens > 0 && typeof price === "number" && Number.isFinite(price) && price > 0) {
     costUsd = Math.round((tokens / 1_000_000) * price * 1_000_000) / 1_000_000;
   }
   return { tokens, inputTokens, outputTokens, costUsd, source: "offline" };

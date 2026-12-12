@@ -3,7 +3,7 @@
  * Запуск: node test-metrics.mjs (после npm run build).
  * Чистые функции — БД и сервер не нужны.
  */
-import { buildAnalytics, buildDailyBuckets, csvCell, historyToCsv, recordCost, recordDate, ESTIMATED_COST_PER_1K_TOKENS_USD } from "../../dist/core/analytics.js";
+import { buildAnalytics, buildDailyBuckets, csvCell, historyToCsv, recordCost, hasKnownCost, recordDate, ESTIMATED_COST_PER_1K_TOKENS_USD } from "../../dist/core/analytics.js";
 
 const results = [];
 function check(name, cond) {
@@ -116,6 +116,22 @@ check(
 check(
   "явный costUsd приоритетнее оценки по токенам",
   recordCost({ taskName: "x", status: "success", startedAt: at(0), tokens: 100000, costUsd: 0.1 }) === 0.1
+);
+check(
+  "QA-HYB-8: явный costUsd=0 — известная стоимость, оценка по токенам не подмешивается",
+  recordCost({ taskName: "x", status: "success", startedAt: at(0), tokens: 100000, costUsd: 0 }) === 0 &&
+    hasKnownCost({ taskName: "x", status: "success", startedAt: at(0), costUsd: 0 }) &&
+    !hasKnownCost({ taskName: "x", status: "success", startedAt: at(0), tokens: 1000 })
+);
+// В окне 6 записей: известная стоимость у Frontend (0.5), Backend (0.25) и Deploy (явный 0);
+// токены без цены — у трёх build-записей.
+check(
+  "QA-HYB-8: totals считает known/unknown стоимость рядом с итогами",
+  report.totals.costKnownRecords === 3 && report.totals.costUnknownRecords === 3
+);
+check(
+  "QA-HYB-8: дневной бакет несёт costUnknown по записям без цены",
+  report.daily[13].costUnknown === 1 && report.daily[12].costUnknown === 1
 );
 check("recordDate не падает на битой дате", recordDate({ taskName: "x", status: "success", startedAt: "nope" }) === "");
 

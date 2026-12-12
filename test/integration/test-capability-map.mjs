@@ -116,6 +116,15 @@ assert(
   "last_10_runs: старые слева, новые справа"
 );
 
+// 4b. QA-HYB-8: исход без известной стоимости не разбавляет среднее нулём
+const hyb8First = capability.recordCapabilityOutcome({ taskType: "qa_hyb8_probe", passed: true, costUsd: 0.06, timeMs: 100 });
+const hyb8Second = capability.recordCapabilityOutcome({ taskType: "qa_hyb8_probe", passed: false, timeMs: 100 });
+assert(hyb8First.avgCostUsd === 0.06 && hyb8Second.runsTotal === 2, "QA-HYB-8: счётчик запусков растёт и без цены");
+assert(
+  Math.abs(hyb8Second.avgCostUsd - 0.06) < 1e-9,
+  `QA-HYB-8: unknown cost не разбавляет avg_cost_usd нулём (${hyb8Second.avgCostUsd})`
+);
+
 // 5. Мало данных — всё ещё explore
 const twoRuns = capability.decideCapabilityRoute("write_file");
 assert(

@@ -309,6 +309,12 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
     assert.strictEqual(estimate.tokens, 2);
     assert.strictEqual(estimate.costUsd, undefined);
   });
+  // QA-HYB-8: цена каталога 0 для облачной модели — не «бесплатно», а unknown.
+  check("QA-HYB-8: estimateRunUsage при pricePerMillion=0 не пишет молчаливое $0", () => {
+    const estimate = estimateRunUsage({ prompt: "a".repeat(400), logText: "b".repeat(800), pricePerMillion: 0 });
+    assert.strictEqual(estimate.tokens, 300);
+    assert.strictEqual(estimate.costUsd, undefined);
+  });
 
   const recorder = path.resolve("dist/core/record-history.js");
   const runRecorder = (taskName, logFile, extraEnv = {}) =>
@@ -349,7 +355,27 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
     .get("Offline Usage Task");
   check("T-6.2: legacy-рекордер пишет офлайн-оценку в историю", () => {
     assert.strictEqual(Number(row.tokens), 300);
-    assert.strictEqual(Number(row.cost_usd), 0);
+    // QA-HYB-8: hy4-flash-free — облачная модель; офлайн-оценка больше не
+    // пишет молчаливое $0 (цена каталога 0 = unknown → NULL в истории).
+    assert.strictEqual(row.cost_usd, null);
+  });
+  // QA-HYB-8: структурный локальный ноль сохраняется только для ollama.
+  saveTask({
+    name: "Offline Usage Local",
+    schedule: "0 0 1 * *",
+    prompt: "a".repeat(400),
+    model: "ollama/mimo-v2.6:9b",
+  });
+  const resLocal = runRecorder("Offline Usage Local", offlineLog, {
+    OPENCODE_USAGE_DB: path.join(tmpDir, "no-opencode-for-offline.db"),
+  });
+  assert.strictEqual(resLocal.status, 0, `recorder exit ${resLocal.status}: ${resLocal.stderr}`);
+  const localRow = getDb()
+    .prepare("SELECT tokens, cost_usd FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+    .get("Offline Usage Local");
+  check("QA-HYB-8: локальная модель пишет структурный $0 в офлайн-оценке", () => {
+    assert.strictEqual(Number(localRow.tokens), 300);
+    assert.strictEqual(Number(localRow.cost_usd), 0);
   });
 }
 
