@@ -116,6 +116,8 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### R5 — Инфраструктура, тесты, диагностика [P2–P3]
 
+- [ ] QA-HYB-11 **P2** — mimo-v2.6:9b в opencode-харнессе зацикливается на невалидных tool-call аргументах и сжигает весь timeout: физическая проба HYB-0.2 repeat 12.12.2026 (en-readonly-search, always-local, timeout 300 с) — FAIL tool-invalid после полных 300028 мс; stderrTail: llama-server returned invalid tool call arguments for "shell": unexpected end of JSON input, дальше наррация без tool-call'ов. Та же задача на qwen3-light:latest — PASS за 174 с, а в полном repeat-снапшоте always-local на qwen3-light: 5/6 accepted, 0 tool-invalid. Плагинная сторона: классификация помечает tool-invalid только постфактум по истечении timeout — раннего останова цикла «повторяющийся невалидный JSON / наррация без tool-call» нет (ср. QA-HYB-5 compaction-opener детект в сторожях); §4.15 называет 9B основной локальной моделью для build/patch/doc/probe классов — evidence 12.12.2026 на opencode-харнессе это не подтверждает — P2. Действие: воспроизвести пробой на mimo-v2.6:9b (повторы невалидного JSON в tool-call), затем решить — плагинно (лимит повторов/ранний infra-verdict в bench и инвокере) или модельно (qwen3-light как локальный дефолт HYB-контракта), без тихого «локально не умеет».
+
 
 #### R6 — Локальная модель: инфраструктура, инференс, качество, эскалация [P1–P3]
 
