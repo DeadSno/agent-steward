@@ -69,7 +69,18 @@ function isInside(child: string, parent: string): boolean {
  * харнесса по умолчанию (та же семантика, что у `resolveTaskDefaultDirectory`).
  */
 function isHomeDirectory(dir: string): boolean {
-  return path.resolve(dir).toLowerCase() === os.homedir().toLowerCase();
+  const resolved = path.resolve(dir);
+  const home = path.resolve(os.homedir());
+  if (resolved.toLowerCase() === home.toLowerCase()) {
+    return true;
+  }
+  // macOS: process.cwd() возвращает физический путь (/private/var/...),
+  // а os.homedir() — логический ($HOME с /var/...): сверяем realpath.
+  try {
+    return fs.realpathSync(resolved).toLowerCase() === fs.realpathSync(home).toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 /**

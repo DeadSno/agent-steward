@@ -2347,7 +2347,10 @@ check(
   // воспроизводит баг), поэтому загруженный пакет моделируется
   // modulePathOverride во временный внешний чек-аут, а «домашность» каталога —
   // временной подменой HOME/USERPROFILE (os.homedir() следует env).
-  const qaHybHome = fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb1-home-"));
+  // realpath: на macOS process.cwd() после chdir отдаёт физический путь
+  // (/private/var/...), а tmpdir — логический (/var/...): без realpath
+  // HOME не совпадёт с cwd в проверке по умолчанию.
+  const qaHybHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb1-home-")));
   const qaHybCheckout = fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb1-checkout-"));
   const qaHybNeutral = fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb1-neutral-"));
   const savedHomeEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
