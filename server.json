@@ -12,6 +12,12 @@
       "registryType": "npm",
       "identifier": "agent-steward",
       "version": "0.1.2",
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
       "transport": {
         "type": "stdio"
       }

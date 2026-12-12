@@ -1605,6 +1605,36 @@ check(
       ),
   );
   check(
+    "MCP-REGISTRY: npm-пакет передаёт бинарю подкоманду mcp (issue #23)",
+    server.packages.some(
+      (entry) =>
+        entry.identifier === pkg.name &&
+        Array.isArray(entry.packageArguments) &&
+        entry.packageArguments.some(
+          (arg) =>
+            arg &&
+            typeof arg === "object" &&
+            arg.type === "positional" &&
+            (arg.value === "mcp" || arg.valueHint === "mcp"),
+        ),
+    ),
+  );
+  check(
+    "MCP-REGISTRY: packageArguments — объекты Argument.schema (не строки)",
+    server.packages.every(
+      (entry) =>
+        !("packageArguments" in entry) ||
+        (Array.isArray(entry.packageArguments) &&
+          entry.packageArguments.every(
+            (arg) =>
+              arg &&
+              typeof arg === "object" &&
+              !Array.isArray(arg) &&
+              (arg.type === "positional" || arg.type === "named"),
+          )),
+    ),
+  );
+  check(
     "MCP-REGISTRY: server.json и glama.json включены в npm-тарбол",
     Array.isArray(pkg.files) &&
       pkg.files.includes("server.json") &&
