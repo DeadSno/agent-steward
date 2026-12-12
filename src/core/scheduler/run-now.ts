@@ -108,14 +108,32 @@ export function extractCreateIntentPaths(prompt: string): string[] {
     /(?:созда(?:й|ть|ём|ете|л|ли|в)?|нов(?:ый|ая|ое)\s+файл|добав(?:ь|ить)\s+файл|create|new\s+file)(?=\s|$|[.,:;!?])/iu;
   const negation = /(?:^|\s)(?:не|not|never|dont|don't)\s+(?:созда|добав|create|add)/iu;
   const pathLike = /[A-Za-z0-9_@.+\/\\-]+/g;
+  // QA-HYB-2: shell fragments in a create segment (/c, /J from `mklink /J`,
+  // \node_modules, node_modules/dist) were taken for expected files and
+  // downgraded a successful run to partial (ST-65.32). An explicit path is
+  // one with an extension in the last segment, or an absolute path; a
+  // relative path without an extension is too often environment prose, not
+  // a creation target. Extensionless targets can still be passed explicitly
+  // via filesCreate.
+  const isExplicitPath = (token: string): boolean => {
+    if (!token || token.startsWith("-")) return false;
+    const segments = token.split(/[/\\]+/).filter(Boolean);
+    if (segments.length === 0) return false;
+    const rooted = token.startsWith("/") || token.startsWith("\\");
+    if (rooted && (segments.length < 2 || segments[0].length === 1)) return false;
+    const windowsAbsolute = /^[A-Za-z]:[/\\]/.test(token);
+    const base = segments[segments.length - 1];
+    if (/^.+\.[A-Za-z0-9]{1,8}$/.test(base)) return true;
+    return windowsAbsolute || rooted;
+  };
   const result: string[] = [];
   // Точку НЕ используем как разделитель: она часть расширения файла (foo.md).
   for (const segment of prompt.split(/[\r\n]+|[!?;]+/)) {
     if (!createVerb.test(segment) || negation.test(segment)) continue;
     for (const match of segment.matchAll(pathLike)) {
       const token = match[0].replace(/^[.]+|[.]+$/g, "");
-      // Путь должен быть похож на файл: разделитель каталогов или расширение.
-      if (!/[/\\]|\.[A-Za-z0-9]{1,8}$/.test(token)) continue;
+      // Путь должен быть явным: расширение в последнем сегменте или абсолютный.
+      if (!isExplicitPath(token)) continue;
       if (!result.includes(token)) result.push(token);
     }
   }

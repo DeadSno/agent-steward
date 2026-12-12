@@ -2267,6 +2267,38 @@ try {
     JSON.stringify(qaPort2AllowCheck),
   );
 
+  // QA-HYB-2: junction-подсказка в create-сегменте не должна превращать
+  // shell-фрагменты (/c, /J, \node_modules, node_modules/dist) в ожидаемые
+  // файлы ST-65.32 — успешный физический прогон понижался до partial.
+  const qaHyb2Prompt =
+    "Свежий worktree без node_modules/dist — создай junction (cmd /c mklink /J node_modules <main>\\node_modules и dist), затем создай файл reports/qa-hyb-2-probe.md";
+  const qaHyb2Intent = extractCreateIntentPaths(qaHyb2Prompt);
+  check(
+    "QA-HYB-2: shell-фрагменты junction-подсказки не распознаются как создаваемые файлы",
+    JSON.stringify(qaHyb2Intent) === JSON.stringify(["reports/qa-hyb-2-probe.md"]),
+    JSON.stringify(qaHyb2Intent),
+  );
+  const qaHyb2Missing = missingCreatedArtifacts(
+    "Свежий worktree без node_modules/dist — создай junction (cmd /c mklink /J node_modules <main>\\node_modules и dist), затем создай файл src/index.ts",
+    process.cwd(),
+  );
+  check(
+    "QA-HYB-2: ST-65.32 не видит отсутствующих файлов в shell-фрагментах",
+    qaHyb2Missing.length === 0,
+    JSON.stringify(qaHyb2Missing),
+  );
+  check(
+    "QA-HYB-2: абсолютный путь без расширения по-прежнему распознаётся",
+    JSON.stringify(extractCreateIntentPaths("Создай файл /tmp/qa-hyb-2-probe")) ===
+      JSON.stringify(["/tmp/qa-hyb-2-probe"]),
+    JSON.stringify(extractCreateIntentPaths("Создай файл /tmp/qa-hyb-2-probe")),
+  );
+  check(
+    "QA-HYB-2: относительный путь без расширения не считается артефактом",
+    JSON.stringify(extractCreateIntentPaths("Создай каталог reports/qa-hyb-2-dir")) === JSON.stringify([]),
+    JSON.stringify(extractCreateIntentPaths("Создай каталог reports/qa-hyb-2-dir")),
+  );
+
   // PL-77: параллельные агенты не делят worktree, maxConcurrent не нарушается.
   const sequential = planParallelExecution({ maxConcurrent: 1, taskName: "Agent One" });
   check(
