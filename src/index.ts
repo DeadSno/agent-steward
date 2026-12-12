@@ -25,7 +25,7 @@ import { safeStringify } from "./text.js";
 import { getPluginDiagnostics, resolveTaskDefaultDirectory } from "./version.js";
 // DEEP-3: общее fail-open предупреждение о рассинхrone установки.
 import { buildInstallationWarning } from "./shared/installation-warning.js";
-import { HARNESS_VALUES, resolveInvoker, type HarnessName } from "./invokers/agent-invoker.js";
+import { HARNESS_VALUES, resolveInvoker, opencodeBinaryIsV2, type HarnessName } from "./invokers/agent-invoker.js";
 import {
   encodeRunnerAgentDefaultsAsync,
   normalizeRunnerConfig,
@@ -7508,11 +7508,21 @@ export async function schedulerCreateTask(
     normalizedRunner.optOut !== true
       ? normalizedRunner
       : undefined;
+  // QA-HYB-4: для opencode по умолчанию обёртка раньше полагалась на fallback
+  // `run --auto` и в рантайме резолвила шим; V2 `run` без --standalone молча
+  // висит на background-service. Если реальный env резолвит настоящий V2-бинарь
+  // (@opencode/cli), запекаем его путь и `run --standalone --auto` в обёртку;
+  // голое имя (POSIX/пустой env) сохраняет прежний fallback байт-в-байт.
+  const opencodeRealBuilt = !harness || harness === "opencode" ? resolveInvoker(harness).buildCommand({}) : undefined;
+  const bakeOpencodeV2Defaults =
+    opencodeRealBuilt !== undefined && opencodeBinaryIsV2(opencodeRealBuilt.commandPath)
+      ? { commandPath: opencodeRealBuilt.commandPath, args: opencodeRealBuilt.args }
+      : undefined;
   const harnessDefaults = bridgeRunner
     ? await encodeRunnerAgentDefaultsAsync({ runner: bridgeRunner, harness: harnessCommand })
     : harness && harness !== "opencode"
       ? harnessCommand
-      : undefined;
+      : bakeOpencodeV2Defaults;
   let wrapperPath: string;
   try {
     if (scheduler.platform === "win32") {

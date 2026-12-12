@@ -313,8 +313,11 @@ function runProviders(options) {
  * HYB-0.1 физическая находка: на Windows `opencode` в PATH часто только
  * npm-шимы (.ps1/.cmd) — spawn(shell:false) даёт ENOENT. Если настоящий
  * бинарь лежит в npm-пакете opencode-ai, подставляем его через
- * AGENT_COMMAND_PATH (+AGENT_ARGS с префиксом харнесса, иначе buildCommand
- * теряет `run --auto`). Явный AGENT_COMMAND_PATH пользователя не трогаем.
+ * AGENT_COMMAND_PATH. Явный AGENT_COMMAND_PATH пользователя не трогаем.
+ * QA-HYB-4 (12.12.2026): явный AGENT_ARGS="run --auto" здесь больше НЕ
+ * ставим — он обходил V2-детект инвокера, а голый `run --auto` у V2
+ * молча виснет на background-service (>90 с, ноль байт); инвокер сам
+ * добавляет `--standalone` для бинаря `@opencode/cli`.
  */
 function binaryOverrideEnv(harness, env) {
   if (env.AGENT_COMMAND_PATH) return {};
@@ -328,7 +331,7 @@ function binaryOverrideEnv(harness, env) {
     path.join(appdata, "npm", "node_modules", "opencode-ai", "bin", "opencode.exe"),
   ];
   const exe = candidates.find((c) => fs.existsSync(c));
-  return exe ? { AGENT_COMMAND_PATH: exe, AGENT_ARGS: "run --auto" } : {};
+  return exe ? { AGENT_COMMAND_PATH: exe } : {};
 }
 
 function providerOf(model, harness) {

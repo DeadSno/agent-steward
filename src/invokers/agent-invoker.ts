@@ -279,6 +279,30 @@ function resolveOpencodeExecutable(env: NodeJS.ProcessEnv): string {
   return "opencode";
 }
 
+/**
+ * QA-HYB-4: V2-бинарь `@opencode/cli` по пути установки (`@opencode/cli/` в
+ * нормализованном пути — обе npm-раскладки QA-HYB-3). Экспортируется для
+ * регистрации задач: запекание V2-дефолтов в обёртку делает только вызывающий,
+ * кто знает, что бинарь настоящий, а не голое имя из пустого env.
+ */
+export function opencodeBinaryIsV2(commandPath: string): boolean {
+  return commandPath.replace(/\\/g, "/").includes("@opencode/cli/");
+}
+
+/**
+ * QA-HYB-4: нужен ли `--standalone` для этого бинаря. Физическая проба
+ * 12.12.2026 (V2 2.2.3, пустой каталог, mimo-v2.6:9b): `run --auto` без флага
+ * молча висит >90 с с нулевым выводом (run коннектится к background-service
+ * хоста), с `--standalone` — exit 0 и `OK` за 17 с; qwen3-light:latest — 11 с.
+ * Явный env `AGENT_OPENCODE_STANDALONE=1/0` побеждает автоопределение.
+ */
+function opencodeStandaloneWanted(commandPath: string, env: NodeJS.ProcessEnv): boolean {
+  const flag = env.AGENT_OPENCODE_STANDALONE?.trim().toLowerCase();
+  if (flag === "1" || flag === "true") return true;
+  if (flag === "0" || flag === "false") return false;
+  return opencodeBinaryIsV2(commandPath);
+}
+
 /** OpenCode CLI — поведение по умолчанию, полностью совместимое с wrapper'ом. */
 export class OpencodeCliInvoker extends BaseInvoker {
   readonly name = "opencode" as const;
@@ -287,6 +311,20 @@ export class OpencodeCliInvoker extends BaseInvoker {
 
   protected override resolveCommandPath(env: NodeJS.ProcessEnv): string {
     return resolveOpencodeExecutable(env);
+  }
+
+  override buildCommand(options: BuildCommandOptions = {}): BuiltCommand {
+    const env = options.env ?? process.env;
+    const override = env.AGENT_COMMAND_PATH;
+    const commandPath = override || this.resolveCommandPath(env);
+    // QA-HYB-4: V2-бинарь получает `run --standalone --auto` (см. выше);
+    // явный AGENT_ARGS пользователя уважается как есть (overrideArgs).
+    const prefix = opencodeStandaloneWanted(commandPath, env) ? ["run", "--standalone", "--auto"] : this.prefix;
+    return {
+      commandPath,
+      args: override ? [...overrideArgs(env, prefix), ...commonArgs(options)] : [...prefix, ...commonArgs(options)],
+      env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? prefix.join(" ") } : {},
+    };
   }
 }
 

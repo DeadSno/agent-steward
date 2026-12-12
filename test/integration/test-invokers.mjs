@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   HARNESS_VALUES, HARNESS_NAMES, resolveInvoker, OpencodeCliInvoker, DshHeadlessInvoker,
-  AcpInvoker, CursorCliInvoker, ClaudeCodeInvoker, CodexInvoker, GeminiInvoker,
+  AcpInvoker, CursorCliInvoker, ClaudeCodeInvoker, CodexInvoker, GeminiInvoker, opencodeBinaryIsV2,
 } from "../../dist/invokers/agent-invoker.js";
 import {
   HARNESS_VALUES as PUBLIC_HARNESS_VALUES,
@@ -133,6 +133,61 @@ check("QA-HYB-3: opencode резолвит bin/opencode.exe (V2 > прямой >
       invoker.buildCommand({ prompt: "hi", env: { PATH: earlyV1 + path.delimiter + lateV2 } }).commandPath,
       lateV2Exe,
     );
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+// QA-HYB-4: V2 `opencode run --auto` без --standalone молча виснет на
+// background-service хоста (физическая проба 12.12.2026: >90 с, ноль байт,
+// с --standalone — OK за 17 с). Инвокер добавляет --standalone только для
+// настоящего V2-бинаря (@opencode/cli); явный env побеждает автоопределение,
+// явный AGENT_ARGS уважается как есть.
+check("QA-HYB-4: V2-бинарь получает run --standalone --auto, V1/голое имя — нет; env AGENT_OPENCODE_STANDALONE форсит", () => {
+  const invoker = new OpencodeCliInvoker();
+  assert.equal(opencodeBinaryIsV2("C:\\npm\\node_modules\\@opencode\\cli\\bin\\opencode.exe"), true);
+  assert.equal(opencodeBinaryIsV2("C:/npm/node_modules/opencode-ai/bin/opencode.exe"), false);
+  assert.equal(opencodeBinaryIsV2("opencode"), false);
+  const v2Override = "C:/npm/node_modules/@opencode/cli/bin/opencode.exe";
+  // Override на V2 без AGENT_ARGS: standalone в args И в env.AGENT_ARGS.
+  const v2 = invoker.buildCommand({ prompt: "hi", env: { AGENT_COMMAND_PATH: v2Override } });
+  assert.deepEqual(v2.args.slice(0, 3), ["run", "--standalone", "--auto"]);
+  assert.equal(v2.env.AGENT_ARGS, "run --standalone --auto");
+  // Override на посторонний бинарь: прежний префикс без standalone.
+  const other = invoker.buildCommand({ prompt: "hi", env: { AGENT_COMMAND_PATH: "/custom/opencode" } });
+  assert.deepEqual(other.args.slice(0, 2), ["run", "--auto"]);
+  assert.ok(!other.args.includes("--standalone"));
+  // Явный AGENT_ARGS уважается дословно даже для V2.
+  const explicit = invoker.buildCommand({ prompt: "hi", env: { AGENT_COMMAND_PATH: v2Override, AGENT_ARGS: "run --auto" } });
+  assert.deepEqual(explicit.args.slice(0, 2), ["run", "--auto"]);
+  assert.ok(!explicit.args.includes("--standalone"));
+  // Env-форс: =1 включает standalone даже для голого имени; =0 выключает для V2.
+  const forced = invoker.buildCommand({ prompt: "hi", env: { AGENT_OPENCODE_STANDALONE: "1" } });
+  assert.deepEqual(forced.args.slice(0, 3), ["run", "--standalone", "--auto"]);
+  const unforced = invoker.buildCommand({ prompt: "hi", env: { AGENT_COMMAND_PATH: v2Override, AGENT_OPENCODE_STANDALONE: "0" } });
+  assert.ok(!unforced.args.includes("--standalone"));
+  assert.equal(unforced.env.AGENT_ARGS, "run --auto");
+  if (process.platform !== "win32") return;
+  // PATH-резолв: V2-раскладка → standalone; только V1 → без него.
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb4-opencode-"));
+  try {
+    const mkExe = (...segments) => {
+      const file = path.join(...segments);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "");
+      return file;
+    };
+    const v2Root = path.join(base, "v2");
+    mkExe(v2Root, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+    assert.deepEqual(
+      invoker.buildCommand({ prompt: "hi", env: { PATH: v2Root } }).args.slice(0, 3),
+      ["run", "--standalone", "--auto"],
+    );
+    const v1Root = path.join(base, "v1");
+    mkExe(v1Root, "node_modules", "opencode-ai", "bin", "opencode.exe");
+    const v1Args = invoker.buildCommand({ prompt: "hi", env: { PATH: v1Root } }).args;
+    assert.deepEqual(v1Args.slice(0, 2), ["run", "--auto"]);
+    assert.ok(!v1Args.includes("--standalone"));
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
