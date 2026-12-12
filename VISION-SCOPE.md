@@ -5,7 +5,7 @@
 > (подготовка к релизу 11.12.2026; тег `v0.1.1` ещё не создан); публикация — только тегом `vX.Y.Z` через CI (см. §6). Связанные документы:
 > [docs/CONCEPT.md](./docs/CONCEPT.md) (§13 — стадии развития), [ROADMAP-STRATEGY.md](./ROADMAP-STRATEGY.md)
 > (позиционирование), [ROADMAP.md](./ROADMAP.md) (очередь §1 и реестр §3),
-> [GAP-ANALYSIS.md](./GAP-ANALYSIS.md) (факт против скоупа).
+> факт против скоупа — по [CHANGELOG.md](./CHANGELOG.md).
 
 ## 1. Назначение и принципы
 

@@ -9,7 +9,6 @@ Eklenti artık `schtasks` ile bağlı değil. Planlayıcı üç farklı implemen
 ```
 src/
   index.ts                     # tools, RPC, plugin lifecycle
-  gui.tsx                      # GUI panel (title comes from RPC)
   server.ts                    # web dashboard (dynamic title)
   core/
     scheduler/

@@ -7,7 +7,7 @@
 ## 0. Истина scope (п.0)
 
 - В §1 возвращены 4 P1 (ST-131.1/131.2/131.3, ST-132.1); ложная запись «Итого в очереди 0 строк» исправлена. **Решение мейнтейнера — вариант B:** один адаптер (#1, Claude Code) и feed `capability_map` — в P1 сейчас; остальные адаптеры (ST-122.4, Codex/Gemini) остаются отложенными по запросу (§3.5). **Коррекция счёта: 18 = 14 P2 + 4 P1**; прежние «19/5» — ошибка спецификации мейнтейнера-ассистента.
-- [VISION-SCOPE.md](../../VISION-SCOPE.md) (горизонт 1.0.0, DoD релиза v0.1.0 для волны 2g) и [GAP-ANALYSIS.md](../../GAP-ANALYSIS.md) (дата + HEAD + матрица есть/частично/нет) созданы; [ROADMAP-STRATEGY.md](../../ROADMAP-STRATEGY.md) и [docs/CONCEPT.md](../../docs/CONCEPT.md) §13.4 ссылаются на них.
+- [VISION-SCOPE.md](../../VISION-SCOPE.md) (горизонт 1.0.0, DoD релиза v0.1.0 для волны 2g) и GAP-ANALYSIS.md (дата + HEAD + матрица есть/частично/нет) созданы (файл удалён в v0.1.2-аудите, данные — в CHANGELOG); [ROADMAP-STRATEGY.md](../../ROADMAP-STRATEGY.md) и [docs/CONCEPT.md](../../docs/CONCEPT.md) §13.4 ссылаются на них.
 - Рабочий каталог: `git fetch` подтвердил, что remote `dev` содержит `c2dbc48`, `84daa7b`, `d65957d`, `63e2815` (все — предки `63e2815f920f365e7a84d2b1402460b851ba9d5a`). Локальный re-clone в ASCII-путь `C:\agent-steward`; глобальный OpenCode-конфиг переключён с пустого tp-audit-dev (не git, уникального незакоммиченного содержимого не было — проверено) на `file:///C:/agent-steward` (бэкап `opencode.jsonc.bak-wave2f-2026-12-10`). npm `agent-steward@0.0.13` недоступен (latest 0.0.12), публикация в WAVE-2f запрещена — выбран локальный путь.
 
 ## 1. Probe-контракт adapter #1 (п.1)

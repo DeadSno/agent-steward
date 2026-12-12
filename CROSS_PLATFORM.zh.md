@@ -9,7 +9,6 @@ Translations: [English](CROSS_PLATFORM.md) · [Русский](CROSS_PLATFORM.ru
 ```
 src/
   index.ts                     # tools, RPC, plugin lifecycle
-  gui.tsx                      # GUI panel (title comes from RPC)
   server.ts                    # web dashboard (dynamic title)
   core/
     scheduler/

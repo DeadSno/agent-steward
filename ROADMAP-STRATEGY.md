@@ -3,7 +3,7 @@
 > Цель: **стать лучшим фреймворком по работе с агентами — супервизором для OpenCode и других харнессов, оставаясь бесплатным и open source.**  
 > North Star: [docs/CONCEPT.md](./docs/CONCEPT.md) — верифицируемая локально-первая оркестрация агент-задач.  
 > Тактический спринт-план — в [ROADMAP.md](./ROADMAP.md), выпущенные изменения — в [CHANGELOG.md](./CHANGELOG.md).  
-> Горизонт 1.0.0, скоуп и DoD релиза v0.1.0 — в [VISION-SCOPE.md](./VISION-SCOPE.md); снимок факта против скоупа — в [GAP-ANALYSIS.md](./GAP-ANALYSIS.md).
+> Горизонт 1.0.0, скоуп и DoD релиза v0.1.0 — в [VISION-SCOPE.md](./VISION-SCOPE.md); факт против скоупа — по [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 

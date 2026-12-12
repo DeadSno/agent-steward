@@ -10,7 +10,6 @@ three implementations, and run wrappers are generated for the target OS.
 ```
 src/
   index.ts                     # tools, RPC, plugin lifecycle
-  gui.tsx                      # GUI panel (title comes from RPC)
   server.ts                    # web dashboard (dynamic title)
   core/
     scheduler/
