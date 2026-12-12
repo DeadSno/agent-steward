@@ -32,7 +32,7 @@
 - `plugin id` не меняется: `opencode-windows-scheduler` — имена SQLite/логов без изменений; каталог данных — `agent-steward`
 - Dual-support: один пакет работает с OpenCode V1 (≥ 1.18.29) и V2 (≥ 2.2.7)
 - 34 инструментов агента ↔ 63 RPC-метода — паритет поверхности (счётчики сверены с кодом)
-- Схема SQLite `SCHEMA_VERSION=18`; durable DAG (journal, resume, идемпотентность, DLQ, chaos-nightly) выпущен
+- Схема SQLite `SCHEMA_VERSION=19`; durable DAG (journal, resume, идемпотентность, DLQ, chaos-nightly) выпущен
 - Pipeline-as-code (`opencode.pipeline.yaml`), worktree-изоляция с guard-условиями, матрицы, бюджеты, секреты AES-256-GCM и audit_log — есть
 - Роутер из трёх слоёв реализован: L1 статические правила (0 токенов), L2 capability-карта (`effective = 0.7·decayed + 0.3·firstPass`, half-life 8), L3 planner только декомпозиция; эскалация детерминирована (local → cloud → review → blocked)
 - Local-AI инфраструктура есть: setup с Modelfile-вариантом, canary probe, diff-first патчи, schema-first constrained decoding, VRAM-арбитр с защищённой моделью, лестница деградации, dataset export только gate-passed исходов

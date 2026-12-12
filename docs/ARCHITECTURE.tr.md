@@ -462,7 +462,7 @@ Her çalışmada `tokenBudget` uygulandı (`evaluateTaskTokenBudgetGate`) tool/R
 ve OS-scheduler yollarında. Maliyet tahmini (`forecastSpend`, E-4.1) ve Grafana JSON dışa aktarımı
 (`buildGrafanaDashboard`, E-4.2) uygulandı ve metrikler üzerinden sunuldu. `tokenEfficiencyScore`
 KPI'si (E-3.1) hesaplanıp raporlandı; ancak bu skoru çalışma kapısı olarak otomatik
-uygulama bir tasarım kalebidir. Defter şeması (`SCHEMA_VERSION=18`) `tokens`/`cost_usd` değerlerini
+uygulama bir tasarım kalebidir. Defter şeması (`SCHEMA_VERSION=19`) `tokens`/`cost_usd` değerlerini
 `history` ve `gate_outcomes`'un ekonomik sütunlarında (ST-60.1) saklar.
 
 ## Zincirler, yeniden denemeler ve DAG

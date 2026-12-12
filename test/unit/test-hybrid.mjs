@@ -24,6 +24,7 @@ const hw = await import("../../dist/core/hybrid-weekly.js");
 const hp2 = await import("../../dist/core/hybrid-providers.js");
 const ghi = await import("../../dist/invokers/generic-http-invoker.js");
 const presets = await import("../../dist/core/hybrid-presets.js");
+const failover = await import("../../dist/core/hybrid-failover.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -1758,6 +1759,174 @@ await checkAsync("HYB-2.3: dry_run preview plannedRoute (hybrid vs нет)", asy
     const itemN = withoutHybrid.tasks.find((t) => t.name === "hyb23-task");
     assert.ok(itemN, "задача hyb23-task в dry-run отчёте (без hybrid)");
     assert.equal(itemN.plannedRoute, undefined);
+  } finally {
+    db.closeDb();
+    fs.rmSync(dbPath, { force: true });
+  }
+});
+
+// --- HYB-3.6: failover-цепочки провайдеров и cooldown-леджер -------------------------
+check("HYB-3.6: classifyHybridTransportFailure таблица", () => {
+  const { classifyHybridTransportFailure: classify } = failover;
+  assert.equal(classify({ exitCode: 402, stderr: "HTTP 402: Insufficient Balance" }), "transport");
+  assert.equal(classify({ exitCode: 429 }), "transport");
+  assert.equal(classify({ exitCode: 503 }), "transport");
+  assert.equal(classify({ exitCode: 124, timedOut: true }), "transport");
+  assert.equal(classify({ exitCode: 1, stderr: "ECONNREFUSED 127.0.0.1:11434" }), "transport");
+  assert.equal(classify({ exitCode: 1, error: "fetch failed: socket hang up" }), "transport");
+  assert.equal(classify({ exitCode: 2, error: "generic-http egress запрещён" }), "local-refusal");
+  assert.equal(classify({ exitCode: 1, error: "ответ провайдера не является JSON" }), "none");
+  assert.equal(classify({ exitCode: 0 }), "none");
+});
+
+check("HYB-3.6: resolveHybridFailoverChain порядок реестра + allowlist", () => {
+  assert.deepEqual(failover.resolveHybridFailoverChain(null), ["deepseek", "gigachat"]);
+  assert.deepEqual(failover.resolveHybridFailoverChain({ providerAllowlist: ["gigachat"] }), ["gigachat"]);
+  assert.deepEqual(failover.resolveHybridFailoverChain(null, ["custom-x"]), ["deepseek", "gigachat", "custom-x"]);
+  assert.deepEqual(failover.resolveHybridFailoverChain({ providerAllowlist: [] }), []);
+});
+
+check("HYB-3.6: cooldown чистые переходы (closed/open/half-open)", () => {
+  const t0 = new Date("2026-12-12T10:00:00.000Z");
+  let row = null;
+  row = failover.nextHybridCooldownAfterFailure(row, "HTTP 402", t0);
+  row.providerId = "deepseek";
+  assert.equal(failover.hybridCooldownStatus(row, t0), "closed");
+  row = failover.nextHybridCooldownAfterFailure(row, "HTTP 402", t0);
+  row.providerId = "deepseek";
+  assert.equal(failover.hybridCooldownStatus(row, t0), "closed");
+  row = failover.nextHybridCooldownAfterFailure(row, "HTTP 429", t0);
+  row.providerId = "deepseek";
+  assert.equal(row.consecutiveErrors, 3);
+  assert.equal(failover.hybridCooldownStatus(row, t0), "open");
+  const after = new Date(t0.getTime() + failover.DEFAULT_HYBRID_FAILOVER_COOLDOWN_MS + 1);
+  assert.equal(failover.hybridCooldownStatus(row, after), "half-open");
+  const reset = failover.nextHybridCooldownAfterSuccess(row, after);
+  assert.equal(reset.consecutiveErrors, 0);
+  assert.equal(reset.cooldownUntil, null);
+  assert.equal(failover.hybridCooldownStatus(reset, after), "closed");
+});
+
+await checkAsync("HYB-3.6: invokeWithHybridFailover 402 → следующий работает", async () => {
+  const storeRows = new Map();
+  const store = {
+    get: (id) => storeRows.get(id) ?? null,
+    set: (row) => storeRows.set(row.providerId, row),
+  };
+  const switches = [];
+  const outcome = await failover.invokeWithHybridFailover(
+    [
+      { providerId: "p1", invoke: async () => ({ exitCode: 402, stdout: "", stderr: "HTTP 402: Insufficient Balance" }) },
+      { providerId: "p2", invoke: async () => ({ exitCode: 0, stdout: "ok-p2", stderr: "" }) },
+    ],
+    {
+      store,
+      now: () => new Date("2026-12-12T10:00:00.000Z"),
+      onSwitch: (s) => switches.push(s),
+    },
+  );
+  assert.equal(outcome.providerId, "p2");
+  assert.equal(outcome.infraFail, false);
+  assert.equal(outcome.exhausted, false);
+  assert.equal(outcome.result.stdout, "ok-p2");
+  assert.equal(outcome.attempts.length, 2);
+  assert.equal(switches.length, 1);
+  assert.equal(switches[0].providerId, "p1");
+  assert.equal(switches[0].nextProviderId, "p2");
+  assert.equal(storeRows.get("p1").consecutiveErrors, 1);
+});
+
+await checkAsync("HYB-3.6: все легли → infraFail, gate-fail/local-refusal цепочку не двигают", async () => {
+  const storeRows = new Map();
+  const store = {
+    get: (id) => storeRows.get(id) ?? null,
+    set: (row) => storeRows.set(row.providerId, row),
+  };
+  const down = await failover.invokeWithHybridFailover(
+    [
+      { providerId: "p1", invoke: async () => ({ exitCode: 402, stdout: "", stderr: "HTTP 402" }) },
+      { providerId: "p2", invoke: async () => ({ exitCode: 503, stdout: "", stderr: "HTTP 503" }) },
+    ],
+    { store, now: () => new Date("2026-12-12T10:00:00.000Z") },
+  );
+  assert.equal(down.infraFail, true);
+  assert.equal(down.exhausted, true);
+  assert.equal(down.result.exitCode, 503);
+
+  let secondCalls = 0;
+  const refused = await failover.invokeWithHybridFailover(
+    [
+      { providerId: "p1", invoke: async () => ({ exitCode: 2, stdout: "", stderr: "egress запрещён" }) },
+      {
+        providerId: "p2",
+        invoke: async () => {
+          secondCalls += 1;
+          return { exitCode: 0, stdout: "ok", stderr: "" };
+        },
+      },
+    ],
+    { store, now: () => new Date("2026-12-12T10:00:00.000Z") },
+  );
+  assert.equal(secondCalls, 0, "local-refusal не двигает цепочку");
+  assert.equal(refused.providerId, "p1");
+  assert.equal(refused.infraFail, false);
+
+  // Executor-обёртка: результат без error (gate-fail обрабатывается вызывающим) не двигает цепочку.
+  const calls = [];
+  const executor = failover.createHybridFailoverExecutor(
+    [
+      {
+        providerId: "p1",
+        executor: {
+          id: "fake-p1",
+          supports: () => true,
+          execute: async () => {
+            calls.push("p1");
+            return { output: "gate-failed-output" };
+          },
+        },
+      },
+      {
+        providerId: "p2",
+        executor: {
+          id: "fake-p2",
+          supports: () => true,
+          execute: async () => {
+            calls.push("p2");
+            return { output: "ok-p2" };
+          },
+        },
+      },
+    ],
+    { store, now: () => new Date("2026-12-12T10:00:00.000Z") },
+  );
+  const routed = await executor.execute({ step: {}, context: {}, plan: {}, compiledContext: undefined });
+  assert.deepEqual(calls, ["p1"]);
+  assert.equal(routed.output, "gate-failed-output");
+});
+
+await checkAsync("HYB-3.6: SQLite cooldown-леджер roundtrip на temp db", async () => {
+  const db = await import("../../dist/db/index.js");
+  const ledger = await import("../../dist/db/cooldown-ledger.js");
+  const dbPath = path.join(os.tmpdir(), `agent-steward-hyb36-${Date.now()}.db`);
+  db.initDb(dbPath);
+  try {
+    assert.equal(ledger.getHybridProviderCooldown("deepseek"), null);
+    ledger.upsertHybridProviderCooldown({
+      providerId: "deepseek",
+      consecutiveErrors: 3,
+      cooldownUntil: "2026-12-12T10:05:00.000Z",
+      lastError: "HTTP 402",
+      updatedAt: "2026-12-12T10:00:00.000Z",
+    });
+    const row = ledger.getHybridProviderCooldown("deepseek");
+    assert.ok(row, "строка леджера читается");
+    assert.equal(row.consecutiveErrors, 3);
+    assert.equal(row.cooldownUntil, "2026-12-12T10:05:00.000Z");
+    assert.equal(row.lastError, "HTTP 402");
+    assert.equal(ledger.listHybridProviderCooldowns().length, 1);
+    ledger.upsertHybridProviderCooldown({ ...row, consecutiveErrors: 0, cooldownUntil: null, lastError: "" });
+    assert.equal(ledger.getHybridProviderCooldown("deepseek").consecutiveErrors, 0);
   } finally {
     db.closeDb();
     fs.rmSync(dbPath, { force: true });

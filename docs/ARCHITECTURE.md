@@ -216,7 +216,7 @@ profile gets the first free port from 3783 upward when it is created, recorded i
 dashboard response carries `x-plugin-profile`, so a second profile neither reuses
 another profile's server nor treats it as a zombie.
 
-`SCHEMA_VERSION` is currently **18**; migrations are additive and idempotent,
+`SCHEMA_VERSION` is currently **19**; migrations are additive and idempotent,
 applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 `idx_history_task_lower` / `idx_history_status_lower` for `getHistory()` filters.
 
@@ -243,7 +243,7 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 
 - AD-1.2: the external surface is versioned as
   `agent-steward.external-contract@1.0` (pipeline YAML v1 + SQLite `scheduler.db`
-  schema 18, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
+  schema 19, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
   same `RunContext -> buildExecutionPlan -> executeExecutionPlan` path; no second
   engine is introduced. A golden fixture pins the descriptor hash
   (`1e05a35afdc1feff`) and `test-external-contract.mjs` checks plan parity for
@@ -658,7 +658,7 @@ Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`) on tool/RPC
 and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JSON export
 (`buildGrafanaDashboard`, E-4.2) are implemented and exposed through metrics. The
 `tokenEfficiencyScore` KPI (E-3.1) is computed and reported, but automatic enforcement of
-that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=18`)
+that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=19`)
 stores `tokens`/`cost_usd` both in `history` and in economic columns of `gate_outcomes`
 (ST-60.1).
 
@@ -766,7 +766,7 @@ the whole plugin directory (database, logs, locks, wrappers, prompts) with
 
 Schema evolution is additive: `applySchema` runs `CREATE TABLE IF NOT EXISTS` on every
 connection and adds missing columns after `PRAGMA table_info`, so upgrading the plugin
-never requires a manual migration. `SCHEMA_VERSION` (currently `18`) is stored in
+never requires a manual migration. `SCHEMA_VERSION` (currently `19`) is stored in
 `PRAGMA user_version`; incremental steps live in `MIGRATIONS`.
 
 ### Durable run state (Sprint 36.1)

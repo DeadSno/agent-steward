@@ -456,7 +456,7 @@ History 受保留策略约束：`settings.json` 中配置 `history.retentionDays
 （`evaluateTaskTokenBudgetGate`）。成本预测（`forecastSpend`，E-4.1）和 Grafana JSON
 导出（`buildGrafanaDashboard`，E-4.2）已实现并通过 metrics 暴露。
 `tokenEfficiencyScore` KPI（E-3.1）已计算并上报，但将该分数自动执行
-为运行门槛仍属设计事项。账本 schema（`SCHEMA_VERSION=18`）在 `history` 和
+为运行门槛仍属设计事项。账本 schema（`SCHEMA_VERSION=19`）在 `history` 和
 `gate_outcomes` 的经济列中同时存储 `tokens`/`cost_usd`（ST-60.1）。
 
 ## Chains、重试与 DAG

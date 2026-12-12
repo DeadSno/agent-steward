@@ -337,7 +337,7 @@ interface SchemaDb {
  * миграций. Увеличивайте при добавлении новой ступени в {@link MIGRATIONS}
  * и добавляйте соответствующую запись в массив.
  */
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /** Возвращает сохранённую версию схемы (0 у legacy-БД без user_version). */
 export function getSchemaVersion(db: SchemaDb): number {
@@ -871,6 +871,23 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
       db.exec(
         "CREATE INDEX IF NOT EXISTS idx_steward_automations_overlay_task ON steward_automations_overlay(task_name)",
       );
+    },
+  },
+  {
+    // Ступень 19 — HYB-3.6: леджер cooldown провайдеров failover-цепочки.
+    // Провайдер после N подряд транспортных ошибок пропускается до
+    // cooldown_until (полуоткрытая проба после истечения). Идемпотентно.
+    to: 19,
+    migrate(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS provider_cooldown_ledger (
+          provider_id TEXT PRIMARY KEY,
+          consecutive_errors INTEGER NOT NULL DEFAULT 0,
+          cooldown_until TEXT,
+          last_error TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL
+        )
+      `);
     },
   },
 ];

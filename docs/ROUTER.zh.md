@@ -163,6 +163,10 @@ HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政�
 
 `runLocalModelDoctor`（`src/core/local-model-probe.ts`）是基于 ST-129.14 probe 的 onboarding 第一屏（对每个候选模型复用 probe，不重复实现）：`agent-steward local-model doctor [--json] [--load] [--tools-smoke]` 报告可达性、VRAM 预算 тиер与逐模型行 {numCtx vs required、GPU%、CPU-spill、ttft（首 token 毫秒）、tok/s（来自 eval_count/eval_duration）、可选 tool-call smoke}。Тиер由 `recommendedTierForVramDoctor` 按 local-vram 策略字节得出（`AGENT_STEWARD_VRAM_BYTES`，默认 8 GiB）：small ≥8 GiB、medium ≥16 GiB、large ≥24 GiB；仅当 probe 本身显示 ok/not_loaded 且无 spill 时才视为确认，外部 benchmark 不算。建议 `num_ctx` = 实测首请求 token + 文档化余量 `LOCAL_MODEL_DOCTOR_CTX_MARGIN_TOKENS`=4096（向上取整到 1024），以 Modelfile 文本呈现；doctor 不创建也不应用任何东西（写 Modelfile 仍只有 `setup --create`）。缺失候选进 `pullList`。退出码：0 任一 ok / 1 可达但无 ok / 2 Ollama 不可达。物理运行（默认 8 GiB、无 `--load`）：small 未确认（qwen3-light ctx_too_small、mimo medium 且未加载），exit 1。测试：`node test/unit/test-local-model-probe.mjs`（21 项，含 fake Ollama）。详见 [ROUTER.md](./ROUTER.md)。
 
+## 提供商 failover 链与 cooldown 账本（HYB-3.6，2026-12-12）
+
+`src/core/hybrid-failover.ts`：`resolveHybridFailoverChain` 按 HYB-3.1 策略解析有序链（注册表预设顺序 [deepseek, gigachat] + 已知 custom，按 `providerAllowlist` 过滤；allowlist 清洗时被排序，故链序为注册表序）。仅传输错误推进链（`classifyHybridTransportFailure`：402/429/5xx、timeout（timedOut/124）、网络错误（exit 1 + ECONN*/ETIMEDOUT 等标记））；每次切换经 `onSwitch` 上报审计（仿 ST-143.4）；gate-`fail` 不进链（调用方关心的裁决，infra ≠ stable-fail）；本地拒绝（exit 2：egress/approval/secret/model）立即停链。全链传输失败 → `infraFail: true`（基础设施失败，非任务失败）。Cooldown：连续 3 次传输错误（`DEFAULT_HYBRID_FAILOVER_THRESHOLD`）后跳过至 `cooldownUntil`（默认 5 分钟 `DEFAULT_HYBRID_FAILOVER_COOLDOWN_MS`，均可由调用方参数覆盖）；状态存 SQLite `provider_cooldown_ledger`（schema to:19，`SCHEMA_VERSION=19`；`src/db/cooldown-ledger.ts`），matrix 克隆共享同一账本、不重复锤打死端点；到期半开试探一次，成功清零、再错从当前时刻重装。时间经 `now` 注入，测试确定性。入口：`invokeWithHybridFailover` 与 `createHybridFailoverExecutor`（仿 ST-143.4 的 StepExecutor 包装，仅传输错误推进）。测试：`node test/unit/test-hybrid.mjs`（93/93）。详见 [ROUTER.md](./ROUTER.md)。
+
 ## 验证
 
 ```bash
