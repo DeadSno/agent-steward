@@ -82,6 +82,20 @@ route.adapter.trafficShare; // shadow'da her zaman 0
 
 Shadow'dan canary'ye çıkış `gateLoraCanary` ve `advanceLoraRollout` ile gerçekleşir: sıfır shadow trafiği, pozitif karar, `next: "canary"` ile karşılaştırma ve `canaryShare: 0.05` gerekir. Herhangi bir başarısız kontrol 5% trafiği geçirmez ve `advanceLoraRollout` geri dönüş döndürür — paylar sıfırlanır, ana hat'a dönüş komutu korunur.
 
+## Hibrit Pareto anlık görüntüsü (HYB-0.2, 2026-12-12)
+
+HYB-0.1 taban sözleşmesi (`scripts/hybrid-bench.mjs`) ile, eklenti sarmalayıcısının canlı denemelerinden üretilen anlık görüntü; her yüzde paydasıyla belirtilir.
+
+| Kol | Görevler (payda) | Kabul | İlk geçiş | Tam maliyet (kabul ort.) | p50 | p95 | Denemeler |
+|-----|------------------|-------|-----------|--------------------------|-----|-----|-----------|
+| always-local (`ollama/mimo-v2.6:9b`) | 2/6 denendi | 0/2 (%0) | 0/2 (%0) | — (0 bilinen / 0 bilinmeyen) | — | — | 2 (2 infra) |
+| always-cloud (`opencode/muse-ember-1.1-free`) | 6 | 3/6 (%50) | 2/6 (%33) | — (0 bilinen / 3 bilinmeyen) | 114,6 sn | 399,7 sn | 9 (5 infra, 1 tool-invalid) |
+| router (türetilmiş: local → cloud) | 2 eşli | 1/2 (%50) | 0/2 (%0) | — (0 bilinen / 1 bilinmeyen) | 971,8 sn | 971,8 sn | 5 (3 infra, 1 tool-invalid) |
+
+always-cloud'a göre tutma: router için derleyici değeri, bulutça kabul edilen 3 görevlik payda üzerinden %33,3 (router yalnızca yerel denemesi olan 2 görevde türetilmiştir; eşli kapsam görünümü 1/1, n=1). Tam maliyet tasarrufu her kolda null'dır (tüm maliyetler bilinmiyor).
+
+Kill-gate değerlendirmesi: Ölçüt 1 (en az %95 tutma ve en az %30 tam maliyet tasarrufu) gösterilemedi — tasarruf null. Ölçüt 2 (yerel first-pass ≥%60 ve tam maliyet kazancı olan bir sınıf) gösterilemedi — yerel first-pass 0/2. **Karar: kapı GEÇİLEMEDİ → hibrit daralır/durur; hiçbir sınıf yerel-öncelikli olarak kanıtlanmadı, varsayılan yönlendirme değişmez; HYB-4.1/HYB-4.2, yeniden bir koşu kapıyı geçene kadar yasaktır.** Deneme dökümü ve yöntem için bkz. `docs/ROUTER.md` ve `docs/hybrid-0.2-snapshot.md` (artifacts: `docs/hybrid-0.2-attempts.jsonl`, `docs/hybrid-0.2-snapshot.json`).
+
 ## Doğrulama
 
 ```bash

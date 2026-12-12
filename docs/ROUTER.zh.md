@@ -82,6 +82,20 @@ route.adapter.trafficShare; // shadow 中始终为 0
 
 从 shadow 退出到 canary 通过 `gateLoraCanary` 和 `advanceLoraRollout`：需要 shadow 流量为 0、正面决策、与 `next: "canary"` 比较以及 `canaryShare: 0.05`。任何失败的检查都不会放行 5% 流量，而 `advanceLoraRollout` 返回回滚 — 份额清零，回退基准的命令被保留。
 
+## 混合 Pareto 快照（HYB-0.2，2026-12-12）
+
+由 HYB-0.1 基线契约（`scripts/hybrid-bench.mjs`）基于插件包装器的实际尝试生成的快照；每个百分比均标注分母。
+
+| 手臂 | 任务（分母） | 接受 | First-pass | 完整成本（已接受均值） | p50 | p95 | 尝试 |
+|------|--------------|------|------------|----------|-----|-----|------|
+| always-local（`ollama/mimo-v2.6:9b`） | 尝试 2/6 | 0/2（0%） | 0/2（0%） | —（0 已知 / 0 未知） | — | — | 2（2 infra） |
+| always-cloud（`opencode/muse-ember-1.1-free`） | 6 | 3/6（50%） | 2/6（33%） | —（0 已知 / 3 未知） | 114.6 秒 | 399.7 秒 | 9（5 infra、1 tool-invalid） |
+| router（派生：local → cloud） | 2 组配对 | 1/2（50%） | 0/2（0%） | —（0 已知 / 1 未知） | 971.8 秒 | 971.8 秒 | 5（3 infra、1 tool-invalid） |
+
+相对 always-cloud 的保持率：构建器给出的 router 值为 33.3%（分母为云端接受的 3 个任务；router 仅对 2 个有本地尝试的任务派生，成对覆盖视图为 1/1，n=1）。完整成本节省为 null（全部未知）。
+
+Kill-gate 评估：标准 1（保持率 ≥95% 且完整成本节省 ≥30%）未证明——节省为 null；标准 2（某类别 local first-pass ≥60% 且完整成本有赢）未证明——local first-pass 为 0/2。**结论：门槛未通过 → 混合模式收缩/暂停；无类别被证明可本地优先，默认路由不变；HYB-4.1/HYB-4.2 在重新运行通过门槛前禁止。** 尝试明细与方法学见 `docs/ROUTER.md` 与 `docs/hybrid-0.2-snapshot.md`（构件：`docs/hybrid-0.2-attempts.jsonl`、`docs/hybrid-0.2-snapshot.json`）。
+
 ## 验证
 
 ```bash

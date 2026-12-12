@@ -100,6 +100,81 @@ positive, comparison with `next: "canary"` and `canaryShare: 0.05` is required. 
 failed check does not let 5% of traffic through, and `advanceLoraRollout` returns a
 rollback — shares are zeroed, and the baseline-return command is preserved.
 
+## Hybrid Pareto snapshot (HYB-0.2, 2026-12-12)
+
+Baseline Pareto snapshot produced by the HYB-0.1 bench contract
+(`scripts/hybrid-bench.mjs`) from live plugin-wrapper attempts on the fixed
+6-task corpus; every percentage carries its denominator.
+
+| Arm | Tasks (denominator) | Accepted | First-pass | Full cost (accepted avg) | p50 to accepted | p95 to accepted | Attempts |
+|-----|--------------------|----------|------------|--------------------------|-----------------|-----------------|----------|
+| always-local (`ollama/mimo-v2.6:9b`) | 2 of 6 attempted | 0/2 (0%) | 0/2 (0%) | — (0 known / 0 unknown-cost accepted) | — | — | 2 (2 infra) |
+| always-cloud (`opencode/muse-ember-1.1-free`) | 6 | 3/6 (50%) | 2/6 (33%) | — (0 known / 3 unknown) | 114.6 s | 399.7 s | 9 (5 infra, 1 tool-invalid) |
+| router (derived: local → cloud) | 2 paired | 1/2 (50%) | 0/2 (0%) | — (0 known / 1 unknown) | 971.8 s | 971.8 s | 5 (3 infra, 1 tool-invalid) |
+
+Retention vs always-cloud: builder value for router = 33.3% over the
+cloud-accepted denominator 3 (the router arm is derived only for the 2 tasks
+with local attempts, so 2 cloud-accepted tasks have no router derivation and
+are counted as not retained; paired-covered view = 1/1, n=1). Always-local
+retention = 0% (0/3). Full-cost saving = null for every arm (all costs
+unknown, see methodology).
+
+Attempt ledger (terminal history records, 2026-12-12 UTC):
+
+| Corpus task | Class / lang | Local (`mimo-v2.6:9b`) | Cloud (`muse-ember-1.1-free`, ≤2 attempts) |
+|-------------|--------------|--------------------------|--------------------------------------------|
+| ru-docs-drift | docs / ru | not attempted | a1 ERROR PL-138 214246 ms; a2 ERROR PL-138 215020 ms |
+| ru-triage-classify | triage / ru | a1 TIMEOUT ST-102.1 900923 ms, tokens 0 (infra) | a1 PARTIAL ST-63.6 content-gate 16354 ms, tokens 507 (tool-invalid); a2 ERROR PL-138 257715 ms |
+| ru-patch-i18n | patch / ru | not attempted | a1 ERROR PL-138 214247 ms; a2 PASS 185451 ms, tokens 2526 |
+| en-patch-small | patch / en | not attempted | a1 PASS 114555 ms, tokens 1400 |
+| en-readonly-search | read-only / en | a1 ERROR PL-138 + ST-141.3 896911 ms, tokens 0 (infra) | a1 PASS 74905 ms, tokens 1094 |
+| en-test-weekly | test-fix / en | not attempted | a1 ERROR ST-128.10 7980 ms; a2 launch lost by the scheduler (no record) |
+
+Kill-gate evaluation (rule: no ≥30% full-cost saving at ≥95% retention **and**
+no class with local first-pass ≥60% plus a full-cost win → hybrid narrows or
+pauses; HYB-4 forbidden until the gate passes):
+
+- Criterion 1 (≥30% saving at ≥95% retention): **not demonstrated**. Saving is
+  null — the cloud host model reports no price (history `costUsd` 0 is
+  unreported, normalized to unknown per the HYB-0.1 contract; normalization is
+  HYB-0.3). Builder retention 33.3% (denominator 3) does not reach 95% either.
+- Criterion 2 (a class with local first-pass ≥60% and a full-cost win):
+  **not demonstrated**. Local first-pass is 0/2 (0%) and no cost win is
+  measurable (null).
+- **Decision: gate NOT passed → hybrid narrows/pauses.** On this evidence no
+  class is proven for local-first routing, so default routing is unchanged
+  (L1 static + L2 learning); local-first expansion needs a future snapshot
+  proving a class. HYB-4.1 (flywheel canary) and HYB-4.2 (LoRA promotion)
+  remain **forbidden** until a re-run passes this gate. HYB-0.2 is complete as
+  "snapshot + decision produced" — that is its acceptance, not a gate pass.
+
+Methodology and caveats:
+
+- The corpus is maintenance-shaped: gates pass on a clean tree, so gate-pass
+  measures completion without regression, not patch production.
+- Launch path: plugin-wrapper worktree runs (npm shim). The direct CLI
+  `hybrid-bench run` path is excluded by QA-HYB-3/QA-HYB-4 (V2 binary +
+  ollama hangs); the HYB-0.1 CLI timeouts (2×300 s) are not in these
+  denominators.
+- Cloud retries: at most 2 attempts per task (first batch launched in
+  parallel, retries sequential). PL-138 (180 s log silence) killed
+  slow-but-alive agents even sequentially (QA-HYB-6); every success finished
+  in under 2 minutes.
+- Local: 2 of 6 tasks attempted — each mimo probe burned ~15 minutes
+  (PL-138 stall / ST-102.1 timeout, QA-HYB-5); the remaining 4 were not
+  attempted. The ST-129.10 class guardrail refused qwen3-light / Qwen3-4B
+  model swaps for the patch class.
+- The router arm is derived from paired local+cloud attempts (documented
+  derivation, not independent runs).
+- Costs are null/unknown everywhere — never $0. HYB-0.3 adds
+  reported/estimated sources.
+- Small n throughout: cloud accepted 3/6; local denominator is 2.
+
+Artifacts (regenerable): `docs/hybrid-0.2-attempts.jsonl` (16 records:
+11 real attempts + 5 derived router records), `docs/hybrid-0.2-snapshot.json`,
+`docs/hybrid-0.2-snapshot.md`. Reproduce with:
+`node scripts/hybrid-bench.mjs report --input docs/hybrid-0.2-attempts.jsonl --out docs/hybrid-0.2-snapshot.json --md docs/hybrid-0.2-snapshot.md`.
+
 ## Check
 
 ```bash
