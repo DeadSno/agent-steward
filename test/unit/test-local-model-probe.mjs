@@ -14,6 +14,15 @@ const {
   probeFromSetup,
   requiredCtxForModel,
   runLocalModelProbe,
+  LOCAL_MODEL_DOCTOR_CANDIDATES,
+  LOCAL_MODEL_DOCTOR_CTX_MARGIN_TOKENS,
+  LOCAL_MODEL_DOCTOR_TIER_VRAM_BYTES,
+  buildSuggestedModelfile,
+  doctorExitCode,
+  formatDoctorReport,
+  recommendedTierForVramDoctor,
+  runLocalModelDoctor,
+  suggestDoctorNumCtx,
 } = await import("../../dist/core/local-model-probe.js");
 const { runLocalModelSetup } = await import("../../dist/core/local-model-setup.js");
 
@@ -287,6 +296,131 @@ await checkAsync("setup добавляет шаг probe без второго ge
   assert.equal(report.status, "ok");
   assert.equal(generateCalls, 1);
   assert.equal(report.steps.some((step) => step.id === "probe" && step.status === "ok"), true);
+});
+
+check("HYB-3.3: тиеры VRAM и подсказка num_ctx (чистые функции)", () => {
+  const { small, medium, large } = LOCAL_MODEL_DOCTOR_TIER_VRAM_BYTES;
+  assert.equal(recommendedTierForVramDoctor(small - 1), "below-minimum");
+  assert.equal(recommendedTierForVramDoctor(small), "small");
+  assert.equal(recommendedTierForVramDoctor(medium), "medium");
+  assert.equal(recommendedTierForVramDoctor(large), "large");
+  assert.equal(LOCAL_MODEL_DOCTOR_CTX_MARGIN_TOKENS, 4096);
+  assert.equal(suggestDoctorNumCtx(1234), 6144);
+  assert.equal(suggestDoctorNumCtx(null), null);
+  assert.equal(suggestDoctorNumCtx(0), null);
+  const modelfile = buildSuggestedModelfile("mimo-v2.6:9b", 6144);
+  assert.ok(modelfile !== null && modelfile.includes("PARAMETER num_ctx 6144"));
+  assert.equal(buildSuggestedModelfile("mimo-v2.6:9b", null), null);
+  assert.equal(LOCAL_MODEL_DOCTOR_CANDIDATES.length, 4);
+});
+
+await checkAsync("HYB-3.3: doctor ok-путь на fake Ollama (16 GiB, tool smoke)", async () => {
+  clearProbeCache();
+  const prevVram = process.env.AGENT_STEWARD_VRAM_BYTES;
+  process.env.AGENT_STEWARD_VRAM_BYTES = String(16 * 1024 ** 3);
+  try {
+    const { fetchImpl } = runtimeFetch([
+      ["/api/version", () => jsonResponse({ version: "0.12" })],
+      [
+        "/api/tags",
+        () => jsonResponse({ models: [{ name: "mimo-v2.6:9b" }, { name: "qwen3-light:latest" }] }),
+      ],
+      ["/api/show", () => jsonResponse({ parameters: "num_ctx 16384" })],
+      [
+        "/api/ps",
+        () =>
+          jsonResponse({
+            models: [
+              { name: "mimo-v2.6:9b", size: 100, size_vram: 100 },
+              { name: "qwen3-light:latest", size: 100, size_vram: 100 },
+            ],
+          }),
+      ],
+      [
+        "/api/generate",
+        () =>
+          jsonResponse({
+            response: "OK",
+            prompt_eval_count: 1234,
+            eval_count: 2,
+            eval_duration: 1000000000,
+          }),
+      ],
+      [
+        "/api/chat",
+        () => jsonResponse({ message: { role: "assistant", content: "", tool_calls: [{ id: "1" }] } }),
+      ],
+    ]);
+    const report = await runLocalModelDoctor({ load: true, force: true, toolsSmoke: true }, { fetchImpl });
+    assert.equal(report.reachable, true);
+    assert.equal(report.recommendedTier, "medium");
+    assert.equal(report.exitCode, 0);
+    assert.equal(doctorExitCode(report), 0);
+    const mimo = report.models.find((row) => row.model === "mimo-v2.6:9b");
+    assert.ok(mimo);
+    assert.equal(mimo.status, "ok");
+    assert.equal(mimo.cpuSpill, false);
+    assert.equal(mimo.suggestedNumCtx, 6144);
+    assert.ok(mimo.modelfile !== null && mimo.modelfile.includes("PARAMETER num_ctx 6144"));
+    assert.equal(mimo.tokPerSec, 2);
+    assert.ok(mimo.ttftMs !== null);
+    assert.equal(mimo.toolCallSmoke, true);
+    assert.equal(report.tierConfirmed, true);
+    assert.ok(report.pullList.includes("ollama pull qwen3:32b"));
+    const text = formatDoctorReport(report);
+    assert.ok(text.includes("HYB-3.3"));
+    assert.ok(text.includes("mimo-v2.6:9b"));
+  } finally {
+    if (prevVram === undefined) delete process.env.AGENT_STEWARD_VRAM_BYTES;
+    else process.env.AGENT_STEWARD_VRAM_BYTES = prevVram;
+  }
+});
+
+await checkAsync("HYB-3.3: doctor cpu-spill и unreachable", async () => {
+  clearProbeCache();
+  const spill = runtimeFetch([
+    ["/api/version", () => jsonResponse({ version: "0.12" })],
+    [
+      "/api/tags",
+      () => jsonResponse({ models: [{ name: "mimo-v2.6:9b" }, { name: "qwen3-light:latest" }] }),
+    ],
+    ["/api/show", () => jsonResponse({ parameters: "num_ctx 16384" })],
+    [
+      "/api/ps",
+      () =>
+        jsonResponse({
+          models: [
+            { name: "mimo-v2.6:9b", size: 100, size_vram: 40 },
+            { name: "qwen3-light:latest", size: 100, size_vram: 40 },
+          ],
+        }),
+    ],
+    [
+      "/api/generate",
+      () => jsonResponse({ response: "OK", prompt_eval_count: 10, eval_count: 1, eval_duration: 1000000 }),
+    ],
+  ]);
+  const spillReport = await runLocalModelDoctor({ load: true, force: true }, { fetchImpl: spill.fetchImpl });
+  const mimoSpill = spillReport.models.find((row) => row.model === "mimo-v2.6:9b");
+  assert.ok(mimoSpill);
+  assert.equal(mimoSpill.cpuSpill, true);
+  assert.equal(mimoSpill.status, "cpu_offload");
+  assert.equal(spillReport.exitCode, 1);
+  assert.ok(spillReport.warnings.some((warning) => warning.includes("CPU-spill")));
+
+  clearProbeCache();
+  const downReport = await runLocalModelDoctor(
+    { load: true, force: true },
+    {
+      fetchImpl: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    },
+  );
+  assert.equal(downReport.reachable, false);
+  assert.equal(downReport.exitCode, 2);
+  assert.equal(doctorExitCode(downReport), 2);
+  assert.equal(downReport.pullList.length, 4);
 });
 
 console.log(`\n${passed} checks passed`);

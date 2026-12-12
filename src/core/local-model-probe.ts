@@ -14,7 +14,7 @@ import {
   type OllamaRunningModel,
 } from "./local-progress.js";
 import { parseOllamaShow, resolveLocalCtxPolicy } from "./local-ctx.js";
-import { evaluateGpuOffload, type GpuOffloadResult } from "./local-vram.js";
+import { evaluateGpuOffload, resolveLocalVramPolicy, type GpuOffloadResult } from "./local-vram.js";
 import { resolveModelProfile } from "./model-profile.js";
 
 export const DEFAULT_PROBE_MODEL = "mimo-v2.6:9b";
@@ -32,6 +32,10 @@ export interface ProbeGeneration {
   ok: boolean;
   durationMs: number;
   response: string | null;
+  /** HYB-3.3: метрики /api/generate для doctor (null, когда Ollama их не отдала). */
+  promptEvalCount?: number | null;
+  evalCount?: number | null;
+  evalDurationMs?: number | null;
 }
 
 export interface LocalModelProbeResult {
@@ -416,11 +420,19 @@ export async function runLocalModelProbe(
       },
       Math.max(timeoutMs, 120_000),
     );
-    const body = response.body as { response?: string } | null;
+    const body = response.body as {
+      response?: string;
+      prompt_eval_count?: number;
+      eval_count?: number;
+      eval_duration?: number;
+    } | null;
     generation = {
       ok: response.ok,
       durationMs: Math.max(0, now() - started),
       response: body?.response?.trim() ?? null,
+      promptEvalCount: typeof body?.prompt_eval_count === "number" ? body.prompt_eval_count : null,
+      evalCount: typeof body?.eval_count === "number" ? body.eval_count : null,
+      evalDurationMs: typeof body?.eval_duration === "number" ? Math.round(body.eval_duration / 1e6) : null,
     };
   } catch {
     generation = {
@@ -472,3 +484,282 @@ export function probeFromSetup(input: {
 }
 
 export const PROBE_DEFAULT_MODEL = DEFAULT_PROBE_MODEL;
+
+// ── HYB-3.3: Local Lab doctor ──────────────────────────────────────────────
+// Первый экран онбординга гибрида: поверх probe (переиспользование ST-129.14)
+// doctor собирает тиер по VRAM-бюджету политики, подтверждённый probe,
+// CPU-spill детект, предлагаемый Modelfile (num_ctx от измеренного первого
+// запроса плюс запас) и список pull для отсутствующих кандидатов. Ничего не
+// создаёт и не применяет сам: Modelfile — только текст-рекомендация.
+
+/** Запас поверх измеренного prompt_eval_count при предложении num_ctx. */
+export const LOCAL_MODEL_DOCTOR_CTX_MARGIN_TOKENS = 4096;
+
+export const LOCAL_MODEL_DOCTOR_TIER_VRAM_BYTES = {
+  small: 8 * 1024 ** 3,
+  medium: 16 * 1024 ** 3,
+  large: 24 * 1024 ** 3,
+} as const;
+
+export type LocalModelDoctorTier = "small" | "medium" | "large" | "below-minimum";
+
+export interface LocalModelDoctorCandidate {
+  model: string;
+  tier: Exclude<LocalModelDoctorTier, "below-minimum">;
+  roles: string[];
+}
+
+export const LOCAL_MODEL_DOCTOR_CANDIDATES: LocalModelDoctorCandidate[] = [
+  { model: "qwen3-light:latest", tier: "small", roles: ["triage", "read-only", "small patch"] },
+  { model: DEFAULT_PROBE_MODEL, tier: "medium", roles: ["patch 9B", "read-only"] },
+  { model: "qwen3:32b", tier: "large", roles: ["large Q4 candidates"] },
+  { model: "qwen3:30b-a3b", tier: "large", roles: ["MoE candidates"] },
+];
+
+const LOCAL_MODEL_DOCTOR_TIER_RANK: Record<LocalModelDoctorTier, number> = {
+  "below-minimum": 0,
+  small: 1,
+  medium: 2,
+  large: 3,
+};
+
+/** Тиер только по VRAM-бюджету политики; подтверждение — probe конкретных моделей. */
+export function recommendedTierForVramDoctor(vramBytes: number): LocalModelDoctorTier {
+  if (!Number.isFinite(vramBytes) || vramBytes <= 0) return "below-minimum";
+  if (vramBytes >= LOCAL_MODEL_DOCTOR_TIER_VRAM_BYTES.large) return "large";
+  if (vramBytes >= LOCAL_MODEL_DOCTOR_TIER_VRAM_BYTES.medium) return "medium";
+  if (vramBytes >= LOCAL_MODEL_DOCTOR_TIER_VRAM_BYTES.small) return "small";
+  return "below-minimum";
+}
+
+/** Предлагаемый num_ctx: измеренные prompt-токены первого запроса + запас, вверх до кратности 1024. */
+export function suggestDoctorNumCtx(promptEvalCount: number | null | undefined): number | null {
+  if (typeof promptEvalCount !== "number" || !Number.isFinite(promptEvalCount) || promptEvalCount <= 0) return null;
+  return Math.ceil((promptEvalCount + LOCAL_MODEL_DOCTOR_CTX_MARGIN_TOKENS) / 1024) * 1024;
+}
+
+export function buildSuggestedModelfile(model: string, numCtx: number | null): string | null {
+  if (numCtx === null) return null;
+  return `FROM ${model}\nPARAMETER num_ctx ${numCtx}\n`;
+}
+
+export interface LocalModelDoctorModelReport {
+  model: string;
+  tier: Exclude<LocalModelDoctorTier, "below-minimum">;
+  roles: string[];
+  status: ProbeStatus;
+  numCtx: number | null;
+  requiredNumCtx: number;
+  gpuPercent: number | null;
+  /** true = часть модели на CPU, false = целиком GPU, null = /api/ps не подтвердил. */
+  cpuSpill: boolean | null;
+  ttftMs: number | null;
+  tokPerSec: number | null;
+  promptEvalCount: number | null;
+  suggestedNumCtx: number | null;
+  modelfile: string | null;
+  toolCallSmoke: boolean | null;
+  message: string;
+}
+
+export interface LocalModelDoctorReport {
+  reachable: boolean;
+  exitCode: 0 | 1 | 2;
+  vramBytes: number;
+  recommendedTier: LocalModelDoctorTier;
+  tierConfirmed: boolean;
+  models: LocalModelDoctorModelReport[];
+  pullList: string[];
+  warnings: string[];
+}
+
+export interface LocalModelDoctorOptions extends LocalModelProbeOptions {
+  toolsSmoke?: boolean;
+}
+
+function doctorModelRow(
+  candidate: LocalModelDoctorCandidate,
+  probe: LocalModelProbeResult,
+  toolCallSmoke: boolean | null,
+): LocalModelDoctorModelReport {
+  const gen = probe.generation;
+  const tokPerSec =
+    gen?.evalCount != null && gen.evalDurationMs != null && gen.evalDurationMs > 0
+      ? gen.evalCount / (gen.evalDurationMs / 1000)
+      : null;
+  const suggestedNumCtx = suggestDoctorNumCtx(gen?.promptEvalCount ?? null);
+  return {
+    model: candidate.model,
+    tier: candidate.tier,
+    roles: candidate.roles,
+    status: probe.status,
+    numCtx: probe.numCtx,
+    requiredNumCtx: probe.requiredNumCtx,
+    gpuPercent: probe.gpu?.gpuPercent ?? null,
+    cpuSpill: probe.gpu ? probe.gpu.cpuOffloadBytes > 0 : null,
+    ttftMs: probe.firstTokenMs,
+    tokPerSec,
+    promptEvalCount: gen?.promptEvalCount ?? null,
+    suggestedNumCtx,
+    modelfile: suggestedNumCtx !== null ? buildSuggestedModelfile(candidate.model, suggestedNumCtx) : null,
+    toolCallSmoke,
+    message: probe.message,
+  };
+}
+
+async function probeDoctorToolCallSmoke(
+  fetchImpl: typeof fetch,
+  baseUrl: string,
+  model: string,
+  timeoutMs: number,
+): Promise<boolean> {
+  const res = await fetchJson(
+    fetchImpl,
+    `${baseUrl}/api/chat`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: stripProviderPrefix(model),
+        messages: [{ role: "user", content: "Вызови инструмент ping без аргументов." }],
+        tools: [
+          {
+            type: "function",
+            function: { name: "ping", description: "ping", parameters: { type: "object", properties: {} } },
+          },
+        ],
+        stream: false,
+      }),
+    },
+    timeoutMs,
+  );
+  const body = res.body as { message?: { tool_calls?: unknown } } | null;
+  return res.ok && Array.isArray(body?.message?.tool_calls) && body.message.tool_calls.length > 0;
+}
+
+export async function runLocalModelDoctor(
+  options: LocalModelDoctorOptions = {},
+  deps: ProbeDeps = {},
+): Promise<LocalModelDoctorReport> {
+  const policy = probePolicy(options);
+  const baseUrl = (options.baseUrl ?? policy.ollamaBaseUrl).replace(/\/+$/, "");
+  const timeoutMs = Math.max(500, options.timeoutMs ?? Math.max(policy.timeoutMs, 5_000));
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const vramBytes = resolveLocalVramPolicy(process.env).vramBytes;
+  const recommendedTier = recommendedTierForVramDoctor(vramBytes);
+  const allPull = LOCAL_MODEL_DOCTOR_CANDIDATES.map((candidate) => `ollama pull ${candidate.model}`);
+
+  const unreachable = (warning: string): LocalModelDoctorReport => ({
+    reachable: false,
+    exitCode: 2,
+    vramBytes,
+    recommendedTier,
+    tierConfirmed: false,
+    models: [],
+    pullList: allPull,
+    warnings: [warning],
+  });
+
+  try {
+    const version = await fetchJson(fetchImpl, `${baseUrl}/api/version`, { method: "GET" }, timeoutMs);
+    if (!version.ok) return unreachable(`Ollama /api/version: HTTP ${version.status}`);
+  } catch (error) {
+    return unreachable(`Ollama недоступна: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  const models: LocalModelDoctorModelReport[] = [];
+  for (const candidate of LOCAL_MODEL_DOCTOR_CANDIDATES) {
+    const probe = await runLocalModelProbe(
+      {
+        model: candidate.model,
+        baseUrl,
+        ctx: options.ctx,
+        load: options.load === true,
+        force: options.force,
+        timeoutMs: options.timeoutMs,
+      },
+      deps,
+    );
+    let toolCallSmoke: boolean | null = null;
+    if (options.toolsSmoke === true && probe.status === "ok") {
+      try {
+        toolCallSmoke = await probeDoctorToolCallSmoke(fetchImpl, baseUrl, candidate.model, timeoutMs);
+      } catch {
+        toolCallSmoke = false;
+      }
+    }
+    models.push(doctorModelRow(candidate, probe, toolCallSmoke));
+  }
+
+  const recommendedRank = LOCAL_MODEL_DOCTOR_TIER_RANK[recommendedTier];
+  const tierConfirmed = models.some(
+    (row) =>
+      LOCAL_MODEL_DOCTOR_TIER_RANK[row.tier] <= recommendedRank &&
+      (row.status === "ok" || row.status === "not_loaded") &&
+      row.cpuSpill !== true,
+  );
+  const pullList = models.filter((row) => row.status === "model_missing").map((row) => `ollama pull ${row.model}`);
+  const warnings: string[] = [];
+  if (recommendedTier === "below-minimum") {
+    warnings.push(
+      "VRAM-бюджет политики ниже минимума 8 ГиБ: локальный тиер не рекомендуется без увеличения AGENT_STEWARD_VRAM_BYTES.",
+    );
+  }
+  if (!tierConfirmed && recommendedTier !== "below-minimum") {
+    warnings.push(
+      "Тиер по VRAM не подтверждён probe: нет установленной модели тира без CPU-spill в статусе ok/not_loaded.",
+    );
+  }
+  for (const row of models) {
+    if (row.cpuSpill === true)
+      warnings.push(`${row.model}: CPU-spill ${row.gpuPercent ?? "?"}% GPU — модель не целиком в VRAM.`);
+  }
+
+  return {
+    reachable: true,
+    exitCode: models.some((row) => row.status === "ok") ? 0 : 1,
+    vramBytes,
+    recommendedTier,
+    tierConfirmed,
+    models,
+    pullList,
+    warnings,
+  };
+}
+
+export function doctorExitCode(report: LocalModelDoctorReport): 0 | 1 | 2 {
+  return report.exitCode;
+}
+
+export function formatDoctorReport(report: LocalModelDoctorReport): string {
+  const gib = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} ГиБ`;
+  const dash = (value: number | null): string => (value === null ? "—" : String(value));
+  const lines: string[] = [
+    "HYB-3.3: local-model doctor",
+    `Ollama: ${report.reachable ? "доступна" : "недоступна"}`,
+    `VRAM-бюджет политики: ${gib(report.vramBytes)} → тиер ${report.recommendedTier} (подтверждён probe: ${report.tierConfirmed ? "да" : "нет"})`,
+  ];
+  for (const row of report.models) {
+    lines.push(
+      `[${row.status}] ${row.model} (${row.tier}; ${row.roles.join(", ")}): num_ctx=${dash(row.numCtx)} ` +
+        `(нужно ${row.requiredNumCtx}), GPU=${row.gpuPercent === null ? "—" : `${row.gpuPercent.toFixed(1)}%`}, ` +
+        `cpu-spill=${row.cpuSpill === null ? "неизвестно" : row.cpuSpill ? "да" : "нет"}, ttft=${dash(row.ttftMs)} мс, ` +
+        `tok/s=${row.tokPerSec === null ? "—" : row.tokPerSec.toFixed(1)}, tool-smoke=${row.toolCallSmoke === null ? "не запускался" : row.toolCallSmoke ? "ok" : "fail"}`,
+    );
+    lines.push(`  ${row.message}`);
+    if (row.modelfile) {
+      lines.push(`  Modelfile (предложение, num_ctx=${row.suggestedNumCtx}):`);
+      for (const modelfileLine of row.modelfile.trimEnd().split("\n")) lines.push(`    ${modelfileLine}`);
+    }
+  }
+  if (report.pullList.length > 0) {
+    lines.push("", "Список pull для отсутствующих кандидатов:");
+    for (const command of report.pullList) lines.push(`  ${command}`);
+  }
+  if (report.warnings.length > 0) {
+    lines.push("", "Предупреждения:");
+    for (const warning of report.warnings) lines.push(`  - ${warning}`);
+  }
+  lines.push("", `Итог: exit ${report.exitCode}`);
+  return lines.join("\n");
+}

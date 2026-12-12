@@ -51,8 +51,10 @@ import { formatModelProfile, formatModelProfileJson, resolveModelProfile } from 
 import { parseOllamaShow, resolveLocalCtxPolicy } from "./core/local-ctx.js";
 import { formatSetupReport, parseLocalModelSetupArgs, runLocalModelSetup } from "./core/local-model-setup.js";
 import {
+  formatDoctorReport,
   formatProbeReport,
   parseLocalModelProbeArgs,
+  runLocalModelDoctor,
   runLocalModelProbe,
   type LocalModelProbeOptions,
 } from "./core/local-model-probe.js";
@@ -930,9 +932,17 @@ async function runLocalModel(args: string[]): Promise<number> {
     console.log(setupOptions.json ? JSON.stringify(report, null, 2) : formatSetupReport(report));
     return report.status === "error" ? 1 : 0;
   }
-  if (subcommand === "probe" || subcommand === "doctor") {
+  if (subcommand === "doctor") {
+    const probeOptions: LocalModelProbeOptions = parseLocalModelProbeArgs(
+      rest.filter((arg) => arg !== "--tools-smoke"),
+    );
+    if (!rest.includes("--load")) probeOptions.load = false;
+    const report = await runLocalModelDoctor({ ...probeOptions, toolsSmoke: rest.includes("--tools-smoke") });
+    console.log(probeOptions.json ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
+    return report.exitCode;
+  }
+  if (subcommand === "probe") {
     const probeOptions: LocalModelProbeOptions = parseLocalModelProbeArgs(rest);
-    if (subcommand === "doctor" && !rest.includes("--load")) probeOptions.load = false;
     const report = await runLocalModelProbe(probeOptions);
     console.log(probeOptions.json ? JSON.stringify(report, null, 2) : formatProbeReport(report));
     return report.status === "ok" || report.status === "not_loaded" ? 0 : 1;

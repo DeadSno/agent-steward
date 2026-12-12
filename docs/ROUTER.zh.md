@@ -159,6 +159,10 @@ HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政�
 
 `resolveHybridStepPreset`（`src/core/hybrid-presets.ts`）在任务/步骤标志 `hybrid: true`（路由标志，不同于同名的工具权限策略）下按步解析预设，gate 恒为 `objective`：planner/explore（read_file 及 explore/planner 别名）→ `planner-explore-local-readonly`（local、read-only）；edit（write_file/apply_diff/mission/run_tests）→ `edit-local-patch`（local、diff-first/schema-first）；review（review/github_create_pr/jira_update_task）→ `review-policy` 按 HYB-3.1 策略；其余 → `policy-fallback` 按策略。`hybridDegradationEnabled` 让降级阶梯仅在 hybrid 模式默认开启（hybrid 且 escalation 启用），非 hybrid 沿用原显式 opt-in；`hybrid` 非 true 时解析器返回 null，执行路径逐字节不变。标志来源：`TaskDefinition.hybrid`（持久化于整体定义）与 `MissionSpec.hybrid`（转发为 `metadata.hybrid`）。dry_run 预览：定义带 `hybrid: true` 时 `DryRunTaskItem` 增带 `plannedRoute`（preset/target/toolsMode/gate/degradationDefaultOn/taskClass），RPC schema 无 `additionalProperties:false` 故不改 rpc.ts。run-panel 路径本次未接线（调用方直接设 `metadata.hybrid`）。测试：`node test/unit/test-hybrid.mjs`（87/87）。详见 [ROUTER.md](./ROUTER.md)。
 
+## Local Lab doctor（HYB-3.3，2026-12-12）
+
+`runLocalModelDoctor`（`src/core/local-model-probe.ts`）是基于 ST-129.14 probe 的 onboarding 第一屏（对每个候选模型复用 probe，不重复实现）：`agent-steward local-model doctor [--json] [--load] [--tools-smoke]` 报告可达性、VRAM 预算 тиер与逐模型行 {numCtx vs required、GPU%、CPU-spill、ttft（首 token 毫秒）、tok/s（来自 eval_count/eval_duration）、可选 tool-call smoke}。Тиер由 `recommendedTierForVramDoctor` 按 local-vram 策略字节得出（`AGENT_STEWARD_VRAM_BYTES`，默认 8 GiB）：small ≥8 GiB、medium ≥16 GiB、large ≥24 GiB；仅当 probe 本身显示 ok/not_loaded 且无 spill 时才视为确认，外部 benchmark 不算。建议 `num_ctx` = 实测首请求 token + 文档化余量 `LOCAL_MODEL_DOCTOR_CTX_MARGIN_TOKENS`=4096（向上取整到 1024），以 Modelfile 文本呈现；doctor 不创建也不应用任何东西（写 Modelfile 仍只有 `setup --create`）。缺失候选进 `pullList`。退出码：0 任一 ok / 1 可达但无 ok / 2 Ollama 不可达。物理运行（默认 8 GiB、无 `--load`）：small 未确认（qwen3-light ctx_too_small、mimo medium 且未加载），exit 1。测试：`node test/unit/test-local-model-probe.mjs`（21 项，含 fake Ollama）。详见 [ROUTER.md](./ROUTER.md)。
+
 ## 验证
 
 ```bash
