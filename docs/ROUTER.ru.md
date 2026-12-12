@@ -205,6 +205,25 @@ HYB-1.2 обучит shadow-предиктор `P(local first-pass)` и ожид
 
 Проверка: `test/integration/test-escalation-context.mjs` — 15 проверок (поток ST-129.5 пак/recompiled-context плюс маркеры промпта HYB-2.2, поля аудита, повторный гейт).
 
+## Кроссплатформенная совместимость bundle по харнессам (HYB-2.4, 2026-12-12)
+
+`buildHybridBundleForHarness(bundle, harnessId)` (`src/core/hybrid-bundle.ts`) рендерит escalation bundle v2 (HYB-2.1) под конкретного исполнителя. `bundleVersion: 1` и stable-prefix-first порядок одинаковы во всех адаптерах; меняется только изменчивая часть (инструкция degrade-to-prompt дописывается после полного текста bundle, поэтому `stablePrefixText` побайтово одинаков у всех харнессов).
+
+| Харнесс | Режим | Нативные инструменты | Steward применяет патч | Live-smoke (честно) |
+|---|---|---|---|---|
+| `opencode` | `full` | да | нет (агент правит сам) | plugin-wrapper работает (HYB-0.2); прямой exe висит — QA-HYB-4 |
+| `claude-code` | `headless-prompt` | да | нет | pending login на этой машине (без молчаливого пропуска) |
+| `codex` | `headless-prompt` | да | нет | не пробовался — нет ключей/бинаря (без молчаливого пропуска) |
+| `gemini` | `headless-prompt` | да | нет | pending auth (прецедент: Gemini pending-auth) |
+| `cursor-cli` | `headless-prompt` | да | нет | не пробовался (без молчаливого пропуска) |
+| `dsh-headless` | `session` | да | нет | не пробовался (без молчаливого пропуска) |
+| `acp` | `session` | да | нет | не пробовался (без молчаливого пропуска) |
+| `generic-http` | `degrade-to-prompt` | **нет** | **да** | pending HYB-3.5 — инвокера ещё нет, только снимок |
+
+Degrade-to-prompt (plain-HTTP провайдеры без tool-вызовов): провайдер получает полный bundle плюс инструкцию `PATCH-BEGIN`/`PATCH-END`; отвечает unified diff текстом, steward применяет diff и перепроверяет тот же gate. Деградация никогда не молчаливая: audit адаптера несёт `{mode: 'degrade-to-prompt', degradeToPrompt: true}`, запись execution loop (`execution.escalation.context_pack`) — `bundleHarnessId`/`bundleMode`/`degradeToPrompt`, записи попыток hybrid-bench — `bundleMode`. Неизвестный harness id бросает (`HYB-2.4: неизвестный harness bundle ...`), а не пропускается молча. В execution loop адаптер резолвится только когда следующая ступень объявила `harnessId` и он известен; без объявления — обычный текст bundle и никакой выдуманной пометки.
+
+Доказательства приёмки: contract-тесты с fake-инвоукерами в `test/unit/test-hybrid.mjs` (все 8 харнессов: заголовок, `Bundle-версия: 1`, SCOPE перед `Причина эскалации`, одинаковый `stablePrefixText`); снимок generic-http `docs/hybrid-2.4-generic-http-bundle.md`; live-smoke честно pending по харнессам выше — закрываются, когда появятся бинари/ключи, или по HYB-3.5 для `generic-http`.
+
 ## Проверка
 
 ```bash

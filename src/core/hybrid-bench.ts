@@ -79,6 +79,8 @@ export interface HybridAttemptRecord {
   stderrTail?: string | null;
   /** HYB-1.1: снимок признаков роутинга (shadow, слой 2b). */
   features?: HybridFeatureSnapshot | null;
+  /** HYB-2.4: режим доставки bundle для harness попытки (adapter mode); null/отсутствие — не помечен. */
+  bundleMode?: string | null;
 }
 
 export interface HybridParseIssue {
@@ -295,6 +297,7 @@ export function isHybridAttemptRecord(value: unknown): value is HybridAttemptRec
   // HYB-1.1 аддитивные поля: если отданы, обязаны быть валидны; старые строки без них валидны.
   if (value.stdoutTail !== undefined && value.stdoutTail !== null && typeof value.stdoutTail !== "string") return false;
   if (value.stderrTail !== undefined && value.stderrTail !== null && typeof value.stderrTail !== "string") return false;
+  if (value.bundleMode !== undefined && value.bundleMode !== null && typeof value.bundleMode !== "string") return false;
   if (value.features !== undefined && value.features !== null && !isHybridFeatureSnapshot(value.features)) return false;
   return true;
 }

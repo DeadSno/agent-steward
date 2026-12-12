@@ -87,7 +87,12 @@ import {
   type ApprovalRecord,
 } from "./audit.js";
 import { safePackFileName, writeEscalationContextPack } from "./escalation-context.js";
-import { buildHybridEscalationBundle, type HybridPriorAttemptSummaryInput } from "./hybrid-bundle.js";
+import {
+  buildHybridBundleForHarness,
+  buildHybridEscalationBundle,
+  isHybridBundleHarnessId,
+  type HybridPriorAttemptSummaryInput,
+} from "./hybrid-bundle.js";
 import { classifyEscalationReason } from "./hybrid-bench.js";
 import {
   classifyDegradationTrigger,
@@ -878,6 +883,12 @@ export interface StepExecutionResult {
  */
 export interface StepExecutor {
   readonly id: string;
+  /**
+   * HYB-2.4: объявленный harness исполнителя (opencode, claude-code, …,
+   * generic-http). Только объявленное значение разрешает адаптер доставки
+   * bundle; без него пометка режима не выдумывается.
+   */
+  readonly harnessId?: string;
   supports(route: StepRoute): boolean;
   execute(input: StepExecutionInput): Promise<StepExecutionResult> | StepExecutionResult;
   /**
@@ -2118,13 +2129,26 @@ async function executeStepWithEscalation(
             hint: gateResult.verdict === "flake" ? "flake" : null,
           }),
         });
-        escalationPackText = pack.text;
+        // HYB-2.4: адаптер доставки по объявленному harnessId следующего
+        // исполнителя; без объявления или с неизвестным id текст не меняется
+        // и режим в audit не выдумывается.
+        const declaredHarnessId = typeof nextExecutor.harnessId === "string" ? nextExecutor.harnessId : null;
+        const forHarness =
+          declaredHarnessId !== null && isHybridBundleHarnessId(declaredHarnessId)
+            ? buildHybridBundleForHarness(pack, declaredHarnessId)
+            : null;
+        const packText = forHarness ? forHarness.text : pack.text;
+        escalationPackText = packText;
         const packDir = options.evidencePath
           ? path.dirname(options.evidencePath)
           : path.join(plan.context.cwd, ".agent-steward", "escalation");
         let packFile: string | null = null;
         try {
-          packFile = writeEscalationContextPack(packDir, pack, safePackFileName(step.stepName, escalations + 1));
+          packFile = writeEscalationContextPack(
+            packDir,
+            forHarness ? { ...pack, text: packText } : pack,
+            safePackFileName(step.stepName, escalations + 1),
+          );
         } catch {
           packFile = null;
         }
@@ -2147,6 +2171,10 @@ async function executeStepWithEscalation(
             escalationReason: pack.audit.reason,
             masks: pack.audit.masks,
             fixNotRedo: true,
+            // HYB-2.4: режим доставки для объявленного harness (null — не объявлен).
+            bundleHarnessId: declaredHarnessId,
+            bundleMode: forHarness ? forHarness.audit.mode : null,
+            degradeToPrompt: forHarness ? forHarness.audit.degradeToPrompt : false,
           },
         });
         target = decision.next;

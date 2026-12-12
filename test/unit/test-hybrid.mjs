@@ -832,4 +832,92 @@ check("HYB-2.1: v1 pack цел и работает как раньше", () => {
   assert.ok(pack.sections.length > 0);
 });
 
+// --- HYB-2.4: cross-harness bundle compat -----------------------------------
+
+const hyb24Bundle = hb2.buildHybridEscalationBundle({
+  taskName: "hyb24-contract",
+  stepName: "execute",
+  target: "local → cloud",
+  gateCommand: "node test/unit/test-hybrid.mjs",
+  gateExitCode: 1,
+  stdout: "FAIL test/unit/test-hybrid.mjs",
+  stderr: "",
+  error: "GATE: упал",
+  prompt: "SCOPE: только src/core/example.ts\n\nИсправь тест.",
+  diffStat: "",
+  diff: "",
+  writeScope: ["src/core/example.ts"],
+  priorAttempts: [{ attemptIndex: 1, verdict: "fail", gatePassed: false, error: "GATE: упал" }],
+  escalationReason: "stable-fail",
+});
+
+check("HYB-2.4: реестр адаптеров покрывает все harness + generic-http, режимы по приёмке", () => {
+  const ids = hb2.HYBRID_BUNDLE_HARNESS_ADAPTERS.map((adapter) => adapter.harnessId);
+  assert.equal(ids.length, 8);
+  for (const harness of inv.HARNESS_VALUES) assert.ok(ids.includes(harness), `нет адаптера для ${harness}`);
+  assert.ok(ids.includes("generic-http"));
+  const mode = (id) => hb2.getHybridBundleHarnessAdapter(id).mode;
+  assert.equal(mode("opencode"), "full");
+  for (const harness of ["claude-code", "codex", "gemini", "cursor-cli"]) assert.equal(mode(harness), "headless-prompt");
+  for (const harness of ["dsh-headless", "acp"]) assert.equal(mode(harness), "session");
+  assert.equal(mode("generic-http"), "degrade-to-prompt");
+  const generic = hb2.getHybridBundleHarnessAdapter("generic-http");
+  assert.equal(generic.nativeTools, false);
+  assert.equal(generic.stewardAppliesPatch, true);
+  for (const adapter of hb2.HYBRID_BUNDLE_HARNESS_ADAPTERS) assert.ok(adapter.liveSmokeNote.length > 0, adapter.harnessId);
+});
+
+check("HYB-2.4: contract по каждому harness (fake-исполнители), stable-prefix одинаков", () => {
+  const fakePrompts = {};
+  for (const adapter of hb2.HYBRID_BUNDLE_HARNESS_ADAPTERS) {
+    const fakeInvoker = {
+      capture(prompt) {
+        fakePrompts[adapter.harnessId] = prompt;
+      },
+    };
+    const delivered = hb2.buildHybridBundleForHarness(hyb24Bundle, adapter.harnessId);
+    fakeInvoker.capture(delivered.text);
+    assert.equal(delivered.audit.harnessId, adapter.harnessId);
+    assert.equal(delivered.audit.mode, adapter.mode);
+    assert.equal(delivered.audit.bundleVersion, 1);
+    assert.ok(delivered.text.includes("# Контекст-пак эскалации"), adapter.harnessId);
+    assert.ok(delivered.text.includes("- Bundle-версия: 1"), adapter.harnessId);
+    const scopeIdx = delivered.text.indexOf("SCOPE:");
+    const reasonIdx = delivered.text.indexOf("Причина эскалации");
+    assert.ok(scopeIdx >= 0 && reasonIdx > scopeIdx, `${adapter.harnessId}: порядок stable-prefix нарушен`);
+    assert.equal(delivered.stablePrefixText, hyb24Bundle.stablePrefixText, adapter.harnessId);
+    if (!delivered.audit.degradeToPrompt) assert.equal(delivered.text, hyb24Bundle.text, adapter.harnessId);
+  }
+  assert.equal(Object.keys(fakePrompts).length, 8);
+});
+
+check("HYB-2.4: degrade generic-http — PATCH-хвост после полного bundle, пометка в audit", () => {
+  const delivered = hb2.buildHybridBundleForHarness(hyb24Bundle, "generic-http");
+  assert.equal(delivered.audit.degradeToPrompt, true);
+  assert.equal(delivered.audit.mode, "degrade-to-prompt");
+  assert.ok(delivered.text.startsWith(hyb24Bundle.text));
+  assert.ok(delivered.text.includes("Degrade-to-prompt (HYB-2.4)"));
+  assert.ok(delivered.text.includes("PATCH-BEGIN"));
+  assert.ok(delivered.text.includes("PATCH-END"));
+  assert.ok(delivered.text.includes("Применяет diff"));
+});
+
+check("HYB-2.4: неизвестный harness — громкая ошибка, не молчаливый пропуск", () => {
+  assert.throws(() => hb2.getHybridBundleHarnessAdapter("nope"), /HYB-2\.4/);
+  assert.throws(() => hb2.buildHybridBundleForHarness(hyb24Bundle, "nope"), /HYB-2\.4/);
+  assert.equal(hb2.isHybridBundleHarnessId("opencode"), true);
+  assert.equal(hb2.isHybridBundleHarnessId("nope"), false);
+});
+
+check("HYB-2.4: bundleMode в bench-записи валиден, снимок generic-http на диске", () => {
+  assert.equal(hb.isHybridAttemptRecord(attempt({ bundleMode: "degrade-to-prompt" })), true);
+  assert.equal(hb.isHybridAttemptRecord(attempt({ bundleMode: 42 })), false);
+  assert.equal(hb.isHybridAttemptRecord(attempt({})), true);
+  const snapshotPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "hybrid-2.4-generic-http-bundle.md");
+  const snapshot = fs.readFileSync(snapshotPath, "utf8");
+  assert.ok(snapshot.includes("degrade-to-prompt"));
+  assert.ok(snapshot.includes("Bundle-версия: 1"));
+  assert.ok(snapshot.includes("PATCH-BEGIN"));
+});
+
 console.log(`\n${passed} checks passed`);

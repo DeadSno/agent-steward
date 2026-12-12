@@ -331,3 +331,168 @@ export function buildHybridEscalationBundle(
   };
   return bundle;
 }
+
+// ── HYB-2.4: кросс-харнессовая совместимость ────────────────────────────────
+
+/** Харнессы, для которых собирается escalation bundle. */
+export type HybridBundleHarnessId =
+  "opencode" | "claude-code" | "codex" | "gemini" | "cursor-cli" | "dsh-headless" | "acp" | "generic-http";
+
+/** Способ доставки bundle исполнителю. */
+export type HybridBundleDeliveryMode = "full" | "headless-prompt" | "session" | "degrade-to-prompt";
+
+/** Адаптер доставки bundle на конкретный харнесс. */
+export interface HybridBundleHarnessAdapter {
+  harnessId: HybridBundleHarnessId;
+  mode: HybridBundleDeliveryMode;
+  /** Есть ли у харнесса нативные tool-вызовы в рантайме агента. */
+  nativeTools: boolean;
+  /** Правки применяет steward (plain-HTTP провайдер правит только текстом). */
+  stewardAppliesPatch: boolean;
+  /** Честная пометка live-smoke на 2026-12-12; пустой строки быть не должно. */
+  liveSmokeNote: string;
+}
+
+/**
+ * Реестр адаптеров HYB-2.4. generic-http активируется инвокером HYB-3.5:
+ * здесь только снимок bundle и режим деградации, живого вызова ещё нет.
+ */
+export const HYBRID_BUNDLE_HARNESS_ADAPTERS: readonly HybridBundleHarnessAdapter[] = [
+  {
+    harnessId: "opencode",
+    mode: "full",
+    nativeTools: true,
+    stewardAppliesPatch: false,
+    liveSmokeNote: "live: plugin-wrapper путь работает (пробы HYB-0.2); прямой exe висит — QA-HYB-4",
+  },
+  {
+    harnessId: "claude-code",
+    mode: "headless-prompt",
+    nativeTools: true,
+    stewardAppliesPatch: false,
+    liveSmokeNote: "pending-auth: бинарь на машине есть, логина нет (HYB-0.2)",
+  },
+  {
+    harnessId: "codex",
+    mode: "headless-prompt",
+    nativeTools: true,
+    stewardAppliesPatch: false,
+    liveSmokeNote: "pending-auth: ключей нет, live не проверялся",
+  },
+  {
+    harnessId: "gemini",
+    mode: "headless-prompt",
+    nativeTools: true,
+    stewardAppliesPatch: false,
+    liveSmokeNote: "pending-auth (прецедент): live не проверялся",
+  },
+  {
+    harnessId: "cursor-cli",
+    mode: "headless-prompt",
+    nativeTools: true,
+    stewardAppliesPatch: false,
+    liveSmokeNote: "not-attempted: live не проверялся",
+  },
+  {
+    harnessId: "dsh-headless",
+    mode: "session",
+    nativeTools: true,
+    stewardAppliesPatch: false,
+    liveSmokeNote: "not-attempted: live не проверялся",
+  },
+  {
+    harnessId: "acp",
+    mode: "session",
+    nativeTools: true,
+    stewardAppliesPatch: false,
+    liveSmokeNote: "not-attempted: live не проверялся",
+  },
+  {
+    harnessId: "generic-http",
+    mode: "degrade-to-prompt",
+    nativeTools: false,
+    stewardAppliesPatch: true,
+    liveSmokeNote: "pending HYB-3.5: инвокера ещё нет, только снимок bundle (HYB-2.4)",
+  },
+];
+
+const HYBRID_BUNDLE_HARNESS_IDS: readonly string[] = HYBRID_BUNDLE_HARNESS_ADAPTERS.map((adapter) => adapter.harnessId);
+
+/** Проверка принадлежности строки к реестру харнессов HYB-2.4. */
+export function isHybridBundleHarnessId(value: unknown): value is HybridBundleHarnessId {
+  return typeof value === "string" && HYBRID_BUNDLE_HARNESS_IDS.includes(value);
+}
+
+/**
+ * Адаптер харнесса. Неизвестный id — громкая ошибка, а не молчаливая
+ * деградация: отсутствие адаптера ≠ тихий пропуск (HYB-2.4).
+ */
+export function getHybridBundleHarnessAdapter(harnessId: string): HybridBundleHarnessAdapter {
+  const adapter = HYBRID_BUNDLE_HARNESS_ADAPTERS.find((entry) => entry.harnessId === harnessId);
+  if (!adapter) {
+    throw new Error(
+      `HYB-2.4: неизвестный harness bundle: ${JSON.stringify(harnessId)}; ` +
+        `допустимые: ${HYBRID_BUNDLE_HARNESS_IDS.join(", ")}`,
+    );
+  }
+  return adapter;
+}
+
+/**
+ * Инструкция degrade-to-prompt: plain-HTTP провайдер без tool-вызовов правит
+ * артефакт только текстом (diff-секции), а применяет и гейтит steward.
+ */
+export const HYBRID_BUNDLE_PATCH_INSTRUCTION = [
+  "Режим degrade-to-prompt (HYB-2.4): у этого провайдера нет tool-вызовов, поэтому правь артефакт только текстом ответа.",
+  "Верни unified diff между маркерами PATCH-BEGIN и PATCH-END (или секции EDIT_OPS), не перерешай задачу целиком:",
+  "PATCH-BEGIN",
+  "<unified diff>",
+  "PATCH-END",
+  "Применяет diff и повторно прогоняет тот же gate steward, а не агент; правки вне write-scope и gate-файлов будут отклонены.",
+].join("\n");
+
+/** Bundle, собранный под конкретный харнесс. */
+export interface HybridBundleForHarness {
+  harnessId: HybridBundleHarnessId;
+  mode: HybridBundleDeliveryMode;
+  bundleVersion: number;
+  /** Текст для харнесса (stable prefix — префикс текста во всех режимах). */
+  text: string;
+  stablePrefixText: string;
+  degradeToPrompt: boolean;
+  audit: {
+    harnessId: HybridBundleHarnessId;
+    mode: HybridBundleDeliveryMode;
+    bundleVersion: number;
+    degradeToPrompt: boolean;
+    reason: HybridEscalationReason;
+  };
+}
+
+/**
+ * Адаптирует выбранный bundle под харнесс. Stable-prefix порядок сохраняется
+ * во всех адаптерах: деградация только дописывает volatile-хвост (инструкция
+ * PATCH) после полного текста bundle, префикс не трогает.
+ */
+export function buildHybridBundleForHarness(bundle: HybridEscalationBundle, harnessId: string): HybridBundleForHarness {
+  const adapter = getHybridBundleHarnessAdapter(harnessId);
+  const degradeToPrompt = adapter.mode === "degrade-to-prompt";
+  const text = degradeToPrompt
+    ? `${bundle.text}\n\n## Degrade-to-prompt (HYB-2.4)\n\n${HYBRID_BUNDLE_PATCH_INSTRUCTION}`
+    : bundle.text;
+  return {
+    harnessId: adapter.harnessId,
+    mode: adapter.mode,
+    bundleVersion: bundle.bundleVersion,
+    text,
+    stablePrefixText: bundle.stablePrefixText,
+    degradeToPrompt,
+    audit: {
+      harnessId: adapter.harnessId,
+      mode: adapter.mode,
+      bundleVersion: bundle.bundleVersion,
+      degradeToPrompt,
+      reason: bundle.audit.reason,
+    },
+  };
+}

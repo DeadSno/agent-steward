@@ -133,6 +133,10 @@ Saf fonksiyon, modelsiz (`src/core/hybrid-router-v2.ts`): HYB-1.1 özelliklerind
 
 Yürütme döngüsü artık tek üretim çağrı noktasında (`src/core/execution.ts` içindeki `executeStepWithEscalation`) v2 yükseltme paketini kuruyor ve v1 paket kurucusunun yerini alıyor. Sonraki (bulut) basamak, paketi mevcut recompiled-context yoluyla isteminde alıyor ve sıfırdan yeniden çözmek yerine yerel denemenin mevcut artefaktını düzeltmesi talimatını görüyor (sabit önekin içindeki `Fix-not-redo` kısıtı). Adımın önceki denemeleri yükseltmeler boyunca birikiyor; `WriteScopePolicy` kökleri (`allowedRoot`+`extraRoots`) ve gate dosyaları paket içindeki maskeler oluyor; yükseltme nedeni HYB-0.1 sınıflandırıcısıyla sınıflandırılıp pakete ve denetime yazılıyor (`bundleVersion`/`escalationReason`/`masks`/`fixNotRedo`). Aynı gate bulut basamağından sonra yeniden koşuluyor (e2e gate çağrılarının 2 olduğunu doğruluyor). cloud-after-local ve cloud-from-scratch ölçümleri HYB-0.1 bench `router` koluyla ayrı ayrı ölçülüyor. Doğrulama: `test/integration/test-escalation-context.mjs` (15 denetim).
 
+## Harness'lar arası bundle uyumluluğu (HYB-2.4, 2026-12-12)
+
+`buildHybridBundleForHarness(bundle, harnessId)`, v2 bundle'ı belirli yürütücüye göre işler; `bundleVersion: 1` ve stable-prefix sırası tüm adaptörlerde aynıdır (tablo için İngilizce sürüme bakın). Modlar: `opencode`=full, `claude-code`/`codex`/`gemini`/`cursor-cli`=headless-prompt, `dsh-headless`/`acp`=session, `generic-http`=degrade-to-prompt (HYB-3.5 bekliyor, yalnızca anlık görüntü). Araç çağrısı olmayan plain-HTTP sağlayıcılar tam bundle + `PATCH-BEGIN`/`PATCH-END` talimatı alır; diff'i steward uygular ve aynı gate'i yeniden koşar. Düşürme asla sessiz değildir: audit `degradeToPrompt` işareti taşır, bilinmeyen harness hata fırlatır. Anlık görüntü: `docs/hybrid-2.4-generic-http-bundle.md`.
+
 ## Doğrulama
 
 ```bash

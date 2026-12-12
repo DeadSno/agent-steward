@@ -41,6 +41,16 @@ import { resolveInvoker } from "../dist/invokers/agent-invoker.js";
 import { normalizeInvocationUsage } from "../dist/core/hybrid-usage.js";
 // HYB-1.1: снимок признаков попытки (shadow) + языки по gate-команде.
 import { buildHybridFeatureSnapshot, languagesFromPaths } from "../dist/core/hybrid-features.js";
+import { getHybridBundleHarnessAdapter, isHybridBundleHarnessId } from "../dist/core/hybrid-bundle.js";
+
+/** HYB-2.4: режим доставки bundle для harness; неизвестный harness — null, не пропуск молча. */
+function bundleModeOf(harness) {
+  try {
+    return isHybridBundleHarnessId(harness) ? getHybridBundleHarnessAdapter(harness).mode : null;
+  } catch {
+    return null;
+  }
+}
 // HYB-1.2: shadow-предиктор Router v2 по готовому JSONL.
 import { evaluateHybridRouterV2Shadow, formatHybridRouterV2Markdown } from "../dist/core/hybrid-router-v2.js";
 
@@ -291,6 +301,7 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
       error: "модель не задана для этой руки (--cloud-model / --local-model)",
       stdoutTail: null, stderrTail: null,
       features: buildAttemptFeatures({ task, harness, model: null, timeoutMs, isCloud, repoIdentity }),
+      bundleMode: bundleModeOf(harness),
     };
   }
   const invoker = resolveInvoker(harness);
@@ -349,6 +360,7 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
     stdoutTail: tailOf(agent.stdout),
     stderrTail: tailOf(agent.stderr),
     features: buildAttemptFeatures({ task, harness, model, timeoutMs, isCloud, repoIdentity }),
+    bundleMode: bundleModeOf(harness),
   };
 }
 
@@ -411,6 +423,7 @@ async function runBench(options) {
             error: `worktree: ${created.error}`,
             stdoutTail: null, stderrTail: null,
             features: buildAttemptFeatures({ task, harness: options.localHarness, model: null, timeoutMs: options.timeoutMs, isCloud: arm === "always-cloud", repoIdentity: gitRoot }),
+            bundleMode: bundleModeOf(options.localHarness),
           });
           continue;
         }

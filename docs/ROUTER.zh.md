@@ -133,6 +133,10 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 执行循环现在在唯一的生产调用点（`src/core/execution.ts` 的 `executeStepWithEscalation`）构建 v2 升级包，替代 v1 打包器。下一（云）层通过现有 recompiled-context 路径在提示中收到该包，并被指示修复本地尝试的现有工件（diff 与 gate 日志都在包内），而不是从零重解任务（稳定前缀中的 `Fix-not-redo` 约束）。步骤先前尝试跨升级累积；`WriteScopePolicy` 的根（`allowedRoot`+`extraRoots`）与 gate 文件成为包内掩码；升级原因由 HYB-0.1 分类器分类并写入包与审计（`bundleVersion`/`escalationReason`/`masks`/`fixNotRedo`）。同一 gate 在云层后复检（e2e 断言 gate 调用=2）。cloud-after-local 与 cloud-from-scratch 的指标通过 HYB-0.1 bench 的 `router` 手臂分别度量。验证：`test/integration/test-escalation-context.mjs`（15 项）。
 
+## 跨 harness bundle 兼容性（HYB-2.4，2026-12-12）
+
+`buildHybridBundleForHarness(bundle, harnessId)` 针对具体执行器渲染 v2 bundle；`bundleVersion: 1` 与 stable-prefix 顺序在所有适配器中相同（详见英文版表格）。模式：`opencode`=full，`claude-code`/`codex`/`gemini`/`cursor-cli`=headless-prompt，`dsh-headless`/`acp`=session，`generic-http`=degrade-to-prompt（HYB-3.5 待定，仅快照）。无工具调用的 plain-HTTP 提供方收到完整 bundle + `PATCH-BEGIN`/`PATCH-END` 指令，由 steward 应用 diff 并重跑同一 gate；降级从不静默：audit 带 `degradeToPrompt` 标记，未知 harness 直接报错。快照：`docs/hybrid-2.4-generic-http-bundle.md`。
+
 ## 验证
 
 ```bash
