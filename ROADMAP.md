@@ -38,25 +38,24 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | Блок | ID | Статус | Приоритет | Задача | Зависит от |
 |---|------|-----|--------|-----------|--------|------------|
-| 1 | HYB·Ф2 | HYB-2.1 | ⬜ | **P1** | Escalation bundle v2: diff + gate-лог + падающие тесты + запретные маски, stable-prefix сборка | HYB-0.2 |
-| 2 | HYB·Ф2 | HYB-2.2 | ⬜ | **P1** | Fix-not-redo: облако чинит артефакт локальной попытки под тем же gate | HYB-2.1 |
-| 3 | HYB·Ф2 | HYB-2.4 | ⬜ | **P1** | Кросс-харнессовая совместимость bundle: opencode/claude/codex/gemini/dsh/ACP/generic-http, plain-HTTP деградация промптом | HYB-2.1 |
-| 4 | HYB·Ф3 | HYB-3.1 | ⬜ | **P1** | Пользовательская hybrid-политика: retention-цель, потолок полной стоимости, local-only классы, cost tier, egress/provider allowlist | HYB-1.2 |
-| 5 | HYB·Ф3 | HYB-3.2 | ⬜ | **P1** | Pareto-отчёт weekly: удержание качества, полная стоимость (gate+retry+double-pay), p95 до принятого артефакта | HYB-0.1, HYB-0.3 |
-| 6 | HYB·Ф3 | HYB-3.5 | ⬜ | **P1** | Универсальный реестр облачных провайдеров + generic HTTP-инвоукер (OpenAI/Anthropic-совм.): DeepSeek, GigaChat, любой совместимый endpoint | HYB-0.3 |
-| 7 | HYB·Ф1 | HYB-1.3 | ⬜ | **P2** | Enforce Router v2 за политикой: canary по repo, откат на L1/L2 | HYB-1.2, HYB-3.1 |
-| 8 | HYB·Ф1 | HYB-1.4 | ⬜ | **P2** | Калибровка и sweep порогов Router v2: Brier/ECE, drift-отчёт, рекомендованные дефолты политики (без авто-применения) | HYB-1.2 |
-| 9 | HYB·Ф2 | HYB-2.3 | ⬜ | **P2** | Hybrid-пресеты по шагам и деградация по умолчанию при `hybrid: true` | HYB-2.2 |
-| 10 | HYB·Ф3 | HYB-3.3 | ⬜ | **P2** | Local Lab wedge: doctor/setup/probe, авто-`num_ctx`, тиеры по VRAM, детект CPU-spill | HYB-0.2 |
-| 11 | HYB·Ф3 | HYB-3.4 | ⬜ | **P2** | Совместимость с OpenCode 2.4 automations: `automations: false`, overlay-режим гибрида | — |
-| 12 | HYB·Ф3 | HYB-3.6 | ⬜ | **P2** | Failover-цепочки провайдеров и cooldown-леджер в эскалации исполнения (402/429/5xx/сеть ≠ gate-fail) | HYB-3.5 |
-| 13 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
-| 14 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
-| 15 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
-| 16 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
-| 17 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
+| 1 | HYB·Ф2 | HYB-2.2 | ⬜ | **P1** | Fix-not-redo: облако чинит артефакт локальной попытки под тем же gate | HYB-2.1 |
+| 2 | HYB·Ф2 | HYB-2.4 | ⬜ | **P1** | Кросс-харнессовая совместимость bundle: opencode/claude/codex/gemini/dsh/ACP/generic-http, plain-HTTP деградация промптом | HYB-2.1 |
+| 3 | HYB·Ф3 | HYB-3.1 | ⬜ | **P1** | Пользовательская hybrid-политика: retention-цель, потолок полной стоимости, local-only классы, cost tier, egress/provider allowlist | HYB-1.2 |
+| 4 | HYB·Ф3 | HYB-3.2 | ⬜ | **P1** | Pareto-отчёт weekly: удержание качества, полная стоимость (gate+retry+double-pay), p95 до принятого артефакта | HYB-0.1, HYB-0.3 |
+| 5 | HYB·Ф3 | HYB-3.5 | ⬜ | **P1** | Универсальный реестр облачных провайдеров + generic HTTP-инвоукер (OpenAI/Anthropic-совм.): DeepSeek, GigaChat, любой совместимый endpoint | HYB-0.3 |
+| 6 | HYB·Ф1 | HYB-1.3 | ⬜ | **P2** | Enforce Router v2 за политикой: canary по repo, откат на L1/L2 | HYB-1.2, HYB-3.1 |
+| 7 | HYB·Ф1 | HYB-1.4 | ⬜ | **P2** | Калибровка и sweep порогов Router v2: Brier/ECE, drift-отчёт, рекомендованные дефолты политики (без авто-применения) | HYB-1.2 |
+| 8 | HYB·Ф2 | HYB-2.3 | ⬜ | **P2** | Hybrid-пресеты по шагам и деградация по умолчанию при `hybrid: true` | HYB-2.2 |
+| 9 | HYB·Ф3 | HYB-3.3 | ⬜ | **P2** | Local Lab wedge: doctor/setup/probe, авто-`num_ctx`, тиеры по VRAM, детект CPU-spill | HYB-0.2 |
+| 10 | HYB·Ф3 | HYB-3.4 | ⬜ | **P2** | Совместимость с OpenCode 2.4 automations: `automations: false`, overlay-режим гибрида | — |
+| 11 | HYB·Ф3 | HYB-3.6 | ⬜ | **P2** | Failover-цепочки провайдеров и cooldown-леджер в эскалации исполнения (402/429/5xx/сеть ≠ gate-fail) | HYB-3.5 |
+| 12 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
+| 13 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
+| 14 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
+| 15 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
+| 16 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
 
-Итого в очереди **17 строк** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-1.2; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
+Итого в очереди **16 строк** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-2.1; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
 
 Действующий инвариант ST-88.1: `src/index.ts` — менее 9000 строк (гейт в
 `test/integration/test-tool-specs.mjs`, порог не ослаблять). Это не задача очереди,
@@ -178,7 +177,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Ф2 — Эскалация по артефакту (fix-not-redo)
 
-- [ ] HYB-2.1 **P1** — Escalation bundle v2. Сборщик пакета из durable-попытки: bounded diff, выдержка gate-лога и имена падающих тестов, запретные gate-files/write-scope маски, сводка прошлых попыток, исходные ограничения; сборка промпта stable-prefix-first (кэш-дружественная), бюджеты размера с явными маркерами обрезки, секреты вырезаны. Приёмка: тесты состава, масок, обрезки и redaction; bundle и причина эскалации — в audit.
 - [ ] HYB-2.2 **P1** — Fix-not-redo. Облачная ступень получает bundle HYB-2.1 и правит артефакт локальной попытки, а не пере-решает задачу с нуля; тот же gate и write-scope перепроверка после облака; метрика cloud-after-local отдельно от cloud-from-scratch, сравнение токенов с/без bundle — через HYB-0.1. Приёмка: e2e-тест эскалации миссии/шага поверх существующей recompiled-context механики.
 - [ ] HYB-2.3 **P2** — Hybrid-пресеты по шагам. При `hybrid: true`: planner/explore — local read-only, edit — local patch (diff-first/schema-first), review — по политике, gate всегда объективный; лестница деградации включена по умолчанию именно в hybrid-режиме (вне его — прежний opt-in); `dry_run` показывает запланированный маршрут каждого шага. Приёмка: dry_run-превью и регресс «не-hybrid задачи не изменились».
 - [ ] HYB-2.4 **P1** — Кросс-харнессовая совместимость escalation bundle. Bundle HYB-2.1 собирается для каждого исполнителя: opencode (полный), claude-code/codex/gemini/cursor-cli (headless-промпт из bundle), dsh-headless и ACP (сессионный путь), generic-http (HYB-3.5). Для plain-HTTP провайдеров без tool-вызовов — честная деградация в режим «промпт + diff-ответ/секции PATCH» с обязательной пометкой degrade-to-prompt в аудите: такой провайдер правит артефакт текстом, а применяет и гейтит steward, а не агент. Формат bundle версионируется (`bundleVersion: 1`); stable-prefix порядок сохраняется во всех адаптерах. Приёмка: contract-тесты состава bundle на каждый harness (fake-инвоукеры), снимок bundle для generic-http, пометка деградации видна в истории; live-smoke помечается честно per-harness (как прецедент Gemini pending-auth), отсутствие бинаря ≠ молчаливый пропуск. Зависит от HYB-2.1; generic-http рука активируется после HYB-3.5.

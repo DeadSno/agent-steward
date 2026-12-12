@@ -233,6 +233,16 @@ Pure function, no model (`src/core/hybrid-router-v2.ts`): predicts `P(local firs
 
 **Real data (HYB-0.2 snapshot): insufficient data.** 2 local samples (read-only n=1, triage n=1), no applicable class. Honest narrowing: the candidate classes are read-only/patch/triage; the predictor stays shadow-only until real shadow data accumulates. Artifacts: `docs/hybrid-1.2-shadow-report.{md,json}`; reproduce with `node scripts/hybrid-bench.mjs shadow --input docs/hybrid-0.2-attempts.jsonl --out docs/hybrid-1.2-shadow-report.json`.
 
+## Escalation bundle v2 (HYB-2.1, 2026-12-12)
+
+`buildHybridEscalationBundle()` (`src/core/hybrid-bundle.ts`, bundle version 1) assembles the handoff package for a failed durable attempt. It reuses the v1 helpers from `escalation-context.ts` (`tailLines`, `extractScope`, `parseFailedTests`, `collectGitContext`) and leaves v1 untouched; switching production escalation to v2 belongs to HYB-2.2.
+
+**Stable-prefix-first.** The bundle starts with the invariant sections — header (task/step/target, gate command and exit code, bundle version), SCOPE, original constraints, forbidden masks, and a prior-attempt summary capped at the last 5 — and only then adds volatile evidence: escalation reason, stdout/stderr tails, failing test names, `git diff --stat`, and a bounded `git diff`. The stable head is also exposed as `stablePrefixText`, so a compatible provider/cache layer can reuse the invariant prefix across attempts while volatile evidence changes below it.
+
+**Masks and audit.** `masks.gateFiles` are derived from paths in the gate command unless passed explicitly; `masks.writeScope` records the allowed write boundary; `masks.forbiddenPaths` are cleaned and deduplicated. The structured `audit` object carries the validated escalation reason (an unknown value becomes `unknown`), task/step/target, gate command and exit code, bundle version, section list, masks, truncation flag, and generation time.
+
+**Budgets and redaction.** Per-section caps use explicit in-section truncation markers, and the final global byte budget uses the v1-style truncation suffix. Under a very tight global budget, later volatile sections (and their markers) may be cropped first while the stable head survives. Secrets are redacted across the whole pack before truncation; `${secret:NAME}` references are preserved.
+
 ## Check
 
 ```bash

@@ -125,6 +125,10 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 纯函数、无模型 (`src/core/hybrid-router-v2.ts`): 基于 HYB-1.1 特征预测 `P(local first-pass)` 与期望全成本, 在 shadow 中与 L2 `task_type` 基线校准; 报告未显示胜出前禁止 enforce (HYB-1.3 还需 HYB-3.1 策略与 HYB-0.2 kill 门在复跑中通过). 类别 лок样本 ≥3 时平滑率 `(k+1)/(n+2)` 才适用, 调整: gate 有 +0.05/无 −0.05、模型未 resident −0.15、probe <5 tok/s −0.10、≥20 +0.05, clamp [0.01,0.99]; 期望全成本 = 本地均值 + (1−p)·云均值, 任一均值未知即 `null` (绝非 $0, HYB-0.3). 评估为 leave-one-out Brier (按类 + ISO 周行), 裁决 `win`/`no-win`/`insufficient-data`. 真实数据 (HYB-0.2 快照): 数据不足——本地样本 2 个 (read-only n=1、triage n=1), 无适用类; 诚实收窄: 候选类 read-only/patch/triage, 待真实 shadow 数据积累. 工件: `docs/hybrid-1.2-shadow-report.{md,json}`. 完整英文/俄文文本见 [ROUTER.md](ROUTER.md).
 
+## 升级包 v2 (HYB-2.1, 2026-12-12)
+
+`buildHybridEscalationBundle()` (`src/core/hybrid-bundle.ts`, 包版本 1) 为失败的 durable 尝试组装交接包；它复用 v1 的 `escalation-context.ts` 辅助函数且不改动 v1（生产切换属于 HYB-2.2）。顺序为 stable-prefix-first：头部（任务/步骤/目标、gate 命令与退出码、包版本）、SCOPE、原始约束、禁止掩码（`gateFiles` 由 gate 命令路径导出，另有 `writeScope` 边界与去重后的 `forbiddenPaths`）、最近 5 次尝试摘要，然后才是易变部分：升级原因、stdout/stderr 尾部、失败测试名、`git diff --stat` 与有界 `git diff`；稳定头部另以 `stablePrefixText` 暴露以利缓存复用。每节预算带显式截断标记，全局字节预算带 v1 风格后缀——预算极紧时先裁易变尾部，稳定头部保留。全文先脱敏（保留 `${secret:NAME}` 引用）；结构化 `audit` 保存已校验的升级原因（未知值归一为 `unknown`）、任务/步骤/目标、gate、版本、节列表、掩码、截断标志与生成时间。完整英文/俄文文本见 [ROUTER.md](ROUTER.md)。
+
 ## 验证
 
 ```bash

@@ -15,6 +15,8 @@ const inv = await import("../../dist/invokers/agent-invoker.js");
 const hf = await import("../../dist/core/hybrid-features.js");
 const rt = await import("../../dist/router.js");
 const v2 = await import("../../dist/core/hybrid-router-v2.js");
+const hb2 = await import("../../dist/core/hybrid-bundle.js");
+const esc = await import("../../dist/core/escalation-context.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -692,6 +694,142 @@ checkAsync("HYB-1.2: реальные данные HYB-0.2 — недостат�
   const written = JSON.parse(fs.readFileSync(out, "utf8"));
   assert.equal(written.verdict, "insufficient-data");
   assert.equal(written.format, v2.HYBRID_ROUTER_V2_FORMAT);
+});
+
+// ─── HYB-2.1: escalation bundle v2 ───
+check("HYB-2.1: состав и stable-prefix-first порядок", () => {
+  const bundle = hb2.buildHybridEscalationBundle({
+    taskName: "demo",
+    stepName: "s1",
+    target: "patch",
+    gateCommand: "node test/unit/test-docs.mjs",
+    gateExitCode: 1,
+    prompt: "SCOPE: src/a.ts",
+    error: "gate failed",
+    stdout: "out line",
+    stderr: "err line",
+    failedTests: ["test/unit/test-docs.mjs :: docs"],
+    diffStat: " src/a.ts | 2 +-",
+    diff: "+x",
+    writeScope: ["src/**"],
+    forbiddenPaths: ["docs/**"],
+    constraints: ["не трогать lockfiles"],
+    priorAttempts: [{ attemptIndex: 1, verdict: "fail", gatePassed: false, error: "boom", durationMs: 120 }],
+    escalationReason: "stable-fail",
+  });
+  assert.equal(bundle.bundleVersion, 1);
+  assert.ok(bundle.text.includes("Bundle-версия: 1"));
+  assert.ok(bundle.text.indexOf("SCOPE") < bundle.text.indexOf("Причина эскалации"));
+  assert.ok(bundle.text.indexOf("Запретные маски") < bundle.text.indexOf("Причина эскалации"));
+  assert.ok(bundle.text.indexOf("Исходные ограничения") < bundle.text.indexOf(" stdout") || bundle.text.indexOf("Исходные ограничения") < bundle.text.indexOf("Причина"));
+  assert.ok(bundle.text.startsWith(bundle.stablePrefixText), "stablePrefixText — префикс текста без обрезки");
+  assert.ok(bundle.sections.some((s) => s.stable), "stable-секции помечены");
+  assert.ok(bundle.sections.some((s) => !s.stable), "volatile-секции помечены");
+  assert.ok(bundle.text.includes("не трогать lockfiles"));
+  assert.ok(bundle.text.includes("попытка 1"));
+  assert.ok(bundle.text.includes("test/unit/test-docs.mjs :: docs"), "имя падающего теста на месте");
+});
+
+check("HYB-2.1: маски выводятся из gate-команды, write-scope и явных запретов", () => {
+  assert.deepEqual(hb2.hybridGateFilesFromCommand("node test/x.mjs && npm test"), ["test/x.mjs"]);
+  assert.deepEqual(hb2.hybridGateFilesFromCommand("npm test"), []);
+  const bundle = hb2.buildHybridEscalationBundle({
+    taskName: "demo",
+    gateCommand: "node test/unit/test-docs.mjs",
+    error: "x",
+    diffStat: "",
+    diff: "",
+    writeScope: ["src/**"],
+    forbiddenPaths: ["docs/**", "docs/**", " a.md "],
+  });
+  assert.deepEqual(bundle.masks.gateFiles, ["test/unit/test-docs.mjs"]);
+  assert.deepEqual(bundle.masks.forbiddenPaths, ["a.md", "docs/**"]);
+  assert.deepEqual(bundle.masks.writeScope, ["src/**"]);
+  assert.ok(bundle.text.includes("Не редактировать файлы гейта"));
+  assert.ok(bundle.text.includes("Писать только внутри write-scope: src/**"));
+});
+
+check("HYB-2.1: бюджеты с явными маркерами обрезки; сводка прошлых попыток — последние 5", () => {
+  const bigStdout = "x".repeat(60000);
+  const priorAttempts = Array.from({ length: 8 }, (_, i) => ({ attemptIndex: i + 1, verdict: "fail" }));
+  const bundle = hb2.buildHybridEscalationBundle({
+    taskName: "demo",
+    error: "boom",
+    stdout: bigStdout,
+    diffStat: "",
+    diff: "",
+    maxBytes: 32768,
+    priorAttempts,
+  });
+  assert.ok(bundle.text.includes("секция «stdout» усечена"), "секционный маркер обрезки");
+  assert.ok(bundle.truncated, "флаг truncated");
+  const tight = hb2.buildHybridEscalationBundle({
+    taskName: "demo",
+    error: "boom",
+    stdout: bigStdout,
+    diffStat: "",
+    diff: "",
+    maxBytes: 4096,
+    priorAttempts,
+  });
+  assert.ok(tight.totalBytes <= 4096, `totalBytes=${tight.totalBytes} <= 4096`);
+  assert.ok(tight.text.includes("пак усечён до 4096 байт"), "глобальный маркер обрезки");
+  const attemptLines = bundle.text.split("\n").filter((l) => l.includes("попытка"));
+  assert.equal(attemptLines.length, 5);
+});
+
+check("HYB-2.1: секреты вырезаны везде, ${secret:...} ссылки сохранены", () => {
+  const bundle = hb2.buildHybridEscalationBundle({
+    taskName: "demo",
+    error: "TOKEN=fake-secret-12345 boom",
+    stdout: "API_KEY=zzz999secret",
+    diffStat: "",
+    diff: "",
+    constraints: ["используй ${secret:MY_TOKEN} из хранилища"],
+    priorAttempts: [{ attemptIndex: 1, verdict: "fail", error: "password: hunter2value" }],
+  });
+  assert.ok(!bundle.text.includes("fake-secret-12345"));
+  assert.ok(!bundle.text.includes("zzz999secret"));
+  assert.ok(!bundle.text.includes("hunter2value"));
+  assert.ok(bundle.text.includes("***"), "маркер редакшена");
+  assert.ok(bundle.text.includes("${secret:MY_TOKEN}"), "ссылка на секрет не тронута");
+});
+
+check("HYB-2.1: audit — причина эскалации валидируется, bundleVersion в audit", () => {
+  const bogus = hb2.buildHybridEscalationBundle({
+    taskName: "demo",
+    error: "e",
+    diffStat: "",
+    diff: "",
+    escalationReason: "nonsense",
+  }, "2026-12-12T00:00:00.000Z");
+  assert.equal(bogus.audit.reason, "unknown");
+  assert.ok(bogus.text.includes("Классификация: unknown"));
+  const valid = hb2.buildHybridEscalationBundle({
+    taskName: "demo",
+    error: "e",
+    diffStat: "",
+    diff: "",
+    escalationReason: "flake",
+  });
+  assert.equal(valid.audit.reason, "flake");
+  assert.equal(valid.audit.bundleVersion, 1);
+  assert.equal(valid.audit.taskName, "demo");
+  assert.equal(bogus.audit.generatedAt, "2026-12-12T00:00:00.000Z");
+  assert.deepEqual(valid.audit.sections, valid.sections);
+});
+
+check("HYB-2.1: v1 pack цел и работает как раньше", () => {
+  const pack = esc.buildEscalationContextPack({
+    taskName: "demo",
+    error: "e",
+    stdout: "o",
+    diffStat: "",
+    diff: "",
+  });
+  assert.equal(typeof pack.text, "string");
+  assert.ok(pack.text.length > 0);
+  assert.ok(pack.sections.length > 0);
 });
 
 console.log(`\n${passed} checks passed`);
