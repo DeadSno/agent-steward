@@ -73,6 +73,45 @@ export function shouldDeferLocalSilenceReap(input: {
   return input.silenceSec < localModelSilenceLimitSec(input.staleSeconds);
 }
 
+/**
+ * QA-HYB-6: облачный агент может молчать в лог дольше порога тишины, оставаясь
+ * живым (длинный tool-call, буферизованный вывод): HYB02-C-* умирали PL-138 на
+ * stale 181–188 с при живом процессе. Зеркало ST-141.3 для облака: владелец
+ * жив + не timeoutSeconds → откладываем реап по тишине до 2× порога (360 с при
+ * дефолтных 180 с); жёсткий timeoutSeconds остаётся верхней границей.
+ */
+export function cloudModelSilenceLimitSec(staleSeconds?: number): number {
+  const stale = Number.isFinite(staleSeconds) && staleSeconds! > 0 ? staleSeconds! : 180;
+  return stale * 2;
+}
+
+export function shouldDeferCloudSilenceReap(input: {
+  timedOut: boolean;
+  ownerAlive: boolean;
+  model?: string;
+  silenceSec: number;
+  staleSeconds?: number;
+}): boolean {
+  if (input.timedOut || !input.ownerAlive) return false;
+  if (isLocalModelRef(input.model)) return false;
+  return input.silenceSec < cloudModelSilenceLimitSec(input.staleSeconds);
+}
+
+export function describeCloudReapDefer(input: {
+  taskName: string;
+  model?: string;
+  silenceSec: number;
+  staleSeconds?: number;
+}): string {
+  const limit = cloudModelSilenceLimitSec(input.staleSeconds);
+  return (
+    `[agent-steward] QA-HYB-6: PL-138 отсрочен для облачного запуска ${input.taskName} ` +
+    `(модель ${input.model ?? "unknown"}): владелец жив, лог молчит ${Math.floor(input.silenceSec)} с — ` +
+    `медленный-но-живой агент (длинный tool-call/буферизация вывода), ` +
+    `лимит тишины для облачных моделей с живым владельцем ${limit} с.`
+  );
+}
+
 export function describeLocalReapDefer(input: {
   taskName: string;
   model?: string;

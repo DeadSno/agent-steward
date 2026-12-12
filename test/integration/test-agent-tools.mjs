@@ -37,6 +37,9 @@ const {
   shouldDeferLocalSilenceReap,
   localModelSilenceLimitSec,
   describeLocalReapDefer,
+  shouldDeferCloudSilenceReap,
+  cloudModelSilenceLimitSec,
+  describeCloudReapDefer,
   describeReapedRunIdle,
   describeStaleRunOutcome,
   deriveHookStatusesFromStructuredRecords,
@@ -1035,6 +1038,27 @@ check(
     localOrphanAfterGrace.reason.includes(localOllama4B) &&
     localOrphanAfterGrace.reason.includes("540"),
   { localDeferNote, localOrphanAfterGrace }
+);
+// QA-HYB-6: облачный медленный-но-живой агент не должен умирать по тишине
+// лога при живом владельце (инцидент HYB02-C-*: stale 181–188 с).
+const cloudDeferNote = describeCloudReapDefer({
+  taskName: "HYB02-C-ru-docs-drift",
+  model: "anthropic/claude-sonnet-4-5",
+  silenceSec: 188,
+  staleSeconds: 180,
+});
+check(
+  "QA-HYB-6: живой облачный запуск откладывается до 2× порога тишины; мёртвый владелец/timeout/локальная — нет",
+  cloudModelSilenceLimitSec(180) === 360 &&
+    shouldDeferCloudSilenceReap({ timedOut: false, ownerAlive: true, model: "anthropic/claude-sonnet-4-5", silenceSec: 188, staleSeconds: 180 }) === true &&
+    shouldDeferCloudSilenceReap({ timedOut: false, ownerAlive: true, model: "anthropic/claude-sonnet-4-5", silenceSec: 359, staleSeconds: 180 }) === true &&
+    shouldDeferCloudSilenceReap({ timedOut: false, ownerAlive: true, model: "anthropic/claude-sonnet-4-5", silenceSec: 360, staleSeconds: 180 }) === false &&
+    shouldDeferCloudSilenceReap({ timedOut: false, ownerAlive: false, model: "anthropic/claude-sonnet-4-5", silenceSec: 188, staleSeconds: 180 }) === false &&
+    shouldDeferCloudSilenceReap({ timedOut: true, ownerAlive: true, model: "anthropic/claude-sonnet-4-5", silenceSec: 188, staleSeconds: 180 }) === false &&
+    shouldDeferCloudSilenceReap({ timedOut: false, ownerAlive: true, model: localOllama4B, silenceSec: 188, staleSeconds: 180 }) === false &&
+    cloudDeferNote.includes("QA-HYB-6") &&
+    cloudDeferNote.includes("HYB02-C-ru-docs-drift"),
+  { cloudDeferNote }
 );
 // ST-128.2: reaper-таймаут обязан сохранить delegationFailure, exit-код и
 // хвост лога — раньше история показывала status:"timeout" без кода отказа.

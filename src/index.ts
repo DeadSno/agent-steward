@@ -176,21 +176,26 @@ import {
 } from "./db/history-repo.js";
 import { appendStructuredLog, readStructuredLogs } from "./core/structured-log.js";
 import {
+  describeCloudReapDefer,
   describeLocalReapDefer,
   describeStaleRunOutcome,
   deriveHookStatusesFromLogText,
   deriveHookStatusesFromStructuredRecords,
+  shouldDeferCloudSilenceReap,
   shouldDeferLocalSilenceReap,
   shouldReapStaleRun,
   shouldReapTimedOutRun,
 } from "./core/reaper-diagnostics.js";
 export {
+  cloudModelSilenceLimitSec,
+  describeCloudReapDefer,
   describeLocalReapDefer,
   describeReapedRunIdle,
   describeStaleRunOutcome,
   deriveHookStatusesFromLogText,
   deriveHookStatusesFromStructuredRecords,
   localModelSilenceLimitSec,
+  shouldDeferCloudSilenceReap,
   shouldDeferLocalSilenceReap,
   shouldReapStaleRun,
   shouldReapTimedOutRun,
@@ -8346,6 +8351,30 @@ async function reapStaleRuns(): Promise<number> {
       continue;
     }
 
+    // QA-HYB-6: облачный агент с живым владельцем и тишиной лога до 2× порога —
+    // медленный-но-живой (длинный tool-call), а не осиротевший. Реапим сразу
+    // при мёртвом владельце, истёкшем timeoutSeconds или исчерпанном лимите.
+    if (
+      !timedOut &&
+      shouldDeferCloudSilenceReap({
+        timedOut,
+        ownerAlive,
+        model: staleDefinition?.model,
+        silenceSec: (nowMs - mtimeMs) / 1000,
+        staleSeconds: staleSec,
+      })
+    ) {
+      console.error(
+        describeCloudReapDefer({
+          taskName: rec.taskName,
+          model: staleDefinition?.model,
+          silenceSec: (nowMs - mtimeMs) / 1000,
+          staleSeconds: staleSec,
+        }),
+      );
+      continue;
+    }
+
     if (rec.ownerPid != null && rec.ownerPid > 0 && rec.ownerHost === hostname) {
       if (process.platform === "win32") {
         // ST-85.1: spawnSync блокировал event loop сервера на время taskkill.
@@ -8391,8 +8420,10 @@ async function reapStaleRuns(): Promise<number> {
         durationMs,
         outcome.reason,
         null,
-        0,
-        0,
+        // QA-HYB-8 (follow-up): реапнутый запуск не измерял токены/стоимость —
+        // unknown (undefined → null), а не выдуманные нули.
+        undefined,
+        undefined,
         // ST-107.3: run 1057 закрылся реапером без модели. Берём definition.model;
         // если задача удалена, finishRun сохранит модель, записанную при старте.
         staleDefinition?.model,
