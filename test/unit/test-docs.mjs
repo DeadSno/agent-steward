@@ -1217,12 +1217,20 @@ check(
     "HYB-STRATEGY: стратегия фиксирует ставку, фазы и Pareto-гейт 95%",
     hasHyb(strategy) && /полн\S+\s+стоим\S+/i.test(strategy),
   );
+  // Очередь HYB живая: закрытые задачи уходят в CHANGELOG, поэтому число
+  // проверяем динамически — заявленное «Итого» §1 равно фактическому числу
+  // реестровых строк «- [ ] HYB-…» (§3.2) и строк таблицы §1 (HYB-0.1 закрыт 2026-12-12).
+  const queueIds = [...roadmap.matchAll(/^- \[ \] (HYB-[\d.]+) /gm)].map((m) => m[1]);
+  const declaredQueue = /Итого в очереди \*\*(\d+) /u.exec(roadmap)?.[1];
+  const queueTableRows = (roadmap.match(/^\| \d+ \| HYB·/gm) ?? []).length;
   check(
-    "HYB-STRATEGY: очередь ROADMAP начинается с HYB-0.1 и доходит до HYB-4.2, kill-гейт назван",
-    roadmap.includes("- [ ] HYB-0.1") &&
+    "HYB-STRATEGY: очередь ROADMAP непуста, счётчик «Итого» равен реестру §3.2 и таблице §1, kill-гейт назван",
+    queueIds.length > 0 &&
+      declaredQueue !== undefined &&
+      Number(declaredQueue) === queueIds.length &&
+      Number(declaredQueue) === queueTableRows &&
       roadmap.includes("- [ ] HYB-4.2") &&
-      roadmap.includes("kill-гейт") &&
-      roadmap.includes("Итого в очереди **22 строк**"),
+      roadmap.includes("kill-гейт"),
   );
   check(
     "HYB-STRATEGY: универсальные исполнители в очереди (HYB-0.3/HYB-3.5/HYB-3.7/HYB-5.2) и стратегии",

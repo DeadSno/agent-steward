@@ -1,0 +1,429 @@
+#!/usr/bin/env node
+/**
+ * HYB-0.1: hybrid-bench — измерительный контракт гибридного gate-роутера.
+ *
+ * Одна команда, три руки на одном фиксированном корпусе задач
+ * (always-local-fit / always-cloud / текущий роутер), изоляция worktree
+ * на попытку, сырые артефакты попыток в JSONL для HYB-0.3/HYB-3.2 и
+ * воспроизводимый JSON+Markdown отчёт агрегации (src/core/hybrid-bench.ts).
+ *
+ * Режимы:
+ *   corpus   — печать корпуса задач (JSON)
+ *   report   — агрегация готового JSONL в отчёт без запуска агентов
+ *   run      — живой прогон рук по корпусу (нужен билд dist/)
+ *
+ * Примеры:
+ *   node scripts/hybrid-bench.mjs corpus
+ *   node scripts/hybrid-bench.mjs report --input hybrid-attempts.jsonl --out reports/hybrid-bench.json --md reports/hybrid-bench.md
+ *   node scripts/hybrid-bench.mjs run --tasks ru-docs-drift --arms always-local \
+ *     --local-model ollama/qwen3-light:latest --out hybrid-attempts.jsonl
+ */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  HYBRID_ARMS,
+  HYBRID_BENCH_SCHEMA_VERSION,
+  HYBRID_CORPUS,
+  buildHybridBenchReport,
+  classifyEscalationReason,
+  formatHybridBenchMarkdown,
+  hashHybridPrompt,
+  parseHybridBenchJsonl,
+  serializeHybridAttempt,
+  validateHybridCorpus,
+} from "../dist/core/hybrid-bench.js";
+import { createRunWorktree, isGitRepository, removeRunWorktree } from "../dist/core/worktree.js";
+import { resolveInvoker } from "../dist/invokers/agent-invoker.js";
+// NB: parseClaudeJsonUsage не экспортируется (приватна в usage-parser.ts) —
+// её JSON-ветку первым пробует parseUsageFromText, поэтому cloud/claude-code
+// usage достаётся через fallback, а не отдельным вызовом.
+import { parseCodexJsonlUsage, parseGeminiJsonUsage, parseUsageFromText } from "../dist/invokers/usage-parser.js";
+
+const DEFAULTS = {
+  timeoutMs: 600_000,
+  out: "hybrid-attempts.jsonl",
+  localModel: "ollama/qwen3-light:latest",
+  localHarness: "opencode",
+  cloudModel: null,
+  cloudHarness: "claude-code",
+  arms: [...HYBRID_ARMS],
+};
+
+function usage() {
+  return [
+    "HYB-0.1: hybrid-bench — always-local / always-cloud / router на одном корпусе",
+    "",
+    "Запуск:",
+    "  node scripts/hybrid-bench.mjs corpus",
+    "  node scripts/hybrid-bench.mjs report --input <jsonl> [--out <report.json>] [--md <report.md>]",
+    "  node scripts/hybrid-bench.mjs run [--tasks <id,id>] [--arms <arm,arm>] [options]",
+    "",
+    "Опции run:",
+    "  --repo <dir>            репозиторий (по умолчанию текущий каталог)",
+    "  --tasks <id,id>         подмножество корпуса (по умолчанию весь)",
+    "  --arms <a,b>            руки: always-local, always-cloud, router (по умолчанию все)",
+    "  --local-model <m>       провайдер/модель локальной руки (по умолчанию ollama/qwen3-light:latest)",
+    "  --local-harness <h>     харнесс локальной руки (по умолчанию opencode)",
+    "  --cloud-model <m>       провайдер/модель облачной руки (без неё облачные руки — честный error)",
+    "  --cloud-harness <h>     харнесс облачной руки (по умолчанию claude-code)",
+    "  --timeout <ms>          таймаут агента и gate (по умолчанию 600000)",
+    "  --out <path>            JSONL сырых артефактов попыток (по умолчанию hybrid-attempts.jsonl)",
+    "  --report-out <path>     JSON-отчёт агрегации после прогона",
+    "  --md-out <path>         Markdown-отчёт агрегации после прогона",
+    "  --keep                  не удалять worktree после попыток",
+    "  --help                  эта справка",
+  ].join("\n");
+}
+
+function parseArgs(argv) {
+  const options = { ...DEFAULTS, keep: false };
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index];
+    const next = () => {
+      const value = argv[++index];
+      if (value === undefined || value.startsWith("--")) throw new Error(`${arg}: нужно значение`);
+      return value;
+    };
+    switch (arg) {
+      case "--repo": options.repo = next(); break;
+      case "--tasks":
+        options.tasks = next().split(",").map((v) => v.trim()).filter(Boolean);
+        break;
+      case "--arms":
+        options.arms = next().split(",").map((v) => v.trim()).filter(Boolean);
+        break;
+      case "--local-model": options.localModel = next(); break;
+      case "--local-harness": options.localHarness = next(); break;
+      case "--cloud-model": options.cloudModel = next(); break;
+      case "--cloud-harness": options.cloudHarness = next(); break;
+      case "--timeout": options.timeoutMs = Number(next()); break;
+      case "--out": options.out = next(); break;
+      case "--input": options.input = next(); break;
+      case "--report-out": options.reportOut = next(); break;
+      case "--md-out": options.mdOut = next(); break;
+      case "--md": options.mdOut = next(); break;
+      case "--keep": options.keep = true; break;
+      case "--help":
+      case "-h": options.help = true; break;
+      default: throw new Error(`неизвестный аргумент: ${arg}`);
+    }
+  }
+  return options;
+}
+
+function writeText(file, text) {
+  const target = path.resolve(file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, text, "utf8");
+  return target;
+}
+
+function runCorpus() {
+  const errors = validateHybridCorpus(HYBRID_CORPUS);
+  console.log(JSON.stringify({ tasks: HYBRID_CORPUS, validationErrors: errors }, null, 2));
+  return errors.length > 0 ? 1 : 0;
+}
+
+function runReport(options) {
+  if (!options.input) {
+    console.error("hybrid-bench report: укажите --input <jsonl>");
+    return 2;
+  }
+  const input = path.resolve(options.input);
+  if (!fs.existsSync(input)) {
+    console.error(`hybrid-bench report: файл не найден: ${input}`);
+    return 2;
+  }
+  const parsed = parseHybridBenchJsonl(fs.readFileSync(input, "utf8"));
+  const report = buildHybridBenchReport(parsed.records);
+  if (options.out) console.error(`hybrid-bench: JSON-отчёт ${writeText(options.out, `${JSON.stringify(report, null, 2)}\n`)}`);
+  const markdown = formatHybridBenchMarkdown(report);
+  if (options.mdOut) console.error(`hybrid-bench: Markdown-отчёт ${writeText(options.mdOut, markdown)}`);
+  if (!options.out && !options.mdOut) console.log(markdown);
+  else console.log(formatHybridBenchMarkdown(report));
+  if (parsed.errors.length > 0) {
+    console.error(`hybrid-bench report: ${parsed.errors.length} битых строк(и) в ${input}`);
+    return 1;
+  }
+  return parsed.records.length > 0 ? 0 : 2;
+}
+
+/**
+ * HYB-0.1 физическая находка: на Windows `opencode` в PATH часто только
+ * npm-шимы (.ps1/.cmd) — spawn(shell:false) даёт ENOENT. Если настоящий
+ * бинарь лежит в npm-пакете opencode-ai, подставляем его через
+ * AGENT_COMMAND_PATH (+AGENT_ARGS с префиксом харнесса, иначе buildCommand
+ * теряет `run --auto`). Явный AGENT_COMMAND_PATH пользователя не трогаем.
+ */
+function binaryOverrideEnv(harness, env) {
+  if (env.AGENT_COMMAND_PATH) return {};
+  if (process.platform !== "win32" || harness !== "opencode") return {};
+  const appdata = env.APPDATA ?? process.env.APPDATA;
+  if (!appdata) return {};
+  // V2-бинарь (@opencode/cli, шим opencode2) в приоритете: V1-бинарь
+  // (opencode-ai/bin) отвергает V2-конфиги репозитория (Permissions V2).
+  const candidates = [
+    path.join(appdata, "npm", "node_modules", "@opencode", "cli", "bin", "opencode.exe"),
+    path.join(appdata, "npm", "node_modules", "opencode-ai", "bin", "opencode.exe"),
+  ];
+  const exe = candidates.find((c) => fs.existsSync(c));
+  return exe ? { AGENT_COMMAND_PATH: exe, AGENT_ARGS: "run --auto" } : {};
+}
+
+function providerOf(model, harness) {
+  if (!model) return harness;
+  const slash = model.indexOf("/");
+  return slash > 0 ? model.slice(0, slash) : harness;
+}
+
+function extractUsage(harness, stdout) {
+  const text = String(stdout ?? "");
+  // Нормальное разделение источников по HYB-0.3 ещё впереди: здесь только
+  // сырая фиксация того, что отдал харнесс; отсутствие usage — null честно.
+  let parsed = null;
+  try {
+    if (harness === "codex") parsed = parseCodexJsonlUsage(text);
+    else if (harness === "gemini") parsed = parseGeminiJsonUsage(text);
+    if (!parsed) parsed = parseUsageFromText(text);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || (parsed.totalTokens === 0 && parsed.costUsd === null)) {
+    return { tokensIn: null, tokensOut: null, totalTokens: null, costUsd: null, costSource: "unknown" };
+  }
+  return {
+    tokensIn: parsed.inputTokens || null,
+    tokensOut: parsed.outputTokens || null,
+    totalTokens: parsed.totalTokens || null,
+    costUsd: parsed.costUsd,
+    costSource: parsed.costUsd !== null ? "reported" : "unknown",
+  };
+}
+
+function runGate(worktreePath, gateCommand, timeoutMs) {
+  const started = Date.now();
+  const result = spawnSync(gateCommand, {
+    cwd: worktreePath,
+    encoding: "utf8",
+    timeout: timeoutMs,
+    windowsHide: true,
+    shell: true,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  return {
+    exitCode: result.status ?? null,
+    durationMs: Date.now() - started,
+    timedOut: result.error?.code === "ETIMEDOUT",
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+  };
+}
+
+async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs }) {
+  const started = Date.now();
+  const promptHash = hashHybridPrompt(task.prompt);
+  if (!model) {
+    return {
+      schemaVersion: HYBRID_BENCH_SCHEMA_VERSION,
+      recordedAt: new Date().toISOString(),
+      taskId: task.id, taskClass: task.taskClass, language: task.language,
+      arm, attemptIndex, harness, providerId: null, model: "unknown",
+      promptHash, verdict: "error", gatePassed: false, gateExitCode: null,
+      gateDurationMs: null, durationMs: Date.now() - started,
+      tokensIn: null, tokensOut: null, totalTokens: null,
+      costUsd: null, costSource: "unknown",
+      firstPass: false, escalationReason: "infra",
+      worktreePath, worktreeIsolated: worktreePath !== null,
+      error: "модель не задана для этой руки (--cloud-model / --local-model)",
+    };
+  }
+  const invoker = resolveInvoker(harness);
+  const env = {
+    ...process.env,
+    PATH: process.env.PATH ?? process.env.Path ?? "",
+    AGENT_CWD: worktreePath ?? process.cwd(),
+    ...binaryOverrideEnv(harness, process.env),
+  };
+  let agent;
+  try {
+    agent = await invoker.invoke({ prompt: task.prompt, model, timeoutMs, env });
+  } catch (error) {
+    agent = { exitCode: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error), timedOut: false };
+  }
+  const agentDurationMs = Date.now() - started;
+  let gate = null;
+  if (agent.exitCode === 0 && worktreePath) {
+    gate = runGate(worktreePath, task.gateCommand, timeoutMs);
+  }
+  const gatePassed = gate !== null && gate.exitCode === 0;
+  const escalationReason = classifyEscalationReason({
+    gatePassed,
+    agentExitCode: agent.exitCode,
+    gateExitCode: gate?.exitCode ?? null,
+    timedOut: agent.timedOut === true || gate?.timedOut === true,
+    stdout: `${agent.stdout ?? ""}\n${gate?.stdout ?? ""}`,
+    stderr: `${agent.stderr ?? ""}\n${gate?.stderr ?? ""}`,
+  });
+  const usage = extractUsage(harness, agent.stdout);
+  const errorParts = [];
+  if (agent.timedOut) errorParts.push(`agent timeout ${timeoutMs} ms`);
+  else if (agent.exitCode !== 0) errorParts.push(`agent exit ${agent.exitCode ?? "null"}`);
+  if (agent.exitCode !== 0) {
+    const tail = String(agent.stderr ?? "").trim().split(/\r?\n/).slice(-5).join(" | ");
+    if (tail) console.error(`hybrid-bench: ${task.id}/${arm} agent stderr tail: ${tail.slice(0, 400)}`);
+  }
+  if (gate && gate.exitCode !== 0) errorParts.push(`gate exit ${gate.exitCode ?? "null"}`);
+  return {
+    schemaVersion: HYBRID_BENCH_SCHEMA_VERSION,
+    recordedAt: new Date().toISOString(),
+    taskId: task.id, taskClass: task.taskClass, language: task.language,
+    arm, attemptIndex, harness, providerId: providerOf(model, harness), model,
+    promptHash,
+    verdict: agent.exitCode !== 0 ? "error" : gatePassed ? "pass" : "fail",
+    gatePassed,
+    gateExitCode: gate?.exitCode ?? null,
+    gateDurationMs: gate?.durationMs ?? null,
+    durationMs: agentDurationMs + (gate?.durationMs ?? 0),
+    ...usage,
+    firstPass: attemptIndex === 1 && gatePassed,
+    escalationReason,
+    worktreePath,
+    worktreeIsolated: worktreePath !== null,
+    error: errorParts.length > 0 ? errorParts.join("; ") : null,
+  };
+}
+
+function repoSnapshot(repo) {
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8", windowsHide: true });
+  const status = spawnSync("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: repo, encoding: "utf8", windowsHide: true });
+  return { head: (head.stdout ?? "").trim(), status: status.stdout ?? "" };
+}
+
+async function runBench(options) {
+  const corpusErrors = validateHybridCorpus(HYBRID_CORPUS);
+  if (corpusErrors.length > 0) {
+    console.error(`hybrid-bench: корпус невалиден: ${corpusErrors.join("; ")}`);
+    return 2;
+  }
+  for (const arm of options.arms) {
+    if (!HYBRID_ARMS.includes(arm)) {
+      console.error(`hybrid-bench: неизвестная рука ${arm}`);
+      return 2;
+    }
+  }
+  const tasks = options.tasks
+    ? HYBRID_CORPUS.filter((t) => options.tasks.includes(t.id))
+    : [...HYBRID_CORPUS];
+  if (options.tasks && tasks.length !== options.tasks.length) {
+    const missing = options.tasks.filter((id) => !tasks.some((t) => t.id === id));
+    console.error(`hybrid-bench: задач нет в корпусе: ${missing.join(", ")}`);
+    return 2;
+  }
+  if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
+    console.error("hybrid-bench: --timeout должен быть положительным числом");
+    return 2;
+  }
+  const repo = path.resolve(options.repo ?? process.cwd());
+  const gitRoot = await isGitRepository(repo);
+  if (!gitRoot) {
+    console.error(`hybrid-bench: ${repo} не является git-репозиторием`);
+    return 2;
+  }
+  const before = repoSnapshot(gitRoot);
+  const records = [];
+  const worktrees = [];
+  try {
+    for (const task of tasks) {
+      for (const arm of options.arms) {
+        const taskName = `hybrid-${task.id}-${arm}-${Date.now().toString(36)}`;
+        const created = await createRunWorktree({ repoDir: gitRoot, taskName });
+        if (!created.ok) {
+          console.error(`hybrid-bench: worktree не создан для ${task.id}/${arm}: ${created.error}`);
+          records.push({
+            schemaVersion: HYBRID_BENCH_SCHEMA_VERSION,
+            recordedAt: new Date().toISOString(),
+            taskId: task.id, taskClass: task.taskClass, language: task.language,
+            arm, attemptIndex: 1, harness: options.localHarness, providerId: null, model: "unknown",
+            promptHash: hashHybridPrompt(task.prompt), verdict: "error", gatePassed: false,
+            gateExitCode: null, gateDurationMs: null, durationMs: null,
+            tokensIn: null, tokensOut: null, totalTokens: null,
+            costUsd: null, costSource: "unknown", firstPass: false,
+            escalationReason: "infra", worktreePath: null, worktreeIsolated: false,
+            error: `worktree: ${created.error}`,
+          });
+          continue;
+        }
+        worktrees.push(created.worktree);
+        const worktreePath = created.worktree.path;
+        if (arm === "always-local") {
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs }));
+        } else if (arm === "always-cloud") {
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs }));
+        } else {
+          // router: локальная попытка в worktree, при gate-fail — облачная
+          // ступень по тому же артефакту (fix-not-redo — HYB-2.2, здесь только замер).
+          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs });
+          records.push(local);
+          if (!local.gatePassed) {
+            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs }));
+          }
+        }
+        const last = records[records.length - 1];
+        console.error(`hybrid-bench: ${task.id} ${arm} → ${last.gatePassed ? "PASS" : "FAIL"} (${last.durationMs ?? "—"} ms${last.escalationReason !== "none" ? `, ${last.escalationReason}` : ""})`);
+      }
+    }
+  } finally {
+    if (!options.keep) {
+      for (const worktree of worktrees) {
+        const removed = await removeRunWorktree({ path: worktree.path, repoRoot: worktree.repoRoot, branch: worktree.branch, deleteBranch: true });
+        if (!removed.ok) console.error(`hybrid-bench: не удалось удалить worktree ${worktree.path}: ${removed.error}`);
+      }
+    }
+  }
+  const after = repoSnapshot(gitRoot);
+  if (before.head !== after.head || before.status !== after.status) {
+    console.error("hybrid-bench: основной репозиторий изменился во время прогона; результаты не записаны");
+    return 1;
+  }
+  const outFile = path.resolve(gitRoot, options.out);
+  const lines = records.map(serializeHybridAttempt);
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.appendFileSync(outFile, `${lines.join("\n")}\n`, "utf8");
+  const report = buildHybridBenchReport(records);
+  if (options.reportOut) console.error(`hybrid-bench: JSON-отчёт ${writeText(options.reportOut, `${JSON.stringify(report, null, 2)}\n`)}`);
+  if (options.mdOut) console.error(`hybrid-bench: Markdown-отчёт ${writeText(options.mdOut, formatHybridBenchMarkdown(report))}`);
+  console.log(formatHybridBenchMarkdown(report));
+  console.error(`hybrid-bench: сырые артефакты ${outFile} (${records.length} попыток)`);
+  return records.some((r) => r.verdict === "error") ? 1 : 0;
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const hasMode = argv[0] && !argv[0].startsWith("--");
+  const mode = hasMode ? argv[0] : "run";
+  const rest = hasMode ? argv.slice(1) : argv;
+  let options;
+  try {
+    options = parseArgs(rest);
+  } catch (error) {
+    console.error(`hybrid-bench: ${error.message}`);
+    return 2;
+  }
+  if (options.help) {
+    console.log(usage());
+    return 0;
+  }
+  if (mode === "corpus") return runCorpus();
+  if (mode === "report") return runReport(options);
+  if (mode === "run") return runBench(options);
+  console.error(`hybrid-bench: неизвестный режим ${mode}`);
+  return 2;
+}
+
+main()
+  .then((code) => process.exit(code))
+  .catch((error) => {
+    console.error(`hybrid-bench failed: ${error?.message ?? error}`);
+    process.exit(1);
+  });

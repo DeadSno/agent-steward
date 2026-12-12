@@ -23,7 +23,7 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 
 ## Команды
 
-`npm run build` (tsc + d.ts) → `npm run lint` → `npm test` (164 сюиты `test-*.mjs` против `dist/`).
+`npm run build` (tsc + d.ts) → `npm run lint` → `npm test` (165 сюиты `test-*.mjs` против `dist/`).
 Быстрее: `npm run test:parallel`. Локали: `npm run test:en`, `test:zh`, `test:tr`,
 `test:i18n`. Мета-гейты: `node test/unit/test-docs.mjs`, `node test/integration/test-workflows.mjs`,
 `node test/integration/test-package-exports.mjs`. Стресс: `npm run test:chaos`, `npm run bench:local`.
@@ -59,5 +59,5 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 `Known limitations` в `docs/ARCHITECTURE.md` / `docs/EXECUTION-LOOP.md` могут отставать от
 закрытых B1.x-фиксов — при ревью проверять фактом по коду, а не верить тексту. Утверждение
 «Secrets are not encrypted» в `docs/FEATURES.md` уже исправлено: сейчас там описан
-AES-256-GCM (см. CHANGELOG). Актуальные счётчики — 34 tools / 63 RPC / 164 наборов тестов;
+AES-256-GCM (см. CHANGELOG). Актуальные счётчики — 34 tools / 63 RPC / 165 наборов тестов;
 сверять через `node test/unit/test-docs.mjs`, а не копировать из соседнего файла.

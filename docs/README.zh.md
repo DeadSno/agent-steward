@@ -340,7 +340,7 @@ src/
 ```bash
 npm install
 npm run build        # tsc
-npm test             # 164 test suites, 600+ checks
+npm test             # 165 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

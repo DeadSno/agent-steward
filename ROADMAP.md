@@ -34,34 +34,33 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 В работу берётся одна строка: подзадача → отчёт → CHANGELOG → следующая.
 
 Строки из **§3.5 «Отложено до стабилизации» в очередь не входят**: это внешние публикации, витрина
-и ручные действия владельца; они не должны опережать HYB-0.1/HYB-0.2 — сначала измеримый Pareto, потом витрина.
+и ручные действия владельца; они не должны опережать HYB-0.2 — сначала измеримый Pareto, потом витрина.
 
 | № | Блок | ID | Статус | Приоритет | Задача | Зависит от |
 |---|------|-----|--------|-----------|--------|------------|
-| 1 | HYB·Ф0 | HYB-0.1 | ⬜ | **P1** | Измерительный контракт: hybrid-bench — always-local / always-cloud / текущий роутер на одном корпусе задач, несколько харнессов/провайдеров, RU-класс | — |
-| 2 | HYB·Ф0 | HYB-0.2 | ⬜ | **P1** | Базовый Pareto-снимок и kill-гейт гибрида (удержание ≥95% при экономии полной стоимости ≥30% или признанная зона классов) | HYB-0.1 |
-| 3 | HYB·Ф0 | HYB-0.3 | ⬜ | **P1** | Нормализация usage/cost по всем исполнителям: `null`/unknown честно, никогда не молчаливое $0 | HYB-0.1 |
-| 4 | HYB·Ф1 | HYB-1.1 | ⬜ | **P1** | Feature snapshot попытки (shadow): repo/язык/пресет/контекст/VRAM/resident/deadline/sensitivity/harness/provider/egress | HYB-0.2 |
-| 5 | HYB·Ф1 | HYB-1.2 | ⬜ | **P1** | Router v2 в shadow: P(local first-pass) + ожидаемая полная стоимость против task_type-базлайна | HYB-1.1 |
-| 6 | HYB·Ф2 | HYB-2.1 | ⬜ | **P1** | Escalation bundle v2: diff + gate-лог + падающие тесты + запретные маски, stable-prefix сборка | HYB-0.2 |
-| 7 | HYB·Ф2 | HYB-2.2 | ⬜ | **P1** | Fix-not-redo: облако чинит артефакт локальной попытки под тем же gate | HYB-2.1 |
-| 8 | HYB·Ф2 | HYB-2.4 | ⬜ | **P1** | Кросс-харнессовая совместимость bundle: opencode/claude/codex/gemini/dsh/ACP/generic-http, plain-HTTP деградация промптом | HYB-2.1 |
-| 9 | HYB·Ф3 | HYB-3.1 | ⬜ | **P1** | Пользовательская hybrid-политика: retention-цель, потолок полной стоимости, local-only классы, cost tier, egress/provider allowlist | HYB-1.2 |
-| 10 | HYB·Ф3 | HYB-3.2 | ⬜ | **P1** | Pareto-отчёт weekly: удержание качества, полная стоимость (gate+retry+double-pay), p95 до принятого артефакта | HYB-0.1, HYB-0.3 |
-| 11 | HYB·Ф3 | HYB-3.5 | ⬜ | **P1** | Универсальный реестр облачных провайдеров + generic HTTP-инвоукер (OpenAI/Anthropic-совм.): DeepSeek, GigaChat, любой совместимый endpoint | HYB-0.3 |
-| 12 | HYB·Ф1 | HYB-1.3 | ⬜ | **P2** | Enforce Router v2 за политикой: canary по repo, откат на L1/L2 | HYB-1.2, HYB-3.1 |
-| 13 | HYB·Ф1 | HYB-1.4 | ⬜ | **P2** | Калибровка и sweep порогов Router v2: Brier/ECE, drift-отчёт, рекомендованные дефолты политики (без авто-применения) | HYB-1.2 |
-| 14 | HYB·Ф2 | HYB-2.3 | ⬜ | **P2** | Hybrid-пресеты по шагам и деградация по умолчанию при `hybrid: true` | HYB-2.2 |
-| 15 | HYB·Ф3 | HYB-3.3 | ⬜ | **P2** | Local Lab wedge: doctor/setup/probe, авто-`num_ctx`, тиеры по VRAM, детект CPU-spill | HYB-0.2 |
-| 16 | HYB·Ф3 | HYB-3.4 | ⬜ | **P2** | Совместимость с OpenCode 2.4 automations: `automations: false`, overlay-режим гибрида | — |
-| 17 | HYB·Ф3 | HYB-3.6 | ⬜ | **P2** | Failover-цепочки провайдеров и cooldown-леджер в эскалации исполнения (402/429/5xx/сеть ≠ gate-fail) | HYB-3.5 |
-| 18 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
-| 19 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
-| 20 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
-| 21 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
-| 22 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
+| 1 | HYB·Ф0 | HYB-0.2 | ⬜ | **P1** | Базовый Pareto-снимок и kill-гейт гибрида (удержание ≥95% при экономии полной стоимости ≥30% или признанная зона классов) | HYB-0.1 |
+| 2 | HYB·Ф0 | HYB-0.3 | ⬜ | **P1** | Нормализация usage/cost по всем исполнителям: `null`/unknown честно, никогда не молчаливое $0 | HYB-0.1 |
+| 3 | HYB·Ф1 | HYB-1.1 | ⬜ | **P1** | Feature snapshot попытки (shadow): repo/язык/пресет/контекст/VRAM/resident/deadline/sensitivity/harness/provider/egress | HYB-0.2 |
+| 4 | HYB·Ф1 | HYB-1.2 | ⬜ | **P1** | Router v2 в shadow: P(local first-pass) + ожидаемая полная стоимость против task_type-базлайна | HYB-1.1 |
+| 5 | HYB·Ф2 | HYB-2.1 | ⬜ | **P1** | Escalation bundle v2: diff + gate-лог + падающие тесты + запретные маски, stable-prefix сборка | HYB-0.2 |
+| 6 | HYB·Ф2 | HYB-2.2 | ⬜ | **P1** | Fix-not-redo: облако чинит артефакт локальной попытки под тем же gate | HYB-2.1 |
+| 7 | HYB·Ф2 | HYB-2.4 | ⬜ | **P1** | Кросс-харнессовая совместимость bundle: opencode/claude/codex/gemini/dsh/ACP/generic-http, plain-HTTP деградация промптом | HYB-2.1 |
+| 8 | HYB·Ф3 | HYB-3.1 | ⬜ | **P1** | Пользовательская hybrid-политика: retention-цель, потолок полной стоимости, local-only классы, cost tier, egress/provider allowlist | HYB-1.2 |
+| 9 | HYB·Ф3 | HYB-3.2 | ⬜ | **P1** | Pareto-отчёт weekly: удержание качества, полная стоимость (gate+retry+double-pay), p95 до принятого артефакта | HYB-0.1, HYB-0.3 |
+| 10 | HYB·Ф3 | HYB-3.5 | ⬜ | **P1** | Универсальный реестр облачных провайдеров + generic HTTP-инвоукер (OpenAI/Anthropic-совм.): DeepSeek, GigaChat, любой совместимый endpoint | HYB-0.3 |
+| 11 | HYB·Ф1 | HYB-1.3 | ⬜ | **P2** | Enforce Router v2 за политикой: canary по repo, откат на L1/L2 | HYB-1.2, HYB-3.1 |
+| 12 | HYB·Ф1 | HYB-1.4 | ⬜ | **P2** | Калибровка и sweep порогов Router v2: Brier/ECE, drift-отчёт, рекомендованные дефолты политики (без авто-применения) | HYB-1.2 |
+| 13 | HYB·Ф2 | HYB-2.3 | ⬜ | **P2** | Hybrid-пресеты по шагам и деградация по умолчанию при `hybrid: true` | HYB-2.2 |
+| 14 | HYB·Ф3 | HYB-3.3 | ⬜ | **P2** | Local Lab wedge: doctor/setup/probe, авто-`num_ctx`, тиеры по VRAM, детект CPU-spill | HYB-0.2 |
+| 15 | HYB·Ф3 | HYB-3.4 | ⬜ | **P2** | Совместимость с OpenCode 2.4 automations: `automations: false`, overlay-режим гибрида | — |
+| 16 | HYB·Ф3 | HYB-3.6 | ⬜ | **P2** | Failover-цепочки провайдеров и cooldown-леджер в эскалации исполнения (402/429/5xx/сеть ≠ gate-fail) | HYB-3.5 |
+| 17 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
+| 18 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
+| 19 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
+| 20 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
+| 21 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
 
-Итого в очереди **22 строк** — все HYB; блоки R1/R2/R4/R5/R6 открыты пустыми, §3.5 — ручной хвост владельца.
+Итого в очереди **21 строка** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-1…QA-HYB-4 (находки физического тестирования HYB-0.1, 12.12.2026), §3.5 — ручной хвост владельца.
 
 Действующий инвариант ST-88.1: `src/index.ts` — менее 9000 строк (гейт в
 `test/integration/test-tool-specs.mjs`, порог не ослаблять). Это не задача очереди,
@@ -146,7 +145,10 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### R5 — Инфраструктура, тесты, диагностика [P2–P3]
 
-Открытых задач нет.
+- [ ] QA-HYB-1 **P2** — `get_dashboard_info` ложно сообщает `staleInstallation: true` (`identity-mismatch`) при запуске плагина из его же чекаута `C:\agent-steward`, когда workspaceRoot сессии — домашний каталог: `src/version.ts` (определение идентичности, строки про `sameIdentity`/`failOpenStale`), потребитель `src/shared/installation-warning.ts` — P2. Действие: воспроизвести зондом из checkout'а плагина и из нейтрального каталога, починить сравнение идентичности (манифест/путь модуля), тест «свой checkout ≠ stale».
+- [ ] QA-HYB-2 **P2** — Детектор ожидаемых файлов ST-65.32 в `src/core/record-history.ts` распознал фрагменты shell-текста промпта как пути файлов (`node_modules/dist` + junction-команда `mklink /J` дали ложные «файлы» `/c`, `/J`) и понизил успешный физический прогон до `partial` (история 12.12.2026, задача «QA loop»): `src/core/record-history.ts` (извлечение ожидаемых файлов из текста), классификация `src/core/delegation-report.ts` — P2. Действие: воспроизвести прогоном с junction-подсказкой в промпте, ограничить детектор явными путями/расширениями и игнорировать shell-флаги, регресс-тест.
+- [ ] QA-HYB-3 **P2** — `OpencodeCliInvoker` спавнит голое `opencode` (`spawn(shell:false)`): на Windows, где CLI присутствует только npm-шимами (`.ps1`/`.cmd`/extensionless), запуск падает `ENOENT` за миллисекунды (физический смоук `hybrid-bench run`, 12.12.2026; резолверы настоящего бинаря уже есть у Gemini bundle и Claude exe, у opencode — нет): `src/invokers/agent-invoker.ts` (`OpencodeCliInvoker.command`, `BaseInvoker.invoke`) — P2. Действие: резолвить Windows-бинарь по образцу соседних резолверов (V2-бинарь `@opencode/cli/bin/opencode.exe` в приоритете: V1-бинарь `opencode-ai/bin` отвергает V2-конфиг репозитория ошибкой permissions); заодно сверить семантику `AGENT_COMMAND_PATH` без `AGENT_ARGS` (префикс харнесса теряется в локальном spawn). Сырые stdout/stderr попыток в `hybrid-bench` пока не персистятся (только классификация) — рассмотреть tail-поля в HYB-1.1.
+- [ ] QA-HYB-4 **P2** — Головной `opencode2 run --auto --model ollama/<model>` (V2-бинарь `@opencode/cli`) с тривиальным промптом «Reply with exactly: OK» висит без единого байта вывода дольше 60 с (проба 12.12.2026); живые попытки `hybrid-bench run` на `qwen3-light` и `mimo-v2.6:9b` ушли в timeout 300 с (infra), тогда как wrapper-прогоны плагина на локальных моделях в истории успешны — P2. Действие: воспроизвести напрямую, выяснить (провайдер ollama в V2-конфиге хоста vs CLI, models.dev fetch у подпроцесса, семантика `run`); до починки HYB-0.2 честно использует timeout-данные или wrapper-путь, а не «локально не умеет».
 
 #### R6 — Локальная модель: инфраструктура, инференс, качество, эскалация [P1–P3]
 
@@ -169,7 +171,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Ф0 — Измерение (сначала доказать, потом строить)
 
-- [ ] HYB-0.1 **P1** — Измерительный контракт и бенчмарк. Новый `scripts/hybrid-bench.mjs` (проводка в `package.json` по образцу `ab-local`): фиксированный корпус собственных задач с gate-командами — минимум два харнесса (OpenCode+Ollama локально, один облачный: claude-code или generic-http по HYB-3.5) и ≥1 RU-язычный класс задач (промпты/комментарии по-русски); три руки на одних задачах и артефактах — always-local-fit, always-cloud, текущий роутер; изоляция worktree на попытку; сырые артефакты попыток (usage, вердикты, длительности) сохраняются для HYB-0.3/HYB-3.2. Отчёт JSON+Markdown: gate-pass retention vs always-cloud, полная стоимость принятого артефакта, p50/p95 время до принятого артефакта, first-pass, распределение причин эскалации (stable-fail / flake / infra / ctx_overflow / tool-invalid). Приёмка: одна команда, воспроизводимый отчёт, тесты парсинга и агрегации на фикстурах.
 - [ ] HYB-0.2 **P1** — Базовый Pareto-снимок и kill-гейт. Прогон HYB-0.1 на текущем коде; датированная таблица с знаменателями в `docs/ROUTER.md` + запись решения. Правило остановки: нет экономии полной стоимости ≥30% при удержании ≥95% **и** нет ни одного класса с local first-pass ≥60% и выигрышем по полной стоимости — гибрид сужается до этих классов или ставится на паузу; HYB-4 (flywheel/LoRA) до этого гейта запрещён. Зависит от HYB-0.1.
 - [ ] HYB-0.3 **P1** — Нормализация usage/cost по исполнителям. Единый результат инвоукера: `{tokensIn, tokensOut, costUsd|null, costSource: reported|estimated|unknown, latencyMs}`. Сейчас codex/gemini отдают `costUsd=null`, а провайдеры без usage у OpenCode дают молчаливые 0 токенов/$0 (issue #39144, класс симптома) — для полной стоимости это недопустимо: unknown-источник честно помечается, исключается из экономии HYB-3.2 и виден в отчётах как доля unknown, никогда не превращается в $0. `estimated` — только по датированной референсной цене реестра HYB-3.5 с пометкой методики. Приёмка: таблица по каждому харнессу (opencode/claude-code/codex/gemini/cursor/dsh/acp/generic-http), фикстуры «usage нет», «cost null», «usage нулевой»; HYB-0.1 считает полную стоимость только по нормализованным полям. Зависит от HYB-0.1.
 
