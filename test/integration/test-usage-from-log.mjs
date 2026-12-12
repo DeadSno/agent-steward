@@ -377,6 +377,45 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
     assert.strictEqual(Number(localRow.tokens), 300);
     assert.strictEqual(Number(localRow.cost_usd), 0);
   });
+
+  // QA-HYB-9: обрезанный/пустой ответ при success-коде обёртки — partial с вердиктом.
+  saveTask({ name: "Truncated Answer Task", schedule: "0 0 1 * *", prompt: "a".repeat(400), model: "ollama/mimo-v2.6:9b" });
+  const truncLog9 = writeLog(
+    "truncated-answer.log",
+    "[stage:run] Ответ модели получен: код=0\n" +
+      "partial answer ".repeat(30) +
+      "\nresponse still truncated after two output token limit continuations\n",
+  );
+  const resTrunc = runRecorder("Truncated Answer Task", truncLog9, {
+    OPENCODE_USAGE_DB: path.join(tmpDir, "no-opencode-for-offline.db"),
+  });
+  assert.strictEqual(resTrunc.status, 0, `recorder exit ${resTrunc.status}: ${resTrunc.stderr}`);
+  const truncRow = getDb()
+    .prepare("SELECT status, error FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+    .get("Truncated Answer Task");
+  check("QA-HYB-9: обрезанный ответ понижается success -> partial с token-truncation", () => {
+    assert.strictEqual(truncRow.status, "partial");
+    assert.match(String(truncRow.error), /QA-HYB-9/);
+    assert.match(String(truncRow.error), /"reason":"token-truncation"/);
+  });
+
+  saveTask({ name: "Empty Answer Task", schedule: "0 0 1 * *", prompt: "a".repeat(400), model: "ollama/mimo-v2.6:9b" });
+  const emptyLog9 = writeLog(
+    "empty-answer.log",
+    "[stage:run] Ответ модели получен: код=0\n[agent-steward] worktree run exit code: 0\n",
+  );
+  const resEmpty = runRecorder("Empty Answer Task", emptyLog9, {
+    OPENCODE_USAGE_DB: path.join(tmpDir, "no-opencode-for-offline.db"),
+  });
+  assert.strictEqual(resEmpty.status, 0, `recorder exit ${resEmpty.status}: ${resEmpty.stderr}`);
+  const emptyRow = getDb()
+    .prepare("SELECT status, error FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+    .get("Empty Answer Task");
+  check("QA-HYB-9: пустой ответ понижается success -> partial с empty-completed", () => {
+    assert.strictEqual(emptyRow.status, "partial");
+    assert.match(String(emptyRow.error), /QA-HYB-9/);
+    assert.match(String(emptyRow.error), /"reason":"empty-completed"/);
+  });
 }
 
 // --- PL-38 / QV-11.2: чтение usage из собственной БД OpenCode ---

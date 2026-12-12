@@ -31,6 +31,7 @@ import { getWorkspace } from "../workspaces.js";
 import { loadSettings } from "../settings.js";
 import {
   annotateDelegationFailure,
+  classifyDelegationFailure,
   extractDelegationLogDiagnostics,
   type DelegationLogDiagnostics,
 } from "../delegation-contract.js";
@@ -772,6 +773,44 @@ function resolveUsageWithOfflineFallback(
   return result;
 }
 
+// QA-HYB-9: служебные строки обёртки вида `[agent-steward] ...`, `[stage:run] ...`
+// или `=== Run started ...` — не ответ модели.
+const WRAPPER_SERVICE_LINE_RE = /^\s*(?:\[[a-z0-9_:-]+\]\s*)+/i;
+
+function lastRunHasAnswerContent(text: string): boolean {
+  return text.split(/\r?\n/).some((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return false;
+    if (/^=== Run\b/.test(trimmed)) return false;
+    return !WRAPPER_SERVICE_LINE_RE.test(trimmed);
+  });
+}
+
+/**
+ * QA-HYB-9: успешный по коду запуска ответ может быть обрезан по лимиту вывода
+ * или пуст — раньше такой прогон записывался чистым `success` без вердикта.
+ * Понижаем до `partial` с явной причиной; машинный код отказа допишет
+ * существующий `annotateDelegationFailure` вызывающего места.
+ */
+function applyAnswerCompleteness(
+  st: Status,
+  error: string | null,
+  logFile: string | undefined,
+  context: { model?: string; owner: string; logTail: string | null; exitCode: number | null; stderr: string | null },
+): { status: Status; error: string | null } {
+  if (st !== "success" || !logFile) return { status: st, error };
+  const text = readLogTextForEstimate(logFile);
+  const classified = text.trim() ? classifyDelegationFailure(text, context) : null;
+  let note: string | null = null;
+  if (classified?.reason === "token-truncation") {
+    note = "QA-HYB-9: ответ модели обрезан по лимиту вывода (output token limit reached)";
+  } else if (classified?.reason === "empty-completed" || !lastRunHasAnswerContent(text)) {
+    note = "QA-HYB-9: ответ модели пуст (completed without a text response)";
+  }
+  if (!note) return { status: st, error };
+  return { status: "partial", error: error ? `${error}; ${note}` : note };
+}
+
 /**
  * Ищет настройку повторов задачи в БД.
  * Возвращает 0, если повторы не настроены.
@@ -1281,6 +1320,14 @@ async function main() {
     // ST-107.3: обёртка могла не передать модель (или упасть до --finish).
     // Источником правды остаётся definition.model — он же фиксируется в истории.
     const resolvedModel = model ?? definition?.model;
+    // QA-HYB-9: обрезанный/пустой ответ при успешном коде — partial с вердиктом.
+    ({ status: st, error } = applyAnswerCompleteness(st, error, logFile, {
+      model: resolvedModel,
+      owner: taskName,
+      logTail: delegationDiagnostics.logTail,
+      exitCode: delegationDiagnostics.exitCode,
+      stderr: delegationDiagnostics.stderr,
+    }));
     // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
     error = annotateDelegationFailure(error, {
       model: resolvedModel,
@@ -1411,6 +1458,14 @@ async function main() {
   ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
   // ST-107.3: тот же fallback для устаревшего пути без --start.
   const resolvedModel = model ?? definition?.model;
+  // QA-HYB-9: обрезанный/пустой ответ при успешном коде — partial с вердиктом.
+  ({ status: st, error } = applyAnswerCompleteness(st, error, logFile, {
+    model: resolvedModel,
+    owner: taskName,
+    logTail: delegationDiagnostics.logTail,
+    exitCode: delegationDiagnostics.exitCode,
+    stderr: delegationDiagnostics.stderr,
+  }));
   // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
   error = annotateDelegationFailure(error, {
     model: resolvedModel,
