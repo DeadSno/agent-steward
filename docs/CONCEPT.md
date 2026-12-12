@@ -350,6 +350,17 @@ Existing functionality (scheduler, DAG, matrices, Quality Gates, GUI, audit) —
 The 1.0.0 scope horizon and the v0.1.0 release definition of done are fixed in [VISION-SCOPE.md](../VISION-SCOPE.md);
 the current-state snapshot against that scope is recorded in [CHANGELOG.md](../CHANGELOG.md).
 
+### 13.5 Hybrid Gate Router — the adopted bet (2026-12-12)
+
+The product bet, accepted by the owner on 2026-12-12, is a **hybrid gate router** between local and cloud models — not a scheduler, and not an all-in-one agent product. The core loop:
+
+1. **Local attempt first**, in an isolated worktree of the target repository, with the cheapest executor that plausibly fits the task class.
+2. **Objective gate decides.** The verdict taxonomy is `pass | fail | flake | infra_fail`; only a stable `fail` escalates. The local model never suppresses, never self-certifies.
+3. **Cloud escalation by artifact.** The cloud step receives the attempt bundle — bounded diff, gate log excerpt with failing test names, forbidden gate-file/write-scope masks, prior attempts summary — and **fixes the artifact** instead of re-solving the task. The same gate re-verifies.
+4. **Every outcome teaches the router.** Features of the attempt (repository, languages, tool preset, context size, VRAM residency, gate presence, sensitivity, deadline) are recorded with the verdict; the next route is chosen from measured first-pass rates and *full* cost, not from a prompt classifier.
+
+Success is a Pareto claim against the always-cloud baseline on the owner's own task corpus: retain ≥95% of the always-cloud gate-pass quality at lower **full cost** — tokens plus gate compute plus retries plus the double-pay of escalated attempts. Measuring that curve is phase HYB-0 of the roadmap; if it does not converge, the hybrid thesis is narrowed to the task classes where it does, or paused. Scheduling, notifications and dashboards are triggers and plumbing around this loop (§8), and their expansion is frozen until the HYB-0.2 baseline exists. The flywheel (replayable gate-passed dataset, staged offline LoRA with shadow → canary → rollback) is phase HYB-4 and is gated on the measured Pareto result — never on benchmark marketing. Executors are universal: OpenCode is one harness among CLI harnesses (claude-code/codex/gemini/cursor), dsh/ACP, local Ollama/LM Studio and generic HTTP providers (DeepSeek, GigaChat, any compatible endpoint via HYB-3.5); no HYB task may hard-depend on a single vendor.
+
 ## 14. Product for people (not for sale)
 
 - **User sovereignty.** Data is local and exportable; routing is overridable; training is disableable; no accounts, SaaS, or telemetry.

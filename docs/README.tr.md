@@ -129,7 +129,7 @@ V2 — eşdeğer manuel yapılandırma:
 }
 ```
 
-`experimental.schedules: false` yerleşik OpenCode planlayıcısını devre dışı bırakır; böylece ajan bu eklentinin araçlarını yerleşik görev araçlarıyla karıştırmaz. OpenCode 2.x'te yapılandırma değişiklikleri otomatik yeniden yüklenir; değişiklik algılanmazsa `/reload` kullanın. 1.x'te yapılandırma düzenledikten sonra OpenCode'ı yeniden başlatın. TUI paneli aynı paketten bir parçadır (`exports["./tui"]`), bu yüzden iki satırda da aynı girişle etkinleşir.
+`automations: false` (OpenCode 2.4+; eski sürümler: `experimental.schedules: false`) yerleşik OpenCode automations/planlayıcısını devre dışı bırakır; böylece ajan bu eklentinin araçlarını yerleşik görev araçlarıyla karıştırmaz. OpenCode 2.x'te yapılandırma değişiklikleri otomatik yeniden yüklenir; değişiklik algılanmazsa `/reload` kullanın. 1.x'te yapılandırma düzenledikten sonra OpenCode'ı yeniden başlatın. TUI paneli aynı paketten bir parçadır (`exports["./tui"]`), bu yüzden iki satırda da aynı girişle etkinleşir.
 
 ### Kaynaktan
 

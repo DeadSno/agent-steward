@@ -129,7 +129,7 @@ V2 — equivalent manual config:
 }
 ```
 
-`experimental.schedules: false` disables the built-in OpenCode scheduler so the agent does not confuse built-in job tools with this plugin's tools. In OpenCode 2.x, config changes reload automatically; use `/reload` if the change is not picked up. On 1.x, restart OpenCode after editing the config. There is no separate TUI entry point: the plugin exposes one GUI surface, the local web dashboard served by `src/server.ts`.
+`automations: false` (OpenCode 2.4+; older versions: `experimental.schedules: false`) disables the built-in OpenCode scheduler/automations so the agent does not confuse built-in job tools with this plugin's tools. In OpenCode 2.x, config changes reload automatically; use `/reload` if the change is not picked up. On 1.x, restart OpenCode after editing the config. There is no separate TUI entry point: the plugin exposes one GUI surface, the local web dashboard served by `src/server.ts`.
 
 ### From source
 

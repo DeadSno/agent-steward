@@ -153,7 +153,7 @@ V2 手动配置：
 }
 ```
 
-`experimental.schedules: false` 会关闭 OpenCode 内置调度器，避免 agent 把内置任务工具与本插件的工具混淆。OpenCode 2.x 会自动重新加载配置；如未生效，请执行 `/reload`。1.x 修改配置后请重启 OpenCode。TUI 面板随同一个包提供（`exports["./tui"]`），两条版本线都用同一条配置启用。
+`automations: false`（OpenCode 2.4+；旧版本：`experimental.schedules: false`）会关闭 OpenCode 内置 automations/调度器，避免 agent 把内置任务工具与本插件的工具混淆。OpenCode 2.x 会自动重新加载配置；如未生效，请执行 `/reload`。1.x 修改配置后请重启 OpenCode。TUI 面板随同一个包提供（`exports["./tui"]`），两条版本线都用同一条配置启用。
 
 从源码安装：
 

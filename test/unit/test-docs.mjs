@@ -1186,10 +1186,10 @@ check(
     activeLegacy(block + "\n1. P-1 — закрыть изоляцию ядра\n"),
   );
   check(
-    "QA-FULL-04: P-4/P-5 и S-1…S-6 реализованы, V009-PLUGIN-1 закрыта и новых находок нет",
+    "QA-FULL-04: P-4/P-5 и S-1…S-6 реализованы, V009-PLUGIN-1 закрыта и новых QA-находок нет",
     /P-4\/P-5 и S-1…S-6 уже реализованы/.test(block) &&
       /включая V009-PLUGIN-1/.test(block) &&
-      /новых открытых находок нет/.test(block) &&
+      /новых открытых QA-находок нет/.test(block) &&
       !/future, не в ближайшие две недели/i.test(block),
   );
   check(
@@ -1199,6 +1199,50 @@ check(
   check(
     "QA-FULL-04: синхронизация strategy ↔ ROADMAP сохранена",
     /\[ROADMAP\.md\]\(\.\/ROADMAP\.md\)/.test(strategy),
+  );
+}
+
+// HYB-STRATEGY (12.12.2026): ставка Hybrid Gate Router синхронна в стратегии, роадмапе и CONCEPT.
+{
+  const strategy = fs.readFileSync(path.join(root, "ROADMAP-STRATEGY.md"), "utf8");
+  const roadmap = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
+  const concept = fs.readFileSync(path.join(root, "docs", "CONCEPT.md"), "utf8");
+  const hasHyb = (text) =>
+    text.includes("Hybrid Gate Router") &&
+    text.includes("HYB-0.1") &&
+    text.includes("HYB-0.2") &&
+    /Pareto|Парето/.test(text) &&
+    /95\s*%/.test(text);
+  check(
+    "HYB-STRATEGY: стратегия фиксирует ставку, фазы и Pareto-гейт 95%",
+    hasHyb(strategy) && /полн\S+\s+стоим\S+/i.test(strategy),
+  );
+  check(
+    "HYB-STRATEGY: очередь ROADMAP начинается с HYB-0.1 и доходит до HYB-4.2, kill-гейт назван",
+    roadmap.includes("- [ ] HYB-0.1") &&
+      roadmap.includes("- [ ] HYB-4.2") &&
+      roadmap.includes("kill-гейт") &&
+      roadmap.includes("Итого в очереди **22 строк**"),
+  );
+  check(
+    "HYB-STRATEGY: универсальные исполнители в очереди (HYB-0.3/HYB-3.5/HYB-3.7/HYB-5.2) и стратегии",
+    roadmap.includes("- [ ] HYB-0.3") &&
+      roadmap.includes("- [ ] HYB-3.5") &&
+      roadmap.includes("- [ ] HYB-3.7") &&
+      roadmap.includes("- [ ] HYB-5.2") &&
+      strategy.includes("HYB-3.5") &&
+      strategy.includes("HYB-3.7") &&
+      /DeepSeek/.test(strategy) &&
+      /GigaChat/.test(strategy) &&
+      /generic-http|generic HTTP/.test(roadmap),
+  );
+  check(
+    "HYB-STRATEGY: CONCEPT §13.5 фиксирует Hybrid Gate Router",
+    concept.includes("### 13.5 Hybrid Gate Router") && concept.includes("HYB-0.2"),
+  );
+  check(
+    "HYB-STRATEGY: негатив — потеря ставки в стратегии детектируется",
+    !hasHyb(strategy.replace(/Hybrid Gate Router/g, "scheduler")),
   );
 }
 
