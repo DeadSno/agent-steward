@@ -224,6 +224,45 @@ Degrade-to-prompt (plain-HTTP провайдеры без tool-вызовов): 
 
 Доказательства приёмки: contract-тесты с fake-инвоукерами в `test/unit/test-hybrid.mjs` (все 8 харнессов: заголовок, `Bundle-версия: 1`, SCOPE перед `Причина эскалации`, одинаковый `stablePrefixText`); снимок generic-http `docs/hybrid-2.4-generic-http-bundle.md`; live-smoke честно pending по харнессам выше — закрываются, когда появятся бинари/ключи, или по HYB-3.5 для `generic-http`.
 
+## Пользовательская hybrid-политика (HYB-3.1, 2026-12-12)
+
+`src/core/hybrid-policy.ts` — политика гибрида как данные: схема
+(`HYBRID_POLICY_JSON_SCHEMA`, `additionalProperties: false`), строгий
+валидатор `validateHybridPolicy` и чистая функция решения
+`evaluateHybridPolicy`. Решение принимается по ожидаемой полной стоимости
+при ограничении удержания и egress-границах, а не по одному successRate.
+
+| Поле | Смысл/дефолт |
+|---|---|
+| `retentionTarget` | Цель удержания качества; по умолчанию `0.95`, диапазон `(0, 1]` |
+| `maxFullCostPerAcceptedUsd` | Потолок полной стоимости за принятый артефакт (`null` — без потолка) |
+| `localOnlyClasses` | Классы, которым облачный egress запрещён полностью |
+| `sensitiveClasses` | Чувствительные классы: облако только к провайдерам из allowlist |
+| `costTier` | `economy` \| `balanced` \| `quality` (дефолт `balanced`) |
+| `exploreShare` | Доля explore-бюджета; `null` → по tier (`0.02/0.05/0.1`) |
+| `providerAllowlist` | `null` — без ограничений; иначе только перечисленные провайдеры |
+| `egressAllowlist` | Разрешённые хосты; точное имя или `*.суффикс` |
+| `approvalBeforeCloudEscalation` | Требовать approval перед облачной эскалацией (ST-143.3) |
+| `referencePriceOverrides` | Датированные override референсных цен (книга HYB-0.3) |
+
+Невалидные комбинации отклоняются: класс одновременно local-only и
+sensitive; sensitive без явного `providerAllowlist`; непустой
+`egressAllowlist` при пустом `providerAllowlist`; недатированные override
+цен; неизвестные ключи.
+
+Семантика решения: local-only → `target: local`, egress запрещён полностью;
+sensitive → облако только из allowlist (нет провайдера = отказ); потолок
+задан, а стоимость неизвестна → `ceilingUnverifiable: true` (unknown ≠ $0);
+стоимость выше потолка → `target: local`; `approvalRequired` — только для
+маршрутов в облако.
+
+Паритет схем ядро = RPC-зеркало `HybridPolicySchema` проверяется тестом;
+CLI: `node scripts/hybrid-bench.mjs policy --input <policy.json>` (exit 1
+построчно для невалидного входа). GUI/dashboard в этой задаче не меняются —
+схема готова к потреблению. Применение политики в маршрутизации (enforce) —
+HYB-1.3, по-прежнему блокировано гейтами HYB-1.2/HYB-0.2 (shadow —
+insufficient-data, kill-gate не пройден).
+
 ## Проверка
 
 ```bash

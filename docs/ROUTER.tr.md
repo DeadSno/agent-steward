@@ -137,6 +137,26 @@ Yürütme döngüsü artık tek üretim çağrı noktasında (`src/core/executio
 
 `buildHybridBundleForHarness(bundle, harnessId)`, v2 bundle'ı belirli yürütücüye göre işler; `bundleVersion: 1` ve stable-prefix sırası tüm adaptörlerde aynıdır (tablo için İngilizce sürüme bakın). Modlar: `opencode`=full, `claude-code`/`codex`/`gemini`/`cursor-cli`=headless-prompt, `dsh-headless`/`acp`=session, `generic-http`=degrade-to-prompt (HYB-3.5 bekliyor, yalnızca anlık görüntü). Araç çağrısı olmayan plain-HTTP sağlayıcılar tam bundle + `PATCH-BEGIN`/`PATCH-END` talimatı alır; diff'i steward uygular ve aynı gate'i yeniden koşar. Düşürme asla sessiz değildir: audit `degradeToPrompt` işareti taşır, bilinmeyen harness hata fırlatır. Anlık görüntü: `docs/hybrid-2.4-generic-http-bundle.md`.
 
+## Kullanıcı hibrit politikası (HYB-3.1, 2026-12-12)
+
+`src/core/hybrid-policy.ts`: şema (`HYBRID_POLICY_JSON_SCHEMA`), sıkı
+doğrulayıcı `validateHybridPolicy` ve saf karar fonksiyonu
+`evaluateHybridPolicy`. Karar, tek bir successRate yerine beklenen tam
+maliyet + saklama hedefiyle verilir. Alanlar: `retentionTarget` (varsayılan
+0.95), `maxFullCostPerAcceptedUsd`, `localOnlyClasses` (bulut egress'i tamamen
+yasak), `sensitiveClasses` (yalnızca allowlist sağlayıcıları), `costTier`
+(economy/balanced/quality), `exploreShare` (kademeye göre 0.02/0.05/0.1),
+`providerAllowlist`, `egressAllowlist` (tam ad veya `*.` eki),
+`approvalBeforeCloudEscalation`, `referencePriceOverrides` (tarihli, HYB-0.3
+fiyat defterini yeniden kullanır). Geçersiz bileşimler reddedilir: local-only
+ve sensitive çakışması, sensitive varken provider allowlist yok, egress
+dolu ama provider boş, tarihsiz fiyat override'ı, bilinmeyen anahtarlar.
+Maliyet bilinmiyor + tavan varsa `ceilingUnverifiable: true` (bilinmeyen ≠
+$0). Şema ile RPC aynası `HybridPolicySchema` testle zorlanır; CLI:
+`node scripts/hybrid-bench.mjs policy --input <policy.json>`. GUI bu görevde
+değişmez (şema hazır). Yönlendirmede uygulama (enforce) HYB-1.3'e aittir ve
+hâlâ HYB-1.2/HYB-0.2 kapılarına tabidir. Ayrıntı: [ROUTER.md](./ROUTER.md).
+
 ## Doğrulama
 
 ```bash

@@ -63,6 +63,28 @@ const MatrixSchema = {
   required: ["workspaceIds"],
 } as const;
 
+/**
+ * HYB-3.1: схема пользовательской hybrid-политики.
+ * Зеркало HYBRID_POLICY_JSON_SCHEMA из src/core/hybrid-policy.ts — паритет
+ * одного источника схемы между ядром, RPC и CLI ловит тест (deepEqual).
+ */
+export const HybridPolicySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    retentionTarget: { type: "number", minimum: 0, maximum: 1, default: 0.95 },
+    maxFullCostPerAcceptedUsd: { type: ["number", "null"], minimum: 0 },
+    localOnlyClasses: { type: "array", items: { type: "string" }, default: [] },
+    sensitiveClasses: { type: "array", items: { type: "string" }, default: [] },
+    costTier: { type: "string", enum: ["economy", "balanced", "quality"], default: "balanced" },
+    exploreShare: { type: ["number", "null"], minimum: 0, maximum: 1 },
+    providerAllowlist: { type: ["array", "null"], items: { type: "string" } },
+    egressAllowlist: { type: ["array", "null"], items: { type: "string" } },
+    approvalBeforeCloudEscalation: { type: "boolean", default: false },
+    referencePriceOverrides: { type: "array", items: { type: "object" }, default: [] },
+  },
+} as const;
+
 /** Запись задачи, возвращаемая get_tasks. */
 const TaskItem = {
   type: "object" as const,

@@ -137,6 +137,10 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 `buildHybridBundleForHarness(bundle, harnessId)` 针对具体执行器渲染 v2 bundle；`bundleVersion: 1` 与 stable-prefix 顺序在所有适配器中相同（详见英文版表格）。模式：`opencode`=full，`claude-code`/`codex`/`gemini`/`cursor-cli`=headless-prompt，`dsh-headless`/`acp`=session，`generic-http`=degrade-to-prompt（HYB-3.5 待定，仅快照）。无工具调用的 plain-HTTP 提供方收到完整 bundle + `PATCH-BEGIN`/`PATCH-END` 指令，由 steward 应用 diff 并重跑同一 gate；降级从不静默：audit 带 `degradeToPrompt` 标记，未知 harness 直接报错。快照：`docs/hybrid-2.4-generic-http-bundle.md`。
 
+## 用户混合策略（HYB-3.1，2026-12-12）
+
+`src/core/hybrid-policy.ts`：架构（`HYBRID_POLICY_JSON_SCHEMA`）、严格校验器 `validateHybridPolicy` 与纯决策函数 `evaluateHybridPolicy`。决策基于预期总成本与保留约束，而非单一成功率。字段：`retentionTarget`（默认 0.95）、`maxFullCostPerAcceptedUsd`、`localOnlyClasses`（完全禁止云端 egress）、`sensitiveClasses`（仅 allowlist 提供商）、`costTier`（economy/balanced/quality）、`exploreShare`（按 tier：0.02/0.05/0.1）、`providerAllowlist`、`egressAllowlist`（精确或 `*.` 后缀）、`approvalBeforeCloudEscalation`、`referencePriceOverrides`（带日期，复用 HYB-0.3 价格簿）。无效组合被拒绝：local-only 与 sensitive 重叠、sensitive 无 provider allowlist、egress 非空但 provider 为空、价格 override 无日期、未知键。成本未知 + 设了上限 → `ceilingUnverifiable: true`（未知 ≠ $0）。架构与 RPC 镜像 `HybridPolicySchema` 由测试强制一致；CLI：`node scripts/hybrid-bench.mjs policy --input <policy.json>`。GUI 未在此任务变更（模式已就绪）。路由执行（enforce）属于 HYB-1.3，仍受 HYB-1.2/HYB-0.2 门禁约束。详见 [ROUTER.md](./ROUTER.md)。
+
 ## 验证
 
 ```bash

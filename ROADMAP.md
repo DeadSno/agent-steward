@@ -38,22 +38,21 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 | № | Блок | ID | Статус | Приоритет | Задача | Зависит от |
 |---|------|-----|--------|-----------|--------|------------|
-| 1 | HYB·Ф3 | HYB-3.1 | ⬜ | **P1** | Пользовательская hybrid-политика: retention-цель, потолок полной стоимости, local-only классы, cost tier, egress/provider allowlist | HYB-1.2 |
-| 2 | HYB·Ф3 | HYB-3.2 | ⬜ | **P1** | Pareto-отчёт weekly: удержание качества, полная стоимость (gate+retry+double-pay), p95 до принятого артефакта | HYB-0.1, HYB-0.3 |
-| 3 | HYB·Ф3 | HYB-3.5 | ⬜ | **P1** | Универсальный реестр облачных провайдеров + generic HTTP-инвоукер (OpenAI/Anthropic-совм.): DeepSeek, GigaChat, любой совместимый endpoint | HYB-0.3 |
-| 4 | HYB·Ф1 | HYB-1.3 | ⬜ | **P2** | Enforce Router v2 за политикой: canary по repo, откат на L1/L2 | HYB-1.2, HYB-3.1 |
-| 5 | HYB·Ф1 | HYB-1.4 | ⬜ | **P2** | Калибровка и sweep порогов Router v2: Brier/ECE, drift-отчёт, рекомендованные дефолты политики (без авто-применения) | HYB-1.2 |
-| 6 | HYB·Ф2 | HYB-2.3 | ⬜ | **P2** | Hybrid-пресеты по шагам и деградация по умолчанию при `hybrid: true` | HYB-2.2 |
-| 7 | HYB·Ф3 | HYB-3.3 | ⬜ | **P2** | Local Lab wedge: doctor/setup/probe, авто-`num_ctx`, тиеры по VRAM, детект CPU-spill | HYB-0.2 |
-| 8 | HYB·Ф3 | HYB-3.4 | ⬜ | **P2** | Совместимость с OpenCode 2.4 automations: `automations: false`, overlay-режим гибрида | — |
-| 9 | HYB·Ф3 | HYB-3.6 | ⬜ | **P2** | Failover-цепочки провайдеров и cooldown-леджер в эскалации исполнения (402/429/5xx/сеть ≠ gate-fail) | HYB-3.5 |
-| 10 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
-| 11 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
-| 12 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
-| 13 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
-| 14 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
+| 1 | HYB·Ф3 | HYB-3.2 | ⬜ | **P1** | Pareto-отчёт weekly: удержание качества, полная стоимость (gate+retry+double-pay), p95 до принятого артефакта | HYB-0.1, HYB-0.3 |
+| 2 | HYB·Ф3 | HYB-3.5 | ⬜ | **P1** | Универсальный реестр облачных провайдеров + generic HTTP-инвоукер (OpenAI/Anthropic-совм.): DeepSeek, GigaChat, любой совместимый endpoint | HYB-0.3 |
+| 3 | HYB·Ф1 | HYB-1.3 | ⬜ | **P2** | Enforce Router v2 за политикой: canary по repo, откат на L1/L2 | HYB-1.2, HYB-3.1 |
+| 4 | HYB·Ф1 | HYB-1.4 | ⬜ | **P2** | Калибровка и sweep порогов Router v2: Brier/ECE, drift-отчёт, рекомендованные дефолты политики (без авто-применения) | HYB-1.2 |
+| 5 | HYB·Ф2 | HYB-2.3 | ⬜ | **P2** | Hybrid-пресеты по шагам и деградация по умолчанию при `hybrid: true` | HYB-2.2 |
+| 6 | HYB·Ф3 | HYB-3.3 | ⬜ | **P2** | Local Lab wedge: doctor/setup/probe, авто-`num_ctx`, тиеры по VRAM, детект CPU-spill | HYB-0.2 |
+| 7 | HYB·Ф3 | HYB-3.4 | ⬜ | **P2** | Совместимость с OpenCode 2.4 automations: `automations: false`, overlay-режим гибрида | — |
+| 8 | HYB·Ф3 | HYB-3.6 | ⬜ | **P2** | Failover-цепочки провайдеров и cooldown-леджер в эскалации исполнения (402/429/5xx/сеть ≠ gate-fail) | HYB-3.5 |
+| 9 | HYB·Ф3 | HYB-3.7 | ⬜ | **P2** | Матрица возможностей харнессов и conformance-probe: гарантии worktree/resume/usage/structured/tool-policy, пиннинг dsh | HYB-0.3 |
+| 10 | HYB·Ф5 | HYB-5.1 | ⬜ | **P2** | Публичная Pareto-витрина (evidence) перед постами §3.5 | HYB-0.2 |
+| 11 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
+| 12 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
+| 13 | HYB·Ф5 | HYB-5.2 | ⬜ | **P3** | Универсальные/RU evidence-рецепты: local→gate→DeepSeek/GigaChat (generic-http) с gate-passed рецептами | HYB-3.5, HYB-5.1 |
 
-Итого в очереди **14 строк** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-2.4; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
+Итого в очереди **13 строк** — все HYB; блоки R1/R2/R4/R6 открыты пустыми, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-3.1; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
 
 Действующий инвариант ST-88.1: `src/index.ts` — менее 9000 строк (гейт в
 `test/integration/test-tool-specs.mjs`, порог не ослаблять). Это не задача очереди,
@@ -179,7 +178,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Ф3 — Политика, Pareto-отчётность, Local Lab
 
-- [ ] HYB-3.1 **P1** — Пользовательская hybrid-политика. Поля задачи/настроек: цель удержания качества (default 0.95), потолок полной стоимости за принятый артефакт, local-only классы и sensitivity, cost tier (economy/balanced/quality), allowlist провайдеров и egress-границы (какие провайдеры/endpoint разрешены задаче или repo; local-only классы запрещают облачный egress полностью), режим approval перед облачной эскалацией (расширение ST-143.3 на generic-http ступень), датированный override референсных цен провайдеров реестра HYB-3.5 — из которых выводятся пороги и explore-бюджет. Решение роутера — по ожидаемой полной стоимости при ограничении удержания, а не по одному `successRate`. Приёмка: паритет схем RPC/CLI/dashboard, отклонение невалидных комбинаций, тесты политики.
 - [ ] HYB-3.2 **P1** — Pareto-отчёт weekly. Расширение weekly-compounding (ST-121.4): по классам и repo — удержание vs always-cloud контрфактика, полная стоимость с явным double-pay эскалаций, причины эскалаций, p50/p95 до принятого артефакта; методика и оговорка «контрфактическая оценка ≠ бухгалтерская цифра» рядом с числами. Приёмка: отчёт через CLI/API + тесты агрегации на фикстурах.
 - [ ] HYB-3.3 **P2** — Local Lab wedge (онбординг гибрида). Первый экран `agent-steward local-model doctor|setup`: probe (num_ctx, VRAM/GPU%, ttft, tok/s, tool-call smoke), авто-Modelfile с `num_ctx` от измеренного первого запроса плюс запас, рекомендация тиера по VRAM (8GB — triage/read-only/small patch; 16GB — плюс patch 9B; 24GB+ — крупные Q4/MoE-кандидаты; всё подтверждается probe, а не внешними бенчмарками), детект CPU-spill, список pull. Приёмка: doctor в JSON и тексте, exit-коды, тест на fake Ollama; переиспользование ST-129.8/ST-129.14.
 - [ ] HYB-3.4 **P2** — Совместимость с OpenCode 2.4 automations. Документация и подсказки приведены к факту: встроенные automations в 2.4+ включены по умолчанию и выключаются top-level `"automations": false`, старые ключи — legacy с warning хоста. В overlay-режиме хоста гибрид сохраняет steward-сторону (gate, ledger, роутинг), payload'ы планировщику не дублируют расписание. Приёмка: grep-гейт по README/docs, запись в `docs/COMPATIBILITY.md`.

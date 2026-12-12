@@ -17,6 +17,8 @@ const rt = await import("../../dist/router.js");
 const v2 = await import("../../dist/core/hybrid-router-v2.js");
 const hb2 = await import("../../dist/core/hybrid-bundle.js");
 const esc = await import("../../dist/core/escalation-context.js");
+const hp = await import("../../dist/core/hybrid-policy.js");
+const ri = await import("../../dist/rpc.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -918,6 +920,145 @@ check("HYB-2.4: bundleMode в bench-записи валиден, снимок ge
   assert.ok(snapshot.includes("degrade-to-prompt"));
   assert.ok(snapshot.includes("Bundle-версия: 1"));
   assert.ok(snapshot.includes("PATCH-BEGIN"));
+});
+
+// --- HYB-3.1: пользовательская hybrid-политика -------------------------------
+
+check("HYB-3.1: пустой ввод нормализуется в дефолтную политику", () => {
+  const res = hp.validateHybridPolicy({});
+  assert.equal(res.ok, true);
+  assert.equal(res.policy.retentionTarget, 0.95);
+  assert.equal(res.policy.costTier, "balanced");
+  assert.equal(res.policy.exploreShare, 0.05);
+  assert.equal(res.policy.maxFullCostPerAcceptedUsd, null);
+  assert.equal(res.policy.providerAllowlist, null);
+  assert.equal(res.policy.approvalBeforeCloudEscalation, false);
+  assert.deepEqual(hp.DEFAULT_HYBRID_POLICY, res.policy);
+});
+
+check("HYB-3.1: невалидные значения и неизвестные ключи отклоняются", () => {
+  assert.equal(hp.validateHybridPolicy(null).ok, false);
+  assert.equal(hp.validateHybridPolicy("policy").ok, false);
+  assert.equal(hp.validateHybridPolicy([]).ok, false);
+  assert.ok(hp.validateHybridPolicy({ retentionTarget: 0 }).errors.some((e) => e.includes("retentionTarget")));
+  assert.ok(hp.validateHybridPolicy({ retentionTarget: 1.5 }).errors.some((e) => e.includes("retentionTarget")));
+  assert.ok(hp.validateHybridPolicy({ nope: 1 }).errors.some((e) => e.includes("неизвестн")));
+  assert.ok(hp.validateHybridPolicy({ costTier: "turbo" }).errors.some((e) => e.includes("costTier")));
+  assert.ok(
+    hp.validateHybridPolicy({ maxFullCostPerAcceptedUsd: -1 }).errors.some((e) =>
+      e.includes("maxFullCostPerAcceptedUsd"),
+    ),
+  );
+});
+
+check("HYB-3.1: невалидные комбинации политики отклоняются", () => {
+  const overlap = hp.validateHybridPolicy({ localOnlyClasses: ["patch"], sensitiveClasses: ["patch"], providerAllowlist: ["anthropic"] });
+  assert.equal(overlap.ok, false);
+  assert.ok(overlap.errors.some((e) => e.includes("local-only") && e.includes("sensitive")));
+  const sensitiveNoAllow = hp.validateHybridPolicy({ sensitiveClasses: ["docs"] });
+  assert.equal(sensitiveNoAllow.ok, false);
+  assert.ok(sensitiveNoAllow.errors.some((e) => e.includes("providerAllowlist")));
+  const egressNoProvider = hp.validateHybridPolicy({ egressAllowlist: ["*.example.com"], providerAllowlist: [] });
+  assert.equal(egressNoProvider.ok, false);
+  assert.ok(egressNoProvider.errors.some((e) => e.includes("egressAllowlist")));
+  const undated = hp.validateHybridPolicy({
+    referencePriceOverrides: [{ modelId: "m", inputPer1kUsd: 1, outputPer1kUsd: 2, priceAsOf: "", source: "x" }],
+  });
+  assert.equal(undated.ok, false);
+  assert.ok(undated.errors.some((e) => e.includes("referencePriceOverrides")));
+});
+
+check("HYB-3.1: local-only класс полностью запрещает облачный egress", () => {
+  const policy = hp.validateHybridPolicy({ localOnlyClasses: ["patch"] }).policy;
+  const decision = hp.evaluateHybridPolicy(policy, { taskClass: "patch", providerId: "anthropic" });
+  assert.equal(decision.target, "local");
+  assert.equal(decision.egressAllowed, false);
+  assert.ok(decision.reasons.some((r) => r.includes("local-only")));
+  const other = hp.evaluateHybridPolicy(policy, { taskClass: "docs", providerId: "anthropic" });
+  assert.equal(other.target, "cloud");
+  assert.equal(other.egressAllowed, true);
+});
+
+check("HYB-3.1: sensitive-класс ходит только к allowlist-провайдеру", () => {
+  const policy = hp.validateHybridPolicy({
+    sensitiveClasses: ["docs"],
+    providerAllowlist: ["anthropic"],
+    egressAllowlist: ["*.anthropic.com"],
+  }).policy;
+  const allowed = hp.evaluateHybridPolicy(policy, {
+    taskClass: "docs",
+    providerId: "anthropic",
+    endpointHost: "api.anthropic.com",
+  });
+  assert.equal(allowed.target, "cloud");
+  assert.equal(allowed.egressAllowed, true);
+  const wrongProvider = hp.evaluateHybridPolicy(policy, {
+    taskClass: "docs",
+    providerId: "openai",
+    endpointHost: "api.openai.com",
+  });
+  assert.equal(wrongProvider.target, "local");
+  assert.equal(wrongProvider.egressAllowed, false);
+  const noProvider = hp.evaluateHybridPolicy(policy, { taskClass: "docs", endpointHost: "api.anthropic.com" });
+  assert.equal(noProvider.egressAllowed, false);
+});
+
+check("HYB-3.1: потолок полной стоимости: превышение ведёт в local, unknown честно unverifiable", () => {
+  const policy = hp.validateHybridPolicy({ maxFullCostPerAcceptedUsd: 0.05 }).policy;
+  const over = hp.evaluateHybridPolicy(policy, { taskClass: "patch", expectedFullCostUsd: 0.2 });
+  assert.equal(over.target, "local");
+  assert.equal(over.costCeilingExceeded, true);
+  const unknown = hp.evaluateHybridPolicy(policy, { taskClass: "patch", expectedFullCostUsd: null });
+  assert.equal(unknown.costCeilingExceeded, null);
+  assert.equal(unknown.ceilingUnverifiable, true);
+  const under = hp.evaluateHybridPolicy(policy, { taskClass: "patch", expectedFullCostUsd: 0.01 });
+  assert.equal(under.costCeilingExceeded, false);
+  assert.equal(under.ceilingUnverifiable, false);
+});
+
+check("HYB-3.1: approval-флаг и retention-gap (null честно пробрасывается)", () => {
+  const policy = hp.validateHybridPolicy({ approvalBeforeCloudEscalation: true }).policy;
+  assert.equal(hp.evaluateHybridPolicy(policy, { taskClass: "docs" }).approvalRequired, true);
+  const ceilingPolicy = hp.validateHybridPolicy({
+    approvalBeforeCloudEscalation: true,
+    maxFullCostPerAcceptedUsd: 0.05,
+  }).policy;
+  assert.equal(
+    hp.evaluateHybridPolicy(ceilingPolicy, { taskClass: "docs", expectedFullCostUsd: 999 }).approvalRequired,
+    false,
+  );
+  assert.ok(Math.abs(hp.retentionGapVsPolicy(policy, 0.9) + 0.05) < 1e-9);
+  assert.equal(hp.retentionGapVsPolicy(policy, null), null);
+  assert.equal(hp.meetsRetentionTarget(policy, 0.96), true);
+  assert.equal(hp.meetsRetentionTarget(policy, 0.9), false);
+  assert.equal(hp.meetsRetentionTarget(policy, null), null);
+});
+
+check("HYB-3.1: паритет схемы ядро ↔ RPC (один источник)", () => {
+  assert.deepEqual(ri.HybridPolicySchema, hp.HYBRID_POLICY_JSON_SCHEMA);
+});
+
+await checkAsync("HYB-3.1: CLI policy режим физически валидирует файл политики", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hyb-policy-"));
+  try {
+    const okFile = path.join(dir, "policy.json");
+    fs.writeFileSync(okFile, JSON.stringify({ costTier: "economy" }), "utf8");
+    const okRun = spawnSync(process.execPath, ["scripts/hybrid-bench.mjs", "policy", "--input", okFile], {
+      encoding: "utf8",
+    });
+    assert.equal(okRun.status, 0, okRun.stderr);
+    assert.ok(okRun.stdout.includes('"retentionTarget": 0.95'));
+    assert.ok(okRun.stdout.includes('"exploreShare": 0.02'));
+    const badFile = path.join(dir, "bad-policy.json");
+    fs.writeFileSync(badFile, JSON.stringify({ localOnlyClasses: ["patch"], sensitiveClasses: ["patch"] }), "utf8");
+    const badRun = spawnSync(process.execPath, ["scripts/hybrid-bench.mjs", "policy", "--input", badFile], {
+      encoding: "utf8",
+    });
+    assert.equal(badRun.status, 1);
+    assert.ok(badRun.stderr.includes("hybrid-bench policy:"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 console.log(`\n${passed} checks passed`);
