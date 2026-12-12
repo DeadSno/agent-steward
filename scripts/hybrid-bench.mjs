@@ -57,6 +57,8 @@ import { evaluateHybridRouterV2Shadow, formatHybridRouterV2Markdown } from "../d
 import { validateHybridPolicy } from "../dist/core/hybrid-policy.js";
 // HYB-3.2: недельный Pareto-отчёт по готовому JSONL (без запуска агентов).
 import { buildHybridParetoWeeklyReport, formatHybridParetoWeeklyMarkdown } from "../dist/core/hybrid-weekly.js";
+// HYB-3.5: универсальный реестр провайдеров + валидация конфига (CLI-паритет ядра).
+import { HYBRID_PROVIDER_PRESETS, validateHybridProviderConfig } from "../dist/core/hybrid-providers.js";
 
 const DEFAULTS = {
   timeoutMs: 600_000,
@@ -239,6 +241,43 @@ function runPolicy(options) {
     return 1;
   }
   console.log(JSON.stringify(result.policy, null, 2));
+  return 0;
+}
+
+/** HYB-3.5: реестр провайдеров (список пресетов) или валидация одного конфига из файла. */
+function runProviders(options) {
+  if (options.input) {
+    const input = path.resolve(options.input);
+    if (!fs.existsSync(input)) {
+      console.error(`hybrid-bench providers: файл не найден: ${input}`);
+      return 2;
+    }
+    let raw;
+    try {
+      raw = JSON.parse(fs.readFileSync(input, "utf8"));
+    } catch (error) {
+      console.error(`hybrid-bench providers: невалидный JSON в ${input}: ${error?.message ?? error}`);
+      return 1;
+    }
+    const result = validateHybridProviderConfig(raw);
+    if (!result.ok || !result.provider) {
+      for (const problem of result.errors) console.error(`hybrid-bench providers: ${problem}`);
+      return 1;
+    }
+    console.log(JSON.stringify(result.provider, null, 2));
+    return 0;
+  }
+  const presets = HYBRID_PROVIDER_PRESETS.map((preset) => ({
+    providerId: preset.providerId,
+    displayName: preset.displayName,
+    compatModes: preset.compatModes,
+    baseUrls: preset.baseUrls,
+    models: preset.models,
+    authModes: preset.authModes,
+    referencePricesCount: preset.referencePrices.length,
+    liveSmokeNote: preset.liveSmokeNote,
+  }));
+  console.log(JSON.stringify(presets, null, 2));
   return 0;
 }
 
@@ -548,6 +587,7 @@ async function main() {
   if (mode === "shadow") return runShadow(options);
   if (mode === "policy") return runPolicy(options);
   if (mode === "weekly") return runWeekly(options);
+  if (mode === "providers") return runProviders(options);
   console.error(`hybrid-bench: неизвестный режим ${mode}`);
   return 2;
 }

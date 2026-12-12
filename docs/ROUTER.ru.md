@@ -296,6 +296,63 @@ CLI: `node scripts/hybrid-bench.mjs weekly --input <attempts.jsonl>
 always-cloud 3/6 принято, always-local 0/2, экономия `null` (стоимость облака не
 отчитывается). Тесты агрегации: `test/unit/test-hybrid.mjs` (60 проверок).
 
+## Универсальный реестр провайдеров и generic HTTP (HYB-3.5, 2026-12-12)
+
+`src/core/hybrid-providers.ts` — реестр провайдеров: пресеты, строгая валидация
+конфига, билдеры запросов OpenAI/Anthropic-совместимых режимов и capability-probe.
+`src/invokers/generic-http-invoker.ts` — generic HTTP-инвоукер за ним. Два режима
+совместимости: `openai` (`/chat/completions`, tools, structured output; модели —
+`/models`) и `anthropic` (Messages API `/v1/messages`; модели — `/v1/models`).
+Билдеры отдают только url/headers/body — секрета в выходе билдеров нет; auth-заголовки
+добавляются в момент invoke.
+
+| пресет | режимы совместимости | модели | режимы auth | live-smoke |
+|---|---|---|---|---|
+| `deepseek` | openai `https://api.deepseek.com`, anthropic `https://api.deepseek.com/anthropic` | `deepseek-chat`, `deepseek-reasoner` | bearer, api-key-header | pending-auth (ключа на этой машине нет) |
+| `gigachat` | openai `https://gigachat.devices.sberbank.ru/api/v1` | `GigaChat-2-Max`, `GigaChat-2-Pro`, `GigaChat-2-Lite` | oauth-token, bearer | pending-auth (ключа на этой машине нет) |
+
+Валидация (`validateHybridProviderConfig`): `https` обязателен (обычный `http` —
+только для loopback-хостов с явным `allowLoopback`, для тестов); metadata- и
+link-local/private-хосты блокируются (`169.254.169.254`,
+`metadata.google.internal`, `100.100.100.200`, `169.254/16`); креденшлы в URL
+отклоняются; каждый fetch идёт с `redirect: 'error'` — редирект не может увести
+на metadata-адрес; ключи существуют только как ссылки `${secret:NAME}` —
+открытые ключи отклоняются, инвоукер резолвит значение через внедрённый резолвер
+и никогда его не логирует (ошибки редактируются в `***`).
+
+Цены: оба пресета намеренно поставляются с `referencePrices: []` — цены не
+хардкодятся из блогов или памяти. Датированные записи (`priceAsOf` + `source`,
+`ReferencePriceEntry` из HYB-0.3) можно добавлять по провайдеру; вторичные
+источники детектирует `isSecondaryPriceEntry` — их надо считать непроверенными.
+Пока датированных записей нет, книга HYB-0.3 по умолчанию пуста, и неотчитанная
+стоимость остаётся `unknown`, никогда не `$0`.
+
+Probe (`probeHybridProvider`): GET списка моделей по режиму совместимости и
+датированные кэшируемые факты — `models` из ответа, `contextTokens`,
+`toolCalling`, `streaming` и `structuredOutput` честно `null` (эндпоинты моделей
+их не аттестуют), `usageReturned` — только по явному completion-ping.
+`isHybridProviderProbeFresh` (TTL 7 дней по умолчанию) помечает свежесть для
+будущей матрицы HYB-3.7 и признаков HYB-1.1.
+
+`GenericHttpInvoker` трактует `providerId` как отдельное измерение от enum
+харнессов: он намеренно НЕ добавлен в `HARNESS_VALUES`/`resolveInvoker` (без
+изменений схемы тулзов); проводка в execution loop и circuit-breaking — HYB-3.6.
+Перед первым запросом инвоукер оценивает политику HYB-3.1 (`evaluateHybridPolicy`)
+по хосту эндпоинта: запрет или local-only → exit 2 без единого fetch;
+`approvalRequired` → отказ (инвоукер не может одобрять). Usage ответа
+нормализуется через HYB-0.3 (`normalizeParsedUsage`) с датированной книгой
+провайдера — estimated только по датированным записям, иначе `unknown`.
+Путь bundle degrade-to-prompt для `generic-http` (HYB-2.4) не изменился и теперь
+имеет за собой настоящий инвоукер для проводки в HYB-3.6.
+
+CLI: `node scripts/hybrid-bench.mjs providers [--input <provider.json>]` печатает
+пресеты или валидирует один конфиг. Доказательства приёмки: тесты с fake
+`node:http` loopback-сервером в `test/unit/test-hybrid.mjs` (70 проверок — оба
+режима invoke + нормализованный usage, estimated по датированной книге,
+probe-модели/свежесть, отказ по egress с неизменным счётчиком хитов, редакция
+echo-secret 500). Live-smoke по обоим пресетам честно остаётся pending-auth, пока
+не появятся ключи.
+
 ## Проверка
 
 ```bash

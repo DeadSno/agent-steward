@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import http from "node:http";
 
 const hb = await import("../../dist/core/hybrid-bench.js");
 const hu = await import("../../dist/core/hybrid-usage.js");
@@ -20,6 +21,8 @@ const esc = await import("../../dist/core/escalation-context.js");
 const hp = await import("../../dist/core/hybrid-policy.js");
 const ri = await import("../../dist/rpc.js");
 const hw = await import("../../dist/core/hybrid-weekly.js");
+const hp2 = await import("../../dist/core/hybrid-providers.js");
+const ghi = await import("../../dist/invokers/generic-http-invoker.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -1139,6 +1142,256 @@ await checkAsync("HYB-3.2: реальные данные HYB-0.2 и CLI weekly �
     assert.equal(written.format, hw.HYBRID_PARETO_WEEKLY_FORMAT);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// --- HYB-3.5: реестр провайдеров + generic HTTP-инвокер ---------------------
+// Fake node:http сервер на loopback: оба compat-режима, probe, usage HYB-0.3,
+// отказ по egress до первого запроса, секрет не попадает в результат/ошибки.
+async function withFakeProviderServer(fn) {
+  let hits = 0;
+  const server = http.createServer((req, res) => {
+    hits += 1;
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      let body = {};
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        body = {};
+      }
+      const json = (status, obj) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(obj));
+      };
+      if (req.method === "GET" && req.url === "/models") {
+        return json(200, { data: [{ id: "fake-1" }, { id: "fake-2" }] });
+      }
+      if (req.method === "POST" && req.url === "/chat/completions") {
+        if (body.model === "echo-secret") {
+          res.writeHead(500, { "content-type": "text/plain" });
+          return res.end(`upstream saw ${req.headers.authorization ?? ""}`);
+        }
+        if (req.headers.authorization !== "Bearer sk-fake-SECRET-99") return json(401, { error: "unauthorized" });
+        return json(200, {
+          choices: [{ message: { content: "pong-openai" } }],
+          usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
+        });
+      }
+      if (req.method === "POST" && req.url === "/v1/messages") {
+        const keyOk =
+          req.headers["x-api-key"] === "sk-fake-SECRET-99" ||
+          req.headers.authorization === "Bearer sk-fake-SECRET-99";
+        if (!keyOk) return json(401, { error: "unauthorized" });
+        return json(200, {
+          content: [{ type: "text", text: "pong-anthropic" }],
+          usage: { input_tokens: 5, output_tokens: 3 },
+        });
+      }
+      return json(404, { error: "not found" });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  try {
+    await fn(port, () => hits);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+function fakeLoopbackProvider(port, extra = {}) {
+  return {
+    providerId: "fake-local",
+    displayName: "Fake Local",
+    compatMode: "openai",
+    baseUrl: `http://127.0.0.1:${port}`,
+    models: ["fake-1", "fake-2"],
+    secretRef: "${secret:FAKE_KEY}",
+    authMode: "bearer",
+    referencePrices: [],
+    allowLoopback: true,
+    ...extra,
+  };
+}
+
+const fakeResolver = (name) => (name === "FAKE_KEY" ? "sk-fake-SECRET-99" : null);
+
+check("HYB-3.5: пресеты DeepSeek/GigaChat, цены пресетов пусты сознательно", () => {
+  const deepseek = hp2.getHybridProviderPreset("deepseek");
+  assert.ok(deepseek);
+  assert.deepEqual(deepseek.models, ["deepseek-chat", "deepseek-reasoner"]);
+  assert.ok(deepseek.compatModes.includes("openai") && deepseek.compatModes.includes("anthropic"));
+  assert.equal(deepseek.referencePrices.length, 0);
+  assert.ok(deepseek.liveSmokeNote.includes("pending-auth"));
+  const gigachat = hp2.getHybridProviderPreset("GIGACHAT");
+  assert.ok(gigachat);
+  assert.ok(gigachat.models.includes("GigaChat-2-Max"));
+  assert.equal(gigachat.referencePrices.length, 0);
+  assert.equal(hp2.HYBRID_PROVIDER_PRESETS.length, 2);
+  assert.equal(hp2.getHybridProviderPreset("nope"), null);
+});
+
+check("HYB-3.5: валидация отклоняет http/metadata/плоский секрет/даты без priceAsOf", () => {
+  const valid = fakeLoopbackProvider(1234);
+  assert.equal(hp2.validateHybridProviderConfig(valid).ok, true);
+  const negatives = [
+    { ...valid, baseUrl: "http://example.com" },
+    { ...valid, baseUrl: "https://169.254.169.254/latest/meta-data", allowLoopback: false },
+    { ...valid, secretRef: "sk-plain-123" },
+    { ...valid, compatMode: "grpc" },
+    {
+      ...valid,
+      referencePrices: [{ modelId: "fake-1", inputPer1kUsd: 0.01, source: "official:fake" }],
+    },
+  ];
+  for (const bad of negatives) {
+    const result = hp2.validateHybridProviderConfig(bad);
+    assert.equal(result.ok, false, JSON.stringify(bad));
+    assert.ok(result.errors.length > 0);
+  }
+});
+
+check("HYB-3.5: билдеры обоих режимов без секрета в выводе", () => {
+  const openai = hp2.buildOpenAiChatCompletionRequest({
+    baseUrl: "https://api.example.com/v1",
+    model: "fake-1",
+    prompt: "hi",
+  });
+  assert.ok(openai.url.endsWith("/chat/completions"));
+  assert.equal(openai.body.model, "fake-1");
+  assert.equal(openai.body.messages[0].role, "user");
+  const anthropic = hp2.buildAnthropicMessagesRequest({
+    baseUrl: "https://api.example.com",
+    model: "fake-1",
+    prompt: "hi",
+  });
+  assert.ok(anthropic.url.endsWith("/v1/messages"));
+  assert.equal(anthropic.headers["anthropic-version"], "2023-06-01");
+  assert.equal(anthropic.body.max_tokens, 1024);
+  const serialized = JSON.stringify({ openai, anthropic });
+  assert.ok(!serialized.includes("Bearer"));
+  assert.ok(!serialized.includes("sk-fake"));
+});
+
+await checkAsync("HYB-3.5: fake-HTTP openai invoke — usage unknown без датированной книги", async () => {
+  await withFakeProviderServer(async (port) => {
+    const invoker = new ghi.GenericHttpInvoker({
+      provider: fakeLoopbackProvider(port),
+      secretResolver: fakeResolver,
+    });
+    const result = await invoker.invoke({ prompt: "hi", model: "fake-1" });
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.stdout, "pong-openai");
+    assert.equal(result.usage.tokensIn, 11);
+    assert.equal(result.usage.tokensOut, 7);
+    assert.equal(result.usage.tokensTotal, 18);
+    assert.equal(result.usage.costSource, "unknown");
+    assert.equal(result.usage.costUsd, null);
+    assert.ok(!JSON.stringify(result).includes("sk-fake"));
+  });
+});
+
+await checkAsync("HYB-3.5: датированная книга реестра даёт estimated по HYB-0.3", async () => {
+  await withFakeProviderServer(async (port) => {
+    const provider = fakeLoopbackProvider(port, {
+      referencePrices: [
+        { modelId: "fake-1", inputPer1kUsd: 0.01, outputPer1kUsd: 0.02, priceAsOf: "2026-01-01", source: "official:fake" },
+      ],
+    });
+    const invoker = new ghi.GenericHttpInvoker({ provider, secretResolver: fakeResolver });
+    const result = await invoker.invoke({ prompt: "hi", model: "fake-1" });
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.usage.costSource, "estimated");
+    assert.equal(result.usage.priceAsOf, "2026-01-01");
+    assert.ok(Math.abs(result.usage.costUsd - 0.00025) < 1e-9, String(result.usage.costUsd));
+  });
+});
+
+await checkAsync("HYB-3.5: fake-HTTP anthropic invoke — текст и usage", async () => {
+  await withFakeProviderServer(async (port) => {
+    const provider = fakeLoopbackProvider(port, { compatMode: "anthropic", authMode: "api-key-header" });
+    const invoker = new ghi.GenericHttpInvoker({ provider, secretResolver: fakeResolver });
+    const result = await invoker.invoke({ prompt: "hi", model: "fake-1" });
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.stdout, "pong-anthropic");
+    assert.equal(result.usage.tokensIn, 5);
+    assert.equal(result.usage.tokensOut, 3);
+    assert.equal(result.usage.tokensTotal, 8);
+    assert.equal(result.usage.costSource, "unknown");
+  });
+});
+
+await checkAsync("HYB-3.5: probe моделей, честные null и свежесть кэша", async () => {
+  await withFakeProviderServer(async (port) => {
+    const provider = fakeLoopbackProvider(port);
+    const probe = await hp2.probeHybridProvider({ provider, secret: "sk-fake-SECRET-99" });
+    assert.equal(probe.ok, true);
+    assert.deepEqual(probe.models, ["fake-1", "fake-2"]);
+    assert.equal(probe.contextTokens, null);
+    assert.equal(probe.toolCalling, null);
+    assert.equal(probe.usageReturned, null);
+    const pinged = await hp2.probeHybridProvider({
+      provider,
+      secret: "sk-fake-SECRET-99",
+      withCompletionPing: true,
+    });
+    assert.equal(pinged.ok, true);
+    assert.equal(pinged.usageReturned, true);
+    assert.equal(hp2.isHybridProviderProbeFresh(probe, { now: probe.probedAt }), true);
+    const later = new Date(Date.parse(probe.probedAt) + 30 * 24 * 3600 * 1000).toISOString();
+    assert.equal(hp2.isHybridProviderProbeFresh(probe, { now: later }), false);
+  });
+});
+
+await checkAsync("HYB-3.5: egress-отказ политики HYB-3.1 до первого запроса", async () => {
+  await withFakeProviderServer(async (port, hits) => {
+    const policyResult = hp.validateHybridPolicy({ localOnlyClasses: ["patch"] });
+    assert.equal(policyResult.ok, true);
+    const invoker = new ghi.GenericHttpInvoker({
+      provider: fakeLoopbackProvider(port),
+      secretResolver: fakeResolver,
+      policy: policyResult.policy,
+      taskClass: "patch",
+    });
+    const before = hits();
+    const result = await invoker.invoke({ prompt: "hi", model: "fake-1" });
+    assert.notEqual(result.exitCode, 0);
+    assert.ok(result.stderr.includes("local-only"), result.stderr);
+    assert.equal(hits(), before);
+  });
+});
+
+await checkAsync("HYB-3.5: секрет не попадает в stderr при ошибке апстрима", async () => {
+  await withFakeProviderServer(async (port) => {
+    const invoker = new ghi.GenericHttpInvoker({
+      provider: fakeLoopbackProvider(port),
+      secretResolver: fakeResolver,
+    });
+    const result = await invoker.invoke({ prompt: "hi", model: "echo-secret" });
+    assert.equal(result.exitCode, 500);
+    assert.ok(!result.stderr.includes("sk-fake-SECRET-99"), result.stderr);
+    assert.ok(result.stderr.includes("***"), result.stderr);
+  });
+});
+
+await checkAsync("HYB-3.5: физический CLI providers (список exit0, невалидный конфиг exit1)", async () => {
+  const list = spawnSync("node", ["scripts/hybrid-bench.mjs", "providers"], { encoding: "utf8" });
+  assert.equal(list.status, 0, list.stderr);
+  assert.ok(list.stdout.includes("deepseek"), list.stdout);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-steward-hyb35-"));
+  try {
+    const badPath = path.join(dir, "bad-provider.json");
+    fs.writeFileSync(badPath, JSON.stringify({ providerId: "Bad_ID" }), "utf8");
+    const bad = spawnSync("node", ["scripts/hybrid-bench.mjs", "providers", "--input", badPath], {
+      encoding: "utf8",
+    });
+    assert.equal(bad.status, 1);
+    assert.ok(`${bad.stdout}\n${bad.stderr}`.includes("hybrid-bench providers"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

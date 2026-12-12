@@ -145,6 +145,10 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 `src/core/hybrid-weekly.ts` 基于 HYB-0.1 bench 尝试记录（`HybridAttemptRecord[]`）生成周度 Pareto 报告，按 `recordedAt` 的 ISO 周（UTC）分组；时间戳无效的记录只计入整体切片并累加 `totals.invalidRecordedAt`。每周切片复用 `buildHybridBenchReport`：各臂接受数/总数（带分母）、相对 always-cloud 反事实的配对保留率、总成本节省、到接受工件的 p50/p95、first-pass 率、升级原因分布与按类行。总成本包含 double-pay（router 臂本地失败后云端接受 = 两次尝试费用，HYB-0.1 结果构建器在接受点停止计数）；未知成本不进入平均且保持可见，无已知成本时节省为 `null`、绝非 $0。方法学注记原文置于数字旁：「Контрфактическая оценка ≠ бухгалтерская цифра」（反事实评估 ≠ 会计数字）。CLI：`node scripts/hybrid-bench.mjs weekly --input <attempts.jsonl> [--out <weekly.json>]`。真实数据快照：`docs/hybrid-3.2-weekly-report.{md,json}`（源自 HYB-0.2 数据集：1 周 2026-W50，always-cloud 3/6，节省为 `null`）。详见 [ROUTER.md](./ROUTER.md)。
 
+## 通用提供商注册表与 generic HTTP（HYB-3.5，2026-12-12）
+
+`src/core/hybrid-providers.ts`：注册表（预设 deepseek：openai+anthropic 双模式、gigachat）、严格配置校验（https 强制、metadata/link-local/私有主机拦截、loopback 仅测试显式允许、URL 凭据拒绝、密钥仅 `${secret:NAME}` 引用、全部 fetch 使用 `redirect: 'error'`）、两种兼容模式的请求构建器（输出不含任何密钥）、能力探测 `probeHybridProvider`（模型列表来自响应；`contextTokens`/tools/streaming/structured 诚实为 `null`；`usageReturned` 仅在显式 completion ping 时判定；`isHybridProviderProbeFresh` 默认 TTL 7 天）。`src/invokers/generic-http-invoker.ts` 的 `GenericHttpInvoker`：`providerId` 是独立维度，故意不加入 `HARNESS_VALUES`/`resolveInvoker`（执行回路接线属于 HYB-3.6）；首次请求前先以 `evaluateHybridPolicy` 检查 egress（拒绝/local-only → exit 2 且零请求；`approvalRequired` → 拒绝）；密钥仅经注入的 resolver 按引用名解析，错误中脱敏为 `***`；usage 经 HYB-0.3 `normalizeParsedUsage` 与提供商的带日期价格簿归一化（未知成本保持 `null`，绝非 $0）。预设故意 `referencePrices: []`——不从博客或记忆硬编码价格；带日期条目（`priceAsOf`+`source`）可由提供商添加，`isSecondaryPriceEntry` 标记未经验证的二手来源。两预设 live-smoke 诚实标记 pending-auth（本机无密钥）。CLI：`node scripts/hybrid-bench.mjs providers [--input <provider.json>]`。验收证据：`test/unit/test-hybrid.mjs` fake `node:http` 环回服务器测试（70 项：双模式 invoke+usage 归一化、带日期簿 estimated、probe/新鲜度、egress 拒绝时 hit 计数不变、echo-secret 500 脱敏）。详见 [ROUTER.md](./ROUTER.md)。
+
 ## 验证
 
 ```bash

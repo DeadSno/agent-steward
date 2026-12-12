@@ -1233,9 +1233,8 @@ check(
       roadmap.includes("kill-гейт"),
   );
   check(
-    "HYB-STRATEGY: универсальные исполнители в очереди (HYB-3.5/HYB-3.7/HYB-5.2) и стратегии",
-    roadmap.includes("- [ ] HYB-3.5") &&
-      roadmap.includes("- [ ] HYB-3.7") &&
+    "HYB-STRATEGY: универсальные исполнители в очереди (HYB-3.7/HYB-5.2) и стратегии",
+    roadmap.includes("- [ ] HYB-3.7") &&
       roadmap.includes("- [ ] HYB-5.2") &&
       strategy.includes("HYB-3.5") &&
       strategy.includes("HYB-3.7") &&

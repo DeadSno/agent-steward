@@ -357,6 +357,62 @@ HYB-0.2 dataset (`docs/hybrid-0.2-attempts.jsonl`): 1 week (2026-W50),
 always-cloud 3/6 accepted, always-local 0/2, saving `null` (cloud cost
 unreported). Aggregation tests: `test/unit/test-hybrid.mjs` (60 checks).
 
+## Universal provider registry and generic HTTP (HYB-3.5, 2026-12-12)
+
+`src/core/hybrid-providers.ts` is the provider registry: presets, strict
+config validation, OpenAI/Anthropic-compatible request builders and a
+capability probe. `src/invokers/generic-http-invoker.ts` is the generic HTTP
+invoker behind it. Two compat modes: `openai` (`/chat/completions`, tools,
+structured output; models at `/models`) and `anthropic` (Messages API
+`/v1/messages`; models at `/v1/models`). Builders emit url/headers/body only —
+no secret anywhere in builder output; auth headers are added at invoke time.
+
+| preset | compat modes | models | auth modes | live smoke |
+|---|---|---|---|---|
+| `deepseek` | openai `https://api.deepseek.com`, anthropic `https://api.deepseek.com/anthropic` | `deepseek-chat`, `deepseek-reasoner` | bearer, api-key-header | pending-auth (no key on this machine) |
+| `gigachat` | openai `https://gigachat.devices.sberbank.ru/api/v1` | `GigaChat-2-Max`, `GigaChat-2-Pro`, `GigaChat-2-Lite` | oauth-token, bearer | pending-auth (no key on this machine) |
+
+Validation (`validateHybridProviderConfig`): `https` required (plain `http`
+only for loopback hosts with explicit `allowLoopback`, for tests); metadata and
+link-local/private hosts are blocked (`169.254.169.254`,
+`metadata.google.internal`, `100.100.100.200`, `169.254/16`); URL credentials
+are rejected; every fetch uses `redirect: 'error'` so no redirect can land on a
+metadata address; keys exist only as `${secret:NAME}` references — plain-text
+keys are rejected, the invoker resolves the value through an injected resolver
+and never logs it (errors are redacted to `***`).
+
+Prices: both presets ship `referencePrices: []` deliberately — no prices are
+hardcoded from blogs or memory. Dated entries (`priceAsOf` + `source`, HYB-0.3
+`ReferencePriceEntry`) can be added per provider; secondary sources are
+detected by `isSecondaryPriceEntry` and must be treated as unverified. Until
+dated entries exist, the HYB-0.3 default book stays empty and unreported costs
+remain `unknown`, never `$0`.
+
+Probe (`probeHybridProvider`): GETs the models endpoint per compat mode and
+returns dated, cacheable facts — `models` from the response, `contextTokens`,
+`toolCalling`, `streaming` and `structuredOutput` honestly `null` (models
+endpoints do not attest them), `usageReturned` only when an explicit completion
+ping is requested. `isHybridProviderProbeFresh` (TTL 7 days by default) marks
+staleness for the later HYB-3.7 matrix and HYB-1.1 features.
+
+`GenericHttpInvoker` treats `providerId` as a separate dimension from the
+harness enum: it is deliberately NOT added to `HARNESS_VALUES`/`resolveInvoker`
+(no tool-schema churn); execution-loop wiring/circuit-breaking is HYB-3.6.
+Before the first request it evaluates the HYB-3.1 policy (`evaluateHybridPolicy`)
+against the endpoint host: deny or local-only → exit 2 with zero fetches made;
+`approvalRequired` → refuse (the invoker cannot approve). Response usage is
+normalized through HYB-0.3 (`normalizeParsedUsage`) with the provider's dated
+book — estimated only from dated entries, otherwise `unknown`. The HYB-2.4
+degrade-to-prompt bundle path for `generic-http` is unchanged and now has a real
+invoker behind it.
+
+CLI: `node scripts/hybrid-bench.mjs providers [--input <provider.json>]` lists
+presets or validates one config. Acceptance evidence: fake `node:http` loopback
+server tests in `test/unit/test-hybrid.mjs` (70 checks — both compat modes
+invoke + normalized usage, dated-book estimated cost, probe models/freshness,
+egress refusal with unchanged hit count, echo-secret 500 redaction). Live
+smokes stay honestly pending-auth for both presets until keys exist.
+
 ## Check
 
 ```bash
