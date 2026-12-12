@@ -694,7 +694,12 @@ the `cleanup_history` RPC and the GUI's **Clear now** button. Aggregates in
 отсутствует вообще, `buildInstallationWarning()` сохраняет предупреждение с режимом
 fail-open, но сообщает, что директория не является checkout agent-steward, и указывает
 на `workingDirectory` — больше не рекомендуется перезапускать OpenCode, что ничего
-не изменило бы.
+не изменило бы. Исключение (QA-HYB-1): если загруженный плагин взят из собственного
+чек-аута (манифест рядом с модулем читается), а рабочее пространство — домашний каталог
+харнесса без манифеста, диагностика сообщает `staleInstallation: false` /
+`reason: "no-workspace-manifest"` вместо fail-open mismatch: домашний каталог означает
+«проект не выбран» (как в `resolveTaskDefaultDirectory()`), а не чужой чек-аут;
+нейтральный каталог вне чек-аута сохраняет fail-open предупреждение.
 
 ### Каталог Code Mode и привязка к ОС (QA-BRIDGE-1)
 

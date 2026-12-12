@@ -950,7 +950,7 @@ just because the harness `cwd` is elsewhere. Diagnostics expose
 and the machine-readable `reason` values stay unchanged. When there is no manifest
 at all, `buildInstallationWarning()` keeps the fail-open warning but says that the
 directory is not an agent-steward checkout and points at `workingDirectory` — it no
-longer advises restarting OpenCode, which would not change anything.
+longer advises restarting OpenCode, which would not change anything. Exception (QA-HYB-1): if the loaded plugin comes from its own checkout (the manifest next to its module is readable) and the workspace is the harness home directory without a manifest, diagnostics report `staleInstallation: false` / `reason: "no-workspace-manifest"` instead of the fail-open mismatch — the home directory means "no project selected" (as in `resolveTaskDefaultDirectory()`), not a foreign checkout; a neutral directory outside the checkout keeps the fail-open warning.
 
 ### Code Mode catalog and OS binding (QA-BRIDGE-1)
 

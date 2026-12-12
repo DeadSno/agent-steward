@@ -533,7 +533,7 @@ Profiles 允许你在单个插件内运行多个独立的调度器安装，每�
 
 **运行前的安装警告（DEEP-3）。** 当 `getPluginDiagnostics()` 报告 `plugin.reason: "identity-mismatch"` 或 `plugin.staleInstallation` 时，警告会在下一个任务开始之前呈现：`self_analysis` 返回 `installationWarning` 字段及高优先级建议，`schedule_task`/`run_task_now` 在其响应的 `warnings` 和 `installationWarning` 中包含同一警告，GUI 面板在 backend 指示器下方显示该警告。该警告由共享的纯辅助函数（`src/shared/installation-warning.ts`）根据现有诊断信息生成，`get_platform` RPC 载荷在无需新增 RPC 方法的情况下得到扩展，失败的诊断查询永远不会阻塞调度（fail-open）。对于 checkout 中真实的版本不匹配，验证修复需要重启 OpenCode 以加载该 checkout。
 
-**工作目录与 harness cwd（PL-146）。** `getPluginDiagnostics(workspaceDir?)` 接受任务的 `workingDirectory`；`schedule_task` 和 `run_task_now` 会传递该参数，因此为当前 checkout 创建的任务不会因为 harness `cwd` 位于别处而被视为外来安装。诊断信息暴露 `workspaceIsCheckout` 以区分包清单和真实的插件 checkout，机器可读的 `reason` 值保持不变。当完全没有清单时，`buildInstallationWarning()` 保留 fail-open 警告，但会说明该目录不是 agent-steward checkout，并指向 `workingDirectory`——它不再建议重启 OpenCode，因为那不会改变任何情况。
+**工作目录与 harness cwd（PL-146）。** `getPluginDiagnostics(workspaceDir?)` 接受任务的 `workingDirectory`；`schedule_task` 和 `run_task_now` 会传递该参数，因此为当前 checkout 创建的任务不会因为 harness `cwd` 位于别处而被视为外来安装。诊断信息暴露 `workspaceIsCheckout` 以区分包清单和真实的插件 checkout，机器可读的 `reason` 值保持不变。当完全没有清单时，`buildInstallationWarning()` 保留 fail-open 警告，但会说明该目录不是 agent-steward checkout，并指向 `workingDirectory`——它不再建议重启 OpenCode，因为那不会改变任何情况。例外（QA-HYB-1）：如果加载的插件来自其自身 checkout（模块旁的清单可读），而工作区是没有清单的 harness 主目录，诊断报告 `staleInstallation: false` / `reason: "no-workspace-manifest"`，而不是 fail-open 的 identity-mismatch——主目录表示“未选择项目”（与 `resolveTaskDefaultDirectory()` 一致），不是外部 checkout；checkout 之外的中性目录仍保留 fail-open 警告。
 
 ### Code Mode 目录与 OS 绑定（QA-BRIDGE-1）
 

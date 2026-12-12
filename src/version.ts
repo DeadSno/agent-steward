@@ -65,6 +65,14 @@ function isInside(child: string, parent: string): boolean {
 }
 
 /**
+ * QA-HYB-1: домашний каталог — не выбранный пользователем проект, а cwd
+ * харнесса по умолчанию (та же семантика, что у `resolveTaskDefaultDirectory`).
+ */
+function isHomeDirectory(dir: string): boolean {
+  return path.resolve(dir).toLowerCase() === os.homedir().toLowerCase();
+}
+
+/**
  * Версия плагина из package.json.
  *
  * Читается в рантайме из корня пакета рядом со скомпилированным модулем
@@ -158,7 +166,15 @@ export function getPluginDiagnostics(workspaceDir?: string, modulePathOverride?:
   // Помечаем как stale, чтобы get_dashboard_info/self-analysis честно сообщали
   // о возможном рассинхроне установки, вместо тихого использования чужой копии.
   const outsideWorkspace = !loadedFromWorkspace && !isInside(packageRoot, workspaceRoot);
-  const failOpenStale = outsideWorkspace && workspacePkg === null;
+  // QA-HYB-1: плагин загружен из собственного чек-аута (манифест рядом с модулем
+  // читается), а workspaceRoot сессии — домашний каталог харнесса без манифеста.
+  // Домашняя директория не является другим чек-аутом, с которым можно было бы
+  // расходиться, поэтому fail-open здесь ложно помечал свою же установку как
+  // stale (`identity-mismatch` без сравнения манифестов). Нейтральный каталог
+  // вне чек-аута по-прежнему даёт fail-open (QA-DEEP4-1), а загруженная копия
+  // без проверяемого манифеста — тоже.
+  const homeWorkspace = isHomeDirectory(workspaceRoot);
+  const failOpenStale = outsideWorkspace && workspacePkg === null && !(homeWorkspace && loadedPkg !== null);
   // PL-146: манифест в рабочем каталоге может быть как чек-аутом плагина,
   // так и чужим пакетом. Различаем эти случаи, чтобы не называть «расхождением
   // версий» ситуацию, когда каталог вообще не является чек-аутом.
@@ -234,5 +250,5 @@ export function resolveTaskDefaultDirectory(candidate?: string): string {
   const pluginRoot = getPluginDiagnostics().packageRoot;
   const raw = candidate?.trim() || process.cwd();
   const resolved = path.resolve(raw);
-  return resolved.toLowerCase() === os.homedir().toLowerCase() ? pluginRoot : resolved;
+  return isHomeDirectory(resolved) ? pluginRoot : resolved;
 }

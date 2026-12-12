@@ -2339,6 +2339,70 @@ check(
     process.chdir(originalCwd);
     fs.rmSync(neutralRoot, { recursive: true, force: true });
   }
+
+  // QA-HYB-1: плагин загружен из собственного чек-аута, а workspaceRoot сессии —
+  // домашний каталог без манифеста. Раньше fail-open помечал такую установку
+  // stale/identity-mismatch без сравнения манифестов. В тест-окружении чек-аут
+  // может лежать внутри настоящего домашнего каталога (геометрия не
+  // воспроизводит баг), поэтому загруженный пакет моделируется
+  // modulePathOverride во временный внешний чек-аут, а «домашность» каталога —
+  // временной подменой HOME/USERPROFILE (os.homedir() следует env).
+  const qaHybHome = fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb1-home-"));
+  const qaHybCheckout = fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb1-checkout-"));
+  const qaHybNeutral = fs.mkdtempSync(path.join(os.tmpdir(), "qa-hyb1-neutral-"));
+  const savedHomeEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  try {
+    fs.mkdirSync(path.join(qaHybCheckout, "dist"), { recursive: true });
+    const fakeModule = path.join(qaHybCheckout, "dist", "version.js");
+    fs.copyFileSync(fileURLToPath(new URL("../../dist/version.js", import.meta.url)), fakeModule);
+    fs.writeFileSync(
+      path.join(qaHybCheckout, "package.json"),
+      JSON.stringify({ name: "agent-steward", version: diag.version })
+    );
+    process.env.HOME = qaHybHome;
+    process.env.USERPROFILE = qaHybHome;
+    const homeDiag = getPluginDiagnostics(qaHybHome, fakeModule);
+    const neutralDiag = getPluginDiagnostics(qaHybNeutral, fakeModule);
+    const ownOverrideDiag = getPluginDiagnostics(qaHybCheckout, fakeModule);
+    check(
+      "QA-HYB-1: свой чек-аут при домашнем workspace без манифеста не stale",
+      homeDiag.staleInstallation === false &&
+        homeDiag.reason === "no-workspace-manifest" &&
+        homeDiag.staleDetail === "none" &&
+        homeDiag.workspaceVersion === null &&
+        homeDiag.loadedFromWorkspace === false &&
+        homeDiag.workspaceIsCheckout === false,
+      JSON.stringify(homeDiag)
+    );
+    check(
+      "QA-HYB-1: нейтральный каталог вне чек-аута по-прежнему fail-open stale (QA-DEEP4-1)",
+      neutralDiag.staleInstallation === true &&
+        neutralDiag.reason === "identity-mismatch" &&
+        neutralDiag.staleDetail === "outside-workspace-no-manifest",
+      JSON.stringify(neutralDiag)
+    );
+    check(
+      "QA-HYB-1: явный свой чек-аут через override — ok",
+      ownOverrideDiag.reason === "ok" && ownOverrideDiag.staleInstallation === false,
+      JSON.stringify(ownOverrideDiag)
+    );
+    process.chdir(qaHybHome);
+    const cwdHomeDiag = getPluginDiagnostics();
+    check(
+      "QA-HYB-1: диагностика по умолчанию из домашнего cwd не stale для своего чек-аута",
+      cwdHomeDiag.staleInstallation === false && cwdHomeDiag.reason === "no-workspace-manifest",
+      JSON.stringify(cwdHomeDiag)
+    );
+  } finally {
+    if (savedHomeEnv.HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHomeEnv.HOME;
+    if (savedHomeEnv.USERPROFILE === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = savedHomeEnv.USERPROFILE;
+    process.chdir(originalCwd);
+    fs.rmSync(qaHybHome, { recursive: true, force: true });
+    fs.rmSync(qaHybCheckout, { recursive: true, force: true });
+    fs.rmSync(qaHybNeutral, { recursive: true, force: true });
+  }
 }
 
 // PL-150: живой OpenCode держит старый dist в памяти после npm run build.
