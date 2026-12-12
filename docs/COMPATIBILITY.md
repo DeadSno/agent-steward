@@ -10,7 +10,7 @@ sync the rest.
 
 | Line | Minimum | Verified | Status | Entry point |
 |---|---|---|---|---|
-| **V1** (`1.x`) | `1.18.29` | `1.19.6` (latest in the `1.19.x` branch; `1.19.5` is pinned in dev-dependencies) | supported since `1.5.6` | `plugin` in the config, SDK `@opencode-ai/plugin` |
+| **V1** (`1.x`) | `1.18.29` | `1.19.6` (latest in the `1.19.x` branch; `1.19.6` is pinned in dev-dependencies) | supported since `1.5.6` | `plugin` in the config, SDK `@opencode-ai/plugin` |
 | **V2** (`2.x`) | `2.2.7` | `2.2.7` and `2.3.0` (CI job `compat-v2`) | supported since `1.0.0` | `plugins` in the config, SDK `@opencode/plugin` |
 
 ## V1 / V2 Surface Matrix
@@ -106,7 +106,7 @@ check it on the target host. hints are built in
 |---|---|---|
 | V2, build and runtime | `dependencies["@opencode/plugin"]` | `^2.2.7` |
 | V2, tool schemas | `dependencies["@opencode/schema"]` | `^2.2.7` |
-| V1, adapter types | `devDependencies["@opencode-ai/plugin"]` | `1.19.5` (pinned) |
+| V1, adapter types | `devDependencies["@opencode-ai/plugin"]` | `1.19.6` (pinned) |
 
 `peerDependencies` are intentionally not declared: the plugin API is not a runtime dependency of the package — it is provided by OpenCode itself. The V1 pin in `devDependencies` is needed so that the adapter compiles against the types of the real V1 version, not an "approximately similar" one. Changing any of these three values without updating the table breaks `test-docs`.
 
@@ -146,7 +146,7 @@ CI checks the matrix 22.22 / 24 / 26 on Windows, Ubuntu and macOS and installs d
 
 ## V1 Contract
 
-Everything below is from `@opencode-ai/plugin@1.19.5` (the version pinned in `devDependencies`; the last published V1 is `1.19.6`).
+Everything below is from `@opencode-ai/plugin@1.19.6` (the version pinned in `devDependencies`; the last published V1 is `1.19.6`).
 
 **Package exports:** `.`, `./core`, `./mcp`, `./dsh`, `./rpc`. Subpaths `/gui` and `/tui` were removed in 0.0.13 (CUT-1).
 
@@ -167,7 +167,7 @@ type PluginModule = { id?: string; server: Plugin; tui?: never }
 `provider`, plus the `experimental.*` group.
 
 **Tools:** `tool({ description, args, execute })`, where `args` is the raw shape
-of a Zod object. `@opencode-ai/plugin@1.19.5` depends on `zod@4.1.8`, while the
+of a Zod object. `@opencode-ai/plugin@1.19.6` depends on `zod@4.1.8`, while the
 package depends on `zod@^4.6.7`: the major version matches, so a separate copy of
 zod for V1 is not needed. `execute` receives `(args, context)` and returns either
 `string` or `{ title, output, metadata, attachments }`.

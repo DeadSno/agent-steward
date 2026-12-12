@@ -10,7 +10,7 @@ OpenCode 版本的统一契约，该包所适配的版本。README、CI 和测�
 
 | 线路 | 最低版本 | 验证版本 | 状态 | 入口点 |
 |---|---|---|---|---|
-| **V1** (`1.x`) | `1.18.29` | `1.19.6` (`1.19.x` 分支的最新版本；dev 依赖中锁定 `1.19.5`) | 自 `1.5.6` 起支持 | 配置中的 `plugin`，SDK `@opencode-ai/plugin` |
+| **V1** (`1.x`) | `1.18.29` | `1.19.6` (`1.19.x` 分支的最新版本；dev 依赖中锁定 `1.19.6`) | 自 `1.5.6` 起支持 | 配置中的 `plugin`，SDK `@opencode-ai/plugin` |
 | **V2** (`2.x`) | `2.2.7` | `2.2.7` 和 `2.3.0` (CI 作业 `compat-v2`) | 自 `1.0.0` 起支持 | 配置中的 `plugins`，SDK `@opencode/plugin` |
 
 ## V1 / V2 表面矩阵
@@ -84,7 +84,7 @@ OpenCode 版本的统一契约，该包所适配的版本。README、CI 和测�
 |---|---|---|
 | V2、构建和 runtime | `dependencies["@opencode/plugin"]` | `^2.2.7` |
 | V2、工具架构 | `dependencies["@opencode/schema"]` | `^2.2.7` |
-| V1、适配器类型 | `devDependencies["@opencode-ai/plugin"]` | `1.19.5` (pinned) |
+| V1、适配器类型 | `devDependencies["@opencode-ai/plugin"]` | `1.19.6` (pinned) |
 
 `peerDependencies` 故意未声明：插件 API 不是包的 runtime 依赖，由 OpenCode 本身提供。V1 的锁定在 `devDependencies` 中需要，以便适配器针对真实 V1 版本的类型编译，而非“大约相似”的类型。未修改表格即更改这三个值中的任何一个都会导致 `test-docs` 失败。
 
@@ -124,7 +124,7 @@ CI 在 Windows、Ubuntu 和 macOS 上检查 22.22 / 24 / 26 矩阵，并通过 `
 
 ## V1 契约
 
-以下内容均来自 `@opencode-ai/plugin@1.19.5` (固定在 `devDependencies` 中；最新发布的 V1 为 `1.19.6`)。
+以下内容均来自 `@opencode-ai/plugin@1.19.6` (固定在 `devDependencies` 中；最新发布的 V1 为 `1.19.6`)。
 
 **包导出：** `.`、`./tool`、`./tui`、`./v2/*`。subpath `/gui` 和 `/rpc` 缺失 — V1 中不可用 GUI 面板和 RPC 方法。
 
@@ -141,7 +141,7 @@ type PluginModule = { id?: string; server: Plugin; tui?: never }
 
 **钩子 (`Hooks`)：** `dispose`、`event`、`config`、`tool` (工具映射)、`tool.execute.before`、`tool.execute.after`、`permission.ask`、`chat.message`、`chat.params`、`chat.headers`、`command.execute.before`、`shell.env`、`auth`、`provider`，以及组 `experimental.*`。
 
-**工具：** `tool({ description, args, execute })`，其中 `args` 是 Zod 原始架构对象。`@opencode-ai/plugin@1.19.5` 依赖 `zod@4.1.8`，包依赖 `zod@^4.6.7`：主版本相同，V1 不需要单独的 zod 副本。`execute` 接收 `(args, context)` 并返回 `string` 或 `{ title, output, metadata, attachments }`。
+**工具：** `tool({ description, args, execute })`，其中 `args` 是 Zod 原始架构对象。`@opencode-ai/plugin@1.19.6` 依赖 `zod@4.1.8`，包依赖 `zod@^4.6.7`：主版本相同，V1 不需要单独的 zod 副本。`execute` 接收 `(args, context)` 并返回 `string` 或 `{ title, output, metadata, attachments }`。
 
 **TUI：** 单独的 subpath `@opencode-ai/plugin/tui`；TUI 模块不通过 `setup(ctx)` 注册，而是通过 TUI-API V1 (`api.slots`、`api.route`、`api.kv`、`api.command`)。在 `1.5.6` 中，这是 `src/tui-v1.tsx`，它从与 V2 模块相同的 `exports["./tui"]` 导出。
 

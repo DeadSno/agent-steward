@@ -8,7 +8,7 @@ OpenCode sürümleri hedefleyen paket için tek bir sözleşme. README, CI ve te
 
 | Satır | Minimum | Doğrulandı | Durum | Giriş noktası |
 |---|---|---|---|---|
-| **V1** (`1.x`) | `1.18.29` | `1.19.6` (`1.19.x` dalında en son; `1.19.5` geliştirme bağımlılıklarında sabitlenmiştir) | `1.5.6`'den beri destekleniyor | yapılandırmadaki `plugin`, SDK `@opencode-ai/plugin` |
+| **V1** (`1.x`) | `1.18.29` | `1.19.6` (`1.19.x` dalında en son; `1.19.6` geliştirme bağımlılıklarında sabitlenmiştir) | `1.5.6`'den beri destekleniyor | yapılandırmadaki `plugin`, SDK `@opencode-ai/plugin` |
 | **V2** (`2.x`) | `2.2.7` | `2.2.7` ve `2.3.0` (CI işi `compat-v2`) | `1.0.0`'den beri destekleniyor | yapılandırmadaki `plugins`, SDK `@opencode/plugin` |
 
 ## V1 / V2 Yüzey Matrisi
@@ -84,7 +84,7 @@ Açıkça belirtilen bir `docker` veya `ssh`, bir ipucu değil, izolasyon talebi
 |---|---|---|
 | V2, derleme ve çalışma zamanı | `dependencies["@opencode/plugin"]` | `^2.2.7` |
 | V2, araç şemaları | `dependencies["@opencode/schema"]` | `^2.2.7` |
-| V1, adaptör tipleri | `devDependencies["@opencode-ai/plugin"]` | `1.19.5` (sabitlenmiş) |
+| V1, adaptör tipleri | `devDependencies["@opencode-ai/plugin"]` | `1.19.6` (sabitlenmiş) |
 
 `peerDependencies` bilinçli olarak bildirilmez: eklenti API'sı paketin çalışma zamanı bağımlılığı değildir — OpenCode tarafından sağlanır. `devDependencies` içindeki V1 sabitlemesi, adaptörün "yaklaşık benzer" bir sürümün değil, gerçek V1 sürümünün tiplerine karşı derlenmesi için gereklidir. Bu üç değerden herhangi birini tabluyu güncellemek olmadan değiştirmek `test-docs`'u bozar.
 
@@ -124,7 +124,7 @@ CI checks the matrix 22.22 / 24 / 26 on Windows, Ubuntu and macOS and installs d
 
 ## V1 Contract
 
-Everything below is from `@opencode-ai/plugin@1.19.5` (the version pinned in `devDependencies`; the last published V1 is `1.19.6`).
+Everything below is from `@opencode-ai/plugin@1.19.6` (the version pinned in `devDependencies`; the last published V1 is `1.19.6`).
 
 **Package exports:** `.`, `./tool`, `./tui`, `./v2/*`. Subpaths `/gui` and `/rpc` are absent — the GUI panel and RPC methods are unavailable in V1.
 
@@ -144,7 +144,7 @@ type PluginModule = { id?: string; server: Plugin; tui?: never }
 `chat.params`, `chat.headers`, `command.execute.before`, `shell.env`, `auth`,
 `provider`, plus the `experimental.*` group.
 
-**Araçlar:** `tool({ description, args, execute })`, burada `args`, bir Zod nesnesinin ham yapısıdır. `@opencode-ai/plugin@1.19.5`, `zod@4.1.8`'e bağlıdır, ancak paket `zod@^4.6.7`'ye bağlıdır: ana sürüm eşleşir, bu yüzden V1 için zod'un ayrı bir kopyasına ihtiyaç yoktur. `execute`, `(args, context)` alır ve ya `string` ya da `{ title, output, metadata, attachments }` döndürür.
+**Araçlar:** `tool({ description, args, execute })`, burada `args`, bir Zod nesnesinin ham yapısıdır. `@opencode-ai/plugin@1.19.6`, `zod@4.1.8`'e bağlıdır, ancak paket `zod@^4.6.7`'ye bağlıdır: ana sürüm eşleşir, bu yüzden V1 için zod'un ayrı bir kopyasına ihtiyaç yoktur. `execute`, `(args, context)` alır ve ya `string` ya da `{ title, output, metadata, attachments }` döndürür.
 
 **TUI:** ayrı bir alt yol `@opencode-ai/plugin/tui`; TUI modülü `setup(ctx)` üzerinden değil, TUI-API V1 (`api.slots`, `api.route`, `api.kv`, `api.command`) üzerinden kaydedilir. `1.5.6`'da bu `src/tui-v1.tsx`'tir ve V2 modülünün aynı `exports["./tui"]` üzerinden sunulduğu yerden servis edilir.
 
