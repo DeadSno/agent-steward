@@ -1242,6 +1242,18 @@ check(
       /GigaChat/.test(strategy) &&
       /generic-http|generic HTTP/.test(roadmap),
   );
+  const faq = fs.readFileSync(path.join(root, "docs", "FAQ.md"), "utf8");
+  const compatibility = fs.readFileSync(path.join(root, "docs", "COMPATIBILITY.md"), "utf8");
+  const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+  check(
+    "HYB-3.4: COMPATIBILITY фиксирует 2.4+ automations default-on и overlay steward-side, FAQ без устаревшего opt-in, README держит automations:false",
+    compatibility.includes('"automations": false') &&
+      compatibility.includes("enabled by default") &&
+      /quality gate/.test(compatibility) &&
+      !faq.includes("built-in scheduler is opt-in") &&
+      faq.includes("automations by default") &&
+      readme.includes("automations: false"),
+  );
   check(
     "HYB-STRATEGY: CONCEPT §13.5 фиксирует Hybrid Gate Router",
     concept.includes("### 13.5 Hybrid Gate Router") && concept.includes("HYB-0.2"),

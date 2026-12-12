@@ -262,6 +262,8 @@ automations without widening the plugin API surface:
 - Safety: secret material in actions/prompts is rejected, shell actions require an exact
   allowlist match, and the shadow code action calls no steward tools.
 
+HYB-3.4 (OpenCode 2.4+ automations): the host's built-in automations are enabled by default in 2.4+ and are disabled with the top-level `"automations": false` config key; older keys (`experimental.schedules` and friends) are legacy and produce a host warning. In host overlay mode the hybrid keeps the steward side — quality gate, ledger/history and routing — while the host owns schedule execution; payloads the plugin hands to the planner never duplicate the schedule (one registration, no double firing). When the built-in automations are disabled, steward-registered `cron`/`once` tasks still run through the native OS scheduler exactly as before.
+
 ## Related documents
 
 - Final state of V1/V2 compatibility: the "Dual export" section of this document

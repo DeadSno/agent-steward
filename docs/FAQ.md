@@ -75,7 +75,7 @@ Yes. The audit log (`get_audit_log` tool, **Audit log** panel, `GET /api/audit`)
 
 ## How is this different from `experimental.schedules`?
 
-OpenCode's built-in scheduler is opt-in and runs automations while its server is running. This plugin registers `cron` and `once` tasks with the native OS scheduler, so they also run when OpenCode is closed, and adds DAG pipelines, matrix builds, quality gates, webhooks and a SQLite run history. See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility matrix.
+OpenCode 2.4+ enables its built-in automations by default (disable them with the top-level `"automations": false` config key; older `experimental.schedules` keys are legacy and surface a host warning). This plugin registers `cron` and `once` tasks with the native OS scheduler, so they also run when OpenCode is closed, and adds DAG pipelines, matrix builds, quality gates, webhooks and a SQLite run history. See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility matrix.
 
 ## Can jobs run in other repositories?
 
