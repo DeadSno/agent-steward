@@ -243,6 +243,22 @@ Pure function, no model (`src/core/hybrid-router-v2.ts`): predicts `P(local firs
 
 **Budgets and redaction.** Per-section caps use explicit in-section truncation markers, and the final global byte budget uses the v1-style truncation suffix. Under a very tight global budget, later volatile sections (and their markers) may be cropped first while the stable head survives. Secrets are redacted across the whole pack before truncation; `${secret:NAME}` references are preserved.
 
+## Fix-not-redo escalation (HYB-2.2, 2026-12-12)
+
+The execution loop now builds escalation bundle v2 at the single production call site (`executeStepWithEscalation` in `src/core/execution.ts`), replacing the v1 pack builder. The next (cloud) rung receives the bundle in its prompt via the existing recompiled-context path and is instructed to fix the existing artifact of the local attempt — diff and gate logs are inside the bundle — rather than re-solve the task from scratch (the `Fix-not-redo` constraint in the stable prefix).
+
+What the switch wires in:
+
+- Prior attempts of the step accumulate across escalations (`попытка N` lines) — the cloud rung sees the failure history of the step, not only the last attempt.
+- Write-scope roots extracted from `WriteScopePolicy` (`allowedRoot` + `extraRoots`) become the write-scope mask in the bundle prompt; gate files derived from the gate command are masked too.
+- The escalation reason is classified with the HYB-0.1 classifier (`classifyEscalationReason`) from observed signals (agent exit code, stdout/stderr, flake hint) and recorded in the bundle (`Классификация: …`) and in the audit.
+- Audit action `execution.escalation.context_pack` now also carries `bundleVersion`, `escalationReason`, `masks`, and `fixNotRedo: true` alongside the existing sections/size/path fields.
+- The same gate function re-runs after the cloud rung (the e2e test asserts gate calls = 2: local fail → cloud pass), so the artifact is verified under the original gate before acceptance.
+
+Metrics: cloud-after-local attempts are measured separately from cloud-from-scratch through the HYB-0.1 bench `router` arm (token/cost comparison with and without the bundle uses bench records; no separate metric code added here). The v1 module (`escalation-context.ts`) remains for its own tests and other consumers; only the production call site switched.
+
+Verification: `test/integration/test-escalation-context.mjs` — 15 checks (ST-129.5 pack/recompiled-context flow plus HYB-2.2 prompt markers, audit fields, same-gate rerun).
+
 ## Check
 
 ```bash

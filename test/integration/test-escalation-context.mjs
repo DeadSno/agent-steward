@@ -141,12 +141,15 @@ try {
     },
   };
 
+  let gateCalls = 0;
   const run = await ac1.executeExecutionPlan(plan, {
     executors: [localExecutor, cloudExecutor],
-    gate: ({ step }) =>
-      step.route.executor === "cloud"
+    gate: ({ step }) => {
+      gateCalls += 1;
+      return step.route.executor === "cloud"
         ? { ok: true, verdict: "pass" }
-        : { ok: false, verdict: "fail", reason: "GATE: test/a.mjs упал" },
+        : { ok: false, verdict: "fail", reason: "GATE: test/a.mjs упал" };
+    },
     escalation: { enabled: true },
   });
 
@@ -180,7 +183,8 @@ try {
     const details = entry.details;
     assert.ok(Array.isArray(details.sections));
     assert.ok(details.sections.includes("SCOPE"));
-    assert.ok(details.sections.includes("Ошибка"));
+    assert.ok(details.sections.includes("Причина эскалации"));
+    assert.ok(details.sections.includes("Запретные маски"));
     assert.ok(details.totalBytes > 0);
     assert.equal(details.from, "local");
     assert.equal(details.to, "cloud");
@@ -193,6 +197,44 @@ try {
     const text = fs.readFileSync(path.join(packDir, files[0]), "utf8");
     assert.ok(text.includes("# Контекст-пак эскалации"));
     assert.ok(!text.includes("sk-fake-SECRET-1295"));
+  });
+
+  // HYB-2.2: fix-not-redo — эскалация собирает bundle v2, облако чинит артефакт
+  // локальной попытки под тем же gate.
+  check("HYB-2.2: промпт cloud несёт bundle v2 с масками и сводкой попыток", () => {
+    assert.ok(cloudPrompt.includes("Bundle-версия: 1"));
+    assert.ok(cloudPrompt.includes("Fix-not-redo"));
+    assert.ok(cloudPrompt.includes("Запретные маски"));
+    assert.ok(cloudPrompt.includes("- test/a.mjs"));
+    assert.ok(cloudPrompt.includes("Сводка прошлых попыток"));
+    assert.ok(cloudPrompt.includes("попытка 1"));
+    assert.ok(cloudPrompt.includes("Классификация: infra"));
+  });
+
+  check("HYB-2.2: аудит фиксирует bundleVersion, причину, маски и fixNotRedo", () => {
+    const log = audit.readAuditLog({
+      action: "execution.escalation.context_pack",
+      target: run.runId,
+      limit: 10,
+    });
+    const details = log.records[0].details;
+    assert.equal(details.bundleVersion, 1);
+    assert.equal(details.fixNotRedo, true);
+    assert.equal(details.escalationReason, "infra");
+    assert.ok(Array.isArray(details.masks.gateFiles));
+    assert.ok(details.masks.gateFiles.includes("test/a.mjs"));
+  });
+
+  check("HYB-2.2: тот же gate перепроверяется после облачной ступени", () => {
+    assert.equal(gateCalls, 2);
+  });
+
+  check("HYB-2.2: файл пака — bundle v2", () => {
+    const packDir = path.join(tempRoot, ".agent-steward", "escalation");
+    const files = fs.readdirSync(packDir).filter((file) => file.startsWith("escalation-context-"));
+    const text = fs.readFileSync(path.join(packDir, files[0]), "utf8");
+    assert.ok(text.includes("Bundle-версия: 1"));
+    assert.ok(text.includes("Запретные маски"));
   });
 } finally {
   closeDb();

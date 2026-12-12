@@ -86,7 +86,9 @@ import {
   requestApproval,
   type ApprovalRecord,
 } from "./audit.js";
-import { buildEscalationContextPack, safePackFileName, writeEscalationContextPack } from "./escalation-context.js";
+import { safePackFileName, writeEscalationContextPack } from "./escalation-context.js";
+import { buildHybridEscalationBundle, type HybridPriorAttemptSummaryInput } from "./hybrid-bundle.js";
+import { classifyEscalationReason } from "./hybrid-bench.js";
 import {
   classifyDegradationTrigger,
   degradationHistoryFields,
@@ -1693,6 +1695,8 @@ async function executeStepWithEscalation(
   // ST-129.5: пак провала передаётся следующей ступени и не теряется между
   // попытками; сбрасывается только вместе с завершением шага.
   let escalationPackText = "";
+  // HYB-2.2: сводка эскалируемых попыток шага для bundle v2 (fix-not-redo).
+  const escalationAttempts: HybridPriorAttemptSummaryInput[] = [];
   // ST-129.13: локальная модель сначала отдаёт патч, плагин применяет его сам.
   const patchEnabled = options.patchContract?.enabled === true;
   const patchRepairLimit = Math.max(0, Math.min(3, Math.floor(options.patchContract?.repairRetry ?? 1)));
@@ -2062,8 +2066,9 @@ async function executeStepWithEscalation(
         }
       }
       if (nextExecutor && decision.next !== "review") {
-        // ST-129.5: собираем пак до перехода, чтобы следующая ступень получила
-        // факты провала, а не повторяла диагностику с нуля.
+        // ST-129.5 + HYB-2.2: собираем bundle v2 до перехода, чтобы следующая
+        // ступень получила факты провала и починила артефакт локальной попытки
+        // (fix-not-redo), а не повторяла решение задачи с нуля.
         let stdoutText = "";
         try {
           stdoutText =
@@ -2075,18 +2080,43 @@ async function executeStepWithEscalation(
         } catch {
           stdoutText = String(result.output);
         }
-        const pack = buildEscalationContextPack({
+        const gateCommand =
+          typeof plan.context.metadata?.qualityGate === "string" ? plan.context.metadata.qualityGate : null;
+        escalationAttempts.push({
+          attemptIndex: escalationAttempts.length + 1,
+          verdict: gateResult.verdict ?? null,
+          gatePassed: false,
+          error: gateResult.reason ?? null,
+          durationMs: null,
+        });
+        const pack = buildHybridEscalationBundle({
           taskName: plan.context.taskName,
           stepName: step.stepName,
           target: `${target} → ${decision.next}`,
-          gateCommand:
-            typeof plan.context.metadata?.qualityGate === "string" ? plan.context.metadata.qualityGate : null,
+          gateCommand,
           gateExitCode: agentExitCode,
           stdout: stdoutText,
           stderr: result.error ?? "",
           error: gateResult.reason,
           prompt: plan.context.prompt,
           cwd: plan.context.cwd,
+          // WriteScopePolicy — корни границы, а не список путей: отдаём бандлу корни.
+          writeScope: plan.context.compiledPolicy.writeScope
+            ? [plan.context.compiledPolicy.writeScope.allowedRoot, ...plan.context.compiledPolicy.writeScope.extraRoots]
+            : undefined,
+          priorAttempts: [...escalationAttempts],
+          constraints: [
+            "Fix-not-redo (HYB-2.2): правь существующий артефакт локальной попытки (diff и логи в пакете), не пере-решай задачу с нуля.",
+            ...(gateCommand ? [`После облачной ступени тот же gate перепроверяется: ${gateCommand}`] : []),
+          ],
+          escalationReason: classifyEscalationReason({
+            gatePassed: false,
+            agentExitCode,
+            gateExitCode: null,
+            stdout: stdoutText,
+            stderr: result.error ?? "",
+            hint: gateResult.verdict === "flake" ? "flake" : null,
+          }),
         });
         escalationPackText = pack.text;
         const packDir = options.evidencePath
@@ -2112,6 +2142,11 @@ async function executeStepWithEscalation(
             totalBytes: pack.totalBytes,
             truncated: pack.truncated,
             path: packFile,
+            // HYB-2.2: bundle v2 в audit (версия, причина, маски, fix-not-redo).
+            bundleVersion: pack.bundleVersion,
+            escalationReason: pack.audit.reason,
+            masks: pack.audit.masks,
+            fixNotRedo: true,
           },
         });
         target = decision.next;

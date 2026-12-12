@@ -129,6 +129,10 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 `buildHybridEscalationBundle()` (`src/core/hybrid-bundle.ts`, 包版本 1) 为失败的 durable 尝试组装交接包；它复用 v1 的 `escalation-context.ts` 辅助函数且不改动 v1（生产切换属于 HYB-2.2）。顺序为 stable-prefix-first：头部（任务/步骤/目标、gate 命令与退出码、包版本）、SCOPE、原始约束、禁止掩码（`gateFiles` 由 gate 命令路径导出，另有 `writeScope` 边界与去重后的 `forbiddenPaths`）、最近 5 次尝试摘要，然后才是易变部分：升级原因、stdout/stderr 尾部、失败测试名、`git diff --stat` 与有界 `git diff`；稳定头部另以 `stablePrefixText` 暴露以利缓存复用。每节预算带显式截断标记，全局字节预算带 v1 风格后缀——预算极紧时先裁易变尾部，稳定头部保留。全文先脱敏（保留 `${secret:NAME}` 引用）；结构化 `audit` 保存已校验的升级原因（未知值归一为 `unknown`）、任务/步骤/目标、gate、版本、节列表、掩码、截断标志与生成时间。完整英文/俄文文本见 [ROUTER.md](ROUTER.md)。
 
+## Fix-not-redo 升级（HYB-2.2，2026-12-12）
+
+执行循环现在在唯一的生产调用点（`src/core/execution.ts` 的 `executeStepWithEscalation`）构建 v2 升级包，替代 v1 打包器。下一（云）层通过现有 recompiled-context 路径在提示中收到该包，并被指示修复本地尝试的现有工件（diff 与 gate 日志都在包内），而不是从零重解任务（稳定前缀中的 `Fix-not-redo` 约束）。步骤先前尝试跨升级累积；`WriteScopePolicy` 的根（`allowedRoot`+`extraRoots`）与 gate 文件成为包内掩码；升级原因由 HYB-0.1 分类器分类并写入包与审计（`bundleVersion`/`escalationReason`/`masks`/`fixNotRedo`）。同一 gate 在云层后复检（e2e 断言 gate 调用=2）。cloud-after-local 与 cloud-from-scratch 的指标通过 HYB-0.1 bench 的 `router` 手臂分别度量。验证：`test/integration/test-escalation-context.mjs`（15 项）。
+
 ## 验证
 
 ```bash
