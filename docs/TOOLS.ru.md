@@ -25,7 +25,7 @@ Translations: [English](TOOLS.md) · [Русский](TOOLS.ru.md) · [中文](T
 | `get_metrics` | — | Агрегированные запуски, успехи и неудачи |
 | `get_analytics` | `days?`, `topLimit?` | Отчёт за период: количества, процент успеха, продолжительность, токены, затраты, principais задачи |
 | `self_analysis` | `days?`, `topLimit?`, `includeAnomalies?` | Отчёт самоанализа за период: оценка состояния, обнаружение аномалий, тенденции и рекомендации по оптимизации |
-| `manage_settings` | `action`, `maxConcurrent?`, `winterMode?`, `notifications?`, `history?` | Чтение/обновление глобальных настроек (конкурентность, уведомления, хранение) |
+| `manage_settings` | `action`, `maxConcurrent?`, `winterMode?`, `notifications?`, `history?` | Чтение/обновление глобальных настроек (параллельность, уведомления, хранение) |
 | `manage_local_ai` | `action` (`get`/`update`/`test`), `mode?`, `baseUrl?`, `model?`, `timeoutMs?`, `fallback?`, `confidenceThreshold?`, `shadow?` | Чтение, обновление или тест локального помощника триажа; `test` отправляет одно синтетическое уведомление и сообщает о задержке и вердикте |
 | `manage_templates` | `action`, поля шаблона | Список, сохранение или удаление многоразовых шаблонов задач |
 | `manage_profiles` | `action`, `name?`, `port?` | Список, создание, переключение или удаление изолированных профилей |

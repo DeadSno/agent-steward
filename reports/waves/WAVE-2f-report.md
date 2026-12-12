@@ -18,7 +18,7 @@
 - stderr — одна строка warning `unrecognized_model` (stdout остаётся чистым, парсится одной строкой);
 - контракт CLI: `-p/--print`, `--output-format json`, `--model <m>`, сессия `--continue` / `--resume <id>` / `--session-id <uuid>`, промпт — позиционный аргумент (без `--`).
 
-**Облачный смоук на этой машине невозможен** — нет `ANTHROPIC_API_KEY`/подписки; зафиксировано честно. Контракт режимов идентичен (меняется только endpoint/auth из env процесса). Fallback Aider не потребовался: локально доступен Claude Code. STOP не сработал.
+**Облачный смоук на этой машине невозможен** — нет `ANTHROPIC_API_KEY`/подписки; зафиксировано честно. Контракт режимов идентичен (меняется только endpoint/auth из env процесса). Локально доступен Claude Code. STOP не сработал.
 
 ## 2. ST-131 — adapter #1, harness, parity (п.2)
 
