@@ -1444,6 +1444,50 @@ check(
     /mcpEvent\.event/.test(pl42Missing.error) &&
     /mcpEvent\.eventName/.test(pl42Missing.error)
 );
+// CR-13: каждый success:false несёт message (зеркало error) — потребитель,
+ // читающий только message как на success-пути, не видит «тишины».
+check(
+  "CR-13: schedule_task success:false дублирует error в message",
+  pl42Missing.success === false &&
+    typeof pl42Missing.message === "string" &&
+    pl42Missing.message === pl42Missing.error &&
+    pl42Missing.message.length > 0
+);
+const cr13Once = JSON.parse(
+  (
+    await handlers.schedule_task({
+      name: "cr13-no-runat",
+      schedule: "",
+      prompt: "probe",
+      triggerType: "once",
+    })
+  ).content
+);
+check(
+  "CR-13: once без runAt возвращает success:false с message",
+  cr13Once.success === false &&
+    typeof cr13Once.message === "string" &&
+    cr13Once.message === cr13Once.error &&
+    cr13Once.message.length > 0
+);
+const cr13EmptyName = JSON.parse(
+  (
+    await handlers.schedule_task({
+      name: "",
+      schedule: "",
+      prompt: "probe",
+      triggerType: "once",
+      runAt: "2030-01-01T00:00:00Z",
+    })
+  ).content
+);
+check(
+  "CR-13: пустое имя возвращает success:false с message (catch создания)",
+  cr13EmptyName.success === false &&
+    typeof cr13EmptyName.message === "string" &&
+    cr13EmptyName.message === cr13EmptyName.error &&
+    cr13EmptyName.message.length > 0
+);
 // ST-65.14: живой зонд показал «Tool did not return its declared output» —
 // V2 требует output и на success-пути, хотя V1 по-прежнему читает content.
 const st65RawResult = await handlers.schedule_task({

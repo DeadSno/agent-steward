@@ -488,6 +488,8 @@ function wrapExecute<Args>(
       const output = {
         success: false,
         error: err instanceof Error ? err.message : String(err),
+        // CR-13: потребители читают message (успех всегда с message) — дублируем сообщение.
+        message: err instanceof Error ? err.message : String(err),
         ...shutdown,
       };
       return {
@@ -650,7 +652,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     const normalized = normalizeOneShotRunAt({ runAt, delaySeconds }, Date.now(), oneShotPrecision());
     if (!normalized.ok) {
       return {
-        content: JSON.stringify({ success: false, error: normalized.error }),
+        content: JSON.stringify({ success: false, error: normalized.error, message: normalized.error }),
       };
     }
     effectiveRunAt = normalized.runAt;
@@ -727,6 +729,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
       content: JSON.stringify({
         success: false,
         error: err instanceof Error ? err.message : String(err),
+        message: err instanceof Error ? err.message : String(err),
       }),
     };
   }
@@ -838,7 +841,7 @@ const scheduleTaskExecute = async (args: ScheduleArgs, ctx: ToolExecuteContext):
   } catch {
     // Некорректный JSON — отдаём ошибку в той же структуре.
   }
-  return { ...result, output: { success: false, error: result.content } };
+  return { ...result, output: { success: false, error: result.content, message: result.content } };
 };
 
 /** list_tasks — список задач плагина (та же логика, что и у get_tasks). */
