@@ -11,7 +11,7 @@ Translations: [English](README.md) · [Русский](docs/README.ru.md) · [�
 [![node](https://img.shields.io/node/v/agent-steward.svg)](package.json)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.2-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Published version: **0.1.2** (npm `latest` and Official MCP Registry `isLatest`, published 12.12.2026 by tag `v0.1.2`). The badge is a static label, not a live registry query; its version is updated by the release checklist.
+> Published version: **0.1.2** (npm `latest` and Official MCP Registry `isLatest`, published 12.12.2026 by tag `v0.1.2`). The next version in this repo is **0.1.3** (release preparation; tag `v0.1.3` not created yet). The badge is a static label, not a live registry query; its version is updated by the release checklist.
 
 **Watch → [Discussions](https://github.com/DeadSno/agent-steward/discussions) → [Issues](https://github.com/DeadSno/agent-steward/issues)** — watch the repo for releases, ask questions in Discussions, and report bugs via Issues.
 
