@@ -414,7 +414,11 @@ check(
     analyticsWithVerification.savings.verificationCache.hits === 1 &&
     analyticsWithVerification.savings.verificationCache.unique === 2
 );
-const indexSource = fs.readFileSync("./src/index.ts", "utf8");
+// CR-3: verificationChecksForWindow вынесен в core/analytics-snapshot.ts —
+// текстовый пин читает объединённые источники (намерение проверки сохранено).
+const indexSource =
+  fs.readFileSync("./src/index.ts", "utf8") +
+  fs.readFileSync("./src/core/analytics-snapshot.ts", "utf8");
 check(
   "SC-1.1: ANALYTICS (MCP + RPC) передаёт проверки в buildAnalytics",
   indexSource.split("verificationChecks,").length - 1 >= 2 &&
