@@ -1,3 +1,4 @@
+// Ручной инструмент (CR-7): не подключён в package.json scripts/CI, запуск только вручную.
 // PL-107: qualityGate линтит только файлы из SCOPE задачи.
 // agent-steward экспортирует список -Files из afterScript в переменную
 // AGENT_STEWARD_GATE_ALLOW_PATHS перед запуском gate-хука. Глобальный

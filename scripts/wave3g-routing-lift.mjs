@@ -1,3 +1,4 @@
+// Ручной инструмент (CR-7): не подключён в package.json scripts/CI, запуск только вручную.
 // WAVE-3g pt3 (ST-135.3 remeasure): routing proof / lift-отчёт по ledger после
 // живой stall->cloud миссии (pt2). Без синтетики; выводы вычисляются из данных.
 //

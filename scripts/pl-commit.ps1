@@ -1,3 +1,4 @@
+# Manual tool (CR-7): not wired into package.json scripts/CI; run manually.
 # Post-flight commit+push for one QA-findings task (Detail 1.5 / 1.6).
 # Called by agent-steward's afterScript. Commits ONLY the files owned by the task
 # and only when that task's quality gate wrote its own success marker.

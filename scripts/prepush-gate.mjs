@@ -1,3 +1,4 @@
+// Ручной инструмент (CR-7): не подключён в package.json scripts/CI, запуск только вручную.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

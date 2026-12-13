@@ -1,3 +1,4 @@
+// Ручной инструмент (CR-7): не подключён в package.json scripts/CI, запуск только вручную.
 /**
  * ST-122.3: внешний conformance-набор для OPEN-SPEC / external contract 1.0.
  *

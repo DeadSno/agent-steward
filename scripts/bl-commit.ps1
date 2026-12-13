@@ -1,3 +1,4 @@
+# Manual tool (CR-7): not wired into package.json scripts/CI; run manually.
 # Post-flight commit+push for ONE backlog task.
 # Reads the exact file list produced by the task agent (manifest) and commits
 # only those files when the task's own Quality Gate wrote its marker.

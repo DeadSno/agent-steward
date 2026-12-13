@@ -1,3 +1,4 @@
+// Ручной инструмент (CR-7): не подключён в package.json scripts/CI, запуск только вручную.
 // WAVE-3d ST-135.3: routing proof / lift-отчёт по ledger (без синтетики).
 //
 // Источник — КОПИЯ живой БД (scheduler.db). Запуск:

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Ручной инструмент (CR-7): не подключён в package.json scripts/CI, запуск только вручную.
 // Сбор фактов для внешнего аудита. ПО УМОЛЧАНИЮ READ-ONLY.
 // Мутирующее/сетевое — только по флагам: --build --tests --audit
 // Выход: audit-bundle.md (для вставки), audit-bundle.json (для агента), audit-raw/*.log (полные логи)

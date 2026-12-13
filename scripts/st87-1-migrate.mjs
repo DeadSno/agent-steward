@@ -1,3 +1,4 @@
+// Ручной инструмент (CR-7): не подключён в package.json scripts/CI, запуск только вручную.
 /**
  * ST-87.1 — deterministic migration of root test-*.mjs suites into
  * test/unit and test/integration.

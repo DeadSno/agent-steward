@@ -1,3 +1,4 @@
+// Ручной инструмент (CR-7): не подключён в package.json scripts/CI, запуск только вручную.
 // WAVE-3g pt2 (ST-131.4 live e2e): живая миссия stall->cloud на 9B с hard-гейтом.
 //
 // Требует КОПИЮ ledger/home (живой scheduler.db не трогаем):

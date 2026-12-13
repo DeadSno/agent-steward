@@ -1,3 +1,4 @@
+# Manual tool (CR-7): not wired into package.json scripts/CI; run manually.
 # QA-A2 — post-flight commit+push for a single epic subtask.
 # Called by agent-steward's afterScript. Commits ONLY the files owned by the task
 # and only when the quality gate wrote its success marker (qa-a2-gate.passed).

@@ -1,3 +1,4 @@
+# Manual tool (CR-7): not wired into package.json scripts/CI; run manually.
 # QA-3.8.2: resilient GitHub Actions fetch (ECONNRESET retry + timeout).
 $ErrorActionPreference = 'Stop'
 $out = Join-Path (Get-Location) 'github-ci-runs.json'

@@ -1,3 +1,4 @@
+# Manual tool (CR-7): not wired into package.json scripts/CI; run manually.
 # Post-flight commit + push for one agent-steward task.
 # ASCII-only comments (PL-80): Windows PowerShell 5.1 reads UTF-8 without BOM
 # as ANSI, so Cyrillic here corrupts parsing.
