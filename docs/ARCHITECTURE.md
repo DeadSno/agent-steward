@@ -1185,7 +1185,7 @@ after the agent with the user's privileges and are not filtered by tool policy.
 |---|---|---|
 | Миссия | цель + scope + gate-спека + safety + бюджет | `runs` metadata (AB-8); шаблон `missions` — план 38 |
 | Задача | миссия-шаблон + триггер | `tasks` (есть) |
-| Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 15) |
+| Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 19) |
 | Исход гейта | вердикт + provenance + экономика | `gate_outcomes` реализовано (ARCH-1.2/1.3, ST-60.1: `tokens`/`cost_usd`) |
 
 ### Путь исполнения (целевой)

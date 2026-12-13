@@ -41,7 +41,7 @@ agent-steward, isteğe bağlı tetikleyici kaydı olan bir çalışma motorudur 
 
 | Girdi | Örnekler | OS planlayıcısından geçer mi? |
 | --- | --- | --- |
-| anlık (OS kaydı yok) | GUI · CLI · TUI · RPC (`run_mission`) | Hayır |
+| anlık (OS kaydı yok) | HTTP paneli · CLI · RPC (`run_mission`) | Hayır |
 | içi orkestrasyon (çekirdek tarafından sürülen, OS yok) | zincirler · DAG bağımlıları · yeniden denemeler · matris devamı · tırmanma · duraklama/kazadan sonra devam | Hayır |
 | kayıtlı tetikleyiciler | `cron` / `once` | Evet — Task Scheduler / launchd / crontab ile kayıtlı |
 | kayıtlı, süreç içi | `file` / `git` / `mcp-event` / webhook | Hayır — plugin sürecinin içinde izlenir |
@@ -53,7 +53,7 @@ Orkestrasyon (zincirler, DAG, yeniden denemeler, matris, tırmanma) çekirdek ve
 │ ENTRIES                                                             │
 │                                                                     │
 │  ad-hoc (no OS registration)                                        │
-│    GUI · CLI · TUI · RPC (`run_mission`)                             │
+│    HTTP paneli · CLI · RPC (`run_mission`)                             │
 │                                                                     │
 │  internal orchestration (core-driven, no OS)                        │
 │    chains · DAG dependents · retries · matrix continuation ·        │
@@ -105,7 +105,7 @@ Orkestrasyon (zincirler, DAG, yeniden denemeler, matris, tırmanma) çekirdek ve
 
 | Süreç | Ömür | Notlar |
 | --- | --- | --- |
-| Plugin host | OpenCode oturumu | agent araçları ve RPC; yan panel GUI ve TUI; dashboard HTTP sunucusu (arayüz, `/api/*` köken korumasıyla, `/api/hooks` HMAC, `/metrics`); süreç içi tetikleyiciler (chokidar dosya izleyicisi, git sorgulama, MCP olayları, webhook alımı); durable-run yürütücüsü (devam etme / duraklatma / DLQ); başlangıç kurtarma |
+| Plugin host | OpenCode oturumu | agent araçları ve RPC; dashboard HTTP sunucusu (arayüz, `/api/*` köken korumasıyla, `/api/hooks` HMAC, `/metrics`); süreç içi tetikleyiciler (chokidar dosya izleyicisi, git sorgulama, MCP olayları, webhook alımı); durable-run yürütücüsü (devam etme / duraklatma / DLQ); başlangıç kurtarma |
 | OS scheduler | sistem servisi | yalnızca `cron`/`once` tikleri için opsiyonel yol: Task Scheduler (Windows), launchd (macOS), crontab + `at` (Linux; `at` kullanımda değilse ayrılan `sleep` yedeği) |
 | Run wrapper | her çalışma için bir tane | tek yürütme birimi; doğrudan başlatmalar ve kayıtlı tikler aynı saracı çalıştırır, böylece doğrudan çalıştırmalar aynı kapıyı, kilidi, zaman aşımını, hook'ları ve politikayı alır |
 | schedule-gate | saniyeler, saracın çocuğu | ayrı `node` süreci; çıkış 3 = "şimdi değil" (atla veya ertele), geçersiz cron'da fail-closed |
@@ -188,7 +188,7 @@ yolunun işletim sistemi planlayıcısını hiç içermeyen statik kontrolü kap
 
 Her profilin kendi eklenti dizini, kendi SQLite veritabanı, kendi OS-görev namespace ve kendi dashboard portu vardır. `default` 3782'yi (yedek 4782) korur; adlandırılmış bir profil oluşturulduğunda 3783'ten başlayan ilk boş portu alır, bu değer `profile.json`'unda kaydedilir ve `default` veya başka bir profil tarafından zaten ayrılmış hiçbir port kullanılmaz. Her dashboard yanıtı `x-plugin-profile` taşır; böylece ikinci bir profil başka bir profilin sunucusunu hem yeniden kullanmaz hem de onu ölü bir süreç (zombie) olarak kabul etmez.
 
-`SCHEMA_VERSION` şu anda **15**; göçler ekleyici ve idempotenttir,
+`SCHEMA_VERSION` şu anda **19**; göçler ekleyici ve idempotenttir,
 açılışta `PRAGMA user_version` üzerinden uygulanır. Adım 11, `getHistory()`
 filtreleri için işlevsel indeksler `idx_history_task_lower` /
 `idx_history_status_lower` ekler.
@@ -215,7 +215,7 @@ filtreleri için işlevsel indeksler `idx_history_task_lower` /
   ana makinede yeniden uygulanmaz. `docs/NATIVE-SCHEDULER.md` ve
   `test-native-scheduler.mjs`'e bakın.
 
-- AD-1.2: dış yüzey `agent-steward.external-contract@1.0` olarak sürümlenir (pipeline YAML v1 + SQLite `scheduler.db` şeması 18, `SCHEMA_VERSION` → `src/db/schema.ts`). MCP, API, pipeline ve native-scheduler girişlerinin hepsi aynı `RunContext -> buildExecutionPlan -> executeExecutionPlan` yoluna çözüm bulur; ikinci bir motor tanıtılmaz. Altın fixture, betiği hashini (`1e05a35afdc1feff`) sabitler ve `test-external-contract.mjs` her giriş için plan eşitliğini kontrol eder. `docs/EXTERNAL-CONTRACT.md`'ye bakın.
+- AD-1.2: dış yüzey `agent-steward.external-contract@1.0` olarak sürümlenir (pipeline YAML v1 + SQLite `scheduler.db` şeması 19, `SCHEMA_VERSION` → `src/db/schema.ts`). MCP, API, pipeline ve native-scheduler girişlerinin hepsi aynı `RunContext -> buildExecutionPlan -> executeExecutionPlan` yoluna çözüm bulur; ikinci bir motor tanıtılmaz. Altın fixture, betiği hashini (`1e05a35afdc1feff`) sabitler ve `test-external-contract.mjs` her giriş için plan eşitliğini kontrol eder. `docs/EXTERNAL-CONTRACT.md`'ye bakın.
 
 - Başlangıç kurtarma (`recoverInterrupted*`) canlılık kontrolü olmadan bitmemiş satırları `error` olarak işaretler; bu nedenle canlı bir çalıştırma sırasında eklenti yeniden başlatması onu erken sonlandırabilir. v8 `owner_pid` / `owner_host` / `owner_started_at` ekledi ve `recoverStaleRunningOnRecorderStart` kayıt cihazı başlangıcında eski satırları kapatır; ancak çöken bir sarf (wrapper) kabuğu, görev zaman aşımına kadar geçmişi `running` olarak bırakabilir (**PL-124**).
 - Yetim kalan çalıştırmalar (**PL-138**) yerinde sonlandırılmaz: `runTaskEntry()` bunları izole kapıdan önce, bir sonraki başlatmada hasat eder. Bir çalıştırma, görev günlüğü `AGENT_STEWARD_STALE_RUN_LOG_SEC` saniye (varsayılan 180) boyunca değiştirilmediğinde yetim sayılır; kayıt `error` olarak açıkça-tekrar-deneme nedeni ile kapatılır. Canlı ama boşta kalan bir ajan sarfı açık tuttuğunda (**PL-134**), Windows tamamlama izleyicisi nedeni («агент не отвечает», boşta kalma penceresi ve log/CPU ilerlemesi yok) işarete ve `Write-Log`'a yazar; PL-124 çıkış uyumluluğunu korur (rapor zaten yazılmış, çıkış kodu 0 kalır).
@@ -295,7 +295,7 @@ SQLite tablosu `task_type → model / success_rate / first_pass_rate / avg_cost 
 
 Bu öğrenme döngüsüdür: yönlendirici kapılardan öğrenir ve kararı kendisi için token harcamadan daha doğru hale gelir.
 
-Uygulama (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, `capability_map` tablosu (`SCHEMA_VERSION = 16`). `recordCapabilityOutcome` sayaçları (`runs_total`, `runs_passed`, `first_pass_count`), kümülatif `success_rate` ve kaydırılan maliyet/süre ortalamalarını günceller, `last_10_runs`'ı (JSON, en yeni sağda) depolar. `decideCapabilityRoute` kurallara göre karar verir: `MIN_RUNS_FOR_DECISION = 3` sonucu sayısından az → `explore` (Katman 3 karar verir), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, eşikler arasında → `review`. Eşikler parametre olarak geçirilir, böylece veri göçü olmadan politika değiştirilebilir. v9 → v10 göçünde eski kayıtlar `first_pass_count = runs_passed` değerini alır (eski başarılar ilk denemede başarı olarak sayılır). Kapsam — `test-capability-map.mjs`.
+Uygulama (Sprint 36.5.b, B13): `src/db/capability-repo.ts`, `capability_map` tablosu (`SCHEMA_VERSION = 17`). `recordCapabilityOutcome` sayaçları (`runs_total`, `runs_passed`, `first_pass_count`), kümülatif `success_rate` ve kaydırılan maliyet/süre ortalamalarını günceller, `last_10_runs`'ı (JSON, en yeni sağda) depolar. `decideCapabilityRoute` kurallara göre karar verir: `MIN_RUNS_FOR_DECISION = 3` sonucu sayısından az → `explore` (Katman 3 karar verir), `effective_success_rate ≥ 0.85` → `local`, `≤ 0.30` → `cloud`, eşikler arasında → `review`. Eşikler parametre olarak geçirilir, böylece veri göçü olmadan politika değiştirilebilir. v9 → v10 göçünde eski kayıtlar `first_pass_count = runs_passed` değerini alır (eski başarılar ilk denemede başarı olarak sayılır). Kapsam — `test-capability-map.mjs`.
 
 ST-121.2: yürütme, defteri ve öğrenmeyi doğrudan birbirine bağlar. Standart yol, her `gate_outcomes` yazmasından sonra `src/db/capability-repo.ts`'den `capabilityRouterLearn()` çağırır: `capability_map`'dan bir anlık görüntü oluşturur, herkese açık `CapabilityRouter.learn(outcome)` uygulamasını uygular ve sonucu kaydeder. Tırmanma (escalation) dalı aynı kararı `persist:false` ile hesaplar (yazma zaten `recordGateVerdict`'i yapar), böylece sonuç iki kez sayılmaz. Tırmanma yalnızca yerel model istatistiksel olarak çekmediğinde (`escalationAllowedByLearning`) `cloud`/`review`'e izin verir; güvenilir bir `local` durumunda bastırılır ve veri yoksa sınırlı keşif bütçesi uygulanır. `flake`/`infra_fail` öğrenmesi hiçbir şeyi etkilemez.
 
@@ -535,7 +535,7 @@ Adlandırılmış profiller (Sprint 21) her biri bu ağacı
 
 `OPENCODE_SCHEDULER_DB` ile veritabanı konumunu değiştirin (testler tarafından kullanılır). Tüm eklenti dizini (veritabanı, loglar, kilitler, sarmalayıcılar, promptlar) `OPENCODE_SCHEDULER_HOME` ile her platformda değiştirilebilir. Profil seçimi `OPENCODE_SCHEDULER_PROFILE` > `active-profile` işareti > `default` kullanır.
 
-Şema evrimi ekleyicidir: `applySchema` her bağlantıda `CREATE TABLE IF NOT EXISTS` çalıştırır ve `PRAGMA table_info` sonrasında eksik sütunları ekler, böylece eklentinin yükseltilmesi için elle bir göç gerektirmez. `SCHEMA_VERSION` (şu anda `15`) `PRAGMA user_version` içinde saklanır; artımlı adımlar `MIGRATIONS` içinde yaşar.
+Şema evrimi ekleyicidir: `applySchema` her bağlantıda `CREATE TABLE IF NOT EXISTS` çalıştırır ve `PRAGMA table_info` sonrasında eksik sütunları ekler, böylece eklentinin yükseltilmesi için elle bir göç gerektirmez. `SCHEMA_VERSION` (şu anda `19`) `PRAGMA user_version` içinde saklanır; artımlı adımlar `MIGRATIONS` içinde yaşar.
 
 ### Dayanıklı çalışma durumu (Sprint 36.1)
 
@@ -723,7 +723,7 @@ liste limitlerini doğrular.
 | Agent araçları | AI ajan | `ctx.tool.transform` üzerinden kayıtlı 34 araç |
 | Agent becerisi | AI ajan | `skills/scheduled-job-best-practices` |
 | RPC | Yan panel GUI | `src/rpc.ts` sözleşmeleri, 63 yöntem |
-| Yan panel GUI | İnsan | `gui-experimental.cjs` |
+| Web paneli | İnsan | `src/server.ts` |
 | Web paneli | İnsan | `startDashboardServer` (yerel ağ, rastgele/sabit port) |
 
 ## Yerelleştirme
@@ -920,7 +920,7 @@ Planlayıcı bir giriş adaptörüdür; kayıt isteğe bağlıdır.
 |---|---|---|
 | Misyon | amaç + kapsam + gate-spec + güvenlik + bütçe | `runs` metadata (AB-8); `missions` şablonu — plan 38 |
 | Görev | misyon şablonu + tetikleyici | `tasks` (var) |
-| Çalıştırma | durable-yürütme: adımlar, denemeler, kararlar | `runs` / `run_steps` (var, SCHEMA_VERSION 15) |
+| Çalıştırma | durable-yürütme: adımlar, denemeler, kararlar | `runs` / `run_steps` (var, SCHEMA_VERSION 19) |
 | Gate sonucu | karar + provenance + ekonomi | `gate_outcomes` uygulandı (ARCH-1.2/1.3, ST-60.1: `tokens`/`cost_usd`) |
 
 ### Yürütme yolu (hedef)

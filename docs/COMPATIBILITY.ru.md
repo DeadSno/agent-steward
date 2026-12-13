@@ -20,19 +20,17 @@ Translations: [English](COMPATIBILITY.md) · [Русский](COMPATIBILITY.ru.m
 | 34 инструментов агента | да, `tool()`; без `options.codemode` | да, `ctx.tool.transform`; `options: { codemode: true }` | имена, схемы и обработчики совпадают |
 | Каталог Code Mode раннера | 8 из 34 инструментов | 8 из 34 инструментов | ограничение моста/раннера, а не реестра: остальные 26 вызываются по имени через MCP, CLI и HTTP RPC (QA-D316-19) |
 | Хуки (tool / session / event / config) | да, строковые ключи в `Hooks` | да, типизированные домены `ctx.*` | API есть, но плагин его **не использует** — см. ниже |
-| TUI-панель «Планировщик» | да, `src/tui-v1.tsx`; маршрут `/scheduler` + снимок в сайдбаре | да, `src/tui.tsx`; reactive store | **обе линии**, один модуль `./tui` |
-| GUI-панель | **нет** | да | subpath `@opencode/plugin/gui` в V1 отсутствует |
+| TUI-панель «Планировщик» | удалена в 0.0.13 (CUT-1) | удалена | удалена |
+| GUI-панель | удалена в 0.0.13 (CUT-1) | удалена | удалена |
 | RPC-методы (`get_platform` и др.) | **нет** | да | subpath `@opencode/plugin/rpc` в V1 отсутствует |
 | HTTP-dashboard | да | да | не зависит от plugin API |
 | DAG, matrix, gates, история, уведомления | да | да | общее ядро |
 | SQLite-состояние | да | да | `<PLUGIN_DIR>/scheduler.db` |
 | Ключ конфига | `plugin` | `plugins` | ключ своей линии; см. «Конфигурация по линиям» |
 
-**Явно:** GUI и RPC — только V2. TUI — обе линии: `package.json` объявляет
-`exports["./tui"] = "./src/tui.tsx"` (как в документации OpenCode для
-пакетов-плагинов), а сам модуль отдаёт `{ ...v2Tui, tui: tuiV1 }`: V2 читает
-`setup`, V1 — `tui`. Пакет не обещает GUI/RPC в V1 и не подменяет TUI-панель
-заглушкой.
+**Явно:** GUI и RPC — только V2. Боковая панель TUI/GUI удалена в 0.0.13 (CUT-1);
+экспорта `./tui` и `./gui-experimental` нет — единственная GUI-поверхность —
+локальный веб-дашборд (`src/server.ts`). Пакет не обещает GUI/RPC в V1.
 
 **Конфигурация по линиям.** Ключ выбирает загрузчик OpenCode, а не плагин: сам
 пакет не читает ни `plugin`, ни `plugins`, поэтому чужое поле не может уронить
@@ -40,22 +38,9 @@ Translations: [English](COMPATIBILITY.md) · [Русский](COMPATIBILITY.ru.m
 `plugins` или командой `opencode plugin add agent-steward`. Оба
 ключа одновременно не нужны. Примеры для обеих линий — в README (en/ru/zh).
 
-**TUI в V1.** `src/tui-v1.tsx` реализует `TuiPluginModule` и живёт на тех же
-данных, что V2: `getJobsView`, `groupJobsForDisplay`, `statusIcon`,
-`formatJobLog`. Возможности V1 TUI:
-
-- маршрут `/scheduler` — полный список задач, выбор и действия
-  run / pause / resume / log; после каждого обновления маршрут
-  перерегистрируется, поэтому данные свежие;
-- слот `sidebar_content` — снимок списка на момент регистрации: V1 API не
-  возвращает функцию отписки от слота, поэтому перерисовать его нельзя;
-- команды палитры — действия, открытие панели, refresh, переход по списку
-  (`Ctrl+Shift+J`, `Ctrl+Shift+↑/↓`, `Ctrl+Shift+Enter`);
-- выбранная задача хранится в `api.kv` (`opencode-windows-scheduler.selected`);
-- таймер 5 секунд и отписки снимаются в `api.lifecycle.onDispose`.
-
-Ограничение слота — не регрессия, а свойство V1 API; в V2 панель обновляется
-через reactive store `ctx.storage`.
+**TUI/GUI удалены.** Боковая панель (маршрут `/scheduler`, слот `sidebar_content`,
+команды палитры) удалена в 0.0.13 (CUT-1) вместе со стеком `@opentui/core`;
+единственная GUI-поверхность — локальный веб-дашборд (`src/server.ts`).
 
 **Хуки не используются осознанно.** Плагин не подписывается ни на
 `ctx.tool.hook`, `ctx.permission.hook` и `ctx.event.subscribe` в V2, ни на
@@ -107,7 +92,7 @@ SDK — совместимость мажора проверяется в `test-
 |---|---|
 | `test-dual-entry.mjs` | форму default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 инструмента, совпадение имён с V2-реестром `createToolHandlers`, кросс-версию zod |
 | `test-v1-integration.mjs` | реальный V1-путь: `server({ directory })`, изолированные `OPENCODE_SCHEDULER_HOME` и порт дашборда, три read-only инструмента, повторный `dispose` |
-| `test-docs.mjs` | контракт в документации и коде: `exports["./tui"]`, `sidebar_content`, ключи `plugin`/`plugins`, инварианты состояния |
+| `test-docs.mjs` | контракт в документации и коде: публичные `exports`, ключи `plugin`/`plugins`, инварианты состояния |
 | `test-surface-contract.mjs` | единый guard поверхности: 34 инструмента и 63 RPC (счётчик + SHA-256 имён), `SCHEMA_VERSION`, внешний контракт и версии Node/OpenCode V1/V2/MCP в `package.json`, этом файле и CI; allowlist subpath-импортов OpenCode/MCP |
 | CI `compat-v1` / `compat-v2` | отдельные jobs: V1 SDK `1.19.x` и V2 SDK `2.3.0` (устанавливается поверх `2.2.7`), не блокируют матрицу трёх ОС |
 
@@ -166,15 +151,15 @@ legacy-entrypoint; в `1.5.6` его нет.
 
 Минимум выставлен по **2.2.7**, а не по `2.0.0`, сознательно:
 
-1. GUI — часть поверхности пакета (`exports` содержит `./gui-experimental`), а
-   subpath `/gui` появился только в `2.2.0`.
+1. RPC — часть поверхности пакета (`exports` содержит `./rpc`); subpath `/gui`
+   удалён в 0.0.13 (CUT-1).
 2. Пакет собирается против типов `2.2.7` и объявляет зависимость `^2.2.7`.
    Версии ниже не проверяются, а значит не поддерживаются — обещать их нельзя.
 3. Между `2.2.7` и `2.3.0` контракт `Plugin.define` и `ctx.tool.transform` не
    менялся, поэтому `2.3.0` проходит как проверочная версия.
 
 Ядро (инструменты, хуки, SQLite, планировщик) технически работает и на `2.0.0`,
-но GUI-часть там не загрузится. Поддержка `2.0.0–2.1.x` — отдельное решение,
+но GUI/TUI-части там нет (удалены в 0.0.13, CUT-1). Поддержка `2.0.0–2.1.x` — отдельное решение,
 в `1.5.6` его нет.
 
 ## Минимальная версия Node.js
@@ -195,8 +180,9 @@ CI проверяет матрицу 22.22 / 24 / 26 на Windows, Ubuntu и mac
 
 Всё ниже — из `@opencode-ai/plugin@1.19.6` (версия, закреплённая в `devDependencies`; последняя опубликованная V1 — `1.19.6`).
 
-**Экспорты пакета:** `.`, `./tool`, `./tui`, `./v2/*`. Subpath `/gui` и `/rpc`
-отсутствуют — GUI-панель и RPC-методы в V1 недоступны.
+**Экспорты пакета:** `.`, `./core`, `./router`, `./mcp`, `./dsh`, `./rpc`,
+`./package.json`. Subpath `/gui` и `/tui` удалены в 0.0.13 (CUT-1); RPC-методы
+в V1 по-прежнему недоступны (нет subpath `@opencode-ai/plugin/rpc`).
 
 **Тип модуля:**
 
@@ -219,16 +205,13 @@ Zod-объекта. `@opencode-ai/plugin@1.19.6` зависит от `zod@4.1.8`
 `zod@^4.6.7`: мажор совпадает, отдельная копия zod для V1 не нужна. `execute`
 получает `(args, context)` и возвращает `string` либо `{ title, output, metadata, attachments }`.
 
-**TUI:** отдельный subpath `@opencode-ai/plugin/tui`; модуль TUI регистрируется
-не через `setup(ctx)`, а через TUI-API V1 (`api.slots`, `api.route`, `api.kv`,
-`api.command`). В `1.5.6` это `src/tui-v1.tsx`, который отдаётся из того же
-`exports["./tui"]`, что и V2-модуль.
+**TUI:** удалён в 0.0.13 (CUT-1) вместе с боковой панелью; отдельного TUI-входа нет.
 
 ## Чего в V1 нет
 
 | Возможность | Причина |
 |---|---|
-| GUI-панель | нет subpath `@opencode-ai/plugin/gui` |
+| GUI-панель | удалена в 0.0.13 (CUT-1) |
 | RPC-методы | нет subpath `@opencode-ai/plugin/rpc` |
 | `ctx.storage` | контекст V1 не предоставляет storage; состояние — SQLite пакета |
 | Типизированные домены (`ctx.tool.hook`, `ctx.event.subscribe`) | в V1 хуки — строковые ключи в объекте `Hooks`; плагин не использует ни те, ни другие |

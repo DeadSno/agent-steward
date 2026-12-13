@@ -21,17 +21,16 @@ sync the rest.
 | Runner Code Mode catalog | 8 of 34 tools | 8 of 34 tools | a bridge/runner limitation, not a registry one: the other 26 are called by name via MCP, CLI, and HTTP RPC (QA-D316-19) |
 | Hooks (tool / session / event / config) | yes, string keys in `Hooks` | yes, typed domains `ctx.*` | the API exists, but the plugin does **not** use it — see below |
 | Sidebar TUI/GUI | removed in 0.0.13 (CUT-1) | removed | removed |
-| GUI panel | removed in 0.0.13 (CUT-1) |
+| GUI panel | removed in 0.0.13 (CUT-1) | removed | removed |
 | RPC methods (`get_platform` and others) | **no** | yes | the `@opencode/plugin/rpc` subpath is absent in V1 |
 | HTTP dashboard | yes | yes | does not depend on the plugin API |
 | DAG, matrix, gates, history, notifications | yes | yes | shared core |
 | SQLite state | yes | yes | `<PLUGIN_DIR>/scheduler.db` |
 | Config key | `plugin` | `plugins` | your line's key; see "Configuration by line" |
 
-**Explicitly:** RPC is V2 only. The sidebar TUI/GUI was removed in 0.0.13 (CUT-1).
-`exports["./tui"] = "./src/tui.tsx"` (as in the OpenCode documentation for
-plugin packages), and the module itself returns `{ ...v2Tui, tui: tuiV1 }`: V2 reads
-`setup`, V1 reads `tui`. The package does not promise GUI/RPC in V1 and does not
+**Explicitly:** RPC is V2 only. The sidebar TUI/GUI was removed in 0.0.13 (CUT-1);
+there is no `./tui` or `./gui-experimental` export — the only GUI surface is the
+local web dashboard (`src/server.ts`). The package does not promise GUI/RPC in V1.
 
 **Configuration by line.** The key selects the OpenCode loader, not the plugin: the
 package itself reads neither `plugin` nor `plugins`, so an external field cannot break
@@ -39,15 +38,9 @@ its code. V1 connects with the `plugin` key in `opencode.jsonc`, V2 with the `pl
 key or the `opencode plugin add agent-steward` command. Both keys are not needed
 simultaneously. Examples for both lines are in the README (en/ru/zh).
 
-as V2: `getJobsView`, `groupJobsForDisplay`, `statusIcon`,
-
-- route `/scheduler` — full task list, selection and run / pause / resume / log actions; after each update the route is re-registered, so the data is fresh;
-- slot `sidebar_content` — a snapshot of the list at registration time: the V1 API does not return an unsubscribe function for the slot, so it cannot be re-rendered;
-- palette commands — actions, opening the panel, refresh, navigating the list (`Ctrl+Shift+J`, `Ctrl+Shift+↑/↓`, `Ctrl+Shift+Enter`);
-- the selected task is stored in `api.kv` (`opencode-windows-scheduler.selected`);
-- the 5-second timer and the unsubscribes are removed in `api.lifecycle.onDispose`.
-
-The slot limitation is not a regression, but a property of the V1 API; in V2 the panel is updated through the reactive store `ctx.storage`.
+**TUI/GUI removed.** The sidebar panel (`/scheduler` route, `sidebar_content` slot,
+palette commands) was removed in 0.0.13 (CUT-1) together with the `@opentui/core`
+stack; the only GUI surface is the local web dashboard (`src/server.ts`).
 
 **Hooks are deliberately not used.** The plugin does not subscribe to `ctx.tool.hook`, `ctx.permission.hook`, and `ctx.event.subscribe` in V2, nor to `Hooks.tool.execute.before/after`, `Hooks.event`, `Hooks.permission.ask` in V1:
 
@@ -78,7 +71,7 @@ are shared; the only difference is how the agent invokes them.
 |---|---|
 | `test-dual-entry.mjs` | shape of the default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 tools, name matching against the V2 registry `createToolHandlers`, cross-version zod |
 | `test-v1-integration.mjs` | the real V1 path: `server({ directory })`, isolated `OPENCODE_SCHEDULER_HOME` and dashboard port, three read-only tools, repeated `dispose` |
-| `test-docs.mjs` | contract in documentation and code: `exports["./tui"]`, `sidebar_content`, `plugin`/`plugins` keys, state invariants |
+| `test-docs.mjs` | contract in documentation and code: public `exports`, `plugin`/`plugins` keys, state invariants |
 | `test-surface-contract.mjs` | single surface guard: 34 tools and 63 RPCs (name counter + SHA-256), `SCHEMA_VERSION`, external contract and Node/OpenCode V1/V2/MCP versions in `package.json`, this file, and CI; allowlist of OpenCode/MCP subpath imports |
 | CI `compat-v1` / `compat-v2` | separate jobs: V1 SDK `1.19.x` and V2 SDK `2.3.0` (installed on top of `2.2.7`); they do not block the three-OS matrix |
 
@@ -134,7 +127,7 @@ The minimum is set to **2.2.7**, not `2.0.0`, deliberately:
 2. The package is built against the types of `2.2.7` and declares the dependency `^2.2.7`. Versions below are not checked, and therefore not supported — we cannot promise them.
 3. Between `2.2.7` and `2.3.0` the `Plugin.define` and `ctx.tool.transform` contracts did not change, so `2.3.0` passes as a verification version.
 
-The core (tools, hooks, SQLite, scheduler) technically works on `2.0.0` as well, but the GUI part will not load there. Supporting `2.0.0–2.1.x` is a separate decision; `1.5.6` does not have it.
+The core (tools, hooks, SQLite, scheduler) technically works on `2.0.0` as well, and there is no GUI/TUI part to load (removed in 0.0.13, CUT-1). Supporting `2.0.0–2.1.x` is a separate decision; `1.5.6` does not have it.
 
 ## Minimum Node.js version
 
@@ -148,7 +141,7 @@ CI checks the matrix 22.22 / 24 / 26 on Windows, Ubuntu and macOS and installs d
 
 Everything below is from `@opencode-ai/plugin@1.19.6` (the version pinned in `devDependencies`; the last published V1 is `1.19.6`).
 
-**Package exports:** `.`, `./core`, `./mcp`, `./dsh`, `./rpc`. Subpaths `/gui` and `/tui` were removed in 0.0.13 (CUT-1).
+**Package exports:** `.`, `./core`, `./router`, `./mcp`, `./dsh`, `./rpc`, `./package.json`. Subpaths `/gui` and `/tui` were removed in 0.0.13 (CUT-1).
 
 **Module type:**
 
@@ -171,9 +164,6 @@ of a Zod object. `@opencode-ai/plugin@1.19.6` depends on `zod@4.1.8`, while the
 package depends on `zod@^4.6.7`: the major version matches, so a separate copy of
 zod for V1 is not needed. `execute` receives `(args, context)` and returns either
 `string` or `{ title, output, metadata, attachments }`.
-
-`api.kv`, `api.command`). In `1.5.6` this is `src/tui-v1.tsx`, served from the
-same `exports["./tui"]` as the V2 module.
 
 ## What V1 lacks
 

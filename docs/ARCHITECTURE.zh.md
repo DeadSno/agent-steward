@@ -38,7 +38,7 @@ agent-steward 是一个带可选触发器注册的执行引擎——而不是一
 
 | 条目 | 示例 | 是否经过 OS 调度器？ |
 | --- | --- | --- |
-| 临时（未注册到 OS） | GUI · CLI · TUI · RPC（`run_mission`） | 否 |
+| 临时（未注册到 OS） | HTTP 仪表板 · CLI · RPC（`run_mission`） | 否 |
 | 内部编排（核心驱动，无 OS） | chains · DAG 依赖项 · 重试 · 矩阵续行 · 升级 · 暂停/崩溃后恢复 | 否 |
 | 已注册的触发器 | `cron` / `once` | 是 — 已注册到 Task Scheduler / launchd / crontab |
 | 已注册的、进程内 | `file` / `git` / `mcp-event` / webhook | 否 — 在插件进程内部监听 |
@@ -50,7 +50,7 @@ agent-steward 是一个带可选触发器注册的执行引擎——而不是一
 │ ENTRIES                                                             │
 │                                                                     │
 │  ad-hoc (no OS registration)                                        │
-│    GUI · CLI · TUI · RPC (`run_mission`)                             │
+│    HTTP 仪表板 · CLI · RPC (`run_mission`)                             │
 │                                                                     │
 │  internal orchestration (core-driven, no OS)                        │
 │    chains · DAG dependents · retries · matrix continuation ·        │
@@ -102,7 +102,7 @@ agent-steward 是一个带可选触发器注册的执行引擎——而不是一
 
 | 进程 | 生命周期 | 说明 |
 | --- | --- | --- |
-| Plugin host | OpenCode session | agent tools 和 RPC；侧边栏 GUI 与 TUI；dashboard HTTP server（UI、带 origin guard 的 `/api/*`、HMAC 的 `/api/hooks`、`/metrics`）；进程内触发器（chokidar 文件监听器、git 轮询、MCP 事件、webhook 摄取）；durable-run executor（resume / pause / DLQ）；启动恢复 |
+| Plugin host | OpenCode session | agent tools 和 RPC；dashboard HTTP server（UI、带 origin guard 的 `/api/*`、HMAC 的 `/api/hooks`、`/metrics`）；进程内触发器（chokidar 文件监听器、git 轮询、MCP 事件、webhook 摄取）；durable-run executor（resume / pause / DLQ）；启动恢复 |
 | OS scheduler | system service | 仅用于 `cron`/`once` 刻度的可选通道：Task Scheduler（Windows）、launchd（macOS）、crontab + `at`（Linux；`at` 不可用时使用解耦的 `sleep` 回退） |
 | Run wrapper | 每次运行一个 | 唯一的执行单元；直接启动和已注册的刻度执行同一个 wrapper，因此直接运行同样经过 gate、锁、超时看门狗、按任务权限策略加载 env/secrets，并通过 recorder 记录历史 |
 | schedule-gate | 秒级，wrapper 的子进程 | 独立的 `node` 进程；退出码 3 表示“现在不行”（跳过或推迟）；非法 cron 时 fail-closed |
@@ -165,7 +165,7 @@ ad-hoc 运行、执行器失败、workspace 锁、输入校验，以及 mission 
 每个 dashboard 响应都携带 `x-plugin-profile`，因此第二个 profile 既不会
 复用其他 profile 的服务器，也不会将其视为 zombie。
 
-`SCHEMA_VERSION` 当前为 **15**；迁移是增量且幂等的，通过打开时
+`SCHEMA_VERSION` 当前为 **19**；迁移是增量且幂等的，通过打开时
 `PRAGMA user_version` 应用。第 11 步为 `getHistory()` 过滤器添加功能索引
 `idx_history_task_lower` / `idx_history_status_lower`。
 
@@ -190,7 +190,7 @@ ad-hoc 运行、执行器失败、workspace 锁、输入校验，以及 mission 
   budgets 和 approval 永远不会在 host 中重新实现。参见
   `docs/NATIVE-SCHEDULER.md` 和 `test-native-scheduler.mjs`。
 
-- AD-1.2: 外部接口以版本 `agent-steward.external-contract@1.0` 记录（pipeline YAML v1 + SQLite `scheduler.db` 模式 18，`SCHEMA_VERSION` 见 `src/db/schema.ts`）。MCP、API、pipeline 和 native-scheduler 条目均解析到同一条 `RunContext -> buildExecutionPlan -> executeExecutionPlan` 路径；不引入第二个引擎。一个 golden fixture 固定了描述符哈希（`1e05a35afdc1feff`），`test-external-contract.mjs` 检查每个条目的计划一致性。参见 `docs/EXTERNAL-CONTRACT.md`。
+- AD-1.2: 外部接口以版本 `agent-steward.external-contract@1.0` 记录（pipeline YAML v1 + SQLite `scheduler.db` 模式 19，`SCHEMA_VERSION` 见 `src/db/schema.ts`）。MCP、API、pipeline 和 native-scheduler 条目均解析到同一条 `RunContext -> buildExecutionPlan -> executeExecutionPlan` 路径；不引入第二个引擎。一个 golden fixture 固定了描述符哈希（`1e05a35afdc1feff`），`test-external-contract.mjs` 检查每个条目的计划一致性。参见 `docs/EXTERNAL-CONTRACT.md`。
 
 - 启动恢复（`recoverInterrupted*`）在无存活检查的情况下将未完成的行标记为 `error`，因此在实时运行期间插件重启可能会提前结束它。v8 新增了 `owner_pid` / `owner_host` / `owner_started_at`，且 `recoverStaleRunningOnRecorderStart` 会在录制器启动时清理过期行，但崩溃的包装器仍可能使历史记录保持 `running`，直到任务超时（**PL-124**）。
 - 孤儿运行（**PL-138**）不会就地结束：`runTaskEntry()` 会在下次启动、隔离门之前回收它们。当任务日志在 `AGENT_STEWARD_STALE_RUN_LOG_SEC` 秒（默认 180）内未被修改时，该运行即被视为孤儿；记录以 `error` 状态关闭，并附带显式重试原因。当实时但空闲的代理保持包装器处于打开状态（**PL-134**）时，Windows 完成监视器会将原因（«агент не отвечает»、空闲窗口以及无日志/CPU 进展）写入标记和 `Write-Log`，同时保持 PL-124 退出兼容性（报告已写入，退出码仍为 0）。
@@ -255,7 +255,7 @@ SQLite 表 `task_type → model / success_rate / first_pass_rate / avg_cost / av
 
 这就是学习循环：路由器从闸门结果中学习，并在决策本身不消耗 token 的情况下变得更加准确。
 
-Implementation（Sprint 36.5.b，B13）：`src/db/capability-repo.ts`，表 `capability_map`（`SCHEMA_VERSION = 16`）。`recordCapabilityOutcome` 更新计数器（`runs_total`、`runs_passed`、`first_pass_count`）、累计 `success_rate` 以及滑动的成本/时间平均值，并存储 `last_10_runs`（JSON，最新项在右侧）。`decideCapabilityRoute` 按规则决策：结果数少于 `MIN_RUNS_FOR_DECISION = 3` → `explore`（由 Layer 3 决策）；`effective_success_rate ≥ 0.85` → `local`；`≤ 0.30` → `cloud`；介于阈值之间 → `review`。阈值以参数形式传入，因此无需数据迁移即可调整策略。在 v9 → v10 迁移中，旧记录会设置 `first_pass_count = runs_passed`（旧的成功记录按首次尝试成功计数）。覆盖测试 — `test-capability-map.mjs`。
+Implementation（Sprint 36.5.b，B13）：`src/db/capability-repo.ts`，表 `capability_map`（`SCHEMA_VERSION = 17`）。`recordCapabilityOutcome` 更新计数器（`runs_total`、`runs_passed`、`first_pass_count`）、累计 `success_rate` 以及滑动的成本/时间平均值，并存储 `last_10_runs`（JSON，最新项在右侧）。`decideCapabilityRoute` 按规则决策：结果数少于 `MIN_RUNS_FOR_DECISION = 3` → `explore`（由 Layer 3 决策）；`effective_success_rate ≥ 0.85` → `local`；`≤ 0.30` → `cloud`；介于阈值之间 → `review`。阈值以参数形式传入，因此无需数据迁移即可调整策略。在 v9 → v10 迁移中，旧记录会设置 `first_pass_count = runs_passed`（旧的成功记录按首次尝试成功计数）。覆盖测试 — `test-capability-map.mjs`。
 
 ST-121.2：执行链路将账本与学习直接连接起来。标准路径在每个 `gate_outcomes` 写入后调用 `src/db/capability-repo.ts` 中的 `capabilityRouterLearn()`：它基于 `capability_map` 构建快照，应用公开的 `CapabilityRouter.learn(outcome)`，并保存结果。升级分支以 `persist:false` 计算同一决策（写入本身已执行 `recordGateVerdict`），因此结果不会被重复计数。仅在本地模型未出现统计性倾斜（`escalationAllowedByLearning`）时，才允许升级到 `cloud`/`review`；本地模型可靠时则抑制升级，无数据时适用封顶的探索预算。`flake`/`infra_fail` 学习不涉及。
 
@@ -537,7 +537,7 @@ env/              per-workspace env files (<task>.env), mode 0600 on POSIX
 
 模式演进是增量的：`applySchema` 在每个连接上运行 `CREATE TABLE IF NOT EXISTS`，并在
 `PRAGMA table_info` 之后添加缺失的列，因此升级插件永远不需要手动迁移。`SCHEMA_VERSION`
-（当前为 `15`）存储在 `PRAGMA user_version` 中；增量步骤位于 `MIGRATIONS`。
+（当前为 `19`）存储在 `PRAGMA user_version` 中；增量步骤位于 `MIGRATIONS`。
 
 ### 持久化运行状态（Sprint 36.1）
 
@@ -672,7 +672,7 @@ RPC 契约、语言一致性、当前步骤/进度输出、带掩码评论和作
 | Agent tools | AI agent | 通过 `ctx.tool.transform` 注册的 34 个工具 |
 | Agent skill | AI agent | `skills/scheduled-job-best-practices` |
 | RPC | 侧边栏 GUI | `src/rpc.ts` 契约，63 个方法 |
-| Sidebar GUI | 人类用户 | `gui-experimental.cjs` |
+| Web 仪表板 | 人类用户 | `src/server.ts` |
 | Web dashboard | 人类用户 | `startDashboardServer`（localhost，随机/固定端口） |
 
 ## 本地化
@@ -785,7 +785,7 @@ Hooks、Quality Gates 和包装器脚本不属于本模型：它们以用户的�
 |---|---|---|
 | 任务 | 目标 + scope + gate 规格 + safety + 预算 | `runs` metadata (AB-8)；`missions` 模板 — 计划 38 |
 | 子任务 | 任务模板 + 触发器 | `tasks`（已存在） |
-| 运行 | durable 执行：步骤、尝试、判定 | `runs` / `run_steps`（已存在，SCHEMA_VERSION 15） |
+| 运行 | durable 执行：步骤、尝试、判定 | `runs` / `run_steps`（已存在，SCHEMA_VERSION 19） |
 | 关卡结果 | 判定 + provenance + 经济 | `gate_outcomes` 已实现（ARCH-1.2/1.3，ST-60.1：`tokens`/`cost_usd`） |
 
 ### 执行路径（目标）

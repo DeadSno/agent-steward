@@ -18,27 +18,19 @@ OpenCode sürümleri hedefleyen paket için tek bir sözleşme. README, CI ve te
 | 34 ajan aracı | evet, `tool()`; `options.codemode` olmadan | evet, `ctx.tool.transform`; `options: { codemode: true }` | adlar, şemalar ve işleyiciler eşleşiyor |
 | Runner Code Mode kataloğu | 34 aracın 8'i | 34 aracın 8'i | bir köprü/runner sınırlaması, kayıt defteri sınırlaması değil: diğer 26'ı MCP, CLI ve HTTP RPC üzerinden adıyla çağrılıyor (QA-D316-19) |
 | Kancalar (araç / oturum / olay / yapılandırma) | evet, `Hooks` içinde anahtarlı stringler | evet, tip alanları `ctx.*` | API var, ancak eklenti **bu API'yi kullanmıyor** — aşağıya bakın |
-| TUI paneli "Scheduler" | evet, `src/tui-v1.tsx`; `/scheduler` rotası + yan panel anlık görüntüsü | evet, `src/tui.tsx`; reaktif mağaza | **her iki satır**, tek modül `./tui` |
-| GUI paneli | **hayır** | evet | `@opencode/plugin/gui` alt yolu V1'de yok |
+| TUI paneli "Scheduler" | 0.0.13'te (CUT-1) kaldırıldı | kaldırıldı | kaldırıldı |
+| GUI paneli | 0.0.13'te (CUT-1) kaldırıldı | kaldırıldı | kaldırıldı |
 | RPC metodları (`get_platform` ve diğerleri) | **hayır** | evet | `@opencode/plugin/rpc` alt yolu V1'de yok |
 | HTTP panosu | evet | evet | eklenti API'sine bağlı değil |
 | DAG, matris, kapılar, geçmiş, bildirimler | evet | evet | ortak çekirdek |
 | SQLite durumu | evet | evet | `<PLUGIN_DIR>/scheduler.db` |
 | Yapılandırma anahtarı | `plugin` | `plugins` | satırınızın anahtarı; "Satıra göre yapılandırma" bölümüne bakın |
 
-**Açıkça:** GUI ve RPC yalnızca V2'dir. TUI her iki satırda da vardır: `package.json` `exports["./tui"] = "./src/tui.tsx"` değerini bildirir (OpenCode dokümantasyonundaki eklenti paketleri için), ve modül `{ ...v2Tui, tui: tuiV1 }` değerini döndürür: V2 `setup`'u okur, V1 `tui`'yi okur. Paket V1'de GUI/RPC'i vaat etmez ve TUI panelini bir yer tutucuyla değiştirmez.
+**Açıkça:** RPC yalnızca V2'dir. Yan panel TUI/GUI'si 0.0.13'te (CUT-1) kaldırıldı; `./tui` veya `./gui-experimental` dışa aktarımı yoktur — tek GUI yüzeyi, `src/server.ts` tarafından sunulan yerel web panelidir. Paket V1'de GUI/RPC'i vaat etmez.
 
 **Satıra göre yapılandırma.** Anahtar eklentiyi değil OpenCode yükleyicisini seçer: paket hem `plugin` hem de `plugins` alanlarını okumaz, bu yüzden dış alan kodunu bozamaz. V1, `opencode.jsonc` içindeki `plugin` anahtarıyla bağlanır; V2, `plugins` anahtarı veya `opencode plugin add agent-steward` komutuyla bağlanır. Her iki anahtar da aynı anda gerekmez. Her iki satır için örnekler README'de (en/ru/zh).
 
-**V1'de TUI.** `src/tui-v1.tsx`, `TuiPluginModule`'ı uygular ve V2 ile aynı veride yaşar: `getJobsView`, `groupJobsForDisplay`, `statusIcon`, `formatJobLog`. V1 TUI yetenekleri:
-
-- `/scheduler` rotası — tam görev listesi, seçim ve çalıştır / duraklat / devam / günlük işlemleri; her güncellemeden sonra rota yeniden kaydedilir, böylece veri taze kalır;
-- `sidebar_content` yuvası — kayıt anındaki listenin anlık görüntüsü: V1 API'si yuvaya abonelikten çıkma fonksiyonu döndürmediği için yeniden çizilemez;
-- palet komutları — işlemler, paneli açma, yenileme, listede gezinme (`Ctrl+Shift+J`, `Ctrl+Shift+↑/↓`, `Ctrl+Shift+Enter`);
-- seçili görev `api.kv` içinde saklanır (`opencode-windows-scheduler.selected`);
-- 5 saniyelik zamanlayıcı ve abonelikten çıkma işlemleri `api.lifecycle.onDispose` içinde kaldırılır.
-
-Yuva sınırlaması bir geri dönüşüm değil, V1 API'sinin bir özelliğidir; V2'de panel `ctx.storage` reaktif mağazası üzerinden güncellenir.
+**TUI/GUI kaldırıldı.** Yan panel (`/scheduler` rotası, `sidebar_content` yuvası, palet komutları) 0.0.13'te (CUT-1) `@opentui/core` yığınıyla birlikte kaldırıldı; tek GUI yüzeyi, `src/server.ts` tarafından sunulan yerel web panelidir.
 
 **Kancalar kasıtlı olarak kullanılmıyor.** Eklenti V2'de `ctx.tool.hook`, `ctx.permission.hook` ve `ctx.event.subscribe`'ye abone olmaz; V1'de de `Hooks.tool.execute.before/after`, `Hooks.event` ve `Hooks.permission.ask`'e abone olmaz:
 
@@ -68,7 +60,7 @@ işleyiciler, denetim ve sonuçlar paylaşılır; tek fark, ajanın araçları n
 |---|---|
 | `test-dual-entry.mjs` | varsayılan dışa aktarımın şekli (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 araç, V2 kayıt defteri `createToolHandlers` ile eşleşme, çapraz sürüm zod |
 | `test-v1-integration.mjs` | gerçek V1 yolu: `server({ directory })`, izole `OPENCODE_SCHEDULER_HOME` ve dashboard portu, üç salt-okunur araç, tekrarlanan `dispose` |
-| `test-docs.mjs` | dokümantasyonda ve kodda sözleşme: `exports["./tui"]`, `sidebar_content`, `plugin`/`plugins` anahtarları, durum değişmezleri |
+| `test-docs.mjs` | dokümantasyonda ve kodda sözleşme: genel `exports`, `plugin`/`plugins` anahtarları, durum değişmezleri |
 | `test-surface-contract.mjs` | tek yüzey koruması: 34 araç ve 63 RPC (ad sayaç + SHA-256), `SCHEMA_VERSION`, `package.json` içindeki dış sözleşme ve Node/OpenCode V1/V2/MCP sürümleri, bu dosya ve CI; OpenCode/MCP alt yol içe aktarmalarının allowlist'i |
 | CI `compat-v1` / `compat-v2` | ayrı görevler: V1 SDK `1.19.x` ve V2 SDK `2.3.0` (`2.2.7` üzerine kurulur); üç-OS matrisini engellemezler |
 
@@ -108,11 +100,11 @@ npm kayıt defteriyle doğrulandı: `1.18.29` sürümü yayımlanmış, en son V
 
 Minimum is set to **2.2.7**, not `2.0.0`, deliberately:
 
-1. GUI is part of the package surface (`exports` contains `./gui-experimental`), and the subpath `/gui` appeared only in `2.2.0`.
+1. RPC is part of the package surface (`exports` contains `./rpc`); the `/gui` subpath was removed in 0.0.13 (CUT-1).
 2. The package is built against the types of `2.2.7` and declares the dependency `^2.2.7`. Older versions are not checked, and therefore not supported — we cannot promise them.
 3. Between `2.2.7` and `2.3.0` the `Plugin.define` and `ctx.tool.transform` contracts did not change, so `2.3.0` passes as a verification version.
 
-The core (tools, hooks, SQLite, scheduler) technically works on `2.0.0` as well, but the GUI part will not load there. Supporting `2.0.0–2.1.x` is a separate decision; `1.5.6` does not have it.
+The core (tools, hooks, SQLite, scheduler) technically works on `2.0.0` as well, and there is no GUI/TUI part to load there (removed in 0.0.13, CUT-1). Supporting `2.0.0–2.1.x` is a separate decision; `1.5.6` does not have it.
 
 ## Minimum Node.js version
 
@@ -126,7 +118,7 @@ CI checks the matrix 22.22 / 24 / 26 on Windows, Ubuntu and macOS and installs d
 
 Everything below is from `@opencode-ai/plugin@1.19.6` (the version pinned in `devDependencies`; the last published V1 is `1.19.6`).
 
-**Package exports:** `.`, `./tool`, `./tui`, `./v2/*`. Subpaths `/gui` and `/rpc` are absent — the GUI panel and RPC methods are unavailable in V1.
+**Package exports:** `.`, `./core`, `./router`, `./mcp`, `./dsh`, `./rpc`, `./package.json`. The `/gui` and `/tui` subpaths were removed in 0.0.13 (CUT-1); RPC methods remain unavailable in V1 (no `@opencode-ai/plugin/rpc` subpath).
 
 **Module type:**
 
@@ -146,13 +138,13 @@ type PluginModule = { id?: string; server: Plugin; tui?: never }
 
 **Araçlar:** `tool({ description, args, execute })`, burada `args`, bir Zod nesnesinin ham yapısıdır. `@opencode-ai/plugin@1.19.6`, `zod@4.1.8`'e bağlıdır, ancak paket `zod@^4.6.7`'ye bağlıdır: ana sürüm eşleşir, bu yüzden V1 için zod'un ayrı bir kopyasına ihtiyaç yoktur. `execute`, `(args, context)` alır ve ya `string` ya da `{ title, output, metadata, attachments }` döndürür.
 
-**TUI:** ayrı bir alt yol `@opencode-ai/plugin/tui`; TUI modülü `setup(ctx)` üzerinden değil, TUI-API V1 (`api.slots`, `api.route`, `api.kv`, `api.command`) üzerinden kaydedilir. `1.5.6`'da bu `src/tui-v1.tsx`'tir ve V2 modülünün aynı `exports["./tui"]` üzerinden sunulduğu yerden servis edilir.
+**TUI:** 0.0.13'te (CUT-1) yan panelle birlikte kaldırıldı; ayrı bir TUI giriş noktası yoktur.
 
 ## V1'nin eksikleri
 
 | Capability | Reason |
 |---|---|
-| GUI panel | `@opencode-ai/plugin/gui` alt yolu yok |
+| GUI panel | 0.0.13'te (CUT-1) kaldırıldı |
 | RPC methods | `@opencode-ai/plugin/rpc` alt yolu yok |
 | `ctx.storage` | V1 bağlamı depolama sağlamaz; durum paketin SQLite'sinde yaşıyor |
 | Typed domains (`ctx.tool.hook`, `ctx.event.subscribe`) | V1'de hook'lar `Hooks` nesnesindeki string anahtarlarıdır; eklenti ikisini de kullanmaz |

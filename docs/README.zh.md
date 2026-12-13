@@ -96,7 +96,7 @@ node scripts/demo-dashboard.mjs
 ## 安装
 
 需要 OpenCode V1（≥ 1.18.29）或 V2，以及 Node.js 22.22+（`@opentui/core` 的下限）。版本矩阵与界面差异见
-[COMPATIBILITY.md](COMPATIBILITY.md)（GUI 与 RPC 仅支持 V2，TUI 两条版本线都支持）。
+[COMPATIBILITY.md](COMPATIBILITY.md)（RPC 仅支持 V2；无独立 TUI 入口）。
 
 ### 一条命令安装（推荐）
 
@@ -153,7 +153,7 @@ V2 手动配置：
 }
 ```
 
-`automations: false`（OpenCode 2.4+；旧版本：`experimental.schedules: false`）会关闭 OpenCode 内置 automations/调度器，避免 agent 把内置任务工具与本插件的工具混淆。OpenCode 2.x 会自动重新加载配置；如未生效，请执行 `/reload`。1.x 修改配置后请重启 OpenCode。TUI 面板随同一个包提供（`exports["./tui"]`），两条版本线都用同一条配置启用。
+`automations: false`（OpenCode 2.4+；旧版本：`experimental.schedules: false`）会关闭 OpenCode 内置 automations/调度器，避免 agent 把内置任务工具与本插件的工具混淆。OpenCode 2.x 会自动重新加载配置；如未生效，请执行 `/reload`。1.x 修改配置后请重启 OpenCode。不存在独立的 TUI 入口：唯一的 GUI 界面是本地 Web 仪表板（`src/server.ts`）。
 
 从源码安装：
 

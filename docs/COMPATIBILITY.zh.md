@@ -20,27 +20,19 @@ OpenCode 版本的统一契约，该包所适配的版本。README、CI 和测�
 | 34 个代理工具 | 是，`tool()`；无 `options.codemode` | 是，`ctx.tool.transform`；`options: { codemode: true }` | 名称、架构和处理程序相同 |
 | Code Mode 运行器目录 | 34 中的 8 个工具 | 34 中的 8 个工具 | 桥接器/运行器限制，而非注册表限制：其余 26 个通过名称通过 MCP、CLI 和 HTTP RPC 调用 (QA-D316-19) |
 | 钩子 (tool / session / event / config) | 是，`Hooks` 中的字符串键 | 是，类型化的 `ctx.*` 域 | API 存在，但插件**不使用**它 — 参见下文 |
-| TUI 面板“调度器” | 是，`src/tui-v1.tsx`；路由 `/scheduler` + 侧边栏快照 | 是，`src/tui.tsx`；响应式存储 | **两条线路**，一个模块 `./tui` |
-| GUI 面板 | **无** | 是 | V1 中缺少 subpath `@opencode/plugin/gui` |
+| TUI 面板“调度器” | 已于 0.0.13 (CUT-1) 移除 | 已移除 | 已移除 |
+| GUI 面板 | 已于 0.0.13 (CUT-1) 移除 | 已移除 | 已移除 |
 | RPC 方法 (`get_platform` 等) | **无** | 是 | V1 中缺少 subpath `@opencode/plugin/rpc` |
 | HTTP 仪表板 | 是 | 是 | 不依赖插件 API |
 | DAG、matrix、门控、历史记录、通知 | 是 | 是 | 共享内核 |
 | SQLite 状态 | 是 | 是 | `<PLUGIN_DIR>/scheduler.db` |
 | 配置键 | `plugin` | `plugins` | 各自线路的键；参见“按线路配置” |
 
-**明确：** GUI 和 RPC — 仅限 V2。TUI — 两条线路：`package.json` 声明 `exports["./tui"] = "./src/tui.tsx"` (如 OpenCode 文档中针对插件包所述)，该模块导出 `{ ...v2Tui, tui: tuiV1 }`：V2 读取 `setup`，V1 读取 `tui`。包不承诺在 V1 中提供 GUI/RPC，也不将 TUI 面板替换为存根。
+**明确：** RPC 仅限 V2。侧边栏 TUI/GUI 已于 0.0.13 (CUT-1) 移除；不存在 `./tui` 或 `./gui-experimental` 导出——唯一的 GUI 界面是本地 Web 仪表板 (`src/server.ts`)。包不承诺在 V1 中提供 GUI/RPC。
 
 **按线路配置。** 键由 OpenCode 加载器选择，而非插件：包本身不读取 `plugin` 或 `plugins`，因此外部字段不能导致其代码崩溃。V1 使用 `opencode.jsonc` 中的键 `plugin` 连接，V2 使用键 `plugins` 或命令 `opencode plugin add agent-steward`。两个键同时不需要。两条线路的示例 — 在 README (en/ru/zh) 中。
 
-**V1 中的 TUI。** `src/tui-v1.tsx` 实现 `TuiPluginModule` 并与 V2 使用相同数据：`getJobsView`、`groupJobsForDisplay`、`statusIcon`、`formatJobLog`。V1 TUI 功能：
-
-- 路由 `/scheduler` — 任务完整列表、选择和操作 run / pause / resume / log；每次更新后路由重新注册，因此数据保持新鲜；
-- 槽 `sidebar_content` — 注册时刻的列表快照：V1 API 不返回槽的取消订阅函数，因此无法重绘；
-- 调色板命令 — 操作、打开面板、刷新、按列表导航 (`Ctrl+Shift+J`、`Ctrl+Shift+↑/↓`、`Ctrl+Shift+Enter`)；
-- 选定任务存储在 `api.kv` (`opencode-windows-scheduler.selected`) 中；
-- 5 秒定时器和取消订阅在 `api.lifecycle.onDispose` 中移除。
-
-槽限制 — 并非回归，而是 V1 API 的属性；在 V2 中，面板通过响应式存储 `ctx.storage` 更新。
+**TUI/GUI 已移除。** 侧边栏面板（路由 `/scheduler`、槽 `sidebar_content`、调色板命令）已于 0.0.13 (CUT-1) 连同 `@opentui/core` 堆栈一并移除；唯一的 GUI 界面是本地 Web 仪表板 (`src/server.ts`)。
 
 **钩子未被有意使用。** 插件在 V2 中不订阅 `ctx.tool.hook`、`ctx.permission.hook` 和 `ctx.event.subscribe`，在 V1 中不订阅 `Hooks.tool.execute.before/after`、`Hooks.event`、`Hooks.permission.ask`：
 
@@ -68,7 +60,7 @@ OpenCode 版本的统一契约，该包所适配的版本。README、CI 和测�
 |---|---|
 | `test-dual-entry.mjs` | default export 形式 (`id`、`setup`、`server`)、`createV1Hooks` → `tool` + `dispose`、34 个工具、与 V2 注册表 `createToolHandlers` 的名称匹配、zod 跨版本 |
 | `test-v1-integration.mjs` | 实际 V1 路径：`server({ directory })`、隔离的 `OPENCODE_SCHEDULER_HOME` 和仪表板端口、三个只读工具、重复 `dispose` |
-| `test-docs.mjs` | 文档和代码中的契约：`exports["./tui"]`、`sidebar_content`、键 `plugin`/`plugins`、状态不变量 |
+| `test-docs.mjs` | 文档和代码中的契约：公共 `exports`、键 `plugin`/`plugins`、状态不变量 |
 | `test-surface-contract.mjs` | 单一表面守卫：34 个工具和 63 个 RPC (计数 + 名称 SHA-256)、`SCHEMA_VERSION`、外部契约和 `package.json`、此文件及 CI 中的 Node/OpenCode V1/V2/MCP 版本；OpenCode/MCP subpath 导入允许列表 |
 | CI `compat-v1` / `compat-v2` | 单独作业：V1 SDK `1.19.x` 和 V2 SDK `2.3.0` (安装在 `2.2.7` 之上)，不阻塞三个操作系统的矩阵 |
 
@@ -108,11 +100,11 @@ OpenCode 版本的统一契约，该包所适配的版本。README、CI 和测�
 
 最低值设为 **2.2.7**，而非 `2.0.0`，这是有意为之：
 
-1. GUI 是包表面的一部分 (`exports` 包含 `./gui-experimental`)，subpath `/gui` 仅在 `2.2.0` 中出现。
+1. RPC 是包表面的一部分 (`exports` 包含 `./rpc`)；subpath `/gui` 已于 0.0.13 (CUT-1) 移除。
 2. 包针对 `2.2.7` 类型构建并声明依赖 `^2.2.7`。更低版本未经测试，因此不受支持 — 无法承诺。
 3. 在 `2.2.7` 和 `2.3.0` 之间，`Plugin.define` 和 `ctx.tool.transform` 契约未变，因此 `2.3.0` 作为验证版本通过。
 
-内核 (工具、钩子、SQLite、调度器) 在 `2.0.0` 上技术上可工作，但 GUI 部分无法加载。支持 `2.0.0–2.1.x` — 是单独的决定，在 `1.5.6` 中不存在。
+内核 (工具、钩子、SQLite、调度器) 在 `2.0.0` 上技术上可工作，但那里的 GUI/TUI 部分已不存在（已于 0.0.13, CUT-1 移除）。支持 `2.0.0–2.1.x` — 是单独的决定，在 `1.5.6` 中不存在。
 
 ## Node.js 最低版本
 
@@ -126,7 +118,7 @@ CI 在 Windows、Ubuntu 和 macOS 上检查 22.22 / 24 / 26 矩阵，并通过 `
 
 以下内容均来自 `@opencode-ai/plugin@1.19.6` (固定在 `devDependencies` 中；最新发布的 V1 为 `1.19.6`)。
 
-**包导出：** `.`、`./tool`、`./tui`、`./v2/*`。subpath `/gui` 和 `/rpc` 缺失 — V1 中不可用 GUI 面板和 RPC 方法。
+**包导出：** `.`、`./core`、`./router`、`./mcp`、`./dsh`、`./rpc`、`./package.json`。subpath `/gui` 和 `/tui` 已于 0.0.13 (CUT-1) 移除；V1 中仍不可用 RPC 方法（缺少 `@opencode-ai/plugin/rpc` subpath）。
 
 **模块类型：**
 
@@ -143,13 +135,13 @@ type PluginModule = { id?: string; server: Plugin; tui?: never }
 
 **工具：** `tool({ description, args, execute })`，其中 `args` 是 Zod 原始架构对象。`@opencode-ai/plugin@1.19.6` 依赖 `zod@4.1.8`，包依赖 `zod@^4.6.7`：主版本相同，V1 不需要单独的 zod 副本。`execute` 接收 `(args, context)` 并返回 `string` 或 `{ title, output, metadata, attachments }`。
 
-**TUI：** 单独的 subpath `@opencode-ai/plugin/tui`；TUI 模块不通过 `setup(ctx)` 注册，而是通过 TUI-API V1 (`api.slots`、`api.route`、`api.kv`、`api.command`)。在 `1.5.6` 中，这是 `src/tui-v1.tsx`，它从与 V2 模块相同的 `exports["./tui"]` 导出。
+**TUI：** 已于 0.0.13 (CUT-1) 连同侧边栏一并移除；不存在独立的 TUI 入口。
 
 ## V1 中缺少的内容
 
 | 功能 | 原因 |
 |---|---|
-| GUI 面板 | 缺少 subpath `@opencode-ai/plugin/gui` |
+| GUI 面板 | 已于 0.0.13 (CUT-1) 移除 |
 | RPC 方法 | 缺少 subpath `@opencode-ai/plugin/rpc` |
 | `ctx.storage` | V1 上下文不提供存储；状态 — 包的 SQLite |
 | 类型化域 (`ctx.tool.hook`、`ctx.event.subscribe`) | 在 V1 中，钩子是 `Hooks` 对象中的字符串键；插件都不使用 |
