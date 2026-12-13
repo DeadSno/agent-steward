@@ -650,9 +650,3 @@ export function deleteWorkspace(id: string): boolean {
   const result = getDb().prepare("DELETE FROM workspaces WHERE id = ?").run(id);
   return Number(result.changes) > 0;
 }
-
-/** Количество workspace (для сводок и тестов). */
-export function countWorkspaces(): number {
-  const row = getDb().prepare("SELECT COUNT(*) AS count FROM workspaces").get() as Record<string, unknown> | undefined;
-  return Number(row?.count) || 0;
-}

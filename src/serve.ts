@@ -11,10 +11,6 @@ import { requestImmediateRun } from "./core/ps-wrapper.js";
 import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { startDashboardServer, type DashboardDeps } from "./server.js";
 
-export interface ServeOptions {
-  port?: number;
-}
-
 function parsePort(argv: string[]): number | undefined {
   const index = argv.indexOf("--port");
   if (index < 0) return undefined;

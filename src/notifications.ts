@@ -615,22 +615,6 @@ export async function flushNotificationBatch(): Promise<boolean> {
   }
 }
 
-/**
- * Тестовая/сервисная настройка батча. Позволяет задать короткое окно и
- * лимит, не перезаписывая settings.json; enabled=false сбрасывает состояние.
- */
-export function configureNotificationBatch(
-  enabled: boolean,
-  windowSeconds = DEFAULT_BATCH_SETTINGS.windowSeconds,
-  maxItems = DEFAULT_BATCH_SETTINGS.maxItems,
-): void {
-  batchWindowMs = Math.max(1, Math.min(300, Math.floor(windowSeconds))) * 1000;
-  batchMaxItems = Math.max(2, Math.min(100, Math.floor(maxItems)));
-  if (!enabled) {
-    void flushNotificationBatch();
-  }
-}
-
 /** Планирует сброс сводки по таймеру (без block'а event loop). */
 function scheduleBatchFlush(): void {
   if (batchTimer) return;

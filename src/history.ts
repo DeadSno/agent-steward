@@ -1,5 +1,3 @@
-import path from "node:path";
-import { PLUGIN_DIR } from "./types.js";
 import { getHistory, insertHistory, recordRun } from "./db/history-repo.js";
 import { getTotals, incrementGlobalMetrics } from "./db/metrics-repo.js";
 import { readDelegationFailure, type DelegationFailure } from "./delegation-contract.js";
@@ -11,11 +9,6 @@ import { readDelegationFailure, type DelegationFailure } from "./delegation-cont
  * SQLite, но экспортируемые типы и функции сохранены: index.ts, server.ts и
  * внешние потребители (GUI/агент) не заметят разницы.
  */
-
-/** @deprecated Оставлено для обратной совместимости импортов. */
-export const HISTORY_FILE = path.join(PLUGIN_DIR, "history.json");
-/** @deprecated Оставлено для обратной совместимости импортов. */
-export const METRICS_FILE = path.join(PLUGIN_DIR, "metrics.json");
 
 export type TaskStatus = "success" | "error" | "timeout" | "partial" | "skipped" | "needs-resolution";
 

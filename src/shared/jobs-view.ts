@@ -1,6 +1,5 @@
-import { getSchedulerBackend } from "../core/scheduler/index.js";
-import { latestHistoryByTask, loadHistory, type HistoryRecord } from "../history.js";
-import { loadTaskDefinitions, type TaskDefinition } from "../task-transfer.js";
+import { latestHistoryByTask, type HistoryRecord } from "../history.js";
+import { type TaskDefinition } from "../task-transfer.js";
 import type { ScheduledTaskInfo } from "../types.js";
 
 export type JobStatus =
@@ -97,32 +96,6 @@ export function formatJobLog(logs: string | undefined, error: string | undefined
   return lines.slice(-limit).join("\n");
 }
 
-/**
- * Возвращает символ статуса задачи для отображения в панелях TUI и GUI.
- * Общая логика для обоих рантаймов.
- */
-export function statusIcon(status: JobStatus): string {
-  switch (status) {
-    case "running":
-      return "●";
-    case "error":
-      return "✗";
-    case "success":
-      return "✓";
-    case "partial":
-      return "◐";
-    case "needs-resolution":
-      return "⚑";
-    case "skipped":
-      return "⏭";
-    case "idle":
-      // Задача создана, но ещё ни разу не запускалась.
-      return "○";
-    default:
-      return "?";
-  }
-}
-
 /** Переводит запись истории в статус панели (timeout считаем ошибкой). */
 function historyStatus(record: HistoryRecord | undefined): JobStatus {
   if (!record) return "idle";
@@ -211,26 +184,4 @@ export function buildJobsView(
       ...(definition?.matrix || definition?.isMatrixParent ? { isMatrixParent: true } : {}),
     };
   });
-}
-
-/**
- * Возвращает список задач планировщика в едином формате для TUI и GUI.
- *
- * Читает реальные задачи из бэкенда планировщика и последнюю запись истории
- * по каждой задаче. Если бэкенд недоступен (например, нет прав на schtasks),
- * возвращает пустой список — панель покажет честное «нет данных», а не
- * выдуманные задачи.
- */
-export async function getJobsView(_context: unknown): Promise<JobView[]> {
-  try {
-    const backend = getSchedulerBackend();
-    const [tasks, history, definitions] = await Promise.all([
-      backend.listTasks(),
-      loadHistory(),
-      loadTaskDefinitions(),
-    ]);
-    return buildJobsView(tasks, history, definitions);
-  } catch {
-    return [];
-  }
 }
