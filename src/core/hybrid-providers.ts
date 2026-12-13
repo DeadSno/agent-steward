@@ -21,10 +21,6 @@
 import { validateReferencePriceBook, type ReferencePriceBook, type ReferencePriceEntry } from "./hybrid-usage.js";
 import { redactSecretsInText } from "./secrets.js";
 
-export const HYBRID_PROVIDERS_SCHEMA_VERSION = "1";
-export const HYBRID_PROVIDERS_FORMAT = "agent-steward.registry.providers";
-export const HYBRID_PROVIDERS_VERSION = "1.0";
-
 export type HybridProviderCompatMode = "openai" | "anthropic";
 export type HybridProviderAuthMode = "bearer" | "oauth-token" | "api-key-header";
 

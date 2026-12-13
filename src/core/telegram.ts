@@ -157,36 +157,6 @@ export const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 /** Сколько раз повторяем отправку при HTTP 429. */
 const TELEGRAM_MAX_RETRIES = 3;
 
-/**
- * Режет длинный текст на части по лимиту Bot API (4096 UTF-16 code units).
- * Старается рвать по переводу строки, не разрывает surrogate pair и
- * экранированный символ MarkdownV2 (`\x`).
- */
-export function splitTelegramMessage(text: string, limit = TELEGRAM_MAX_MESSAGE_LENGTH): string[] {
-  const value = String(text ?? "");
-  const max = Math.max(1, Math.floor(limit));
-  if (!value) return [""];
-  const chunks: string[] = [];
-  let rest = value;
-  while (rest.length > max) {
-    let cut = max;
-    const newline = rest.lastIndexOf("\n", max);
-    if (newline > max * 0.5) cut = newline + 1;
-    // Не разрываем surrogate pair (эмодзи и т.п.).
-    if (cut > 0 && cut < rest.length) {
-      const code = rest.charCodeAt(cut - 1);
-      if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
-    }
-    // MarkdownV2: обратный слэш должен остаться вместе с экранируемым символом.
-    if (cut > 0 && rest[cut - 1] === "\\") cut -= 1;
-    if (cut <= 0) cut = max;
-    chunks.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
-  }
-  chunks.push(rest);
-  return chunks;
-}
-
 /** Спецсимволы MarkdownV2 (должны совпадать с escapeTelegramText). */
 const MARKDOWN_V2_SPECIAL = new Set("\\_*[]()~`>#+-=|{}.!".split(""));
 /** Спецсимволы legacy Markdown. */

@@ -157,10 +157,6 @@ export function resetEventDeliveryStore(): void {
   dedupStore.clear();
 }
 
-export function eventDedupStoreSize(): number {
-  return dedupStore.size;
-}
-
 /**
  * ST-96.3: событие, отложенное из-за занятого чек-аута, ещё не доставлено —
  * оно не должно попадать в store доставленных событий, иначе повтор после
@@ -220,9 +216,6 @@ export const isDuplicateEvent = isDuplicateEventDelivery;
 export const recordEvent = recordEventDelivery;
 export const clearEvent = clearEventDelivery;
 export const resetEventDedup = resetEventDeliveryStore;
-export const isDuplicateEventForTask = isDuplicateEventDeliveryForTask;
-export const recordEventForTask = recordEventDeliveryForTask;
 export const isDeferredEvent = isDeferredEventDelivery;
 export const recordDeferredEvent = recordDeferredEventDelivery;
 export const clearDeferredEvent = clearDeferredEventDelivery;
-export const resetDeferredEventDedup = resetDeferredEventDeliveryStore;

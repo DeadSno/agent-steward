@@ -18,7 +18,6 @@ import {
 } from "./self-analysis.js";
 
 /** Версия формата записи адаптера в capability map. */
-export const LORA_CAPABILITY_VERSION = "1.0";
 
 /** Префикс типа задачи для строки адаптера в capability_map. */
 export const LORA_ADAPTER_TASK_PREFIX = "adapter:";

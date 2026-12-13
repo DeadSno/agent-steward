@@ -9,23 +9,6 @@ export function isRetriableLogReadError(code: unknown): boolean {
   return code === "EBUSY" || code === "EPERM" || code === "EACCES";
 }
 
-/** Retry fs.readFile while the writer still holds the log (emit_event / immediate get_task_logs race). */
-export async function readLogWithRetry(logPath: string, attempts = 6, delayMs = 50): Promise<string> {
-  let lastErr: unknown;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return await fs.readFile(logPath, "utf8");
-    } catch (err: unknown) {
-      lastErr = err;
-      if (!isRetriableLogReadError((err as NodeJS.ErrnoException).code) || i === attempts - 1) {
-        throw err;
-      }
-      await new Promise((resolve) => setTimeout(resolve, delayMs * (i + 1)));
-    }
-  }
-  throw lastErr;
-}
-
 /**
  * BN-3: читает только хвост лога с тем же retry на EBUSY, что и полное чтение.
  * O(размера хвоста), а не O(размера всего файла).

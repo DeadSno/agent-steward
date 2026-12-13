@@ -483,8 +483,6 @@ export function probeFromSetup(input: {
   });
 }
 
-export const PROBE_DEFAULT_MODEL = DEFAULT_PROBE_MODEL;
-
 // ── HYB-3.3: Local Lab doctor ──────────────────────────────────────────────
 // Первый экран онбординга гибрида: поверх probe (переиспользование ST-129.14)
 // doctor собирает тиер по VRAM-бюджету политики, подтверждённый probe,

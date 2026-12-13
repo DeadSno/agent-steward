@@ -51,8 +51,6 @@ export const HYBRID_FEATURE_FIELD_NAMES = [
   "providerCacheMark",
 ] as const;
 
-export type HybridFeatureFieldName = (typeof HYBRID_FEATURE_FIELD_NAMES)[number];
-
 /** Снимок признаков в момент роутинга. Неизвестное — null. */
 export interface HybridFeatureSnapshot {
   schemaVersion: string;

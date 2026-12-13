@@ -12,7 +12,6 @@ import { DELEGATION_CONTINUATION_LIMIT, delegationReportHint } from "../delegati
 
 export const LOCAL_AI_TIMEOUT_MIN = 1_000;
 export const LOCAL_AI_TIMEOUT_MAX = 120_000;
-export const LOCAL_AI_SELF_TEST_PROMPT = "Тест связи: задача завершилась ошибкой Quality Gate (2 упавших теста).";
 
 /** Патч настроек: любое подмножество полей. */
 export interface LocalAiPatch {

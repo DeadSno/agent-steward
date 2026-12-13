@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import path from "node:path";
 import { loadTaskDefinitions, type TaskDefinition } from "../task-transfer.js";
 import { getGitState, setGitState, deleteGitState } from "../db/git-state-repo.js";
 import { filterPaths } from "./glob.js";
@@ -377,16 +376,4 @@ export class GitTriggerManager {
   forget(taskName: string): void {
     deleteGitState(taskName);
   }
-}
-
-/** Задачи с git-триггером (для dry-run и вида задач). */
-export async function gitTriggerTasks(): Promise<{ name: string; cwd: string }[]> {
-  return (await loadTaskDefinitions())
-    .filter((def) => def.triggerType === "git" && cwdOf(def))
-    .map((def) => ({ name: def.name, cwd: cwdOf(def) }));
-}
-
-/** Нормализует путь рабочей директории (для сравнения в тестах). */
-export function normalizeGitCwd(cwd: string): string {
-  return path.resolve(cwd);
 }

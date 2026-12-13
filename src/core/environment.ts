@@ -121,14 +121,6 @@ export function crossEnvViolations(name: unknown, incoming: Readonly<Record<stri
   return violations;
 }
 
-/** Fail-closed проверка изоляции; бросает понятную причину при нарушении. */
-export function assertEnvironmentIsolation(name: unknown, incoming: Readonly<Record<string, string>>): void {
-  const violations = crossEnvViolations(name, incoming);
-  if (violations.length > 0) {
-    throw new Error(`Нарушение изоляции среды "${resolveEnvironmentName(name)}": ${violations.join(", ")}`);
-  }
-}
-
 /* ------------------------------------------------------------------------- *
  * A-2.2: связь профиля задачи и профиля запуска.
  * ------------------------------------------------------------------------- */

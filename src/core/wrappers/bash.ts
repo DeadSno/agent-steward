@@ -969,11 +969,6 @@ export async function writeBashWrapper(options: BashWrapperOptions): Promise<str
   return scriptPath;
 }
 
-/** Путь к bash-обёртке задачи (для диагностики/тестов). */
-export function bashWrapperPath(sanitizedName: string): string {
-  return path.join(WRAPPER_DIR, `run-${sanitizedName}.sh`);
-}
-
 // Спринт 29.2 / 32: политика прав задачи.
 //
 // Actions OpenCode v2: read, edit, glob, grep, shell, subagent, skill, question,

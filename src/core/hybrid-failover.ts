@@ -23,12 +23,9 @@
  */
 
 import type { HybridProviderCooldownRow } from "../db/cooldown-ledger.js";
-import { getHybridProviderCooldown, upsertHybridProviderCooldown } from "../db/cooldown-ledger.js";
 import type { StepExecutionResult, StepExecutor } from "./execution.js";
 import { HYBRID_PROVIDER_PRESETS } from "./hybrid-providers.js";
 import type { HybridPolicy } from "./hybrid-policy.js";
-
-export const HYBRID_FAILOVER_SCHEMA_VERSION_VALUE = 1;
 
 /** Дефолт: подряд столько транспортных ошибок — провайдер уходит в cooldown. */
 export const DEFAULT_HYBRID_FAILOVER_THRESHOLD = 3;
@@ -148,12 +145,6 @@ export interface HybridCooldownStore {
   get(providerId: string): HybridProviderCooldownRow | null;
   set(row: HybridProviderCooldownRow): void;
 }
-
-/** SQLite-адаптер леджера (миграция to:19, provider_cooldown_ledger). */
-export const sqliteHybridCooldownStore: HybridCooldownStore = {
-  get: (providerId) => getHybridProviderCooldown(providerId),
-  set: (row) => upsertHybridProviderCooldown(row),
-};
 
 export interface HybridFailoverSwitch {
   providerId: string;

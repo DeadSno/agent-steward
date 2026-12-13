@@ -17,11 +17,6 @@
 
 import { validateReferencePriceBook, type ReferencePriceEntry } from "./hybrid-usage.js";
 
-export const HYBRID_POLICY_SCHEMA_VERSION = "1";
-
-/** Формат политики для потребителей вне модуля. */
-export const HYBRID_POLICY_FORMAT = "agent-steward.policy.hybrid";
-
 export type HybridCostTier = "economy" | "balanced" | "quality";
 
 export const HYBRID_COST_TIERS: readonly HybridCostTier[] = ["economy", "balanced", "quality"];
@@ -36,30 +31,6 @@ export const HYBRID_TIER_EXPLORE_SHARE: Record<HybridCostTier, number> = {
   balanced: 0.05,
   quality: 0.1,
 };
-
-/** Сырой вход политики (непроверенный, как из конфига/RPC/CLI). */
-export interface HybridPolicyInput {
-  /** Цель удержания качества (доля принятых артефактов), (0, 1], default 0.95. */
-  retentionTarget?: number;
-  /** Потолок полной стоимости за принятый артефакт в USD; null — потолка нет. */
-  maxFullCostPerAcceptedUsd?: number | null;
-  /** Классы задач, которым облачный egress запрещён полностью. */
-  localOnlyClasses?: string[];
-  /** Sensitivity-классы: облако только к провайдерам из allowlist. */
-  sensitiveClasses?: string[];
-  /** Cost tier политики; из него берётся дефолт exploreShare. */
-  costTier?: string;
-  /** Явная доля explore-трафика (0..1); null/undefined — дефолт tier. */
-  exploreShare?: number | null;
-  /** Разрешённые провайдеры; null — любой (кроме local-only запрета), [] — ни один. */
-  providerAllowlist?: string[] | null;
-  /** Разрешённые egress-хосты (точные или `*.suffix`); null — любые. */
-  egressAllowlist?: string[] | null;
-  /** Требовать approval перед облачной эскалацией (расширение ST-143.3). */
-  approvalBeforeCloudEscalation?: boolean;
-  /** Датированные override референсных цен реестра HYB-3.5. */
-  referencePriceOverrides?: ReferencePriceEntry[];
-}
 
 /** Нормализованная политика: все поля заполнены, комбинации валидны. */
 export interface HybridPolicy {

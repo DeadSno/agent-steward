@@ -33,7 +33,6 @@ import { HYBRID_ESCALATION_REASONS, type HybridEscalationReason } from "./hybrid
 export const HYBRID_BUNDLE_VERSION = 1;
 
 /** Формат bundle для потребителей вне модуля. */
-export const HYBRID_BUNDLE_FORMAT = "agent-steward.bundle.escalation";
 
 /** Одна прошлая попытка для сводки (факты durable-попытки). */
 export interface HybridPriorAttemptSummaryInput {

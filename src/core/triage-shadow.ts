@@ -111,11 +111,6 @@ export function recordTriageOutcome(
   });
 }
 
-/** Обратная совместимость: запись shadow-решения без деталей доставки. */
-export function recordShadowDecision(input: TriageInput, decision: TriageDecision): void {
-  recordTriageOutcome(input, decision, { shadowActive: true });
-}
-
 /**
  * Читает решения триажа из аудита (новые сверху).
  *

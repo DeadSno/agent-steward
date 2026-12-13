@@ -9,7 +9,6 @@
  * Клоны регистрируются с триггером «file» (ручной запуск): они не должны
  * срабатывать по cron независимо от матрицы.
  */
-import { sanitizeName } from "../types.js";
 import type { MatrixConfig, TaskDefinition } from "../task-transfer.js";
 import { getTask, listMatrixClones, listTasks, saveTask } from "../db/tasks-repo.js";
 import { getHistory, getLatestHistoryByTask, recordRun } from "../db/history-repo.js";
@@ -895,11 +894,6 @@ export async function cancelPendingMatrixClones(
     alreadyFinished,
     aggregate: aggregateMatrixResults(parent.name),
   };
-}
-
-/** Санитизированное имя клона для файлов промптов/обёрток. */
-export function cloneFileKey(cloneName: string): string {
-  return sanitizeName(cloneName);
 }
 
 /**

@@ -8,7 +8,7 @@
  * ни к модели, ни к сети.
  */
 
-import { isStaticTaskType, normalizeTaskType, type RouterExecutor, type RouterTransport } from "./rules.js";
+import { isStaticTaskType, normalizeTaskType } from "./rules.js";
 
 /** Один шаг плана: имя для журнала и тип задачи для маршрутизации. */
 export interface MissionStep {
@@ -40,14 +40,6 @@ export interface PlanOptions {
   decomposer?: MissionDecomposer;
   /** Предохранитель от «простыни» шагов, по умолчанию 12. */
   maxSteps?: number;
-}
-
-/** Маршрут шага, собранный из слоёв 1–2 (для удобства интеграции). */
-export interface ResolvedStepRoute {
-  step: MissionStep;
-  transport?: RouterTransport;
-  executor?: RouterExecutor;
-  source: "static" | "capability" | "unknown";
 }
 
 const DEFAULT_MAX_STEPS = 12;

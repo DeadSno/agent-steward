@@ -15,7 +15,6 @@
  */
 import { convertCronToSchTasks } from "./cron-to-schtasks.js";
 import { t } from "../i18n.js";
-import type { CronConversion } from "../types.js";
 
 /** Ограничение на поиск ближайшего запуска. */
 const MAX_SEARCH_DAYS = 5 * 366;
@@ -716,11 +715,6 @@ export function isNativeSchtasksExpr(expr: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** Конвертер для родного режима; бросает Error для неподдерживаемых. */
-export function convertForSchtasks(expr: string): CronConversion {
-  return convertCronToSchTasks(normalizeCron(expr));
 }
 
 /**

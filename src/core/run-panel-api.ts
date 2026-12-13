@@ -185,13 +185,6 @@ function isDone(step: RunStepRecord): boolean {
   return step.status === "passed" || step.status === "skipped";
 }
 
-/** Собирает компактное описание запуска. */
-export function getRunPanelRun(runId: string): RunPanelRun | undefined {
-  const run = getRun(runId);
-  if (!run) return undefined;
-  return toPanelRun(run);
-}
-
 function toPanelRun(run: RunRecord): RunPanelRun {
   const steps = listRunSteps(run.id);
   const panelSteps = steps.map((step) => toPanelStep(run.id, step));
