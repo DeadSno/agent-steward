@@ -5,8 +5,10 @@ import { isLocalModelRef } from "./local-progress.js";
 import {
   capTaskClassForProfile,
   inferTaskClassFromTools,
+  normalizeLocalTaskClass,
   profileRefusal,
   resolveModelProfile,
+  type LocalTaskClass,
 } from "./model-profile.js";
 import { readWrapperTemplateStamp, WRAPPER_TEMPLATE_ID } from "./ps-wrapper.js";
 import { resolveTaskToolPolicy } from "./tool-call-guard.js";
@@ -15,6 +17,8 @@ export interface ModelToolClassWarningInput {
   model?: string | null;
   allowedTools?: readonly string[] | null;
   deniedTools?: readonly string[] | null;
+  /** TI-1: явный класс задачи; перекрывает вывод из allowedTools и не капится. */
+  taskClass?: LocalTaskClass;
 }
 
 /**
@@ -31,10 +35,12 @@ export interface ModelToolClassWarningInput {
 export function modelToolClassWarnings(input: ModelToolClassWarningInput): string[] {
   if (!isLocalModelRef(input.model)) return [];
   const allowedTools = input.allowedTools ? [...input.allowedTools] : undefined;
-  const taskClass = inferTaskClassFromTools(allowedTools);
+  // TI-1: явный класс не снижается cap'ом (QA-HYB-15) — отказ честен напрямую.
+  const explicitTaskClass = normalizeLocalTaskClass(input.taskClass);
+  const taskClass = explicitTaskClass ?? inferTaskClassFromTools(allowedTools);
   const profile = resolveModelProfile(input.model);
   const warnings: string[] = [];
-  const refusal = profileRefusal(profile, capTaskClassForProfile(profile, taskClass));
+  const refusal = profileRefusal(profile, explicitTaskClass ? taskClass : capTaskClassForProfile(profile, taskClass));
   if (refusal) {
     warnings.push(
       `ST-141.2: ${refusal} Задача будет недопустима при запуске (паритет с dry_run, ST-129.10); ` +

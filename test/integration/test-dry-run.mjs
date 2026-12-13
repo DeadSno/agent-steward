@@ -1342,6 +1342,48 @@ try {
         check(`ST-130.1: ${row.id} refusal ST-129.10`, !!live.blocked?.includes("ST-129.10"), live.blocked ?? "");
       }
     }
+    // TI-1: явный taskClass из определения не выводится заново и не капится:
+    // triage при write-инструментах остаётся triage, а build на
+    // неподдерживающем профиле получает честный отказ ST-129.10.
+    await saveTask({
+      name: "TI1-ExplicitTriage",
+      schedule: "0 9 * * *",
+      prompt: "Короткий зонд TI-1",
+      model: mimo,
+      allowedTools: ["read", "write"],
+      taskClass: "triage",
+    });
+    const ti1Dry = await simulatePipeline("TI1-ExplicitTriage");
+    const ti1Task = ti1Dry?.tasks.find((item) => item.name === "TI1-ExplicitTriage");
+    check(
+      "TI-1: явный taskClass triage не выводится из tools и не капится",
+      ti1Task?.toolPolicy?.taskClass === "triage" &&
+        ti1Task?.toolPolicy?.requestedTaskClass === "triage" &&
+        ti1Task?.toolPolicy?.capped === false &&
+        ti1Task?.toolPolicy?.preset === "triage",
+      JSON.stringify(ti1Task?.toolPolicy ?? null),
+    );
+    await saveTask({
+      name: "TI1-ExplicitBuild",
+      schedule: "0 9 * * *",
+      prompt: "Короткий зонд TI-1",
+      model: small,
+      allowedTools: ["read"],
+      taskClass: "build",
+    });
+    const ti1BuildDry = await simulatePipeline("TI1-ExplicitBuild");
+    const ti1BuildTask = ti1BuildDry?.tasks.find((item) => item.name === "TI1-ExplicitBuild");
+    check(
+      "TI-1: явный build на неподдерживающем профиле — отказ ST-129.10, не runnable downgrade",
+      ti1BuildTask?.invalid === true &&
+        (ti1BuildTask?.invalidReason ?? "").includes("ST-129.10") &&
+        ti1BuildTask?.toolPolicy?.requestedTaskClass === "build",
+      JSON.stringify({
+        invalid: ti1BuildTask?.invalid ?? null,
+        invalidReason: ti1BuildTask?.invalidReason ?? null,
+        toolPolicy: ti1BuildTask?.toolPolicy ?? null,
+      }),
+    );
     // QA-HYB-15: без явного taskClass класс выводится из allowedTools и
     // снижается под профиль ДО preflight в обоих путях (dry_run и live).
     // Отдельный stub с большим ctx: матричный probeFetch (num_ctx 8192)

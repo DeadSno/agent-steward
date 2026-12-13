@@ -1,6 +1,7 @@
 import { getDb } from "./index.js";
 import type { TaskDefinition } from "../task-transfer.js";
 import { redactTaskDefinitionSecrets } from "../core/secrets.js";
+import { normalizeLocalTaskClass } from "../core/model-profile.js";
 import { safeStringify } from "../text.js";
 
 /**
@@ -26,6 +27,10 @@ function normalizeDefinition(raw: unknown): TaskDefinition {
     definition.workingDirectory = definition.workdir.trim();
   }
   delete definition.workdir;
+  // TI-1: явный класс задачи — только валидные значения LOCAL_TASK_CLASSES.
+  const normalizedTaskClass = normalizeLocalTaskClass(definition.taskClass);
+  if (normalizedTaskClass) definition.taskClass = normalizedTaskClass;
+  else delete definition.taskClass;
   return definition;
 }
 

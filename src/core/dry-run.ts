@@ -1778,6 +1778,8 @@ export async function simulatePipeline(
       prompt: def.prompt,
       allowedTools: def.allowedTools,
       deniedTools: def.deniedTools,
+      // TI-1: явный класс определения перекрывает вывод из allowedTools.
+      taskClass: def.taskClass,
     });
     // HYB-2.3: запланированный маршрут шага виден в dry_run только в hybrid-режиме.
     const hybridResolution = resolveHybridStepPreset({ hybrid: def.hybrid === true, taskType: taskClass });

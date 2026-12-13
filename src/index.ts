@@ -157,20 +157,18 @@ import type {
 import { formatLogRunMarker, runMission, type MissionSpec } from "./core/mission.js";
 import { DEFAULT_PERMISSION_POLICY, buildOpencodeConfig, resolvePermissions } from "./core/permissions.js";
 import { runHistoryRetention } from "./core/retention.js";
-import { buildAnalytics, buildDailyBuckets, type AnalyticsRecord } from "./core/analytics.js";
+import { buildAnalytics, buildDailyBuckets } from "./core/analytics.js";
 import {
   buildBudgetReport,
   evaluateRunBudgetGate,
   formatBudgetSkipMessage,
-  tokenEfficiencyScore,
   startOfUtcWeek,
   type BudgetGateDecision,
   type BudgetSettings,
   type RunBudgetGateDecision,
 } from "./core/budget.js";
-import { buildAcceptanceDataset, computeAcceptanceMetrics, generateSelfAnalysisReport } from "./core/self-analysis.js";
-import { listAllGateOutcomes, findRunByMetadata, finishRun as runsFinishRun, listRuns } from "./db/runs-repo.js";
-import type { VerificationCheck } from "./core/savings.js";
+import { generateSelfAnalysisReport } from "./core/self-analysis.js";
+import { findRunByMetadata, finishRun as runsFinishRun, listRuns } from "./db/runs-repo.js";
 import { buildAnalyticsLedger, escalatedRunIdsForWindow } from "./core/analytics-ledger.js";
 import {
   countHistoryFiltered,
@@ -227,9 +225,16 @@ import { shadowReport, resetShadowDecisions } from "./core/triage-shadow.js";
 import { compareTriage } from "./core/triage-compare.js";
 import { applyLocalAiPatch, localAgentFallback, summarizeLocalAi, type LocalAiPatch } from "./core/local-ai.js";
 import { prepareBudgetedLocalPrompt } from "./core/prompt-budget-run.js";
+import { normalizeLocalTaskClass, type LocalTaskClass } from "./core/model-profile.js";
 import { vramWarningForModel } from "./core/local-vram.js";
 import { appendTaskToolContract, toolCallInvalidStats } from "./core/tool-call-guard.js";
 import { resolveTaskToolPolicyForTask as resolveTaskPolicy } from "./core/tool-call-guard.js";
+import {
+  buildAcceptanceSnapshot,
+  suspiciousPassesForWindow,
+  verificationChecksForWindow,
+  withTokenEfficiency,
+} from "./core/analytics-snapshot.js";
 import { resolveDelegationReportPath } from "./core/delegation-report.js";
 import { classifyNotification, type TriageInput } from "./core/triage.js";
 import {
@@ -549,6 +554,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     workspaceId,
     allowedTools,
     deniedTools,
+    taskClass,
     matrix,
     timezone,
     notBefore,
@@ -724,6 +730,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
       undefined, // skipSanitizedConflictCheck
       answerExpect,
       mergeBack === true ? true : undefined, // ST-143.8: opt-in merge-back ветки worktree
+      taskClass, // TI-1: явный класс задачи
     );
   } catch (err) {
     return {
@@ -762,6 +769,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     model: effectiveModel,
     allowedTools,
     deniedTools,
+    taskClass,
   });
   return {
     content: JSON.stringify({
@@ -955,7 +963,10 @@ async function cancelMatrixRun(
         undefined,
         clone.harness ?? definition.harness,
         clone.runner ?? definition.runner,
+        undefined,
+        clone.answerExpect,
         clone.mergeBack === true ? true : undefined, // ST-143.8: клон наследует mergeBack
+        clone.taskClass, // TI-1: клон наследует явный класс
       );
     } catch (err) {
       warnings.push(
@@ -1686,6 +1697,8 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
 
   // B-2: флаг наследуется от задачи, если явно не передан в обновлении.
   const autoSelectModel = input.autoSelectModel ?? previous.autoSelectModel === true;
+  // TI-1: явный класс: передан — нормализуем (невалидный = сброс к выводу), нет — наследуем.
+  const nextTaskClass = input.taskClass === undefined ? previous.taskClass : normalizeLocalTaskClass(input.taskClass);
   let nextModel = clearableString(input.model, previous.model);
   // Ранее автоподобранную модель пересчитываем под новый промпт, но только
   // если пользователь не задал model явно в этом обновлении (B-2.2).
@@ -1815,6 +1828,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
       resolved.fromOs,
       clearableList(input.answerExpect, previous.answerExpect),
       (input.mergeBack ?? previous.mergeBack) === true ? true : undefined, // ST-143.8
+      nextTaskClass, // TI-1
     );
 
     // Матрица отключена при обновлении — убираем клонов и агрегатор.
@@ -1862,6 +1876,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
         model: effectiveModel,
         allowedTools: nextAllowedTools,
         deniedTools: nextDeniedTools,
+        taskClass: nextTaskClass,
       })),
     ];
     return {
@@ -2944,20 +2959,6 @@ const matrixControlExecute = wrapExecute<MatrixControlArgs>(async (args) => {
   }
 });
 
-/**
- * T-7.3: KPI токен-эффективности в general metrics (MCP и RPC).
- * Считаем по тому же 14-дневному окну, что и tool.blocked; fail-open:
- * пустая история даёт нули и score=0, без NaN/Infinity.
- */
-function withTokenEfficiency<T extends Record<string, unknown>>(
-  metrics: T,
-): T & {
-  tokenEfficiency: ReturnType<typeof tokenEfficiencyScore>;
-} {
-  const efficiency = tokenEfficiencyScore(getHistoryForAnalytics(14));
-  return { ...metrics, tokenEfficiency: efficiency };
-}
-
 /** get_metrics — суммарная статистика запусков. */
 const getMetricsExecute = wrapExecute<MetricsArgs>(async () => {
   const metrics = await loadMetrics();
@@ -2973,79 +2974,6 @@ const getMetricsExecute = wrapExecute<MetricsArgs>(async () => {
     }),
   };
 });
-
-/**
- * EV-1.2: метрики приёмки §11 и версионированный фикс-набор из ledger.
- *
- * Оба поля доступны в `get_analytics` и `self_analysis` без изменения схемы
- * инструментов. Ошибка чтения ledger НЕ ломает основной отчёт — вместо метрик
- * возвращается объект с `error` и причиной.
- */
-function buildAcceptanceSnapshot(records: readonly AnalyticsRecord[], windowDays: number, topLimit: number) {
-  try {
-    const from = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
-    const rows = listAllGateOutcomes().filter((row) => row.createdAt >= from);
-    return {
-      metrics: computeAcceptanceMetrics({
-        rows,
-        history: records,
-        days: windowDays,
-      }),
-      dataset: buildAcceptanceDataset(rows, { maxCases: topLimit }),
-    };
-  } catch (err) {
-    return {
-      metrics: null,
-      dataset: null,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
-/**
- * SC-1.1: проверки (objective-гейты) из ledger за то же окно, что и аналитика.
- * Ошибка чтения ledger не ломает отчёт — возвращаем пустой список (cost = 0).
- */
-function verificationChecksForWindow(windowDays: number): VerificationCheck[] {
-  try {
-    const from = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
-    return listAllGateOutcomes()
-      .filter((row) => row.createdAt >= from && Boolean(row.gateHash))
-      .map((row) => ({
-        gate: String(row.gateHash ?? ""),
-        prompt: String(row.promptHash ?? ""),
-        inputs: {
-          taskType: String(row.taskType ?? ""),
-          executor: String(row.executor ?? ""),
-        },
-      }));
-  } catch {
-    return [];
-  }
-}
-
-/**
- * ST-119.2: всплывающие подмены гейт-файлов за окно аналитики.
- * Читаем тот же ledger, что и SC-1.1; ошибка чтения не ломает отчёт.
- */
-function suspiciousPassesForWindow(windowDays: number) {
-  try {
-    const from = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
-    const items = listAllGateOutcomes()
-      .filter((row) => row.createdAt >= from && row.verdict === "suspicious-pass")
-      .map((row) => ({
-        runId: Number(row.runId) || 0,
-        taskType: String(row.taskType ?? ""),
-        gateType: String(row.gateType ?? ""),
-        stepName: String(row.stepName ?? ""),
-        evidencePath: String(row.evidencePath ?? ""),
-        createdAt: row.createdAt,
-      }));
-    return { count: items.length, items };
-  } catch {
-    return { count: 0, items: [] };
-  }
-}
 
 /** get_analytics — аналитика запусков и стоимости за период. */
 const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
@@ -6996,6 +6924,8 @@ export async function schedulerCreateTask(
   answerExpect?: string[],
   /** ST-143.8: merge-back ветки worktree в базовую после успешного запуска (EXIT_CODE=0). В конце позиционного списка — добавление в середину сломало бы вызывающих. */
   mergeBack?: boolean,
+  /** TI-1: явный класс задачи (сохраняется в definition); в конце позиционного списка по той же причине. */
+  taskClass?: LocalTaskClass,
 ): Promise<void> {
   // Спринт 27.5 (hotfix 1.5.1): проверяем имя до создания wrapper/prompt и записи
   // в БД. Недопустимые символы отклоняются с понятным сообщением, а не ошибкой
@@ -7060,6 +6990,8 @@ export async function schedulerCreateTask(
       throw new Error(t("tool.error.modelInvalid", { model: normalizedModel, error: modelError }));
     }
   }
+  // TI-1: невалидный явный класс (RPC без Zod) трактуем как «не задан».
+  const normalizedTaskClass = normalizeLocalTaskClass(taskClass);
   const normalizedPriority = normalizePriority(priority);
   const normalizedBefore = beforeScript?.trim() || undefined;
   const normalizedAfter = afterScript?.trim() || undefined;
@@ -7200,6 +7132,7 @@ export async function schedulerCreateTask(
     model,
     normalizedAllowedTools,
     normalizedDeniedTools,
+    normalizedTaskClass,
     // CR-8: путь отчёта делегирования в cwd задачи — triage-задача с явным
     // write в allowedTools сможет записать только этот файл (ST-101.1).
     resolveDelegationReportPath({ cwd: taskBaseDir }),
@@ -7731,6 +7664,7 @@ export async function schedulerCreateTask(
     pausedUntil: normalizedPausedUntil,
     allowedTools: normalizedAllowedTools,
     deniedTools: normalizedDeniedTools,
+    ...(normalizedTaskClass ? { taskClass: normalizedTaskClass } : {}), // TI-1
     legacyShell: legacyShell === true ? true : undefined,
     worktree: normalizedWorktree,
     mergeBack: normalizedMergeBack,
@@ -8048,6 +7982,10 @@ async function recreateTaskFromDefinition(definition: TaskDefinition): Promise<v
     undefined,
     definition.harness,
     definition.runner,
+    undefined,
+    definition.answerExpect,
+    definition.mergeBack === true ? true : undefined,
+    definition.taskClass, // TI-1: откат не теряет явный класс
   );
 }
 
@@ -8517,6 +8455,7 @@ async function runTaskEntry(name: string): Promise<{
       prompt: definition.prompt ?? "",
       model: definition.model,
       allowedTools: definition.allowedTools,
+      taskClass: definition.taskClass, // TI-1
       env: process.env,
     });
     if (prepared.blocked) {
@@ -8822,6 +8761,8 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       sessionMaxRuns: def?.sessionMaxRuns ?? null,
       sessionRunCount: def?.sessionRunCount ?? 0,
       model: def?.model ?? null,
+      /** TI-1: явный класс задачи из определения (null — выводится из allowedTools). */
+      taskClass: def?.taskClass ?? null,
       /** ST-50.1: runner из определения задачи — GUI показывает его в форме. */
       runner: def?.runner ?? null,
       priority: def?.priority ?? 5,

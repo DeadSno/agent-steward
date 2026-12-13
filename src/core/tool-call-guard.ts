@@ -10,6 +10,7 @@ import { checkWriteScope, type WriteScopeCheckInput } from "./permissions.js";
 import { isLocalModelRef } from "./local-progress.js";
 import {
   inferTaskClassFromTools,
+  normalizeLocalTaskClass,
   resolveModelProfile,
   supportsTaskClass,
   type LocalTaskClass,
@@ -222,9 +223,13 @@ export function resolveTaskToolPolicyForTask(
   model: string | undefined | null,
   allowedTools?: readonly string[],
   deniedTools?: readonly string[],
+  explicitTaskClass?: LocalTaskClass,
   delegationReportPath?: string,
 ): TaskToolPolicy {
-  const taskClass = allowedTools && allowedTools.length > 0 ? inferTaskClassFromTools([...allowedTools]) : undefined;
+  // TI-1: явный класс определения перекрывает вывод из allowedTools.
+  const taskClass =
+    normalizeLocalTaskClass(explicitTaskClass) ??
+    (allowedTools && allowedTools.length > 0 ? inferTaskClassFromTools([...allowedTools]) : undefined);
   return resolveTaskToolPolicy({ globalPolicy, model, taskClass, allowedTools, deniedTools, delegationReportPath });
 }
 

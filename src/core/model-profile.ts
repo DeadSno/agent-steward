@@ -263,6 +263,17 @@ export function inferTaskClassFromTools(
   return fallback;
 }
 
+/**
+ * TI-1: валидация явного класса задачи (публичное поле taskClass / RPC-путь
+ * без Zod). Невалидное значение трактуется как «не задано» — применяется
+ * вывод класса из allowedTools.
+ */
+export function normalizeLocalTaskClass(value: unknown): LocalTaskClass | undefined {
+  return typeof value === "string" && (LOCAL_TASK_CLASSES as readonly string[]).includes(value)
+    ? (value as LocalTaskClass)
+    : undefined;
+}
+
 /** Оценка надёжности tool-call по истории невалидных вызовов. */
 export function assessToolCallReliability(
   stats: ToolCallInvalidStats | null | undefined,

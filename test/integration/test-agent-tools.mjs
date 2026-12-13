@@ -1488,6 +1488,47 @@ check(
     cr13EmptyName.message === cr13EmptyName.error &&
     cr13EmptyName.message.length > 0
 );
+// TI-1: явный taskClass в schedule_task сохраняется в определение и виден
+// в dry_run preset, даже если tools намекают на другой класс.
+const ti1Created = JSON.parse(
+  (
+    await handlers.schedule_task({
+      name: "ti1-explicit-triage",
+      schedule: "0 9 * * *",
+      prompt: "TI-1 explicit taskClass probe",
+      triggerType: "once",
+      runAt: "2030-01-01T00:00:00Z",
+      workingDirectory: process.cwd(),
+      model: "ollama/mimo-v2.6:9b",
+      allowedTools: ["read", "write"],
+      taskClass: "triage",
+    })
+  ).content
+);
+check(
+  "TI-1: schedule_task принимает явный taskClass",
+  ti1Created.success === true,
+  JSON.stringify(ti1Created)
+);
+const ti1Dry = JSON.parse((await handlers.dry_run({ name: "ti1-explicit-triage" })).content);
+check(
+  "TI-1: dry_run preset следует явному taskClass, а не inferred из tools",
+  ti1Dry.tasks?.[0]?.toolPolicy?.preset === "triage" &&
+    ti1Dry.tasks?.[0]?.toolPolicy?.taskClass === "triage" &&
+    ti1Dry.tasks?.[0]?.toolPolicy?.capped === false,
+  JSON.stringify(ti1Dry.tasks?.[0]?.toolPolicy ?? null)
+);
+const ti1Updated = JSON.parse(
+  (await handlers.update_task({ name: "ti1-explicit-triage", taskClass: "read-only" })).content
+);
+const ti1DryUpdated = JSON.parse((await handlers.dry_run({ name: "ti1-explicit-triage" })).content);
+check(
+  "TI-1: update_task меняет явный taskClass",
+  ti1Updated.success === true &&
+    ti1DryUpdated.tasks?.[0]?.toolPolicy?.taskClass === "read-only",
+  JSON.stringify(ti1DryUpdated.tasks?.[0]?.toolPolicy ?? null)
+);
+await handlers.delete_task({ name: "ti1-explicit-triage" });
 // ST-65.14: живой зонд показал «Tool did not return its declared output» —
 // V2 требует output и на success-пути, хотя V1 по-прежнему читает content.
 const st65RawResult = await handlers.schedule_task({

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RUNNER_KINDS } from "../core/runner.js";
+import { LOCAL_TASK_CLASSES } from "../core/model-profile.js";
 import { validateModelReference } from "../core/task-name.js";
 import { t } from "../i18n.js";
 import { HARNESS_VALUES } from "../invokers/agent-invoker.js";
@@ -403,6 +404,12 @@ export const scheduleTaskSchema = z
       .describe(
         "Role-scoped tool deny-list (takes precedence over allowedTools and over the default policy). Enforced through OPENCODE_CONFIG_CONTENT.",
       ),
+    taskClass: z
+      .enum(LOCAL_TASK_CLASSES)
+      .optional()
+      .describe(
+        "TI-1: explicit task class (triage|summary|read-only|patch|build). Overrides inference from allowedTools in dry-run, preflight and tool policy. An explicit class is never capped (QA-HYB-15); a class the local model profile does not support is refused at preflight (ST-129.10). Omit to infer from allowedTools.",
+      ),
     legacyShell: z
       .boolean()
       .optional()
@@ -679,6 +686,12 @@ export const updateTaskSchema = z
     workingDirectory: z.string().optional().describe("New working directory. Empty string clears it."),
     workspaceId: z.string().optional().describe("New workspace binding. Empty string clears it."),
     allowedTools: z.array(z.string()).optional().describe("New tool allow-list. Empty array clears it."),
+    taskClass: z
+      .enum(LOCAL_TASK_CLASSES)
+      .optional()
+      .describe(
+        "TI-1: new explicit task class (triage|summary|read-only|patch|build). Keeps the current class when omitted; an explicit class is never capped (QA-HYB-15).",
+      ),
     deniedTools: z.array(z.string()).optional().describe("New tool deny-list. Empty array clears it."),
     legacyShell: z
       .boolean()

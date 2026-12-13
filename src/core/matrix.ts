@@ -582,6 +582,8 @@ export function ensureMatrixCompleteTask(parent: TaskDefinition): TaskDefinition
     afterScript: undefined,
     allowedTools: parent.allowedTools,
     deniedTools: parent.deniedTools,
+    // TI-1: агрегатор наследует явный класс родителя.
+    taskClass: parent.taskClass,
     createdAt: existing?.createdAt,
   };
   saveTask(definition);

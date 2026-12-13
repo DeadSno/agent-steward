@@ -10,6 +10,7 @@ import { normalizeTaskGuards, type TaskGuards } from "./core/guard.js";
 import { HARNESS_VALUES, type HarnessName } from "./invokers/agent-invoker.js";
 import { normalizeRunnerConfig, type RunnerConfig } from "./core/runner.js";
 import { redactTaskDefinitionSecrets } from "./core/secrets.js";
+import type { LocalTaskClass } from "./core/model-profile.js";
 
 /** Триггер задачи по событию из MCP-шины. */
 export interface McpEventTrigger {
@@ -164,6 +165,15 @@ export interface TaskDefinition {
   allowedTools?: string[];
   /** Запрещённые инструменты. При конфликте denied выигрывает у allowed. */
   deniedTools?: string[];
+  /**
+   * TI-1: явный класс задачи (LocalTaskClass). Перекрывает вывод класса из
+   * allowedTools у всех потребителей (dry_run, prompt-budget preflight,
+   * tool-policy обёртки, предупреждения создания). Явный класс никогда не
+   * снижается cap'ом QA-HYB-15; класс, не поддерживаемый локальным профилем
+   * модели, отказывается preflight'ом (ST-129.10). Без поля класс выводится
+   * из инструментов, как раньше.
+   */
+  taskClass?: LocalTaskClass;
   /**
    * Спринт 32 / релиз 1.6: переходный флаг. В гибридной политике возвращает
    * shell задаче, созданной до изменения поведения; предпочтительнее
