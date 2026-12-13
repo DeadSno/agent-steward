@@ -14,6 +14,7 @@ process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-s
 
 const { initDb, closeDb, getDb } = await import("../../dist/db/index.js");
 const { saveTask } = await import("../../dist/db/tasks-repo.js");
+const { removeTaskDefinition } = await import("../../dist/task-transfer.js");
 const { recordRun } = await import("../../dist/db/history-repo.js");
 const {
   simulatePipeline, workingDirectoryDriftWarning, worktreeFeasibilityWarning, isFrequentCron, minimumCronIntervalMinutes,
@@ -491,6 +492,39 @@ try {
       "ST-78.2: dry_run({name}) продолжает работать",
       named.success === true && named.taskName === "Lint"
     );
+
+    // CR-11: OS-only «ghost» определение (строка БД удалена, запись ОС осталась)
+    // не должно молча исчезать из dry_run{all:true}: обязана секция omitted.
+    const ghostName = "CR11-GHOST-PROBE";
+    const ghostCreated = JSON.parse((await handlers.schedule_task({
+      name: ghostName,
+      prompt: "CR-11 ghost probe task.",
+      triggerType: "once",
+      runAt: "2030-01-01T00:00:00Z",
+    })).content);
+    check("CR-11: пререквизит — ghost-задача создана", ghostCreated.success === true);
+    await removeTaskDefinition(ghostName);
+    const ghostAll = JSON.parse((await handlers.dry_run({ all: true })).content);
+    const ghostOmitted = (ghostAll.omitted ?? []).find((e) => e.taskName === ghostName);
+    check(
+      "CR-11: dry_run{all:true} возвращает omitted с ghost-задачей и причиной ST-99.2",
+      Array.isArray(ghostAll.omitted) &&
+        ghostOmitted !== undefined &&
+        ghostOmitted.fromOs === true &&
+        String(ghostOmitted.reason).includes("ST-99.2") &&
+        !ghostAll.reports.some((r) => r.taskName === ghostName) &&
+        ghostAll.success === false
+    );
+    const ghostList = JSON.parse((await handlers.list_tasks({})).content);
+    const ghostEntries = ghostList.tasks ?? ghostList;
+    check(
+      "CR-11: list_tasks помечает OS-only определение definitionRecovered",
+      Array.isArray(ghostEntries) &&
+        ghostEntries.some((t) => t && typeof t === "object" &&
+          t.definitionRecovered === true &&
+          (t.name === ghostName || t.taskName === ghostName))
+    );
+    await handlers.delete_task({ name: ghostName });
   }
 
   // 18. PL-117: гейт с test-docs.mjs требует SCOPE с проверяемыми файлами и

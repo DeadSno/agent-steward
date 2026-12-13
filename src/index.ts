@@ -2411,11 +2411,34 @@ const dryRunExecute = wrapExecute<DryRunArgs>(async (args) => {
     }
   }
 
+  // CR-11: задачи, зарегистрированные только в ОС-планировщике (нет строки
+  // в SQLite), раньше молча выпадали из dry_run{all:true} (125 задач в
+  // list_tasks против 123 отчётов, 2026-12-13). Возвращаем их явной
+  // секцией omitted с причиной вместо тихого пропуска.
+  const omitted: { taskName: string; reason: string; fromOs: true }[] = [];
+  try {
+    const known = new Set(definitions.map((definition) => definition.name.trim().toLowerCase()));
+    const osTasks = await scheduler.listTasks();
+    for (const osTask of osTasks) {
+      const osName = (osTask.taskName || "").trim();
+      if (!osName || known.has(osName.toLowerCase())) continue;
+      known.add(osName.toLowerCase());
+      omitted.push({
+        taskName: osName,
+        reason: "OS-only definition restored from scheduler; no database definition (empty prompt, ST-99.2)",
+        fromOs: true,
+      });
+    }
+  } catch {
+    // ОС-планировщик недоступен — прежнее поведение: только DB-определения.
+  }
+
   return {
     content: JSON.stringify({
-      success: reports.every((report) => report.success !== false),
+      success: reports.every((report) => report.success !== false) && omitted.length === 0,
       count: reports.length,
       reports,
+      omitted,
     }),
   };
 });
@@ -8767,6 +8790,8 @@ async function collectTasksView(options: { includeArchived?: boolean } = {}) {
       stale: isStaleTaskView(orphaned, def, nowMs),
       /** QA-ARCHIVE: прогон есть, definition удалён. */
       archived: Boolean(archived),
+      /** CR-11: определение восстановлено из ОС-планировщика (строки в БД нет). */
+      definitionRecovered: !def && !archived,
       // Спринт 24 (фикс): явный признак паузы. Раньше GUI пытался вывести его
       // из текстового статуса, но mapStatus() превращает "disabled" в "unknown",
       // поэтому кнопка «возобновить» была недоступна.
