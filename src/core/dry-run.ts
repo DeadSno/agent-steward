@@ -53,6 +53,7 @@ import {
   resolveLocalVramPolicy,
 } from "./local-vram.js";
 import { isLocalModelRef } from "./local-progress.js";
+import { capTaskClassForProfile, resolveModelProfile } from "./model-profile.js";
 import { extractScopePaths } from "./scheduler/run-now.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
@@ -1498,6 +1499,8 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
  * через `prepareBudgetedLocalPrompt()`; здесь вычисляется только решение,
  * которое dry_run обязан показать как `invalid` (а не как безобидный warning).
  * Явный `taskClass` позволяет тестировать матрицу классов без подмены allowedTools.
+ * QA-HYB-15: выведенный класс снижается под профиль так же, как в живом
+ * preflight (capTaskClassForProfile); явный класс не снижается никогда.
  */
 export async function resolveDryRunLocalVerdict(input: {
   model?: string | null;
@@ -1513,7 +1516,10 @@ export async function resolveDryRunLocalVerdict(input: {
   status: string;
   fit: Awaited<ReturnType<typeof preflightLocalContext>>;
 }> {
-  const taskClass = input.taskClass ?? inferTaskClassFromTools(input.allowedTools);
+  const requestedClass = input.taskClass ?? inferTaskClassFromTools(input.allowedTools);
+  const profileForCap =
+    !input.taskClass && input.model && isLocalModelRef(input.model) ? resolveModelProfile(input.model) : null;
+  const taskClass = input.taskClass ? requestedClass : capTaskClassForProfile(profileForCap, requestedClass);
   const toolPolicy = resolveTaskToolPolicy({
     taskClass,
     model: input.model,

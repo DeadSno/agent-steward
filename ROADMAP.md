@@ -116,8 +116,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### R5 — Инфраструктура, тесты, диагностика [P2–P3]
 
-- [ ] QA-HYB-15 **P2** — профили лёгких локальных моделей с классами только triage/summary (например, builtin qwen3-light: supported [triage, summary]) недостижимы через steward-задачи: `inferTaskClassFromTools` (`src/core/tool-call-guard.ts`) возвращает только patch/build/read-only (fallback patch), поля taskClass у задачи нет, а префлайт ST-129.10 (`prepareBudgetedLocalPrompt`) блокирует запуск ДО cap-to-triage ST-129.12 — физика 13.12.2026: run_task_now с qwen3-light отклоняется при любом наборе allowedTools (без тулов — patch, ['read'] — read-only). Действие: ввести явный taskClass задачи или применять cap до префлайта; не ослабляя ST-129.10 для неподдерживаемых классов.
-
 
 
 #### R6 — Локальная модель: инфраструктура, инференс, качество, эскалация [P1–P3]

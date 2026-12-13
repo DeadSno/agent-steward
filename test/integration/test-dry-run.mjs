@@ -1265,10 +1265,22 @@ try {
         taskClass: row.taskClass,
         env: process.env,
       });
+      // QA-HYB-15: simulatePipeline не получает явного класса задачи — он
+      // выводится из allowedTools и снижается под профиль до preflight.
+      // Поэтому паритет dry_run×live сверяем с live без taskClass; явный
+      // класс по-прежнему сверяет следующий check (dryVerdict × live).
+      const liveInferred = await prepareBudgetedLocalPrompt({
+        taskName: row.id,
+        prompt: "Короткий зонд консистентности вердикта",
+        model: row.model,
+        allowedTools: row.allowedTools,
+        env: process.env,
+      });
       const dryReason = dry ? dryTask?.invalidReason ?? null : dryVerdict.blockReason;
       check(
         `ST-130.1: ${row.id} dry_run/live один вердикт`,
-        !!dryReason === !!live.blocked && (!live.blocked || dryReason === live.blocked),
+        !!dryReason === !!liveInferred.blocked &&
+          (!liveInferred.blocked || dryReason === liveInferred.blocked),
       );
       check(
         `ST-130.1: ${row.id} класс ${row.taskClass} — тот же reason`,
@@ -1278,6 +1290,43 @@ try {
       if (row.model === small && row.taskClass !== "triage") {
         check(`ST-130.1: ${row.id} refusal ST-129.10`, !!live.blocked?.includes("ST-129.10"), live.blocked ?? "");
       }
+    }
+    // QA-HYB-15: без явного taskClass класс выводится из allowedTools и
+    // снижается под профиль ДО preflight в обоих путях (dry_run и live).
+    // Отдельный stub с большим ctx: матричный probeFetch (num_ctx 8192)
+    // иначе даёт легитимный ctx_overflow поверх cap на triage.
+    const bigCtxFetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        parameters: "num_ctx 65536",
+        model_info: { "qwen35.context_length": 262144 },
+      }),
+    });
+    globalThis.fetch = bigCtxFetch;
+    try {
+      const inferredDry = await resolveDryRunLocalVerdict({
+        model: small,
+        prompt: "Короткий зонд консистентности вердикта",
+        allowedTools: ["read"],
+      });
+      check(
+        "QA-HYB-15: inferred read-only на 1.7B в dry_run снижен до triage без блокировки",
+        inferredDry.taskClass === "triage" && inferredDry.blockReason === null,
+      );
+      const inferredLive = await prepareBudgetedLocalPrompt({
+        taskName: "W2C17-READ",
+        prompt: "Короткий зонд консистентности вердикта",
+        model: small,
+        allowedTools: ["read"],
+        env: process.env,
+      });
+      check(
+        "QA-HYB-15: inferred read-only на 1.7B в live preflight не блокируется",
+        inferredLive.blocked === undefined,
+      );
+    } finally {
+      globalThis.fetch = probeFetch;
     }
   } finally {
     globalThis.fetch = realFetch2;

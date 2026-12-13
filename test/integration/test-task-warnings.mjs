@@ -68,8 +68,8 @@ check("ST-128.4: не-EBUSY → штатное сообщение prepareFiles",
 const HF_MODEL = "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M";
 const patchOn4B = modelToolClassWarnings({ model: HF_MODEL, allowedTools: ["read", "grep", "glob", "edit"] });
 check(
-  "ST-141.2: 4B + edit (patch вне builtin [triage,summary,read-only]) → ST-129.10 на создании",
-  patchOn4B.some((w) => w.includes("ST-141.2") && w.includes("ST-129.10")),
+  "ST-141.2/QA-HYB-15: 4B + edit (patch вне builtin) → без ST-129.10: выведенный класс снизится до triage при запуске",
+  !patchOn4B.some((w) => w.includes("Задача будет недопустима при запуске")),
 );
 check(
   "ST-141.2: 4B + edit → предупреждение о срезке ST-129.12",

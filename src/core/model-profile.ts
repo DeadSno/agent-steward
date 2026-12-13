@@ -227,6 +227,24 @@ export function profileRefusal(profile: ModelProfile | null | undefined, taskCla
 }
 
 /**
+ * QA-HYB-15: снижение выведенного класса под профиль (зеркало cap ST-129.12
+ * в resolveTaskToolPolicy), применяется ДО preflight и только к классу,
+ * выведенному из allowedTools. Явный taskClass сюда не передаётся: он
+ * остаётся проверяемым (ST-129.10 в dry_run-матрице ST-130.1 и миссиях).
+ * Профиль без triage/summary получает requested обратно — preflight честно
+ * откажет по ST-129.10.
+ */
+export function capTaskClassForProfile(
+  profile: ModelProfile | null | undefined,
+  requested: LocalTaskClass,
+): LocalTaskClass {
+  if (!profile || supportsTaskClass(profile, requested)) return requested;
+  if (profile.supportedClasses.includes("triage")) return "triage";
+  if (profile.supportedClasses.includes("summary")) return "summary";
+  return requested;
+}
+
+/**
  * Класс задачи по белому списку инструментов. Без списка считаем patch:
  * это самый частый и самый опасный сценарий, поэтому профиль должен его явно
  * разрешать.

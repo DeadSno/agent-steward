@@ -12,6 +12,7 @@ const {
   resolveModelProfile,
   supportsTaskClass,
   profileRefusal,
+  capTaskClassForProfile,
   inferTaskClassFromTools,
   assessToolCallReliability,
   withToolCallStats,
@@ -133,6 +134,19 @@ check("класс задачи выводится из белого списка
   assert.equal(inferTaskClassFromTools(undefined), "patch");
   assert.equal(inferTaskClassFromTools([]), "patch");
   assert.equal(inferTaskClassFromTools([], "summary"), "summary");
+});
+
+check("QA-HYB-15: выведенный класс снижается под профиль; неподдерживаемый пустой профиль — нет", () => {
+  const light = findBuiltinModelProfile("qwen3-light");
+  assert.ok(light);
+  assert.equal(capTaskClassForProfile(light, "read-only"), "triage");
+  assert.equal(capTaskClassForProfile(light, "patch"), "triage");
+  assert.equal(capTaskClassForProfile(light, "triage"), "triage");
+  assert.equal(capTaskClassForProfile(findBuiltinModelProfile("mimo-v2.6:9b"), "patch"), "patch");
+  assert.equal(capTaskClassForProfile(null, "patch"), "patch");
+  const noSupport = { ...light, supportedClasses: [] };
+  assert.equal(capTaskClassForProfile(noSupport, "patch"), "patch");
+  assert.match(profileRefusal(noSupport, capTaskClassForProfile(noSupport, "patch")), /ST-129\.10/);
 });
 
 check("надёжность tool-call считается по истории", () => {

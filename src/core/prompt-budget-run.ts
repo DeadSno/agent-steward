@@ -15,7 +15,8 @@ import {
   type LocalCtxFitResult,
 } from "./local-ctx.js";
 import { promptFilePath, writePromptFile } from "./ps-wrapper.js";
-import type { LocalTaskClass } from "./model-profile.js";
+import { capTaskClassForProfile, resolveModelProfile, type LocalTaskClass } from "./model-profile.js";
+import { isLocalModelRef } from "./local-progress.js";
 import { applyPromptBudget, promptBudgetFromProfile, promptBudgetHistoryFields } from "./prompt-budget.js";
 
 export interface PrepareBudgetedPromptInput {
@@ -25,7 +26,8 @@ export interface PrepareBudgetedPromptInput {
   allowedTools?: string[] | null;
   /**
    * ST-130.1: явный класс задачи — тот же источник истины, что и в dry_run.
-   * Без поля класс выводится из `allowedTools` (fallback `patch`).
+   * Без поля класс выводится из `allowedTools` (fallback `patch`) и при
+   * неподдержке профилем снижается до triage/summary (QA-HYB-15).
    */
   taskClass?: LocalTaskClass;
   env: Record<string, string | undefined>;
@@ -44,7 +46,13 @@ export interface PrepareBudgetedPromptResult {
 export async function prepareBudgetedLocalPrompt(
   input: PrepareBudgetedPromptInput,
 ): Promise<PrepareBudgetedPromptResult> {
-  const taskClass = input.taskClass ?? inferTaskClassFromTools(input.allowedTools);
+  const requestedClass = input.taskClass ?? inferTaskClassFromTools(input.allowedTools);
+  // QA-HYB-15: cap применяется только к выведенному классу; явный taskClass
+  // (dry_run-матрица ST-130.1, миссии) проходит в preflight как есть и при
+  // неподдержке получает честный отказ ST-129.10.
+  const profileForCap =
+    !input.taskClass && input.model && isLocalModelRef(input.model) ? resolveModelProfile(input.model) : null;
+  const taskClass = input.taskClass ? requestedClass : capTaskClassForProfile(profileForCap, requestedClass);
   let fit = await preflightLocalContext({
     model: input.model,
     prompt: input.prompt,

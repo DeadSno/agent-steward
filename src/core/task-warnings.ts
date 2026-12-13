@@ -2,7 +2,12 @@ import { loadSettings } from "../settings.js";
 import { sanitizeName } from "../types.js";
 import { t } from "../i18n.js";
 import { isLocalModelRef } from "./local-progress.js";
-import { inferTaskClassFromTools, profileRefusal, resolveModelProfile } from "./model-profile.js";
+import {
+  capTaskClassForProfile,
+  inferTaskClassFromTools,
+  profileRefusal,
+  resolveModelProfile,
+} from "./model-profile.js";
 import { readWrapperTemplateStamp, WRAPPER_TEMPLATE_ID } from "./ps-wrapper.js";
 import { resolveTaskToolPolicy } from "./tool-call-guard.js";
 
@@ -19,6 +24,8 @@ export interface ModelToolClassWarningInput {
  * `invalid` (ST-129.10) и срезка инструментов (ST-129.12). Та же тройка
  * `inferTaskClassFromTools` + `profileRefusal` + `resolveTaskToolPolicy`,
  * что и в `resolveDryRunLocalVerdict`, но синхронно и без preflight.
+ * QA-HYB-15: выведенный класс при запуске снизится под профиль до preflight,
+ * поэтому отказ ST-129.10 здесь честен только для неснижаемых классов.
  * Облачные модели не предупреждаем: профиль для них не применяется.
  */
 export function modelToolClassWarnings(input: ModelToolClassWarningInput): string[] {
@@ -27,7 +34,7 @@ export function modelToolClassWarnings(input: ModelToolClassWarningInput): strin
   const taskClass = inferTaskClassFromTools(allowedTools);
   const profile = resolveModelProfile(input.model);
   const warnings: string[] = [];
-  const refusal = profileRefusal(profile, taskClass);
+  const refusal = profileRefusal(profile, capTaskClassForProfile(profile, taskClass));
   if (refusal) {
     warnings.push(
       `ST-141.2: ${refusal} Задача будет недопустима при запуске (паритет с dry_run, ST-129.10); ` +
