@@ -6504,12 +6504,21 @@ try {
     "utf8"
   );
   const indexSource = fs.readFileSync(path.resolve("src/index.ts"), "utf8");
+  // ST-88.1: поля ответа run_task_now переехали в startedRunFields
+  // (src/core/scheduler/run-now.ts) — гейт читает оба исходника.
+  const runNowSource = fs.readFileSync(
+    path.resolve("src/core/scheduler/run-now.ts"),
+    "utf8"
+  );
+  const handlerSources = indexSource + runNowSource;
   check(
     "ST-101.3: отказ аннотируется на обеих ветках финализации и виден в run_task_now",
     (recordHistorySource.match(/annotateDelegationFailure\(error/g) || [])
       .length >= 2 &&
-      indexSource.includes("delegationFailure: runInfo.delegationFailure") &&
-      indexSource.includes("delegationFallback: planDelegationFallback")
+      handlerSources.includes("fields.delegationFailure = runInfo.delegationFailure") &&
+      handlerSources.includes(
+        "fields.delegationFallback = planDelegationFallback(runInfo.delegationFailure)"
+      )
   );
   check(
     "ST-116.4: обе ветки финализации передают exitCode и stderr в delegationFailure",
