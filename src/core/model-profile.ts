@@ -86,21 +86,23 @@ export const BUILTIN_MODEL_PROFILES: readonly ModelProfile[] = [
     keepAlive: "5m",
     toolCallReliability: "unknown",
     toolCallInvalid: null,
-    measuredAt: "2026-12-07",
-    method: "Ollama /api/show parameters.num_ctx=16384; рабочие прогоны patch/build",
+    measuredAt: "2026-12-13",
+    method:
+      "Ollama /api/show parameters.num_ctx=16384; рабочие прогоны patch/build; перепроверено 2026-12-13 (TI-2): /api/show num_ctx=16384",
     source: "builtin",
   },
   {
     model: "qwen3-light:latest",
-    maxCtx: 2048,
+    maxCtx: 4096,
     safePromptTokens: 512,
     supportedClasses: ["triage", "summary"],
     recommendedNumCtx: 4096,
     keepAlive: "0",
     toolCallReliability: "unknown",
     toolCallInvalid: null,
-    measuredAt: "2026-12-07",
-    method: "Ollama /api/show parameters.num_ctx=2048; вспомогательная модель",
+    measuredAt: "2026-12-13",
+    method:
+      "Ollama /api/show parameters.num_ctx=2048 (базовый замер); maxCtx=4096 — безопасный потолок raise-варианта qwen3-light:4k, recommendedNumCtx=4096; перепроверено 2026-12-13 (TI-2, инвариант recommended ≤ maxCtx); вспомогательная модель",
     source: "builtin",
   },
   {
@@ -112,8 +114,9 @@ export const BUILTIN_MODEL_PROFILES: readonly ModelProfile[] = [
     keepAlive: "5m",
     toolCallReliability: "low",
     toolCallInvalid: null,
-    measuredAt: "2026-12-07",
-    method: "Ollama /api/show parameters.num_ctx=40960; AB01/AB05: битый JSON и синтаксис",
+    measuredAt: "2026-12-13",
+    method:
+      "Ollama /api/show parameters.num_ctx=40960; AB01/AB05: битый JSON и синтаксис; перепроверено 2026-12-13 (TI-2): /api/ps context_length=40960, /api/show num_ctx=40960",
     source: "builtin",
   },
   {
@@ -125,8 +128,9 @@ export const BUILTIN_MODEL_PROFILES: readonly ModelProfile[] = [
     keepAlive: "5m",
     toolCallReliability: "unknown",
     toolCallInvalid: null,
-    measuredAt: "2026-12-07",
-    method: "Ollama /api/show parameters.num_ctx=40960; малый класс задач",
+    measuredAt: "2026-12-13",
+    method:
+      "Ollama /api/show parameters.num_ctx=40960; малый класс задач; перепроверено 2026-12-13 (TI-2): /api/show num_ctx=40960",
     source: "builtin",
   },
 ];

@@ -57,7 +57,7 @@ check("встроенный профиль находится по провай�
   assert.equal(profile.maxCtx, 16384);
   assert.equal(profile.recommendedNumCtx, 16384);
   assert.equal(profile.source, "builtin");
-  assert.equal(profile.measuredAt, "2026-12-07");
+  assert.equal(profile.measuredAt, "2026-12-13");
   assert.deepEqual(profile.supportedClasses, ["triage", "summary", "read-only", "patch", "build"]);
 
   assert.ok(findBuiltinModelProfile("qwen3-light"));
@@ -83,6 +83,11 @@ check("встроенные профили содержат дату, метод
     assert.ok(profile.method.length > 10);
     assert.ok(profile.safePromptTokens > 0);
     assert.ok(profile.maxCtx >= profile.safePromptTokens);
+    // TI-2: recommendedNumCtx не должен превышать maxCtx (qwen3-light 4096>2048 нарушал инвариант).
+    assert.ok(
+      profile.recommendedNumCtx <= profile.maxCtx,
+      `${profile.model}: recommendedNumCtx ${profile.recommendedNumCtx} > maxCtx ${profile.maxCtx} (TI-2)`,
+    );
   }
 });
 
@@ -182,7 +187,7 @@ check("человеческий и машинный форматы содерж�
   assert.match(human, /max_ctx: 16384/);
   assert.match(human, /safe_prompt_tokens: 4096/);
   assert.match(human, /toolCallReliability: unknown/);
-  assert.match(human, /Замер: 2026-12-07/);
+  assert.match(human, /Замер: 2026-12-13/);
 
   const json = formatModelProfileJson(profile);
   assert.equal(json.model, "mimo-v2.6:9b");
@@ -192,7 +197,7 @@ check("человеческий и машинный форматы содерж�
   assert.deepEqual(json.supported_classes, ["triage", "summary", "read-only", "patch", "build"]);
   assert.equal(json.recommended_num_ctx, 16384);
   assert.equal(json.keep_alive, "5m");
-  assert.equal(json.measured_at, "2026-12-07");
+  assert.equal(json.measured_at, "2026-12-13");
 });
 
 check("пустая модель не даёт профиль", () => {
