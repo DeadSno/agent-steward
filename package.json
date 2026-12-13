@@ -72,7 +72,6 @@
   },
   "files": [
     "dist",
-    "src",
     "skills",
     "locales",
     "scripts",
