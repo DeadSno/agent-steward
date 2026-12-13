@@ -122,6 +122,10 @@ export interface DelegationReport {
   presentKeys: string[];
   /** Запрошенные задачные ключи, которых нет в отчёте. */
   missingKeys: string[];
+  /** CR-9: значения ключей из строк `KEY: value` (первое вхождение, trim). */
+  keyValues: Record<string, string>;
+  /** CR-9: ожидаемые значения, не совпавшие с отчётом (`KEY: expected "X", got "Y"`). */
+  valueMismatches: string[];
   /** Отчёт не отвечает на задачу (нет маркеров или нет ожидаемых токенов). */
   offTopic: boolean;
   /** Итог: отчёт можно принимать без понижения статуса. */
@@ -133,6 +137,15 @@ export interface VerifyDelegationReportOptions {
   requiredKeys?: readonly string[];
   /** Токены, хотя бы один из которых должен встретиться в отчёте. */
   expectedTokens?: readonly string[];
+  /**
+   * CR-9: ожидаемые ЗНАЧЕНИЯ задачных ключей. Для счётных задач qualityGate
+   * задаёт машинно пересчитанные значения (например, число инструментов из
+   * реестра), а модель обязана вернуть строку `KEY: <значение>` точно.
+   * Раньше проверялась только форма (presence + VERDICT): проба L1 вернула
+   * `VERDICT: PASS` с неверными числами, и структурный gate это пропускал.
+   * Сравнение — точное после trim, ключ регистронезависим.
+   */
+  expectedValues?: Record<string, string>;
 }
 
 const ANSI_RE = /\u001b\[[0-9;?]*[A-Za-z]/g;
@@ -263,6 +276,7 @@ export function parseDelegationReport(text: string, options: VerifyDelegationRep
   const findings: string[] = [];
   const read: string[] = [];
   const presentKeys: string[] = [];
+  const keyValues: Record<string, string> = {};
   let verdict: string | null = null;
 
   for (const line of lines) {
@@ -284,11 +298,23 @@ export function parseDelegationReport(text: string, options: VerifyDelegationRep
     if (keyMatch) {
       const key = keyMatch[1];
       if (!presentKeys.includes(key)) presentKeys.push(key);
+      if (!(key in keyValues)) keyValues[key] = line.slice(keyMatch[0].length).trim();
     }
   }
 
   const requiredKeys = (options.requiredKeys ?? []).map((key) => key.replace(/:$/, "").toUpperCase());
   const missingKeys = requiredKeys.filter((key) => !presentKeys.includes(key));
+
+  // CR-9: машинная проверка ЗНАЧЕНИЙ для счётных задач (форма без значений
+  // пропускала PASS с неверными числами — проба L1).
+  const valueMismatches: string[] = [];
+  for (const [rawKey, expectedRaw] of Object.entries(options.expectedValues ?? {})) {
+    const key = rawKey.replace(/:$/, "").toUpperCase();
+    const expected = String(expectedRaw).trim();
+    const actual = keyValues[key];
+    if (actual === undefined) valueMismatches.push(`${key}: expected "${expected}", got <missing>`);
+    else if (actual !== expected) valueMismatches.push(`${key}: expected "${expected}", got "${actual}"`);
+  }
 
   const trimmed = plain.trim();
   const empty = trimmed.length === 0 || /^empty agent answer\b/i.test(trimmed);
@@ -312,7 +338,8 @@ export function parseDelegationReport(text: string, options: VerifyDelegationRep
     findings.length > 0 &&
     verdict !== null &&
     read.length > 0 &&
-    missingKeys.length === 0;
+    missingKeys.length === 0 &&
+    valueMismatches.length === 0;
 
   return {
     empty,
@@ -322,6 +349,8 @@ export function parseDelegationReport(text: string, options: VerifyDelegationRep
     read,
     presentKeys,
     missingKeys,
+    keyValues,
+    valueMismatches,
     offTopic,
     valid,
   };

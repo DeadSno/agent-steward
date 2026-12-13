@@ -6633,6 +6633,71 @@ try {
     gateOk
   );
 
+  // CR-9: форма без значений пропускала PASS с неверными числами (проба L1:
+  // «1 tool / 0 RPC» при реальных 34/63). --expect задаёт машинные значения.
+  const countedPath = writeGateReport(
+    [
+      "FINDING 1: tools counted by model",
+      "VERDICT: PASS",
+      "READ: evidence.txt",
+      "TOOLS: 34",
+      "RPC: 63",
+    ].join("\n"),
+    path.join(gateDir, "counted.txt"),
+  );
+  const countedOk = verifyDelegationReportArtifact({
+    reportPath: countedPath,
+    cwd: gateDir,
+    expectedValues: { TOOLS: "34", RPC: "63" },
+  });
+  check(
+    "CR-9: отчёт с верными счётными значениями проходит --expect",
+    countedOk.ok && countedOk.report?.keyValues?.TOOLS === "34",
+    countedOk
+  );
+
+  const wrongCountPath = writeGateReport(
+    [
+      "FINDING 1: 1 tool registered in createToolHandlers; 0 methods in SchedulerRpc.methods",
+      "VERDICT: PASS",
+      "READ: evidence.txt",
+      "TOOLS: 1",
+      "RPC: 0",
+    ].join("\n"),
+    path.join(gateDir, "wrong-count.txt"),
+  );
+  const wrongCount = verifyDelegationReportArtifact({
+    reportPath: wrongCountPath,
+    cwd: gateDir,
+    expectedValues: { TOOLS: "34", RPC: "63" },
+  });
+  check(
+    "CR-9: PASS по форме при неверных числах отклоняется value-mismatch",
+    !wrongCount.ok &&
+      wrongCount.codes.includes("value-mismatch") &&
+      wrongCount.report?.valueMismatches?.length === 2,
+    wrongCount
+  );
+
+  const missingValue = verifyDelegationReportArtifact({
+    reportPath: countedPath,
+    cwd: gateDir,
+    expectedValues: { SCHEMA: "19" },
+  });
+  check(
+    "CR-9: отсутствующий счётный ключ — mismatch <missing>, не молчаливый PASS",
+    !missingValue.ok &&
+      missingValue.report?.valueMismatches?.[0]?.includes('SCHEMA: expected "19", got <missing>') === true,
+    missingValue
+  );
+
+  const expectArgv = parseDelegationGateArgv(["--expect", "TOOLS=34", "--expect", "RPC=63"]);
+  check(
+    "CR-9: CLI --expect KEY=VALUE парсится в expectedValues",
+    expectArgv.expectedValues.TOOLS === "34" && expectArgv.expectedValues.RPC === "63",
+    expectArgv
+  );
+
   const gateMissing = verifyDelegationReportArtifact({
     reportPath: path.join(gateDir, "missing.txt"),
     cwd: gateDir,

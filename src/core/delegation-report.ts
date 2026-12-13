@@ -23,7 +23,7 @@ import {
 } from "../delegation-contract.js";
 
 export type DelegationReportGateCode =
-  "artifact-missing" | "empty-completed" | "token-truncation" | "schema" | "limit" | "read-missing";
+  "artifact-missing" | "empty-completed" | "token-truncation" | "schema" | "limit" | "read-missing" | "value-mismatch";
 
 export interface DelegationReportGateOptions extends VerifyDelegationReportOptions {
   /** Явный путь к файлу; приоритетнее переменной окружения. */
@@ -148,6 +148,12 @@ export function verifyDelegationReportArtifact(options: DelegationReportGateOpti
   }
   if (report.missingKeys.length > 0) {
     add("schema", `нет обязательных ключей задачи: ${report.missingKeys.join(", ")}`);
+  }
+  if (report.valueMismatches.length > 0) {
+    add(
+      "value-mismatch",
+      `значения счётных ключей не совпали с машинным ожиданием (CR-9): ${report.valueMismatches.join("; ")}`,
+    );
   }
   if (report.offTopic) add("schema", "ST-63.6: отчёт не отвечает на задачу (off-topic)");
   if (report.findings.length > 0 && report.findings.every((finding) => finding.trim().length === 0)) {
