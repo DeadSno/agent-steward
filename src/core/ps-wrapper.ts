@@ -1567,6 +1567,8 @@ function Invoke-OpenCodeOnce {
                     # не дожидаясь timeoutSeconds (~900 с).
                     $openerOnly = $false
                     $invalidToolCalls = 0
+                    $toolCallSigCounts = @{}
+                    $toolCallRepeatMax = 0
                     try {
                         $tailNow = @(Get-Content -LiteralPath $LogPath -Tail 40 -ErrorAction Stop)
                         $lastContent = ""
@@ -1585,6 +1587,12 @@ function Invoke-OpenCodeOnce {
                         # а агент продолжает наррацию. Одна строка — шум, три в хвосте — петля.
                         foreach ($tailLine in $tailNow) {
                             if ([string]$tailLine -match 'returned invalid tool ?call|invalid tool ?call|tool[_ -]?call arguments.*invalid') { $invalidToolCalls++ }
+                            $sigLine2 = ([string]$tailLine).Trim()
+                            if ($sigLine2 -match 'tools\.[\w]+\(') {
+                                $sigKey2 = $sigLine2 -replace '\s+', ' '
+                                if ($toolCallSigCounts.ContainsKey($sigKey2)) { $toolCallSigCounts[$sigKey2]++ } else { $toolCallSigCounts[$sigKey2] = 1 }
+                                if ($toolCallSigCounts[$sigKey2] -gt $toolCallRepeatMax) { $toolCallRepeatMax = $toolCallSigCounts[$sigKey2] }
+                            }
                         }
                     } catch {}
                     if ($openerOnly) { $openerTicks++ } else { $openerTicks = 0 }
@@ -1594,6 +1602,10 @@ function Invoke-OpenCodeOnce {
                     }
                     if (-not $forcedReason -and $invalidToolCalls -ge 3) {
                         $forcedReason = "QA-HYB-11: повторяющиеся невалидные tool-call аргументы ($invalidToolCalls строк в хвосте лога) — локальная модель зациклена на битом JSON tool-call; остановлен сторожем прогресса, а не дожидался timeoutSeconds."
+                    }
+                    # CR-10: петля одинаковых валидных tool-call'ов (проба L2 13.12.2026: mimo десятки раз повторял валидный exec-вызов, QA-HYB-11 молчал, 426 с до timeout). Зеркало TS maxIdenticalToolCallRepeat: повторы нормализованной строки вызова в хвосте; 5+ — петля (порог выше invalid-3 ради легитимных перепроверок).
+                    if (-not $forcedReason -and $toolCallRepeatMax -ge 5) {
+                        $forcedReason = "CR-10: повторяющийся одинаковый tool-call ($toolCallRepeatMax раз в хвосте лога) — локальная модель зациклена на валидном, но неизменном вызове; остановлен сторожем прогресса, а не дожидался timeoutSeconds."
                     }
                     if ($activity -and -not $forcedReason) {
                         $stallTicks = 0

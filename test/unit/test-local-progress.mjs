@@ -22,6 +22,8 @@ const {
   compactionOpenerStallTicksRequired,
   countInvalidToolCallMarkers,
   hasInvalidToolCallLoop,
+  hasIdenticalToolCallLoop,
+  maxIdenticalToolCallRepeat,
   LOCAL_PROGRESS_DEFAULTS,
 } = await import("../../dist/core/local-progress.js");
 
@@ -365,6 +367,44 @@ check("QA-HYB-11: PS-сторож зеркалит детект петли (rege
   assert.match(ps, /returned invalid tool \?call/);
   assert.match(ps, /\$invalidToolCalls/);
   assert.match(ps, /QA-HYB-11:/);
+});
+
+// CR-10: петля одинаковых валидных tool-call'ов (проба L2 13.12.2026: ⚙ execute…
+// повторялся байт-в-байт десятки раз; QA-HYB-11 молчит — аргументы валидны).
+const IDENTICAL_TOOL_LINE =
+  '⚙ execute {"code":"const r = await tools.exec_command({cmd:\\"pwd; ls -la\\"}); text(r.output);"}';
+
+check("CR-10: пять одинаковых tool-call строк — петля, счётчик точен", () => {
+  const text = [
+    IDENTICAL_TOOL_LINE,
+    "narration",
+    IDENTICAL_TOOL_LINE,
+    IDENTICAL_TOOL_LINE,
+    IDENTICAL_TOOL_LINE,
+    IDENTICAL_TOOL_LINE,
+  ].join("\n");
+  assert.equal(maxIdenticalToolCallRepeat(text), 5);
+  assert.equal(hasIdenticalToolCallLoop(text), true);
+});
+
+check("CR-10: четыре повтора, разные вызовы и обычный текст — не петля", () => {
+  assert.equal(hasIdenticalToolCallLoop(Array(4).fill(IDENTICAL_TOOL_LINE).join("\n")), false);
+  const distinct = [1, 2, 3, 4, 5]
+    .map((i) => `⚙ execute {"code":"tools.exec_command({cmd:\\"ls ${i}\\"})"}`)
+    .join("\n");
+  assert.equal(hasIdenticalToolCallLoop(distinct), false);
+  assert.equal(maxIdenticalToolCallRepeat(""), 0);
+  assert.equal(hasIdenticalToolCallLoop(Array(6).fill("обычная строка").join("\n")), false);
+});
+
+check("CR-10: PS-сторож зеркалит детект одинаковых повторов (счётчик + forcedReason)", () => {
+  const ps = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "../..", "src/core/ps-wrapper.ts"),
+    "utf8",
+  );
+  assert.match(ps, /\$toolCallSigCounts/);
+  assert.match(ps, /\$toolCallRepeatMax -ge 5/);
+  assert.match(ps, /CR-10:/);
 });
 
 console.log(`\nST-129.1/ST-102.2 local-progress: ${passed} checks passed`);

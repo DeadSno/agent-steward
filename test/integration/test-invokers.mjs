@@ -805,6 +805,45 @@ await checkAsync("QA-HYB-11: invoke абортит петлю невалидны
   }
 });
 
+// CR-10: петля одинаковых валидных tool-call'ов (проба L2: mimo повторял
+// ⚙ execute …tools.exec_command({cmd:"pwd; ls -la"}) десятки раз, аргументы
+// валидны — QA-HYB-11 не срабатывает). Fake-цикл: та же строка каждые 50 мс.
+// С лимитом 5 — ранний abort; без лимита тот же цикл упирается в timeoutMs.
+await checkAsync("CR-10: invoke абортит петлю одинаковых tool-call по лимиту, а не по timeout", async () => {
+  const probe = path.join(os.tmpdir(), `cr10-loop-${process.pid}.mjs`);
+  const line = `⚙ execute {"code":"const r = await tools.exec_command({cmd:\\"pwd; ls -la\\"}); text(r.output);"}`;
+  fs.writeFileSync(probe, `setInterval(() => { console.log(${JSON.stringify(line)}); }, 50);`);
+  try {
+    const started = Date.now();
+    const aborted = await new OpencodeCliInvoker().invoke({
+      prompt: "loop",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 30000,
+      identicalToolCallAbortLimit: 5,
+    });
+    const abortedElapsed = Date.now() - started;
+    assert.equal(
+      aborted.abortedOnIdenticalToolCallLoop,
+      true,
+      `нет abort-флага: ${JSON.stringify(aborted)}`,
+    );
+    assert.equal(aborted.timedOut, undefined, "abort не должен маскироваться под timeout");
+    assert.ok(abortedElapsed < 15000, `abort сработал поздно: ${abortedElapsed} мс`);
+
+    const plain = await new OpencodeCliInvoker().invoke({
+      prompt: "loop",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 1200,
+    });
+    assert.equal(plain.timedOut, true, "без лимита цикл обязан упереться в timeoutMs");
+    assert.equal(plain.abortedOnIdenticalToolCallLoop, undefined);
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+});
+
 // HYB-3.7: матрица возможностей харнессов обязана выводиться ИЗ реестра —
 // binary/headlessArgs из resolveInvoker().buildCommand(), usage/cost из
 // HARNESS_USAGE_MATRIX (HYB-0.3); дрейф реестра ломает матрицу, а не наоборот.

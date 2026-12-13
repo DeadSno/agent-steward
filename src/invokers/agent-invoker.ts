@@ -36,7 +36,7 @@ import path from "node:path";
 import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 import { normalizeInvocationUsage, type NormalizedUsage } from "../core/hybrid-usage.js";
-import { countInvalidToolCallMarkers } from "../core/local-progress.js";
+import { countInvalidToolCallMarkers, maxIdenticalToolCallRepeat } from "../core/local-progress.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
 export const HARNESS_VALUES = [
@@ -80,6 +80,16 @@ export interface BuildCommandOptions {
    */
   invalidToolCallAbortLimit?: number;
   /**
+   * CR-10: ранний abort при петле ОДИНАКОВЫХ валидных tool-call'ов. Когда
+   * накопленный вывод содержит не менее стольких повторов одной сигнатуры
+   * tool-call (см. `maxIdenticalToolCallRepeat` в core/local-progress.ts),
+   * дочерний процесс завершается (SIGTERM, затем SIGKILL через 2 с), результат —
+   * `abortedOnIdenticalToolCallLoop: true` без `timedOut`. 0/undefined —
+   * выключено, как `invalidToolCallAbortLimit`. Проба L2 (13.12.2026): mimo
+   * повторял валидный exec-вызов десятки раз и сжёг весь timeout (426 с).
+   */
+  identicalToolCallAbortLimit?: number;
+  /**
    * QA-HYB-13: `--format json` для opencode: stdout — JSONL-события, а не
    * читаемый текст; usage/cost нормализуются из step_finish (см.
    * `parseOpencodeJsonlUsage`). Применяет только OpencodeCliInvoker;
@@ -115,6 +125,8 @@ export interface InvocationResult {
   timedOut?: boolean;
   /** QA-HYB-11: true, когда invoke прерван ранним abort'ом по петле невалидных tool-call аргументов. */
   abortedOnInvalidToolCall?: boolean;
+  /** CR-10: запуск остановлен по петле одинаковых валидных tool-call'ов. */
+  abortedOnIdenticalToolCallLoop?: boolean;
   /** HYB-0.3: нормализованный usage/cost запуска; unknown — null, никогда не $0. */
   usage?: NormalizedUsage;
 }
@@ -200,6 +212,7 @@ abstract class BaseInvoker implements AgentInvoker {
         let stderr = "";
         let timedOut = false;
         let abortedOnInvalidToolCall = false;
+        let abortedOnIdenticalToolCallLoop = false;
         let timer: NodeJS.Timeout | undefined;
         let killTimer: NodeJS.Timeout | undefined;
         const clearTimers = (): void => {
@@ -254,15 +267,46 @@ abstract class BaseInvoker implements AgentInvoker {
           }, 2000);
           killTimer.unref?.();
         };
+        // CR-10: ранний abort по петле одинаковых валидных tool-call'ов.
+        // Пересчёт по накопленному выводу — только на чанках с tool-call
+        // сигнатурой (префикс ⚙ или tools.<name>()), чтобы не платить O(n²)
+        // на обычном потоке.
+        const identicalAbortLimit =
+          typeof options.identicalToolCallAbortLimit === "number" && options.identicalToolCallAbortLimit > 0
+            ? Math.trunc(options.identicalToolCallAbortLimit)
+            : 0;
+        const noteIdenticalToolCallLoop = (chunkText: string): void => {
+          if (identicalAbortLimit === 0 || abortedOnIdenticalToolCallLoop || abortedOnInvalidToolCall || timedOut)
+            return;
+          if (!chunkText.includes("⚙") && !/tools\.[\w]+\(/.test(chunkText)) return;
+          if (maxIdenticalToolCallRepeat(`${stdout}\n${stderr}`) < identicalAbortLimit) return;
+          abortedOnIdenticalToolCallLoop = true;
+          if (timer) clearTimeout(timer);
+          try {
+            child.kill("SIGTERM");
+          } catch {
+            // процесс уже завершился между чанком и сигналом
+          }
+          killTimer = setTimeout(() => {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // процесс уже завершился между таймерами
+            }
+          }, 2000);
+          killTimer.unref?.();
+        };
         child.stdout?.on("data", (chunk) => {
           const text = String(chunk);
           stdout += text;
           noteInvalidToolCallLoop(text);
+          noteIdenticalToolCallLoop(text);
         });
         child.stderr?.on("data", (chunk) => {
           const text = String(chunk);
           stderr += text;
           noteInvalidToolCallLoop(text);
+          noteIdenticalToolCallLoop(text);
         });
         child.on("error", (err) => {
           clearTimers();
@@ -276,6 +320,7 @@ abstract class BaseInvoker implements AgentInvoker {
             stderr,
             ...(timedOut ? { timedOut: true } : {}),
             ...(abortedOnInvalidToolCall ? { abortedOnInvalidToolCall: true } : {}),
+            ...(abortedOnIdenticalToolCallLoop ? { abortedOnIdenticalToolCallLoop: true } : {}),
           });
         });
       });
@@ -290,6 +335,9 @@ abstract class BaseInvoker implements AgentInvoker {
           stderr,
           ...((result as InvocationResult).timedOut ? { timedOut: true } : {}),
           ...((result as InvocationResult).abortedOnInvalidToolCall ? { abortedOnInvalidToolCall: true } : {}),
+          ...((result as InvocationResult).abortedOnIdenticalToolCallLoop
+            ? { abortedOnIdenticalToolCallLoop: true }
+            : {}),
           // HYB-0.3: любой запуск отдаёт нормализованный usage/cost.
           usage: normalizeInvocationUsage({ stdout, stderr }, this.name, {
             modelId: options.model ?? undefined,

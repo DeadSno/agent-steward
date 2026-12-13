@@ -351,6 +351,57 @@ export function hasInvalidToolCallLoop(
   return countInvalidToolCallMarkers(text) >= min;
 }
 
+/**
+ * CR-10: петля ОДИНАКОВЫХ синтаксически валидных tool-call'ов. Физическая
+ * проба 13.12.2026 (L2, mimo-v2.6:9b): модель десятки раз повторяла один и тот
+ * же вызов `⚙ execute {"code":"…tools.exec_command({cmd:\"pwd; ls -la\"})"}`
+ * (строки лога 44, 46, 48, … байт-в-байт). Аргументы валидны — маркеров
+ * QA-HYB-11 нет, запуск сжёг 426 с и ~1,2M токенов до timeout. Сигнатура —
+ * нормализованная (trim + схлопнутые пробелы) строка tool-call: префикс ⚙
+ * (текстовый вывод opencode CLI) или вызов вида `<tool> tools.<name>(…)`.
+ */
+export const IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES = 5;
+
+/** CR-10: сигнатура tool-call строки или null, если строка — не вызов. */
+export function toolCallLineSignature(line: string): string | null {
+  const trimmed = String(line ?? "").trim();
+  if (!trimmed) return null;
+  const isToolCall = trimmed.startsWith("⚙") || /^[\w.-]+\s+tools\.[\w]+\(/.test(trimmed);
+  if (!isToolCall) return null;
+  return trimmed.replace(/\s+/g, " ");
+}
+
+/** CR-10: максимум повторов одной сигнатуры tool-call в тексте (0 — вызовов нет). */
+export function maxIdenticalToolCallRepeat(text: string): number {
+  const counts = new Map<string, number>();
+  let max = 0;
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const sig = toolCallLineSignature(line);
+    if (!sig) continue;
+    const n = (counts.get(sig) ?? 0) + 1;
+    counts.set(sig, n);
+    if (n > max) max = n;
+  }
+  return max;
+}
+
+/**
+ * CR-10: в тексте — петля одинаковых tool-call'ов. Порог по умолчанию 5, а не 3
+ * как у invalid: легитимные перепроверки одним вызовом возможны, но пять
+ * байт-в-байт одинаковых вызовов без изменения аргументов — зацикливание
+ * (проба L2 — десятки повторов за 426 с).
+ */
+export function hasIdenticalToolCallLoop(
+  text: string,
+  minOccurrences: number = IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES,
+): boolean {
+  const min =
+    Number.isFinite(minOccurrences) && minOccurrences > 0
+      ? Math.trunc(minOccurrences)
+      : IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES;
+  return maxIdenticalToolCallRepeat(text) >= min;
+}
+
 /** Причина для маркера/лога в формате ST-129.1. */
 export function formatLocalProgressReason(
   verdict: LocalProgressVerdict,
