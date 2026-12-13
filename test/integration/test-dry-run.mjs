@@ -1248,6 +1248,23 @@ try {
       "ST-129.2: dry_run показывает расчёт ctx_overflow",
       ctxReport.warnings.some((w) => w.includes("ST-129.2: ctx_overflow") && w.includes("num_ctx=8192")),
     );
+    // CR-12: причина отказа — на уровне отчёта, не только в tasks[0].invalidReason.
+    check(
+      "CR-12: simulatePipeline пробрасывает invalidReason в report.error",
+      ctxReport.success === false &&
+        typeof ctxReport.error === "string" &&
+        ctxReport.error === ctxReport.tasks.find((t) => t.invalid)?.invalidReason,
+    );
+    const all12 = JSON.parse((await createToolHandlers({}).dry_run({ all: true })).content);
+    const rep12 = all12.reports?.find((r) => r.taskName === "ST1292-CtxOverflow");
+    check(
+      "CR-12: dry_run{all:true} пробрасывает error на уровень отчёта",
+      rep12?.success === false &&
+        typeof rep12.error === "string" &&
+        rep12.error === rep12.tasks.find((t) => t.invalid)?.invalidReason,
+    );
+    const ok12 = all12.reports?.find((r) => r.success === true);
+    check("CR-12: успешный отчёт без error", ok12 !== undefined && ok12.error === undefined);
   } finally {
     globalThis.fetch = realFetch;
   }

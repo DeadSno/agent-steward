@@ -295,6 +295,9 @@ export interface DryRunReport {
   tasks: DryRunTaskItem[];
   totals: DryRunTotals;
   warnings: string[];
+  // CR-12: причина отказа на уровне отчёта (= invalidReason первой
+  // невалидной задачи конвейера); без поля у успешных отчётов.
+  error?: string;
 }
 
 /** Сколько последних успешных/любых запусков усредняем для оценки. */
@@ -2139,11 +2142,15 @@ export async function simulatePipeline(
 
   // ST-99.2: отчёт не считается успешным, если в конвейере есть невалидная
   // задача — иначе вызывающий может предложить её к запуску по `success:true`.
+  // CR-12: ту же причину поднимаем на уровень отчёта (error), иначе машинный
+  // потребитель success:false причины не видит (раньше — только tasks[0]).
+  const firstInvalidTask = tasks.find((task) => task.invalid === true);
   return {
-    success: !tasks.some((task) => task.invalid === true),
+    success: !firstInvalidTask,
     taskName: root.name,
     tasks,
     totals,
     warnings,
+    ...(firstInvalidTask?.invalidReason ? { error: firstInvalidTask.invalidReason } : {}),
   };
 }
