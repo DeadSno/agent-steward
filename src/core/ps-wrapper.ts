@@ -2475,6 +2475,16 @@ try {
     } elseif ($SessionMode -eq 'last') {
         $opencodeArgs += @("--continue")
     }
+    # QA-HYB-14: явный id новой сессии opencode. Текстовый вывод V2 токенов
+    # не содержит; recorder доберёт usage через session export по маркеру
+    # в логе. Только запечённые/fallback-аргументы (не легаси AGENT_ARGS) и
+    # только когда первый аргумент — run (подпись opencode-харнесса);
+    # reuse/last не трогаем — их сессия суммировала бы чужие прогоны.
+    $script:sessionUsageId = ""
+    if (-not $AgentArgs -and $SessionMode -ne 'reuse' -and $SessionMode -ne 'last' -and $opencodeArgs.Count -gt 0 -and $opencodeArgs[0] -eq 'run' -and -not ($opencodeArgs -contains '--session')) {
+        $script:sessionUsageId = "ses_" + [guid]::NewGuid().ToString("N")
+        $opencodeArgs += @("--session", $script:sessionUsageId)
+    }
     if ($prompt) {
         # B11.1: «--» завершает разбор флагов opencode. Без него промпт,
         # начинающийся с «-», CLI принял бы за неизвестный флаг.
@@ -2516,6 +2526,12 @@ try {
     $modelStartedAt = Get-Date
     $modelLabel = $(if ($Model) { $Model } else { "default" })
     Write-Stage -Stage "run" -Message "Ожидание ответа модели: $modelLabel"
+    # QA-HYB-14: маркер сессии — ДО запуска, чтобы остался в логе и при
+    # убийстве прогона по таймауту/watchdog'ом.
+    if ($script:sessionUsageId) {
+        $sessionUsageStandalone = if ($opencodeArgs -contains '--standalone') { "1" } else { "0" }
+        Write-Log "[agent-steward] opencode-session: id=$script:sessionUsageId standalone=$sessionUsageStandalone"
+    }
     $script:exitCode = Invoke-OpenCodeOnce -CommandPath $opencodeCmd -Arguments $opencodeArgs
     # ST40-PLUGIN-1: стадия после ответа/остановки — диагностика видна в get_task_logs
     # ещё до финализации истории и не зависит от того, что вернул postmortem().

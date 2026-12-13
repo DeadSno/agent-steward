@@ -313,7 +313,7 @@ abstract class BaseInvoker implements AgentInvoker {
  * harness-matrix тоже даёт голое имя). Паттерн — соседние резолверы
  * claude/codex ниже.
  */
-function resolveOpencodeExecutable(env: NodeJS.ProcessEnv): string {
+export function resolveOpencodeExecutable(env: NodeJS.ProcessEnv): string {
   if (process.platform !== "win32") return "opencode";
   // WAVE-3d pt2 P3: см. resolveClaudeExecutable (fallback env.Path).
   const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);

@@ -416,6 +416,94 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
     assert.match(String(emptyRow.error), /QA-HYB-9/);
     assert.match(String(emptyRow.error), /"reason":"empty-completed"/);
   });
+
+  // QA-HYB-14: обёртка пишет в лог маркер сессии; рекордер доберёт токены
+  // через `session export` (бинарь — только env-пин/резолвер, никогда из лога).
+  const stubExportPath = path.join(tmpDir, "fake-session-export.mjs");
+  fs.writeFileSync(
+    stubExportPath,
+    "console.log(JSON.stringify({ info: { cost: 0, tokens: { input: 30, output: 471, reasoning: 0, cache: { read: 1461, write: 0 } } }, messages: [] }));\n",
+    "utf8",
+  );
+  const stubBinEnv = `${process.execPath} ${stubExportPath}`;
+  const nonexistentDb = { OPENCODE_USAGE_DB: path.join(tmpDir, "no-opencode-for-session.db") };
+
+  saveTask({ name: "Session Usage Task", schedule: "0 0 1 * *", prompt: "a".repeat(400), model: "ollama/qwen3-light:latest" });
+  const sessionLog = writeLog(
+    "session-usage.log",
+    "[agent-steward] opencode-session: id=ses_stub14 standalone=1\nOK\n",
+  );
+  const resSession = runRecorder("Session Usage Task", sessionLog, {
+    ...nonexistentDb,
+    AGENT_STEWARD_OPENCODE_BIN: stubBinEnv,
+  });
+  assert.strictEqual(resSession.status, 0, `recorder exit ${resSession.status}: ${resSession.stderr}`);
+  const sessionRow = getDb()
+    .prepare("SELECT tokens, cost_usd FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+    .get("Session Usage Task");
+  check("QA-HYB-14: recorder добирает токены/cost из session export по маркеру в логе", () => {
+    assert.strictEqual(Number(sessionRow.tokens), 1962);
+    assert.strictEqual(Number(sessionRow.cost_usd), 0);
+  });
+
+  const resKill = runRecorder("Session Usage Task", sessionLog, {
+    ...nonexistentDb,
+    AGENT_STEWARD_OPENCODE_BIN: stubBinEnv,
+    AGENT_STEWARD_SESSION_USAGE: "0",
+  });
+  assert.strictEqual(resKill.status, 0, `recorder exit ${resKill.status}: ${resKill.stderr}`);
+  const killRow = getDb()
+    .prepare("SELECT tokens, cost_usd FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+    .get("Session Usage Task");
+  check("QA-HYB-14: kill-switch AGENT_STEWARD_SESSION_USAGE=0 отключает session export (офлайн-оценка)", () => {
+    assert.notStrictEqual(Number(killRow.tokens), 1962);
+    assert.ok(Number(killRow.tokens) < 1000, `tokens=${killRow.tokens} должны быть офлайн-оценкой, не экспортом`);
+  });
+
+  const badIdLog = writeLog(
+    "session-bad-id.log",
+    "[agent-steward] opencode-session: id=ses_$(rm) standalone=1\nOK\n",
+  );
+  const resBad = runRecorder("Session Usage Task", badIdLog, {
+    ...nonexistentDb,
+    AGENT_STEWARD_OPENCODE_BIN: stubBinEnv,
+  });
+  assert.strictEqual(resBad.status, 0, `recorder exit ${resBad.status}: ${resBad.stderr}`);
+  const badRow = getDb()
+    .prepare("SELECT tokens, cost_usd FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+    .get("Session Usage Task");
+  check("QA-HYB-14: маркер с недопустимым id игнорируется (команда не строится из сырого лога)", () => {
+    assert.notStrictEqual(Number(badRow.tokens), 1962);
+  });
+
+  const spoofLog = writeLog(
+    "session-spoof-bin.log",
+    "[agent-steward] opencode-session: id=ses_stub14 standalone=1 bin=C:\\evil\\pwned.exe\nOK\n",
+  );
+  const resSpoof = runRecorder("Session Usage Task", spoofLog, {
+    ...nonexistentDb,
+    AGENT_STEWARD_OPENCODE_BIN: stubBinEnv,
+  });
+  assert.strictEqual(resSpoof.status, 0, `recorder exit ${resSpoof.status}: ${resSpoof.stderr}`);
+  const spoofRow = getDb()
+    .prepare("SELECT tokens, cost_usd FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+    .get("Session Usage Task");
+  check("QA-HYB-14: bin= из лога игнорируется — работает только env-пин", () => {
+    assert.strictEqual(Number(spoofRow.tokens), 1962);
+  });
+
+  check("QA-HYB-14: обе обёртки минтят явный id сессии и пишут маркер в лог", () => {
+    const ps = fs.readFileSync(path.resolve("src/core/ps-wrapper.ts"), "utf8");
+    assert.ok(ps.includes("$script:sessionUsageId"), "PS-обёртка должна хранить sessionUsageId");
+    assert.ok(ps.includes("opencode-session: id="), "PS-обёртка должна писать маркер сессии в лог");
+    assert.ok(
+      ps.includes("$SessionMode -ne 'reuse'"),
+      "PS-обёртка минтит сессию при пустом SessionMode (new-семантика), а не только при явном 'new' (.cmd параметр не передаёт)",
+    );
+    const bash = fs.readFileSync(path.resolve("src/core/wrappers/bash.ts"), "utf8");
+    assert.ok(bash.includes("SESSION_USAGE_ID"), "bash-обёртка должна хранить SESSION_USAGE_ID");
+    assert.ok(bash.includes("opencode-session: id=%s"), "bash-обёртка должна писать маркер сессии в лог");
+  });
 }
 
 // --- PL-38 / QV-11.2: чтение usage из собственной БД OpenCode ---

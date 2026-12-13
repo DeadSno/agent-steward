@@ -116,7 +116,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### R5 — Инфраструктура, тесты, диагностика [P2–P3]
 
-- [ ] QA-HYB-14 **P2** — steward-задачи через PS/bash-обёртки по-прежнему не видят токены opencode V2: текстовый режим `run --standalone --auto` печатает только '> build · <model>' и ответ, поэтому парсер текстовых логов в record-history даёт tokens unknown на основном пути выполнения (инвокер и bench починены в QA-HYB-13: `--format json` + `parseOpencodeJsonlUsage`, но обёртки пишут текстовые логи) — P2. Действие: оценить перевод обёрток на json-формат лога или сайдкар usage-файла (потребители лога: record-history, классификация хвоста QA-HYB-9, progress-watchdog), не ломая текстовый хвост для сторожей.
+- [ ] QA-HYB-15 **P2** — профили лёгких локальных моделей с классами только triage/summary (например, builtin qwen3-light: supported [triage, summary]) недостижимы через steward-задачи: `inferTaskClassFromTools` (`src/core/tool-call-guard.ts`) возвращает только patch/build/read-only (fallback patch), поля taskClass у задачи нет, а префлайт ST-129.10 (`prepareBudgetedLocalPrompt`) блокирует запуск ДО cap-to-triage ST-129.12 — физика 13.12.2026: run_task_now с qwen3-light отклоняется при любом наборе allowedTools (без тулов — patch, ['read'] — read-only). Действие: ввести явный taskClass задачи или применять cap до префлайта; не ослабляя ST-129.10 для неподдерживаемых классов.
 
 
 

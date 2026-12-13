@@ -17,6 +17,7 @@ import {
   parseCodexJsonlUsage,
   parseGeminiJsonUsage,
   parseOpencodeJsonlUsage,
+  parseOpencodeExportUsage,
 } from "../../dist/invokers/usage-parser.js";
 import { ToolPolicy } from "../../dist/invokers/tool-policy.js";
 import { scheduleTaskSchema, updateTaskSchema } from "../../dist/index.js";
@@ -341,6 +342,51 @@ check("QA-HYB-13: UsageParser разбирает opencode JSONL (step_finish tok
   assert.equal(parseOpencodeJsonlUsage("not jsonl at all"), null);
   assert.equal(parseOpencodeJsonlUsage(""), null);
   assert.equal(parseOpencodeJsonlUsage("> build · qwen3-light:latest\nOK"), null);
+});
+
+// QA-HYB-14: session export opencode (V2): usage берётся из агрегатов info
+// (как в физической пробе 13.12.2026), иначе суммируется по assistant-сообщениям.
+check("QA-HYB-14: UsageParser разбирает opencode session export (info-агрегаты и messages fallback)", () => {
+  const infoFixture = JSON.stringify({
+    info: {
+      id: "ses_probe",
+      cost: 0,
+      tokens: { input: 30, output: 471, reasoning: 0, cache: { read: 1461, write: 0 } },
+    },
+    messages: [{ type: "assistant", cost: 99, tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } } }],
+  });
+  assert.deepEqual(parseOpencodeExportUsage(infoFixture), {
+    inputTokens: 1491,
+    outputTokens: 471,
+    totalTokens: 1962,
+    costUsd: 0,
+  });
+  // Префикс лога до JSON допустим: парсинг стартует с первого '{'.
+  assert.deepEqual(parseOpencodeExportUsage("noise line\n" + infoFixture), {
+    inputTokens: 1491,
+    outputTokens: 471,
+    totalTokens: 1962,
+    costUsd: 0,
+  });
+  const messagesFixture = JSON.stringify({
+    messages: [
+      { type: "user", tokens: { input: 999, output: 999, reasoning: 0, cache: { read: 0, write: 0 } } },
+      { type: "assistant", cost: 0, tokens: { input: 2, output: 581, reasoning: 0, cache: { read: 0, write: 0 } } },
+      { role: "assistant", cost: 0, tokens: { input: 1, output: 100, reasoning: 0, cache: { read: 10, write: 0 } } },
+    ],
+  });
+  assert.deepEqual(parseOpencodeExportUsage(messagesFixture), {
+    inputTokens: 13,
+    outputTokens: 681,
+    totalTokens: 694,
+    costUsd: 0,
+  });
+  assert.equal(parseOpencodeExportUsage("not json at all"), null);
+  assert.equal(parseOpencodeExportUsage(""), null);
+  assert.equal(
+    parseOpencodeExportUsage(JSON.stringify({ info: { tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } } })),
+    null,
+  );
 });
 
 check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон", () => {

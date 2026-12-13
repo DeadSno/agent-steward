@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -65,6 +65,8 @@ import { appendStructuredLog } from "./structured-log.js";
 import { collectOpenCodeUsage } from "./opencode-usage.js";
 import { catalogPricePerMillion, zeroCostReason } from "./opencode-models.js";
 import { estimateRunUsage } from "./usage-surface.js";
+import { parseOpencodeExportUsage } from "../invokers/usage-parser.js";
+import { resolveOpencodeExecutable } from "../invokers/agent-invoker.js";
 
 type Status = "success" | "error" | "timeout" | "partial" | "skipped";
 
@@ -731,6 +733,61 @@ function resolveUsageFromOpenCodeDb(
   return resolved;
 }
 
+// QA-HYB-14: обёртки (PS/bash) для opencode-харнесса в режиме новой сессии
+// генерируют явный id сессии и пишут маркер в лог до запуска агента.
+// Текстовый лог V2 токенов не содержит (QA-HYB-13), а PL-38 DB-путь читает
+// V1-формат opencode.db, — поэтому usage добирается через CLI-экспорт
+// сессии в cwd задачи. Бинарь резолвится только из env/резолвера, никогда
+// из лога (вывод агента мог бы подделать маркер); id валидируется charset'ом,
+// экспорт ограничен таймаутом/размером и любым своим сбоем возвращает
+// прежний fallback. Выключатель: AGENT_STEWARD_SESSION_USAGE=0; пин бинаря
+// для тестов/операций: AGENT_STEWARD_OPENCODE_BIN (по образцу OPENCODE_USAGE_DB).
+const OPENCODE_SESSION_MARKER_RE = /opencode-session:\s*id=([A-Za-z0-9_-]{1,128})\s+standalone=([01])/g;
+
+function findLastOpencodeSessionMarker(logText: string): { id: string; standalone: boolean } | null {
+  let last: { id: string; standalone: boolean } | null = null;
+  for (const match of logText.matchAll(OPENCODE_SESSION_MARKER_RE)) {
+    last = { id: match[1], standalone: match[2] === "1" };
+  }
+  return last;
+}
+
+function resolveUsageFromSessionExport(taskName: string, logFile: string | undefined, fallback: UsageInfo): UsageInfo {
+  if (process.env.AGENT_STEWARD_SESSION_USAGE === "0") return fallback;
+  const logText = readLogTextForEstimate(logFile);
+  if (!logText) return fallback;
+  const marker = findLastOpencodeSessionMarker(logText);
+  if (!marker) return fallback;
+  const override = process.env.AGENT_STEWARD_OPENCODE_BIN?.trim();
+  const [command, ...prefixArgs] = override
+    ? override.split(/\s+/).filter(Boolean)
+    : [resolveOpencodeExecutable(process.env)];
+  if (!command) return fallback;
+  const args = [...prefixArgs, "session", "export", marker.id, ...(marker.standalone ? ["--standalone"] : [])];
+  let stdout: string;
+  try {
+    const run = spawnSync(command, args, {
+      cwd: process.cwd(),
+      timeout: 20_000,
+      maxBuffer: 8 * 1024 * 1024,
+      encoding: "utf8",
+    });
+    if (run.error || run.status !== 0 || !run.stdout) return fallback;
+    stdout = run.stdout;
+  } catch {
+    return fallback;
+  }
+  const usage = parseOpencodeExportUsage(stdout);
+  if (!usage || usage.totalTokens <= 0) return fallback;
+  logRecorderEvent("usage.from_opencode_session_export", taskName, {
+    reason: `tokens=${usage.totalTokens} cost=${usage.costUsd ?? "unknown"}`,
+  });
+  return {
+    tokens: fallback.tokens ?? usage.totalTokens,
+    costUsd: fallback.costUsd ?? usage.costUsd ?? undefined,
+  };
+}
+
 /**
  * T-6.2: если ни обёртка, ни лог, ни OpenCode DB не дали ненулевого usage
  * (типично для free-тиров), подставляем детерминированную офлайн-оценку.
@@ -744,7 +801,10 @@ function resolveUsageWithOfflineFallback(
   logFile: string | undefined,
   model: string | undefined,
 ): UsageInfo {
-  const resolved = resolveUsageFromOpenCodeDb(taskName, startedAtIso, durationMs, fallback);
+  const fromDb = resolveUsageFromOpenCodeDb(taskName, startedAtIso, durationMs, fallback);
+  if (fromDb.tokens !== undefined && fromDb.costUsd !== undefined) return fromDb;
+  // QA-HYB-14: V2-сессия через CLI-экспорт — реальные токены вместо офлайн-оценки.
+  const resolved = resolveUsageFromSessionExport(taskName, logFile, fromDb);
   if (resolved.tokens !== undefined && resolved.costUsd !== undefined) return resolved;
 
   const definition = getTask(taskName);

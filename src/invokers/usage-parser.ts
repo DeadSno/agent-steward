@@ -141,6 +141,74 @@ export function parseOpencodeJsonlUsage(text: string): ParsedUsage | null {
 }
 
 /**
+ * QA-HYB-14: usage из `opencode session export <id>` (JSON {info, messages}).
+ * `info.tokens`/`info.cost` — серверные агрегаты сессии; если их нет,
+ * суммируем по ассистентским сообщениям. Формулы — как в JSONL-парсере
+ * QA-HYB-13 (input включает cache.read/write). Живая проба 13.12.2026
+ * (qwen3-light): info {input:30, output:471, reasoning:0,
+ * cache:{read:1461,write:0}}, cost 0.
+ */
+export function parseOpencodeExportUsage(text: string): ParsedUsage | null {
+  if (!text || typeof text !== "string") return null;
+  const start = text.indexOf("{");
+  if (start === -1) return null;
+  let root: unknown;
+  try {
+    root = JSON.parse(text.slice(start));
+  } catch {
+    return null;
+  }
+  if (!root || typeof root !== "object" || Array.isArray(root)) return null;
+  const num = (value: unknown): number => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const fromTokens = (tokens: Record<string, unknown>): { inputTokens: number; outputTokens: number } => {
+    const cache = (tokens.cache ?? {}) as Record<string, unknown>;
+    return {
+      inputTokens: num(tokens.input) + num(cache.read) + num(cache.write),
+      outputTokens: num(tokens.output) + num(tokens.reasoning),
+    };
+  };
+  const rootRecord = root as Record<string, unknown>;
+  const info =
+    rootRecord.info && typeof rootRecord.info === "object" && !Array.isArray(rootRecord.info)
+      ? (rootRecord.info as Record<string, unknown>)
+      : null;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let costUsd: number | null = null;
+  let seen = false;
+  if (info?.tokens && typeof info.tokens === "object") {
+    const totals = fromTokens(info.tokens as Record<string, unknown>);
+    inputTokens = totals.inputTokens;
+    outputTokens = totals.outputTokens;
+    seen = true;
+    if (typeof info.cost === "number" && Number.isFinite(info.cost) && info.cost >= 0) {
+      costUsd = Math.round(info.cost * 1e6) / 1e6;
+    }
+  } else if (Array.isArray(rootRecord.messages)) {
+    for (const message of rootRecord.messages) {
+      if (!message || typeof message !== "object") continue;
+      const record = message as Record<string, unknown>;
+      if (record.type !== "assistant" && record.role !== "assistant") continue;
+      if (!record.tokens || typeof record.tokens !== "object") continue;
+      const totals = fromTokens(record.tokens as Record<string, unknown>);
+      inputTokens += totals.inputTokens;
+      outputTokens += totals.outputTokens;
+      seen = true;
+      if (typeof record.cost === "number" && Number.isFinite(record.cost) && record.cost >= 0) {
+        costUsd = (costUsd ?? 0) + record.cost;
+      }
+    }
+    if (costUsd !== null) costUsd = Math.round(costUsd * 1e6) / 1e6;
+  }
+  if (!seen) return null;
+  if (inputTokens === 0 && outputTokens === 0 && costUsd === null) return null;
+  return { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, costUsd };
+}
+
+/**
  * ST-122.4: JSON-ответ Gemini CLI (`--output-format json`, upstream-документация
  * 11.12.2026 — живой смоук отложен до установки бинаря). Usage лежит в
  * `stats.models.<name>.tokens.{prompt,candidates}`; при нескольких моделях
