@@ -36,6 +36,7 @@ import path from "node:path";
 import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 import { normalizeInvocationUsage, type NormalizedUsage } from "../core/hybrid-usage.js";
+import { countInvalidToolCallMarkers } from "../core/local-progress.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
 export const HARNESS_VALUES = [
@@ -67,6 +68,18 @@ export interface BuildCommandOptions {
    */
   timeoutMs?: number;
   /**
+   * QA-HYB-11: ранний abort локального invoke при петле невалидных tool-call
+   * аргументов. Когда накопленный вывод (stdout+stderr) содержит не менее
+   * стольких строк с маркером invalid tool-call (см.
+   * `countInvalidToolCallMarkers` в core/local-progress.ts), дочерний процесс
+   * завершается (SIGTERM, затем SIGKILL через 2 с), результат —
+   * `abortedOnInvalidToolCall: true` без `timedOut`. 0/undefined — выключено.
+   * По умолчанию выключено: включают вызывающие, которые платят за полный
+   * timeout петли (hybrid-bench ставит 3). Применяется в локальном
+   * runner-пути, как `timeoutMs`.
+   */
+  invalidToolCallAbortLimit?: number;
+  /**
    * ST-133.2 (WAVE-3b): локальный режим Codex (`codex exec --oss`).
    * oss=true или localProvider задают `--oss --local-provider <ollama|lmstudio>`;
    * env AGENT_CODEX_LOCAL_PROVIDER — fallback, если поля не заданы.
@@ -90,6 +103,8 @@ export interface InvocationResult {
   stderr: string;
   /** ST-131.3: true, когда invoke прерван по `timeoutMs` (exitCode тогда 124). */
   timedOut?: boolean;
+  /** QA-HYB-11: true, когда invoke прерван ранним abort'ом по петле невалидных tool-call аргументов. */
+  abortedOnInvalidToolCall?: boolean;
   /** HYB-0.3: нормализованный usage/cost запуска; unknown — null, никогда не $0. */
   usage?: NormalizedUsage;
 }
@@ -174,6 +189,7 @@ abstract class BaseInvoker implements AgentInvoker {
         let stdout = "";
         let stderr = "";
         let timedOut = false;
+        let abortedOnInvalidToolCall = false;
         let timer: NodeJS.Timeout | undefined;
         let killTimer: NodeJS.Timeout | undefined;
         const clearTimers = (): void => {
@@ -201,11 +217,42 @@ abstract class BaseInvoker implements AgentInvoker {
           }, timeoutMs);
           timer.unref?.();
         }
+        // QA-HYB-11: ранний abort по петле невалидных tool-call аргументов.
+        // Пересчёт по накопленному выводу — только на чанках с «invalid»,
+        // чтобы не платить O(n²) на обычном потоке.
+        const abortLimit =
+          typeof options.invalidToolCallAbortLimit === "number" && options.invalidToolCallAbortLimit > 0
+            ? Math.trunc(options.invalidToolCallAbortLimit)
+            : 0;
+        const noteInvalidToolCallLoop = (chunkText: string): void => {
+          if (abortLimit === 0 || abortedOnInvalidToolCall || timedOut) return;
+          if (!/invalid/i.test(chunkText)) return;
+          if (countInvalidToolCallMarkers(`${stdout}\n${stderr}`) < abortLimit) return;
+          abortedOnInvalidToolCall = true;
+          if (timer) clearTimeout(timer);
+          try {
+            child.kill("SIGTERM");
+          } catch {
+            // процесс уже завершился между чанком и сигналом
+          }
+          killTimer = setTimeout(() => {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // процесс уже завершился между таймерами
+            }
+          }, 2000);
+          killTimer.unref?.();
+        };
         child.stdout?.on("data", (chunk) => {
-          stdout += String(chunk);
+          const text = String(chunk);
+          stdout += text;
+          noteInvalidToolCallLoop(text);
         });
         child.stderr?.on("data", (chunk) => {
-          stderr += String(chunk);
+          const text = String(chunk);
+          stderr += text;
+          noteInvalidToolCallLoop(text);
         });
         child.on("error", (err) => {
           clearTimers();
@@ -218,6 +265,7 @@ abstract class BaseInvoker implements AgentInvoker {
             stdout,
             stderr,
             ...(timedOut ? { timedOut: true } : {}),
+            ...(abortedOnInvalidToolCall ? { abortedOnInvalidToolCall: true } : {}),
           });
         });
       });
@@ -231,6 +279,7 @@ abstract class BaseInvoker implements AgentInvoker {
           stdout,
           stderr,
           ...((result as InvocationResult).timedOut ? { timedOut: true } : {}),
+          ...((result as InvocationResult).abortedOnInvalidToolCall ? { abortedOnInvalidToolCall: true } : {}),
           // HYB-0.3: любой запуск отдаёт нормализованный usage/cost.
           usage: normalizeInvocationUsage({ stdout, stderr }, this.name, {
             modelId: options.model ?? undefined,

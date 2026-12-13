@@ -438,7 +438,9 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
   };
   let agent;
   try {
-    agent = await invoker.invoke({ prompt: task.prompt, model, timeoutMs, env });
+    // QA-HYB-11: петля невалидных tool-call аргументов у локальной модели
+    // не должна сжигать весь timeout попытки — ранний abort по 3 маркерам.
+    agent = await invoker.invoke({ prompt: task.prompt, model, timeoutMs, env, invalidToolCallAbortLimit: 3 });
   } catch (error) {
     agent = { exitCode: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error), timedOut: false };
   }
@@ -459,6 +461,7 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
   const usage = extractUsage(harness, agent.stdout, model, agent.usage);
   const errorParts = [];
   if (agent.timedOut) errorParts.push(`agent timeout ${timeoutMs} ms`);
+  else if (agent.abortedOnInvalidToolCall) errorParts.push("agent aborted: repeated invalid tool call (QA-HYB-11)");
   else if (agent.exitCode !== 0) errorParts.push(`agent exit ${agent.exitCode ?? "null"}`);
   if (agent.exitCode !== 0) {
     const tail = String(agent.stderr ?? "").trim().split(/\r?\n/).slice(-5).join(" | ");

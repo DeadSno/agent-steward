@@ -20,6 +20,8 @@ const {
   planStallModelRetry,
   hasCompactionOpenerTail,
   compactionOpenerStallTicksRequired,
+  countInvalidToolCallMarkers,
+  hasInvalidToolCallLoop,
   LOCAL_PROGRESS_DEFAULTS,
 } = await import("../../dist/core/local-progress.js");
 
@@ -333,6 +335,36 @@ check("QA-HYB-5: PS-сторож зеркалит opener-детект (regex + �
   assert.match(ps, /compressed the earlier context\|What would you like to work on\\\?/);
   assert.match(ps, /\$openerTicks/);
   assert.match(ps, /QA-HYB-5:/);
+});
+
+// QA-HYB-11: петля невалидных tool-call аргументов должна детектиться рано,
+// а не сжигать весь timeout (физическая проба mimo: 300028 мс до tool-invalid).
+const INVALID_TOOL_LINE =
+  'llama-server returned invalid tool call arguments for "shell": unexpected end of JSON input';
+
+check("QA-HYB-11: три маркера петли в выводе детектятся, счётчик точен", () => {
+  const text = [INVALID_TOOL_LINE, "narration", INVALID_TOOL_LINE, INVALID_TOOL_LINE].join("\n");
+  assert.equal(countInvalidToolCallMarkers(text), 3);
+  assert.equal(hasInvalidToolCallLoop(text), true);
+});
+
+check("QA-HYB-11: один-два маркера — транзиентный шум, не петля", () => {
+  assert.equal(hasInvalidToolCallLoop(INVALID_TOOL_LINE), false);
+  assert.equal(hasInvalidToolCallLoop([INVALID_TOOL_LINE, INVALID_TOOL_LINE].join("\n")), false);
+  assert.equal(hasInvalidToolCallLoop([INVALID_TOOL_LINE, INVALID_TOOL_LINE].join("\n"), 2), true);
+  assert.equal(hasInvalidToolCallLoop(""), false);
+  assert.equal(hasInvalidToolCallLoop("JSON parse error: unexpected end of JSON input"), false);
+  assert.equal(countInvalidToolCallMarkers("обычный вывод\nбез маркеров"), 0);
+});
+
+check("QA-HYB-11: PS-сторож зеркалит детект петли (regex + счётчик + forcedReason)", () => {
+  const ps = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "../..", "src/core/ps-wrapper.ts"),
+    "utf8",
+  );
+  assert.match(ps, /returned invalid tool \?call/);
+  assert.match(ps, /\$invalidToolCalls/);
+  assert.match(ps, /QA-HYB-11:/);
 });
 
 console.log(`\nST-129.1/ST-102.2 local-progress: ${passed} checks passed`);

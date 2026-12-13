@@ -318,6 +318,39 @@ export function compactionOpenerStallTicksRequired(pollSec: number, graceSec = 6
   return Math.max(3, Math.ceil(graceSec / poll));
 }
 
+/**
+ * QA-HYB-11: петля невалидных tool-call аргументов. Локальная модель
+ * (физическая проба 12.12.2026: mimo-v2.6:9b в opencode-харнессе) раз за
+ * разом выдаёт битый JSON в tool-call — llama-server отвечает
+ * `returned invalid tool call arguments … unexpected end of JSON input`,
+ * агент продолжает наррацию без tool-call'ов, и без раннего останова
+ * запуск сжигает весь timeout (300028 мс в пробе). Одна такая строка —
+ * транзиентная ошибка и допустимый шум; петля — это повторы.
+ */
+export const INVALID_TOOL_CALL_LOOP_RE =
+  /returned invalid tool ?call|invalid tool ?call|tool[_ -]?call arguments[^\n]*invalid|invalid arguments?[^\n]*tool ?call/i;
+
+/** QA-HYB-11: сколько строк-маркеров в хвосте/выводе означают петлю, а не шум. */
+export const INVALID_TOOL_CALL_LOOP_MIN_OCCURRENCES = 3;
+
+/** QA-HYB-11: число строк с маркером невалидного tool-call в тексте. */
+export function countInvalidToolCallMarkers(text: string): number {
+  let count = 0;
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    if (INVALID_TOOL_CALL_LOOP_RE.test(line)) count += 1;
+  }
+  return count;
+}
+
+/** QA-HYB-11: в тексте — петля невалидных tool-call'ов (повторы выше порога). */
+export function hasInvalidToolCallLoop(
+  text: string,
+  minOccurrences: number = INVALID_TOOL_CALL_LOOP_MIN_OCCURRENCES,
+): boolean {
+  const min = Number.isFinite(minOccurrences) && minOccurrences > 0 ? Math.trunc(minOccurrences) : 3;
+  return countInvalidToolCallMarkers(text) >= min;
+}
+
 /** Причина для маркера/лога в формате ST-129.1. */
 export function formatLocalProgressReason(
   verdict: LocalProgressVerdict,

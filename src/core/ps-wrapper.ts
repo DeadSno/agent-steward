@@ -1566,6 +1566,7 @@ function Invoke-OpenCodeOnce {
                     # tool-call'ов. Держимся 60 с без вывода после opener — убиваем,
                     # не дожидаясь timeoutSeconds (~900 с).
                     $openerOnly = $false
+                    $invalidToolCalls = 0
                     try {
                         $tailNow = @(Get-Content -LiteralPath $LogPath -Tail 40 -ErrorAction Stop)
                         $lastContent = ""
@@ -1579,11 +1580,20 @@ function Invoke-OpenCodeOnce {
                             break
                         }
                         if ($lastContent -match 'compressed the earlier context|What would you like to work on\?') { $openerOnly = $true }
+                        # QA-HYB-11: петля невалидных tool-call аргументов — модель раз за
+                        # разом выдаёт битый JSON, llama-server отвечает invalid tool call,
+                        # а агент продолжает наррацию. Одна строка — шум, три в хвосте — петля.
+                        foreach ($tailLine in $tailNow) {
+                            if ([string]$tailLine -match 'returned invalid tool ?call|invalid tool ?call|tool[_ -]?call arguments.*invalid') { $invalidToolCalls++ }
+                        }
                     } catch {}
                     if ($openerOnly) { $openerTicks++ } else { $openerTicks = 0 }
                     $openerMaxTicks = [Math]::Max(3, [Math]::Ceiling(60 / [double]$PollSec))
                     if ($openerTicks -ge $openerMaxTicks) {
                         $forcedReason = "QA-HYB-5: после compaction-opener'а запуск не дал содержательного вывода и tool-call'ов за 60 с — остановлен сторожем прогресса, а не дожидался timeoutSeconds."
+                    }
+                    if (-not $forcedReason -and $invalidToolCalls -ge 3) {
+                        $forcedReason = "QA-HYB-11: повторяющиеся невалидные tool-call аргументы ($invalidToolCalls строк в хвосте лога) — локальная модель зациклена на битом JSON tool-call; остановлен сторожем прогресса, а не дожидался timeoutSeconds."
                     }
                     if ($activity -and -not $forcedReason) {
                         $stallTicks = 0

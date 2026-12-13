@@ -664,6 +664,43 @@ await checkAsync("WAVE-3g pt1: invoke закрывает stdin — команд�
   }
 });
 
+// QA-HYB-11: петля невалидных tool-call аргументов у локальной модели не
+// должна сжигать весь timeoutMs. Fake-цикл: маркер каждые 50 мс бесконечно.
+// С лимитом 3 — ранний abort; без лимита тот же цикл упирается в timeoutMs.
+await checkAsync("QA-HYB-11: invoke абортит петлю невалидных tool-call по лимиту, а не по timeout", async () => {
+  const probe = path.join(os.tmpdir(), `qahyb11-loop-${process.pid}.mjs`);
+  fs.writeFileSync(
+    probe,
+    `setInterval(() => { console.error('llama-server returned invalid tool call arguments for "shell": unexpected end of JSON input'); }, 50);`,
+  );
+  try {
+    const started = Date.now();
+    const aborted = await new OpencodeCliInvoker().invoke({
+      prompt: "loop",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 30000,
+      invalidToolCallAbortLimit: 3,
+    });
+    const abortedElapsed = Date.now() - started;
+    assert.equal(aborted.abortedOnInvalidToolCall, true, `нет abort-флага: ${JSON.stringify(aborted)}`);
+    assert.equal(aborted.timedOut, undefined, "abort не должен маскироваться под timeout");
+    assert.ok(abortedElapsed < 15000, `abort сработал поздно: ${abortedElapsed} мс`);
+    assert.match(aborted.stderr, /invalid tool call arguments/);
+
+    const plain = await new OpencodeCliInvoker().invoke({
+      prompt: "loop",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 1200,
+    });
+    assert.equal(plain.timedOut, true, "без лимита цикл обязан упереться в timeoutMs");
+    assert.equal(plain.abortedOnInvalidToolCall, undefined);
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+});
+
 // HYB-3.7: матрица возможностей харнессов обязана выводиться ИЗ реестра —
 // binary/headlessArgs из resolveInvoker().buildCommand(), usage/cost из
 // HARNESS_USAGE_MATRIX (HYB-0.3); дрейф реестра ломает матрицу, а не наоборот.
