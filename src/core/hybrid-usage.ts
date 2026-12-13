@@ -13,6 +13,7 @@
 import {
   parseCodexJsonlUsage,
   parseGeminiJsonUsage,
+  parseOpencodeJsonlUsage,
   parseUsageFromText,
   type ParsedUsage,
 } from "../invokers/usage-parser.js";
@@ -199,6 +200,10 @@ export function normalizeInvocationUsage(
   let parsed: ParsedUsage | null = null;
   if (harness === "codex") parsed = parseCodexJsonlUsage(stdout);
   else if (harness === "gemini") parsed = parseGeminiJsonUsage(stdout);
+  // QA-HYB-13: opencode V2 в текстовом режиме usage не печатает;
+  // структурированный путь — `--format json` (step_finish). Без него
+  // остаётся V1 text-regex fallback ниже.
+  else if (harness === "opencode") parsed = parseOpencodeJsonlUsage(stdout);
   if (parsed) {
     return normalizeParsedUsage(parsed, { ...options, textFallback: false });
   }
@@ -257,10 +262,10 @@ export const HARNESS_USAGE_MATRIX: readonly HarnessUsageRow[] = [
   },
   {
     harness: "opencode",
-    tokens: "text-regex",
-    cost: "none",
+    tokens: "structured-jsonl",
+    cost: "reported",
     notes:
-      "Структурированного usage в обычном выводе run нет (issue #39144, класс симптома): только regex «N tokens / $X» — недоверенные нули помечаются null.",
+      "QA-HYB-13: `--format json` отдаёт step_finish с tokens{input,output,reasoning,cache} и cost шага (reported). Текстовый V2-режим usage не печатает вовсе — без jsonOutput честный unknown; V1 text-regex «N tokens / $X» сохранён fallback'ом.",
   },
   {
     harness: "cursor-cli",

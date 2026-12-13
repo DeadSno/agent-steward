@@ -440,7 +440,17 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
   try {
     // QA-HYB-11: петля невалидных tool-call аргументов у локальной модели
     // не должна сжигать весь timeout попытки — ранний abort по 3 маркерам.
-    agent = await invoker.invoke({ prompt: task.prompt, model, timeoutMs, env, invalidToolCallAbortLimit: 3 });
+    // QA-HYB-13: opencode в текстовом режиме usage не печатает (токены
+    // unknown 6/6 в HYB-0.2 repeat) — для opencode просим --format json,
+    // usage/cost тогда нормализуются из step_finish событий.
+    agent = await invoker.invoke({
+      prompt: task.prompt,
+      model,
+      timeoutMs,
+      env,
+      invalidToolCallAbortLimit: 3,
+      jsonOutput: harness === "opencode",
+    });
   } catch (error) {
     agent = { exitCode: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error), timedOut: false };
   }

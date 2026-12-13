@@ -82,6 +82,65 @@ export function parseCodexJsonlUsage(text: string): ParsedUsage | null {
 }
 
 /**
+ * QA-HYB-13 (2026-12-13): JSONL-события `opencode run --format json`.
+ * Usage лежит в каждом `step_finish`: `part.tokens = {input, output,
+ * reasoning, cache:{read,write}}`, `part.cost` — цена шага (reported).
+ * Живой контракт (проба 13.12.2026, V2 2.2.3, ollama/qwen3-light):
+ * input=1 при cache.read=1025 — компоненты входного контекста аддитивны,
+ * поэтому tokensIn = input + cache.read + cache.write; tokensOut =
+ * output + reasoning. Текстовый режим V2 usage не печатает вовсе (только
+ * шапка `> build · <model>` и ответ) — прежний text-regex путь для V2 мёртв
+ * (tokensUnknownAttempts 6/6 в HYB-0.2 repeat), он остаётся fallback'ом
+ * для V1-вывода. costUsd null, пока ни один шаг его не отдал.
+ */
+export function parseOpencodeJsonlUsage(text: string): ParsedUsage | null {
+  if (!text || typeof text !== "string") return null;
+  const num = (value: unknown): number => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let costSum = 0;
+  let costSeen = false;
+  let steps = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    let event: unknown;
+    try {
+      event = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!event || typeof event !== "object") continue;
+    const record = event as Record<string, unknown>;
+    if (record.type !== "step_finish") continue;
+    const part = record.part;
+    if (!part || typeof part !== "object") continue;
+    const partRecord = part as Record<string, unknown>;
+    if (partRecord.type !== "step-finish") continue;
+    const tokens = (partRecord.tokens ?? {}) as Record<string, unknown>;
+    const cache = (tokens.cache ?? {}) as Record<string, unknown>;
+    inputTokens += num(tokens.input) + num(cache.read) + num(cache.write);
+    outputTokens += num(tokens.output) + num(tokens.reasoning);
+    if (typeof partRecord.cost === "number" && Number.isFinite(partRecord.cost) && partRecord.cost >= 0) {
+      costSum += partRecord.cost;
+      costSeen = true;
+    }
+    steps += 1;
+  }
+  if (steps === 0) return null;
+  if (inputTokens === 0 && outputTokens === 0 && !costSeen) return null;
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: inputTokens + outputTokens,
+    costUsd: costSeen ? Math.round(costSum * 1e6) / 1e6 : null,
+  };
+}
+
+/**
  * ST-122.4: JSON-ответ Gemini CLI (`--output-format json`, upstream-документация
  * 11.12.2026 — живой смоук отложен до установки бинаря). Usage лежит в
  * `stats.models.<name>.tokens.{prompt,candidates}`; при нескольких моделях
@@ -130,6 +189,8 @@ export function parseUsageFromText(text: string): ParsedUsage | null {
   if (geminiUsage) return geminiUsage;
   const codexUsage = parseCodexJsonlUsage(text);
   if (codexUsage) return codexUsage;
+  const opencodeUsage = parseOpencodeJsonlUsage(text);
+  if (opencodeUsage) return opencodeUsage;
   const matchNumber = (pattern: RegExp): number | null => {
     pattern.lastIndex = 0;
     const match = pattern.exec(text);

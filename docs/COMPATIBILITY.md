@@ -273,7 +273,7 @@ Generated 2026-12-12 from the invoker registry (`src/core/harness-matrix.ts`, HY
 
 | Harness | Binary | Headless invocation | Worktree isolation | Session resume | Structured output | Usage tokens / cost (HYB-0.3) | Tool policy | Binary version (probe) |
 |---|---|---|---|---|---|---|---|---|
-| opencode | opencode | `run --auto` | steward worktree (cwd per step) | --session <id> / --continue | text (no format flag) | text-regex / none | --auto (auto-approve) | 2.2.3 (compatible) |
+| opencode | opencode | `run --auto` | steward worktree (cwd per step) | --session <id> / --continue | text (no format flag) | structured-jsonl / reported | --auto (auto-approve) | 2.2.3 (compatible) |
 | dsh-headless | dsh | `--headless run` | steward worktree (cwd per step) | --session <id> / --continue | text (no format flag) | none / none | harness defaults (no policy flag) | missing |
 | acp | acp | `run --stdio` | steward worktree (cwd per step) | --session <id> / --continue | ACP stdio protocol | none / none | harness defaults (no policy flag) | missing |
 | cursor-cli | cursor | `agent --print` | steward worktree (cwd per step) | --session <id> / --continue | text (--print) | none / none | harness defaults (no policy flag) | missing |

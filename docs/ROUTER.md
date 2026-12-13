@@ -200,13 +200,13 @@ Harness usage matrix (`HARNESS_USAGE_MATRIX`, 8 rows):
 | `claude-code` | structured JSON usage (`input_tokens`/`output_tokens`/`total_cost_usd`) | reported |
 | `codex` | JSONL `turn.completed` usage | none → unknown |
 | `gemini` | JSON stats (`stats.models.*.tokens`) | none → unknown |
-| `opencode` | text-regex fallback over CLI output | none → unknown |
+| `opencode` | `--format json` step_finish tokens (QA-HYB-13); text mode prints no usage → unknown, V1 text-regex fallback kept | reported (`part.cost`) |
 | `cursor-cli` | none | unknown |
 | `dsh-headless` | none | unknown |
 | `acp` | none | unknown |
 | `generic-http` | pending HYB-3.5 provider registry | pending HYB-3.5 |
 
-Note: history/analytics writers outside the invoker can still record a silent `$0` for unreported usage (offline catalog-price estimation) — tracked as QA-HYB-8 in ROADMAP R5. The normalized invoker contract above is the source HYB-3.2 must consume.
+Note: history/analytics writers outside the invoker used to record a silent `$0` for unreported usage (QA-HYB-8, done 2026-12-12: unknown stays null, structural local zero only). The normalized invoker contract above is the source HYB-3.2 must consume.
 
 ## Feature snapshot (HYB-1.1 shadow, 2026-12-12)
 

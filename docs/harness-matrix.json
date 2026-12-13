@@ -13,8 +13,8 @@
       "worktreeIsolation": "steward worktree (cwd per step)",
       "sessionResume": "--session <id> / --continue",
       "structuredOutput": "text (no format flag)",
-      "usageTokens": "text-regex",
-      "usageCost": "none",
+      "usageTokens": "structured-jsonl",
+      "usageCost": "reported",
       "toolPolicy": "--auto (auto-approve)",
       "binaryVersion": "2.2.3",
       "conformance": "compatible"

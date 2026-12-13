@@ -12,7 +12,12 @@ import {
   HARNESS_VALUES as PUBLIC_HARNESS_VALUES,
   resolveInvoker as publicResolveInvoker,
 } from "../../dist/core-entry.js";
-import { parseUsageFromText, parseCodexJsonlUsage, parseGeminiJsonUsage } from "../../dist/invokers/usage-parser.js";
+import {
+  parseUsageFromText,
+  parseCodexJsonlUsage,
+  parseGeminiJsonUsage,
+  parseOpencodeJsonlUsage,
+} from "../../dist/invokers/usage-parser.js";
 import { ToolPolicy } from "../../dist/invokers/tool-policy.js";
 import { scheduleTaskSchema, updateTaskSchema } from "../../dist/index.js";
 import { buildBashWrapperScript } from "../../dist/core/wrappers/bash.js";
@@ -193,6 +198,30 @@ check("QA-HYB-4: V2-бинарь получает run --standalone --auto, V1/г
   }
 });
 
+// QA-HYB-13: jsonOutput добавляет `--format json` только opencode-инвокеру
+// и только когда AGENT_ARGS не задан явно; usage тогда идёт из step_finish.
+check("QA-HYB-13: buildCommand jsonOutput — --format json для opencode, явный AGENT_ARGS дословно, чужие харнессы без изменений", () => {
+  const invoker = new OpencodeCliInvoker();
+  const v2Override = "C:/npm/node_modules/@opencode/cli/bin/opencode.exe";
+  const json = invoker.buildCommand({ prompt: "hi", jsonOutput: true, env: { AGENT_COMMAND_PATH: v2Override } });
+  assert.deepEqual(json.args.slice(0, 5), ["run", "--standalone", "--auto", "--format", "json"]);
+  assert.equal(json.env.AGENT_ARGS, "run --standalone --auto --format json");
+  // Без jsonOutput префикс прежний (текстовый режим по умолчанию).
+  const plain = invoker.buildCommand({ prompt: "hi", env: { AGENT_COMMAND_PATH: v2Override } });
+  assert.ok(!plain.args.includes("--format"));
+  // Явный AGENT_ARGS побеждает jsonOutput: --format json не подмешивается.
+  const explicit = invoker.buildCommand({
+    prompt: "hi",
+    jsonOutput: true,
+    env: { AGENT_COMMAND_PATH: v2Override, AGENT_ARGS: "run --auto" },
+  });
+  assert.deepEqual(explicit.args.slice(0, 2), ["run", "--auto"]);
+  assert.ok(!explicit.args.includes("--format"));
+  // Прочие харнессы опцию игнорируют.
+  const claude = resolveInvoker("claude-code").buildCommand({ prompt: "hi", jsonOutput: true, env: {} });
+  assert.ok(!claude.args.includes("--format"));
+});
+
 check("P-3.2: оба wrapper'а параметризованы, дефолт сохранён", () => {
   const ps = read("src/core/ps-wrapper.ts");
   const bash = read("src/core/wrappers/bash.ts");
@@ -283,6 +312,35 @@ check("ST-122.4: UsageParser разбирает Gemini JSON (stats.models.tokens
   assert.equal(parseGeminiJsonUsage("not json"), null);
   assert.equal(parseGeminiJsonUsage(""), null);
   assert.equal(parseGeminiJsonUsage('{"response":"ok","stats":{}}'), null);
+});
+
+// QA-HYB-13: JSONL opencode (--format json): usage суммируется по всем
+// step_finish; tokensIn включает cache.read/write, tokensOut — reasoning.
+check("QA-HYB-13: UsageParser разбирает opencode JSONL (step_finish tokens+cost)", () => {
+  const step = (tokens, cost) =>
+    JSON.stringify({
+      type: "step_finish",
+      part: { type: "step-finish", tokens, ...(cost === undefined ? {} : { cost }) },
+    });
+  const jsonl = [
+    JSON.stringify({ type: "step_start", part: { type: "step-start" } }),
+    JSON.stringify({ type: "text", part: { type: "text", text: "OK" } }),
+    step({ input: 1, output: 161, reasoning: 0, cache: { read: 1025, write: 0 } }, 0),
+    step({ input: 10, output: 5, reasoning: 2, cache: { read: 100, write: 3 } }, 0.002),
+  ].join("\n");
+  const expected = { inputTokens: 1139, outputTokens: 168, totalTokens: 1307, costUsd: 0.002 };
+  assert.deepEqual(parseOpencodeJsonlUsage(jsonl), expected);
+  assert.deepEqual(parseUsageFromText(jsonl), expected);
+  // Шаг без cost: токены есть, цены нет — costUsd null (не выдуманный 0).
+  assert.deepEqual(parseOpencodeJsonlUsage(step({ input: 5, output: 7, reasoning: 0, cache: { read: 0, write: 0 } })), {
+    inputTokens: 5,
+    outputTokens: 7,
+    totalTokens: 12,
+    costUsd: null,
+  });
+  assert.equal(parseOpencodeJsonlUsage("not jsonl at all"), null);
+  assert.equal(parseOpencodeJsonlUsage(""), null);
+  assert.equal(parseOpencodeJsonlUsage("> build · qwen3-light:latest\nOK"), null);
 });
 
 check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон", () => {

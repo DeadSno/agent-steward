@@ -335,6 +335,41 @@ check("HYB-0.3: текстовый fallback opencode — reported только �
   assert.equal(hu.costUnknownShare([]).share, null);
 });
 
+check("QA-HYB-13: opencode --format json — usage из step_finish; текстовый V2 — честный unknown", () => {
+  // Физический контракт 13.12.2026 (V2 2.2.3): два step_finish суммируются;
+  // tokensIn включает cache.read/write, tokensOut — reasoning; cost reported.
+  const step = (tokens, cost) =>
+    JSON.stringify({
+      type: "step_finish",
+      part: { type: "step-finish", tokens, ...(cost === undefined ? {} : { cost }) },
+    });
+  const jsonl = [
+    JSON.stringify({ type: "step_start", part: { type: "step-start" } }),
+    step({ input: 1, output: 161, reasoning: 0, cache: { read: 1025, write: 0 } }, 0),
+    step({ input: 10, output: 5, reasoning: 2, cache: { read: 100, write: 3 } }, 0.002),
+  ].join("\n");
+  const usage = hu.normalizeInvocationUsage({ stdout: jsonl }, "opencode");
+  assert.equal(usage.tokensIn, 1 + 1025 + 10 + 100 + 3);
+  assert.equal(usage.tokensOut, 161 + 5 + 2);
+  assert.equal(usage.tokensTotal, 1139 + 168);
+  assert.equal(usage.costUsd, 0.002);
+  assert.equal(usage.costSource, "reported");
+  assert.equal(usage.methodology, "harness-structured");
+  // Локальная структурная ноль-цена шага — reported 0, не unknown.
+  const local = hu.normalizeInvocationUsage(
+    { stdout: step({ input: 1, output: 161, reasoning: 0, cache: { read: 1025, write: 0 } }, 0) },
+    "opencode",
+  );
+  assert.equal(local.costUsd, 0);
+  assert.equal(local.costSource, "reported");
+  assert.ok(local.tokensTotal > 0);
+  // Текстовый V2-вывод usage не несёт (причина tokensUnknown 6/6) — null, не 0.
+  const textV2 = hu.normalizeInvocationUsage({ stdout: "> build · qwen3-light:latest\nOK" }, "opencode");
+  assert.equal(textV2.tokensTotal, null);
+  assert.equal(textV2.costUsd, null);
+  assert.equal(textV2.costSource, "unknown");
+});
+
 check("HYB-0.3: estimated — только по датированной книге цен HYB-3.5", () => {
   const entry = {
     modelId: "fake/model-1",

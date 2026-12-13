@@ -80,6 +80,16 @@ export interface BuildCommandOptions {
    */
   invalidToolCallAbortLimit?: number;
   /**
+   * QA-HYB-13: `--format json` для opencode: stdout — JSONL-события, а не
+   * читаемый текст; usage/cost нормализуются из step_finish (см.
+   * `parseOpencodeJsonlUsage`). Применяет только OpencodeCliInvoker;
+   * явный AGENT_ARGS в override-пути уважается дословно (jsonOutput тогда
+   * игнорируется). По умолчанию выключено: текстовый режим V2 usage не
+   * печатает вовсе (tokens unknown в HYB-0.2 repeat 6/6), включают
+   * вызывающие, которым нужен usage (hybrid-bench), а не текст ответа.
+   */
+  jsonOutput?: boolean;
+  /**
    * ST-133.2 (WAVE-3b): локальный режим Codex (`codex exec --oss`).
    * oss=true или localProvider задают `--oss --local-provider <ollama|lmstudio>`;
    * env AGENT_CODEX_LOCAL_PROVIDER — fallback, если поля не заданы.
@@ -368,7 +378,12 @@ export class OpencodeCliInvoker extends BaseInvoker {
     const commandPath = override || this.resolveCommandPath(env);
     // QA-HYB-4: V2-бинарь получает `run --standalone --auto` (см. выше);
     // явный AGENT_ARGS пользователя уважается как есть (overrideArgs).
-    const prefix = opencodeStandaloneWanted(commandPath, env) ? ["run", "--standalone", "--auto"] : this.prefix;
+    const basePrefix = opencodeStandaloneWanted(commandPath, env) ? ["run", "--standalone", "--auto"] : this.prefix;
+    // QA-HYB-13: jsonOutput добавляет `--format json` в префикс, только
+    // когда AGENT_ARGS не задан явно (overrideArgs тогда возвращает префикс
+    // как есть и --format json не подмешивается в чужие аргументы).
+    const explicitArgs = override !== undefined && env.AGENT_ARGS !== undefined;
+    const prefix = options.jsonOutput && !explicitArgs ? [...basePrefix, "--format", "json"] : basePrefix;
     return {
       commandPath,
       args: override ? [...overrideArgs(env, prefix), ...commonArgs(options)] : [...prefix, ...commonArgs(options)],
