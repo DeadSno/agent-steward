@@ -262,9 +262,3 @@ export function upsertMetricsRow(row: TaskMetricsRow): void {
       Math.max(0, row.costUsd),
     );
 }
-
-/** Количество строк метрик. */
-export function countMetrics(): number {
-  const row: unknown = getDb().prepare("SELECT COUNT(*) AS count FROM metrics").get();
-  return Number(isRecord(row) ? row.count : 0) || 0;
-}

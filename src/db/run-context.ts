@@ -274,12 +274,6 @@ export function pendingInjectionsForStep(runId: string, stepName: string): RunIn
     .map(rowToInjection);
 }
 
-/** Одна вставка по id (для GUI/диагностики). */
-export function getRunInjection(id: string): RunInjection | undefined {
-  const row: unknown = getDb().prepare("SELECT * FROM run_injections WHERE id = ?").get(id);
-  return row ? rowToInjection(row) : undefined;
-}
-
 /**
  * Помечает вставки переданными шагу. Повторный вызов безопасен: уже
  * потреблённые записи не меняются.

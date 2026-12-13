@@ -48,15 +48,3 @@ export function setGitState(taskName: string, commitSha: string, branch?: string
 export function deleteGitState(taskName: string): void {
   getDb().prepare("DELETE FROM git_state WHERE task_name = ?").run(taskName);
 }
-
-export function listGitStates(): GitState[] {
-  const rows = getDb()
-    .prepare("SELECT task_name, commit_sha, branch, updated_at FROM git_state ORDER BY task_name")
-    .all() as GitStateRow[];
-  return rows.map((row) => ({
-    taskName: String(row.task_name),
-    commitSha: String(row.commit_sha),
-    branch: row.branch == null ? null : String(row.branch),
-    updatedAt: String(row.updated_at),
-  }));
-}

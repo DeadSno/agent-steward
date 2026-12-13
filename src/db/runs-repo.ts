@@ -337,19 +337,6 @@ export function createStep(runId: string, options: CreateStepOptions): RunStepRe
   return step;
 }
 
-/** Создаёт все шаги запуска в одной транзакции (для DAG-описания). */
-export function createSteps(runId: string, steps: CreateStepOptions[]): RunStepRecord[] {
-  const timestamp = nowIso();
-  withTransaction(() => {
-    let position = nextStepPosition(runId);
-    for (const step of steps) {
-      insertStepUnsafe(runId, step, timestamp, position);
-      position += 1;
-    }
-  });
-  return listRunSteps(runId);
-}
-
 export function getRun(id: string): RunRecord | undefined {
   const row = queryRow("SELECT * FROM runs WHERE id = ?", id);
   return row ? runRowToRecord(row) : undefined;
