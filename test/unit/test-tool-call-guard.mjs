@@ -11,6 +11,7 @@ const {
   parseToolCall,
   resolveToolClassPreset,
   resolveTaskToolPolicy,
+  resolveTaskToolPolicyForTask,
   validateToolCallWithPolicy,
   formatToolPolicySummary,
   maskWriteScope,
@@ -167,6 +168,31 @@ check("ST-129.12: профиль qwen3-light сужает patch до triage", ()
   assert.equal(policy.capped, true);
   assert.match(policy.reason, /не поддерживает patch/);
   assert.deepEqual(policy.allowed, ["read"]);
+});
+
+check("TI-1 follow-up: явный build на неподдерживающем профиле не капится в triage", () => {
+  const direct = resolveTaskToolPolicy({
+    taskClass: "build",
+    explicitTaskClass: true,
+    model: "ollama/qwen3-light:latest",
+    allowedTools: ["read"],
+  });
+  assert.equal(direct.requestedTaskClass, "build");
+  assert.equal(direct.taskClass, "build");
+  assert.equal(direct.preset, "full");
+  assert.equal(direct.capped, false);
+  assert.match(direct.reason, /ST-129\.10/);
+  assert.deepEqual(direct.allowed, ["read"]);
+  const viaTask = resolveTaskToolPolicyForTask(
+    undefined,
+    "ollama/qwen3-light:latest",
+    ["read", "write"],
+    undefined,
+    "build",
+  );
+  assert.equal(viaTask.taskClass, "build");
+  assert.equal(viaTask.requestedTaskClass, "build");
+  assert.equal(viaTask.capped, false);
 });
 
 check("ST-129.12: профиль mimo сохраняет patch", () => {

@@ -1525,6 +1525,7 @@ export async function resolveDryRunLocalVerdict(input: {
   const taskClass = input.taskClass ? requestedClass : capTaskClassForProfile(profileForCap, requestedClass);
   const toolPolicy = resolveTaskToolPolicy({
     taskClass,
+    explicitTaskClass: Boolean(input.taskClass),
     model: input.model,
     allowedTools: input.allowedTools ?? undefined,
     deniedTools: input.deniedTools ?? undefined,

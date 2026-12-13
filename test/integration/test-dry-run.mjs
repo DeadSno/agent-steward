@@ -1377,7 +1377,10 @@ try {
       "TI-1: явный build на неподдерживающем профиле — отказ ST-129.10, не runnable downgrade",
       ti1BuildTask?.invalid === true &&
         (ti1BuildTask?.invalidReason ?? "").includes("ST-129.10") &&
-        ti1BuildTask?.toolPolicy?.requestedTaskClass === "build",
+        ti1BuildTask?.toolPolicy?.requestedTaskClass === "build" &&
+        ti1BuildTask?.toolPolicy?.taskClass === "build" &&
+        ti1BuildTask?.toolPolicy?.capped === false &&
+        (ti1BuildTask?.toolPolicy?.reason ?? "").includes("ST-129.10"),
       JSON.stringify({
         invalid: ti1BuildTask?.invalid ?? null,
         invalidReason: ti1BuildTask?.invalidReason ?? null,

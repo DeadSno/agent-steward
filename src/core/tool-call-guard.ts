@@ -11,6 +11,7 @@ import { isLocalModelRef } from "./local-progress.js";
 import {
   inferTaskClassFromTools,
   normalizeLocalTaskClass,
+  profileRefusal,
   resolveModelProfile,
   supportsTaskClass,
   type LocalTaskClass,
@@ -79,6 +80,11 @@ export interface TaskToolPolicy extends ToolPresetResult {
 export interface TaskToolPolicyInput {
   globalPolicy?: string;
   taskClass?: LocalTaskClass;
+  /**
+   * TI-1 follow-up: класс задан явно (не выведен из allowedTools) — неподдерживаемый
+   * профиль не капит его до triage, а причина честно несёт отказ ST-129.10 (QA-HYB-15).
+   */
+  explicitTaskClass?: boolean;
   model?: string | null;
   modelProfile?: ModelProfile | null;
   allowedTools?: readonly string[];
@@ -178,11 +184,17 @@ export function resolveTaskToolPolicy(input: TaskToolPolicyInput = {}): TaskTool
   const profile =
     input.modelProfile ?? (input.model && isLocalModelRef(input.model) ? resolveModelProfile(input.model) : null);
   if (effective && profile && !supportsTaskClass(profile, effective)) {
-    const supported = profile.supportedClasses;
-    effective = supported.includes("triage") ? "triage" : supported.includes("summary") ? "summary" : "triage";
-    capped = true;
-    reason =
-      `ST-129.12: профиль ${profile.model} не поддерживает ${requested}; ` + `пресет снижен до класса ${effective}`;
+    if (input.explicitTaskClass === true) {
+      // TI-1 follow-up: явный класс не снижаем молча до triage (QA-HYB-15) —
+      // preflight откажет ST-129.10, и policy-причина обязана это честно показать.
+      reason = `${reason}; ${profileRefusal(profile, effective)}`;
+    } else {
+      const supported = profile.supportedClasses;
+      effective = supported.includes("triage") ? "triage" : supported.includes("summary") ? "summary" : "triage";
+      capped = true;
+      reason =
+        `ST-129.12: профиль ${profile.model} не поддерживает ${requested}; ` + `пресет снижен до класса ${effective}`;
+    }
   }
 
   let preset = effective ? TASK_CLASS_PRESET[effective] : "full";
@@ -227,10 +239,18 @@ export function resolveTaskToolPolicyForTask(
   delegationReportPath?: string,
 ): TaskToolPolicy {
   // TI-1: явный класс определения перекрывает вывод из allowedTools.
+  const explicit = normalizeLocalTaskClass(explicitTaskClass);
   const taskClass =
-    normalizeLocalTaskClass(explicitTaskClass) ??
-    (allowedTools && allowedTools.length > 0 ? inferTaskClassFromTools([...allowedTools]) : undefined);
-  return resolveTaskToolPolicy({ globalPolicy, model, taskClass, allowedTools, deniedTools, delegationReportPath });
+    explicit ?? (allowedTools && allowedTools.length > 0 ? inferTaskClassFromTools([...allowedTools]) : undefined);
+  return resolveTaskToolPolicy({
+    globalPolicy,
+    model,
+    taskClass,
+    explicitTaskClass: explicit !== undefined,
+    allowedTools,
+    deniedTools,
+    delegationReportPath,
+  });
 }
 
 /** ST-129.12: контракт в промпте с учётом фактического пресета и белого списка. */

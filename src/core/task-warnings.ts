@@ -49,6 +49,7 @@ export function modelToolClassWarnings(input: ModelToolClassWarningInput): strin
   }
   const policy = resolveTaskToolPolicy({
     taskClass,
+    explicitTaskClass: explicitTaskClass !== undefined,
     model: input.model ?? undefined,
     allowedTools,
     deniedTools: input.deniedTools ? [...input.deniedTools] : undefined,
