@@ -370,8 +370,13 @@ check(
   "ST-65.35: run_task_now возвращает runId/status из снимка истории",
   dist.includes("const beforeRows = historyRunSnapshot(name)") &&
     dist.includes("findNewRunSince(beforeRows, historyRunSnapshot(name), name)") &&
-    dist.includes("runId: runInfo.runId") &&
-    dist.includes("status: runInfo.status") &&
+    // ST-88.1: startedRunFields переехал в run-now.ts — поля там.
+    fs
+      .readFileSync(new URL("../../dist/core/scheduler/run-now.js", import.meta.url), "utf8")
+      .includes("runId: runInfo.runId") &&
+    fs
+      .readFileSync(new URL("../../dist/core/scheduler/run-now.js", import.meta.url), "utf8")
+      .includes("status: runInfo.status") &&
     dist.includes("runIdDeferred: true")
 );
 check(

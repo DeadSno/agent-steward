@@ -34,6 +34,10 @@ fs.writeFileSync(
   [
     "#!/usr/bin/env bash",
     'echo call >> "$FAKE_COUNTER"',
+    // QA-HYB-14: рекордер после прогона зовёт `opencode session export` тем же PATH;
+    // fake обязан отвечать мгновенно, иначе FAKE_MODE=sleep перезапишет pid-файл
+    // своим спящим внуком и ложно провалит проверку убийства дерева.
+    'if [ "$1" = "session" ]; then echo FAKE-OPENCODE-OK "$@"; exit 0; fi',
     'case "$FAKE_MODE" in',
     "  sleep)",
     '    echo FAKE-OPENCODE-SLEEP-START',

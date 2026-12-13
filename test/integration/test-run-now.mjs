@@ -30,6 +30,9 @@ function check(name, ok) {
 // QA-P3.6: run_task_now не должен дёргать schtasks для несуществующей задачи —
 // сначала проверяем определения и ОС, затем возвращаем структурную ошибку.
 const indexSrc = fs.readFileSync(new URL("../../src/index.ts", import.meta.url), "utf8");
+// ST-88.1: QA-HYB-7 логика подтверждения переехала в run-now.ts — проводка хендлера
+// проверяется по объединённым исходникам.
+const handlerSrc = indexSrc + fs.readFileSync(new URL("../../src/core/scheduler/run-now.ts", import.meta.url), "utf8");
 check(
   indexSrc.includes("scheduler.listTasks().catch(() => [])") &&
     indexSrc.includes('t("tool.error.taskNotFound", { name: trimmed })'),
@@ -362,10 +365,10 @@ check(
 );
 check(
   "QA-HYB-7: хендлер опрашивает force-маркер/лог и пишет аудит неподтверждённого старта",
-  indexSrc.includes("AGENT_STEWARD_RUN_START_CONFIRM_MS") &&
+  handlerSrc.includes("AGENT_STEWARD_RUN_START_CONFIRM_MS") &&
     indexSrc.includes("forceFilePath(name)") &&
-    indexSrc.includes("run.start_unconfirmed") &&
-    indexSrc.includes("confirmationSource"),
+    handlerSrc.includes("run.start_unconfirmed") &&
+    handlerSrc.includes("confirmationSource"),
 );
 
 // ST-113.2: голый ID задачи в SCOPE — это ссылка на находку, а не путь.

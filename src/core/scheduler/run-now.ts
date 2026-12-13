@@ -10,6 +10,10 @@ import { LOCK_DIR, STALE_LOCK_MAX_AGE_MS, sanitizeName } from "../../types.js";
 import { getTask } from "../../db/tasks-repo.js";
 import { createSchedulerBackend } from "./index.js";
 import type { RunTaskResult, SchedulerBackend } from "./types.js";
+import { recordAudit } from "../audit.js";
+import { planDelegationFallback, readDelegationFailure, type DelegationFailure } from "../../delegation-contract.js";
+import type { StoredHistoryRecord } from "../../db/history-repo.js";
+import { parseStallFallbackModels, planStallModelRetry } from "../local-progress.js";
 
 /**
  * PL-79 / PL-82: достаём ВЕСЬ список SCOPE-путей из промпта задачи.
@@ -630,4 +634,198 @@ export function describeDeferredRun(input: {
       "(прежний force-маркер к нему истечёт, дубля не будет).";
   }
   return result;
+}
+
+/**
+ * QA-HYB-7 / ST-88.1: окно фазы подтверждения старта `run_task_now`.
+ * Вынесено из хендлера в index.ts, чтобы тот не превышал бюджет строк (ST-88.1).
+ */
+export function parseRunStartConfirmMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number(env.AGENT_STEWARD_RUN_START_CONFIRM_MS);
+  return Number.isFinite(raw) ? Math.min(60_000, Math.max(0, Math.floor(raw))) : 10_000;
+}
+
+/** Результат фазы подтверждения старта deferred-запуска. */
+export interface DeferredRunStartConfirmation<T> {
+  runInfo: T | null;
+  startConfirmed: boolean;
+  /** Источник подтверждения: history / force-marker / task-log. */
+  confirmationSource?: string;
+  confirmMsUsed: number;
+}
+
+/**
+ * QA-HYB-7: подтвердить старт обёртки после короткого окна опроса истории.
+ * Короткое окно (2,5 с) не отличает «обёртка ещё не дошла» от «запуск потерян»
+ * (инцидент: два deferred-принятия без обёртки, истории и лога). Старт
+ * подтверждается по трём сигналам в порядке опроса: новая запись истории
+ * (pollRun), поглощённый force-маркер, продвинувшийся mtime лога задачи.
+ * Если initialRunInfo уже найден или задача уже была running — фаза пропускается.
+ */
+export async function confirmDeferredRunStart<T>(options: {
+  initialRunInfo: T | null;
+  alreadyRunning: boolean;
+  pollRun: () => T | null;
+  forceMarkerPath: string;
+  logPathBefore?: string;
+  logMtimeBefore: number | null;
+  confirmWindowMs: number;
+}): Promise<DeferredRunStartConfirmation<T>> {
+  let runInfo = options.initialRunInfo;
+  if (runInfo !== null || options.alreadyRunning) {
+    return { runInfo, startConfirmed: false, confirmMsUsed: 0 };
+  }
+  const deadline = Date.now() + options.confirmWindowMs;
+  while (Date.now() < deadline) {
+    runInfo = options.pollRun();
+    if (runInfo) {
+      return { runInfo, startConfirmed: true, confirmationSource: "history", confirmMsUsed: options.confirmWindowMs };
+    }
+    if (!fsSync.existsSync(options.forceMarkerPath)) {
+      return {
+        runInfo,
+        startConfirmed: true,
+        confirmationSource: "force-marker",
+        confirmMsUsed: options.confirmWindowMs,
+      };
+    }
+    if (options.logMtimeBefore !== null && options.logPathBefore) {
+      const mtimeNow = await fs
+        .stat(options.logPathBefore)
+        .then((s) => s.mtimeMs)
+        .catch(() => null);
+      if (mtimeNow !== null && mtimeNow > options.logMtimeBefore) {
+        return {
+          runInfo,
+          startConfirmed: true,
+          confirmationSource: "task-log",
+          confirmMsUsed: options.confirmWindowMs,
+        };
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return { runInfo, startConfirmed: false, confirmMsUsed: options.confirmWindowMs };
+}
+
+/** QA-HYB-7: неподтверждённый старт виден в аудите, а не только в ответе. */
+export function recordUnconfirmedRunStart(taskName: string): void {
+  try {
+    recordAudit({
+      action: "run.start_unconfirmed",
+      targetType: "task",
+      target: taskName,
+      actor: "agent",
+      source: "run_task_now",
+    });
+  } catch {
+    // Аудит не должен ломать ответ вызывающему.
+  }
+}
+
+/** Форма записи запуска, которую возвращает поиск по истории (ST-65.35). */
+export interface StartedRunInfoLike {
+  runId: number;
+  status: string;
+  startedAt?: string;
+  /** ST-101.2: код отказа делегирования, если запуск его содержит. */
+  delegationFailure?: DelegationFailure;
+}
+
+/**
+ * ST-65.35 / ST-101.2: поля подтверждённого запуска для ответа run_task_now —
+ * runId/status позволяют сразу звать get_history/get_task_logs без опроса по
+ * имени; отказ делегирования и план fallback/автоповтора видны прямо в результате.
+ */
+export function startedRunFields(
+  runInfo: StartedRunInfoLike,
+  startConfirmed: boolean,
+  confirmationSource?: string,
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = { runId: runInfo.runId, status: runInfo.status };
+  if (startConfirmed) {
+    fields.startConfirmed = true;
+    fields.confirmationSource = confirmationSource;
+  }
+  if (runInfo.startedAt) fields.startedAt = runInfo.startedAt;
+  if (runInfo.delegationFailure) {
+    fields.delegationFailure = runInfo.delegationFailure;
+    fields.delegationFallback = planDelegationFallback(runInfo.delegationFailure);
+    // ST-102.2: автоповтор другой моделью предлагается только при явном
+    // списке кандидатов; pinned mimo v2.6 и default не меняются.
+    const stallModelRetry = planStallModelRetry({
+      failureReason: runInfo.delegationFailure.reason,
+      attemptedModel: runInfo.delegationFailure.model,
+      candidates: parseStallFallbackModels(process.env.AGENT_STEWARD_STALL_FALLBACK_MODELS),
+    });
+    if (stallModelRetry) fields.stallModelRetry = stallModelRetry;
+  }
+  return fields;
+}
+
+/**
+ * ST-65.1: `emit_event` раньше возвращал только имя подписчика, поэтому
+ * результат нельзя было связать с конкретной записью истории (точку видно
+ * было только через `running` → `success` спустя минуты). Ищем новую запись
+ * по числовому `id` снимков до/после старта — в отличие от fingerprint'а
+ * `findNewSkipSince` это настоящий идентификатор запуска.
+ * (ST-88.1: перенесено из src/index.ts без изменения поведения.)
+ */
+export function findNewRunSince(
+  before: readonly StoredHistoryRecord[],
+  after: readonly StoredHistoryRecord[],
+  taskName: string,
+): {
+  runId: number;
+  status: string;
+  startedAt?: string;
+  /** ST-101.2: код отказа делегирования, если запуск его содержит. */
+  delegationFailure?: DelegationFailure;
+} | null {
+  const seen = new Set(before.map((record) => record.id).filter((id): id is number => id !== undefined));
+  for (const record of after) {
+    if (record.id === undefined || record.taskName !== taskName || seen.has(record.id)) continue;
+    // ST-101.2: код разбирается на границе результата запуска — из явной записи
+    // в error либо классификацией старого текста; схема БД не меняется.
+    const delegationFailure = readDelegationFailure(record.error, {
+      model: record.model,
+      owner: record.taskName,
+    });
+    // ST-65.35: startedAt нужен вызывающим run_task_now, чтобы связать ответ с
+    // конкретной записью без опроса по имени задачи.
+    return {
+      runId: record.id,
+      status: record.status,
+      ...(record.startedAt ? { startedAt: record.startedAt } : {}),
+      ...(delegationFailure ? { delegationFailure } : {}),
+    };
+  }
+  return null;
+}
+
+/**
+ * ST-113.1: история — не единственный подтверждающий источник запуска.
+ *
+ * Обёртка ОС может записать `running` позже окна опроса (пересоздание задания,
+ * очередь), из-за чего `run_task_now` отвечал `runIdDeferred:true`, хотя запуск
+ * уже жив. Снимок `listRunningRecords()` делает тот же самый id, но без лимита
+ * `EVENT_HISTORY_SNAPSHOT_LIMIT`, поэтому служит вторым источником правды и
+ * не даёт вызывающему повторить запуск вслепую.
+ * (ST-88.1: перенесено из src/index.ts без изменения поведения.)
+ */
+export function findNewRunningRunSince(
+  before: readonly { id: number }[],
+  after: readonly { id: number; taskName: string; startedAt: string }[],
+  taskName: string,
+): { runId: number; status: "running"; startedAt?: string } | null {
+  const seen = new Set(before.map((record) => record.id));
+  for (const record of after) {
+    if (record.taskName !== taskName || seen.has(record.id)) continue;
+    return {
+      runId: record.id,
+      status: "running",
+      ...(record.startedAt ? { startedAt: record.startedAt } : {}),
+    };
+  }
+  return null;
 }

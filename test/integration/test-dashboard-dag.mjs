@@ -118,8 +118,10 @@ try {
 
   const metrics = await (await fetch(base + "/api/metrics")).json();
   ok("API: токены суммируются по истории из SQLite", () => assert.equal(metrics.tokens, 3500));
-  ok("API: стоимость = явная + оценка по токенам", () => {
-    assert.ok(Math.abs(metrics.costUsd - 0.012) < 1e-9, `costUsd=${metrics.costUsd}`);
+  ok("API: стоимость = только известная явная; unknown не оценивается в $ (QA-HYB-8)", () => {
+    assert.ok(Math.abs(metrics.costUsd - 0.006) < 1e-9, `costUsd=${metrics.costUsd}`);
+    assert.equal(metrics.costKnownRecords, 1);
+    assert.equal(metrics.costUnknownRecords, 1);
   });
 } finally {
   await closeDashboardServer();
