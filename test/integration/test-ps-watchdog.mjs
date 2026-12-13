@@ -197,6 +197,115 @@ if (process.platform === "win32") {
   }
 }
 
+// TI-5: stall-окно сторожа мерится wall-clock от последней активности, а не
+// числом тиков опроса (латентность ~2xstallSec, PL-138). Тихий фейк при
+// STALL=30/POLL=2 убивается сторожем ~30-40 с; активный фейк (вывод каждые
+// ~5 с, суммарно дольше stall) ложно не убивается. GPU/CPU источники
+// активности отключены env, чтобы фон рабочего стола не сбрасывал окно.
+if (process.platform === "win32") {
+  const ti5Root = fs.mkdtempSync(path.join(os.tmpdir(), "ti5-stall-"));
+  const fakeBin = path.join(ti5Root, "fakebin");
+  fs.mkdirSync(fakeBin, { recursive: true });
+  const savedPath = process.env.PATH;
+  process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
+  const ti5Env = {
+    ...process.env,
+    AGENT_STEWARD_PROGRESS_STALL_SEC: "30",
+    AGENT_STEWARD_PROGRESS_POLL_SEC: "2",
+    AGENT_STEWARD_PROGRESS_GPU_BUSY_PERCENT: "101",
+    AGENT_STEWARD_PROGRESS_CPU_DELTA_SEC: "3600",
+  };
+  try {
+    await ensureWrapper();
+    fs.writeFileSync(
+      path.join(fakeBin, "opencode.cmd"),
+      "@echo off\r\necho first-line\r\nping -n 601 127.0.0.1 >nul\r\nexit /b 0\r\n",
+      "utf8",
+    );
+    const silentName = "TI5 Silent Stall";
+    const silentSanitized = "ti5-silent-stall";
+    const silentPrompt = await writePromptFile(silentName, "молчи");
+    const silentLog = path.join(ti5Root, "logs", `${silentSanitized}.log`);
+    fs.mkdirSync(path.dirname(silentLog), { recursive: true });
+    const silentWrapper = await writeWrapperCmd(
+      silentSanitized,
+      silentName,
+      silentPrompt,
+      300,
+      lockFilePath(silentName),
+      ti5Root,
+      silentLog,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
+    const aStart = Date.now();
+    const aRun = spawnSync("cmd.exe", ["/c", silentWrapper], {
+      encoding: "utf8",
+      env: ti5Env,
+      timeout: 180_000,
+      windowsHide: true,
+    });
+    const aElapsedSec = (Date.now() - aStart) / 1000;
+    const aLog = fs.existsSync(silentLog) ? fs.readFileSync(silentLog, "utf8") : "";
+    check(
+      "TI-5: тихий фейк убит сторожем по wall-clock stall, а не по timeout обёртки",
+      aElapsedSec >= 28 && aElapsedSec < 90 && aRun.status !== 0,
+      `elapsed=${aElapsedSec.toFixed(1)}s status=${aRun.status}`,
+    );
+    check(
+      "TI-5: в логе причина stall от сторожа",
+      /сторожем прогресса/.test(aLog),
+      aLog.slice(-400).replace(/\s+/g, " "),
+    );
+    fs.writeFileSync(
+      path.join(fakeBin, "opencode.cmd"),
+      "@echo off\r\nset /a n=0\r\n:tickloop\r\nset /a n+=1\r\necho tick %n%\r\nif %n% GEQ 8 exit /b 0\r\nping -n 6 127.0.0.1 >nul\r\ngoto tickloop\r\n",
+      "utf8",
+    );
+    const activeName = "TI5 Active Progress";
+    const activeSanitized = "ti5-active-progress";
+    const activePrompt = await writePromptFile(activeName, "работай");
+    const activeLog = path.join(ti5Root, "logs", `${activeSanitized}.log`);
+    const activeWrapper = await writeWrapperCmd(
+      activeSanitized,
+      activeName,
+      activePrompt,
+      300,
+      lockFilePath(activeName),
+      ti5Root,
+      activeLog,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
+    const bRun = spawnSync("cmd.exe", ["/c", activeWrapper], {
+      encoding: "utf8",
+      env: ti5Env,
+      timeout: 180_000,
+      windowsHide: true,
+    });
+    const bLog = fs.existsSync(activeLog) ? fs.readFileSync(activeLog, "utf8") : "";
+    check(
+      "TI-5: активный фейк не убит ложно (exit 0)",
+      bRun.status === 0,
+      `status=${bRun.status}; stderr=${(bRun.stderr || "").slice(-300)}`,
+    );
+    check(
+      "TI-5: активный фейк дошёл до последней строки прогресса",
+      bLog.includes("tick 8"),
+      bLog.slice(-400).replace(/\s+/g, " "),
+    );
+  } finally {
+    process.env.PATH = savedPath;
+    fs.rmSync(ti5Root, { recursive: true, force: true });
+  }
+}
+
 // QA-D316-5: таблица вердиктов записи — idle-финализация с артефактами больше
 // не error, но полностью пустой прогон остаётся error (PL-160).
 const verdictCases = [

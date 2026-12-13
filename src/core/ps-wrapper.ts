@@ -1630,7 +1630,12 @@ function Invoke-OpenCodeOnce {
                         }
                     }
                     $stallTicks++
-                    if (-not $forcedReason -and $stallTicks -lt $maxTicks) { continue }
+                    # TI-5: окно тишины меряется wall-clock от последней активности, а не числом тиков:
+                    # период тика = poll + работа проб (HTTP/CPU/GPU), при подсчёте тиков это
+                    # умножалось на $maxTicks — наблюдалась латентность ~2xstallSec (PL-138, 366-385 с при 180 с).
+                    $idleNowSec = $elapsedSec
+                    if ($lastActivityTicks -gt 0) { $idleNowSec = ($nowUtc.Ticks - $lastActivityTicks) / [double][TimeSpan]::TicksPerSecond }
+                    if (-not $forcedReason -and $idleNowSec -lt $StallSec) { continue }
                 }
                 # ST-82.1: сохраняем последний содержательный вывод до kill —
                 # вызывающий должен видеть, что успела сказать модель.
