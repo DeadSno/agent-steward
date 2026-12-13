@@ -10,10 +10,10 @@
 > Модель работы — канбан: **Деталь** (подсистема) → **Задача** → **Подзадача**.
 > В работу берётся ровно одна подзадача: подзадача → отчёт → следующая.
 > **Порядок выполнения задаёт плоская очередь §1 по фазам HYB-0 → HYB-5** (реестр — §3.2),
-> а не порядок ID. Закрытые блоки R1/R2/R4 удалены (задачи — в CHANGELOG); R5/R6 открыты пустыми и в очередь не входят.
+> а не порядок ID. Закрытые блоки R1/R2/R4 удалены (задачи — в CHANGELOG); R6 открыт пустым, R5 содержит открытые находки ревью (CR-N); оба блока в очередь §1 не входят.
 > Публикации и витрина вынесены в §3.5 «Отложено до стабилизации» и в очередь не попадают.
 > **Freeze-правило:** до закрытия HYB-0.2 новые scheduler/UI-поверхности вне HYB не берутся (§4 п. 22).
-> **Сверка предложений с кодом 12.12.2026:** вердикты по доменам 1–9 и принятое как отложенное — §3.6 (триггер — повторный Pareto-снимок HYB-0.2 с пройденным kill-гейтом); продуктовые находки проверки плагином — QA-HYB-9/QA-HYB-10 в R5.
+> **Сверка предложений с кодом 12.12.2026:** вердикты по доменам 1–9 и принятое как отложенное — §3.6 (триггер — повторный Pareto-снимок HYB-0.2 с пройденным kill-гейтом); продуктовые находки проверки плагином — QA-HYB-9/QA-HYB-10 (закрыты 12.12.2026 и перенесены в CHANGELOG).
 
 Версия пакета на dev: **agent-steward 0.1.3** (подготовка релиза 13.12.2026; тег `v0.1.3` ещё не создан. Опубликованная версия 0.1.2 — релиз 12.12.2026: тег `v0.1.2`, публикация через `release.yml`, npm `latest` = 0.1.2).
 Legacy: `opencode-windows-scheduler@1.5.10`.
@@ -42,7 +42,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | 1 | HYB·Ф4 | HYB-4.1 | ⬜ | **P3** | Flywheel: canary 5% спорных классов, датасет с feature-snapshot происхождения | HYB-1.3, HYB-3.2 |
 | 2 | HYB·Ф4 | HYB-4.2 | ⬜ | **P3** | LoRA-промоушн только после доказанного Pareto (shadow → canary → rollback) | HYB-4.1 |
 
-Итого в очереди **2 строки** — все HYB; закрытые R1/R2/R4 удалены, R6 открыт пустым, в R5 — QA-HYB-2…QA-HYB-8 (находки физического тестирования HYB-0.1…HYB-5.2; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
+Итого в очереди **2 строки** — все HYB; закрытые R1/R2/R4 удалены, R6 открыт пустым, в R5 — открытые находки код-ревью CR-2…CR-10 (находки QA-HYB-2…QA-HYB-8 закрыты и перенесены в CHANGELOG; QA-HYB-1 закрыта 12.12.2026), §3.5 — ручной хвост владельца.
 
 Действующий инвариант ST-88.1: `src/index.ts` — менее 9000 строк (гейт в
 `test/integration/test-tool-specs.mjs`, порог не ослаблять). Это не задача очереди,
@@ -116,7 +116,6 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### R5 — Инфраструктура, тесты, диагностика [P2–P3]
 
-- [ ] CR-1 **P1** — ROADMAP утверждает текущее состояние R5, которого нет: `:16` «QA-HYB-9/QA-HYB-10 в R5» и `:45` «в R5 — QA-HYB-2…QA-HYB-8», но R5 пуст (`:117-119` до этой правки), сама `:13` говорит «R5/R6 открыты пустыми», а QA-HYB-9/10 закрыты и удалены из ROADMAP (CHANGELOG.md:33,37 «Строка удалена из ROADMAP»): ROADMAP.md:16,45 против ROADMAP.md:13,117 и CHANGELOG.md:33,37 — P1. Действие: переформулировать :16/:45 в прошедшее время со ссылкой на CHANGELOG.
 - [ ] CR-2 **P2** — `.github/workflows/ci.yml` — единственный workflow без top-level `permissions:` (release.yml:12, nightly.yml:20, pages.yml:22, dependabot-automerge.yml:14 задают минимум; в ci.yml блока нет, дефолт токена зависит от настроек репозитория): .github/workflows/ci.yml — P2. Действие: добавить `permissions: contents: read` (плюс точечные выдачи job'ам, если понадобятся).
 - [ ] CR-3 **P2** — `src/index.ts` на грани гейта ST-88.1: 8935 строк методом гейта `split('\n')` при пороге <9000, запас ~65 (пересчёт 2026-12-13); test/integration/test-tool-specs.mjs:335-337, прецедент упора и выноса в run-now.ts — CHANGELOG.md:13: src/index.ts — P2. Действие: вынести следующую доменную группу хендлеров в `src/core/*` до упора в гейт.
 - [ ] CR-4 **P2** — мёртвые экспорты `src/core/*` (проверка: сканнер 2026-12-13 по src+test+scripts, occurrences=1; выборка перепроверена grep по всему репозиторию — только определения; в `./core` не реэкспортируются): approval-api.ts `notifyApprovalPanel`; environment.ts `assertEnvironmentIsolation`; event-correlation.ts `eventDedupStoreSize`/`isDuplicateEventForTask`/`recordEventForTask`/`resetDeferredEventDedup`; git-trigger.ts `gitTriggerTasks`/`normalizeGitCwd`; hybrid-bundle.ts `HYBRID_BUNDLE_FORMAT`; hybrid-failover.ts `HYBRID_FAILOVER_SCHEMA_VERSION_VALUE`/`sqliteHybridCooldownStore`; hybrid-features.ts `HybridFeatureFieldName`; hybrid-policy.ts `HYBRID_POLICY_SCHEMA_VERSION`/`HYBRID_POLICY_FORMAT`/`HybridPolicyInput`; hybrid-providers.ts `HYBRID_PROVIDERS_SCHEMA_VERSION`/`HYBRID_PROVIDERS_FORMAT`/`HYBRID_PROVIDERS_VERSION`; local-ai.ts `LOCAL_AI_SELF_TEST_PROMPT`; local-model-probe.ts `PROBE_DEFAULT_MODEL`; lora-capability.ts `LORA_CAPABILITY_VERSION`; matrix.ts `cloneFileKey`; router/planner.ts `ResolvedStepRoute`; run-panel-api.ts `getRunPanelRun`; schedule-v2.ts `convertForSchtasks`; scheduler/logs.ts `readLogWithRetry`; telegram.ts `splitTelegramMessage`; triage-shadow.ts `recordShadowDecision`; wrappers/bash.ts `bashWrapperPath` — P2. Действие: удалить пофайлово отдельными коммитами после build+lint+точечных сюит, либо осознанно вернуть в публичный `./core`.
