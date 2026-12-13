@@ -26,7 +26,9 @@ import {
   HYBRID_ARMS,
   HYBRID_BENCH_SCHEMA_VERSION,
   HYBRID_CORPUS,
+  CLOUD_PREFLIGHT_TASK,
   buildHybridBenchReport,
+  evaluateCloudPreflight,
   classifyEscalationReason,
   formatHybridBenchMarkdown,
   hashHybridPrompt,
@@ -102,6 +104,7 @@ function usage() {
     "  --report-out <path>     JSON-отчёт агрегации после прогона",
     "  --md-out <path>         Markdown-отчёт агрегации после прогона",
     "  --keep                  не удалять worktree после попыток",
+    "  --skip-cloud-preflight  пропустить облачный preflight (только отладка)",
     "  --help                  эта справка",
   ].join("\n");
 }
@@ -134,6 +137,7 @@ function parseArgs(argv) {
       case "--md-out": options.mdOut = next(); break;
       case "--md": options.mdOut = next(); break;
       case "--keep": options.keep = true; break;
+      case "--skip-cloud-preflight": options.skipCloudPreflight = true; break;
       case "--help":
       case "-h": options.help = true; break;
       default: throw new Error(`неизвестный аргумент: ${arg}`);
@@ -542,6 +546,30 @@ async function runBench(options) {
   const records = [];
   const worktrees = [];
   try {
+    // TI-7: облачный preflight ДО основного цикла. Снапшот 2026-12-12 показал
+    // always-cloud 0/6 (все infra) и retention=null — bench с мёртвой облачной
+    // ногой не должен жечь попытки: крошечная проба обязана пройти, иначе
+    // явный abort (код 3) без единой записи попыток.
+    if ((options.arms.includes("always-cloud") || options.arms.includes("router")) && !options.skipCloudPreflight) {
+      if (!options.cloudModel) {
+        console.error("hybrid-bench: cloud preflight abort: --cloud-model не задан, облачная рука недостижима; bench не запущен, записи не пишутся");
+        return 3;
+      }
+      const preflightName = `hybrid-cloud-preflight-${Date.now().toString(36)}`;
+      const createdPreflight = await createRunWorktree({ repoDir: gitRoot, taskName: preflightName });
+      if (!createdPreflight.ok) {
+        console.error(`hybrid-bench: cloud preflight abort: worktree не создан: ${createdPreflight.error}`);
+        return 3;
+      }
+      worktrees.push(createdPreflight.worktree);
+      const probe = await runAttempt({ task: CLOUD_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath: createdPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), isCloud: true, repoIdentity: gitRoot });
+      const preflight = evaluateCloudPreflight(probe);
+      if (!preflight.ok) {
+        console.error(`hybrid-bench: cloud preflight abort: ${preflight.reason}`);
+        return 3;
+      }
+      console.log(`hybrid-bench: cloud preflight ok (${probe.durationMs ?? "—"} ms, ${options.cloudModel})`);
+    }
     for (const task of tasks) {
       for (const arm of options.arms) {
         const taskName = `hybrid-${task.id}-${arm}-${Date.now().toString(36)}`;

@@ -117,6 +117,29 @@ check("HYB-0.1: корпус валиден, содержит RU-класс и g
   for (const task of hb.HYBRID_CORPUS) assert.ok(task.gateCommand.startsWith("node test"));
 });
 
+check("TI-7: корпус содержит ноги build и summary", () => {
+  const classes = new Set(hb.HYBRID_CORPUS.map((t) => t.taskClass));
+  assert.ok(classes.has("build"), "нога build");
+  assert.ok(classes.has("summary"), "нога summary");
+  assert.equal(hb.HYBRID_CORPUS.filter((t) => t.taskClass === "summary" && t.language === "ru").length, 1);
+});
+
+check("TI-7: evaluateCloudPreflight пропускает только pass при пройденном gate", () => {
+  assert.equal(hb.evaluateCloudPreflight({ verdict: "pass", gatePassed: true }).ok, true);
+  const infra = hb.evaluateCloudPreflight({ verdict: "error", gatePassed: false, escalationReason: "infra", error: "model unavailable", model: "opencode/x" });
+  assert.equal(infra.ok, false);
+  assert.ok(infra.reason.includes("infra") && infra.reason.includes("model unavailable"));
+  assert.equal(hb.evaluateCloudPreflight({ verdict: "fail", gatePassed: false }).ok, false);
+  assert.equal(hb.evaluateCloudPreflight(null).ok, false);
+  assert.equal(hb.evaluateCloudPreflight(undefined).ok, false);
+});
+
+check("TI-7: задача preflight вне корпуса, тривиальна и не считается задачей корпуса", () => {
+  assert.ok(!hb.HYBRID_CORPUS.some((t) => t.id === hb.CLOUD_PREFLIGHT_TASK.id));
+  assert.ok(hb.CLOUD_PREFLIGHT_TASK.prompt.length < 120);
+  assert.ok(hb.CLOUD_PREFLIGHT_TASK.gateCommand.startsWith("node -e"));
+});
+
 check("HYB-0.1: валидация корпуса ловит дубли, пустой gate и отсутствие RU", () => {
   const dup = hb.validateHybridCorpus([hb.HYBRID_CORPUS[0], hb.HYBRID_CORPUS[0]]);
   assert.ok(dup.some((e) => e.includes("дубликат")));

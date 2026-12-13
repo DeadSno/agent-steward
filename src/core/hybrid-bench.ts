@@ -228,7 +228,79 @@ export const HYBRID_CORPUS: readonly HybridCorpusTask[] = [
     gateCommand: "node test/unit/test-weekly-compounding.mjs",
     gateType: "unit",
   },
+  {
+    // TI-7: нога класса build (сборка + сюита) — в корпусе 2026-12-12 классов
+    // build/summary не было, Pareto по ним не считался вовсе.
+    id: "en-build-glob",
+    taskClass: "build",
+    language: "en",
+    prompt:
+      "Build the project (npm run build) and verify the glob unit suite passes. If the build or the suite fails on a real defect, make the smallest fix in your worktree; do not weaken tests.",
+    gateCommand: "node test/unit/test-glob.mjs",
+    gateType: "build",
+  },
+  {
+    // TI-7: нога класса summary (RU) — короткий дайджест в BENCH-NOTE.md.
+    id: "ru-summary-router",
+    taskClass: "summary",
+    language: "ru",
+    prompt:
+      "Кратко суммируй правила роутинга уведомлений планировщика (src/core/router/) в файл BENCH-NOTE.md в своём worktree: классы задач, пресеты инструментов и когда маршрут эскалируется. Существующие файлы не меняй.",
+    gateCommand: "node test/unit/test-router-rules.mjs",
+    gateType: "unit",
+  },
 ];
+
+/**
+ * TI-7: крошечная задача облачного preflight. НЕ часть корпуса (в HYBRID_CORPUS
+ * не входит и в отчёт не попадает): проверяет только достижимость облачной
+ * руки (модель существует, харнесс отвечает, агент завершается exit 0) до
+ * запуска основного цикла. Тривиальный gate честен для этой цели — preflight
+ * меряет infra, а не качество.
+ */
+export const CLOUD_PREFLIGHT_TASK: HybridCorpusTask = {
+  id: "_cloud-preflight",
+  taskClass: "triage",
+  language: "en",
+  prompt: "Reply with exactly one word: OK. Do not modify any files.",
+  gateCommand: "node -e process.exit(0)",
+  gateType: "preflight",
+};
+
+export interface CloudPreflightProbeRecord {
+  verdict?: string | null;
+  gatePassed?: boolean | null;
+  escalationReason?: string | null;
+  error?: string | null;
+  model?: string | null;
+  harness?: string | null;
+}
+
+export interface CloudPreflightVerdict {
+  ok: boolean;
+  reason: string;
+}
+
+/**
+ * TI-7: решение по записи пробы облачной ноги. ok — только verdict=pass при
+ * пройденном gate; любая infra-ошибка пробы (модель недоступна, квота,
+ * таймаут) — явный abort до основного цикла вместо 0/6 infra в снапшоте.
+ */
+export function evaluateCloudPreflight(record: CloudPreflightProbeRecord | null | undefined): CloudPreflightVerdict {
+  if (!record) return { ok: false, reason: "cloud preflight: пустая запись пробы" };
+  if (record.verdict === "pass" && record.gatePassed === true) {
+    return { ok: true, reason: "cloud preflight ok" };
+  }
+  const parts = [
+    `verdict=${record.verdict ?? "null"}`,
+    `gatePassed=${record.gatePassed === true}`,
+    `escalation=${record.escalationReason ?? "null"}`,
+  ];
+  if (record.error) parts.push(`error=${String(record.error).slice(0, 200)}`);
+  if (record.model) parts.push(`model=${record.model}`);
+  if (record.harness) parts.push(`harness=${record.harness}`);
+  return { ok: false, reason: `cloud preflight не пройден (${parts.join(", ")})` };
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
