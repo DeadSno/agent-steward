@@ -17,6 +17,10 @@ const phases = [
   { id: "gate-failure", file: "test/integration/test-chaos-gate.mjs" },
   { id: "wal-soak-property", file: "test/integration/test-run-journal.mjs" },
   { id: "cold-start-evidence", file: path.join("scripts", "verify-coldstart.mjs") },
+  // TI-8 (2026-12-13): инциденты истории — недоступный харнесс/модель
+  // (infra-классификация) и сдвиг HEAD посреди прогона (run1280).
+  { id: "harness-down", file: path.join("scripts", "chaos-harness-down.mjs") },
+  { id: "head-change-mid-run", file: path.join("scripts", "chaos-head-change.mjs") },
 ];
 
 const results = [];
