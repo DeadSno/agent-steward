@@ -15,7 +15,7 @@ const liveDbCandidates = [
   path.join(liveRoot, "opencode", "agent-steward", "scheduler.db"),
   path.join(liveRoot, "opencode", "windows-scheduler", "scheduler.db"),
 ];
-const TEST_TASKS = ["Legacy Usage", "Legacy NoLog", "Legacy Explicit"];
+const TEST_TASKS = ["Legacy Usage", "Legacy NoLog", "Legacy Explicit", "TI4 Zero Usage", "TI4 Free Usage"];
 function countLiveUsageRows() {
   let total = 0;
   for (const file of liveDbCandidates) {
@@ -40,7 +40,7 @@ const liveUsageBefore = countLiveUsageRows();
 const { root: tmpDir } = createTestHomeSync("ws-scheduler-usage-log-");
 process.env.APPDATA = tmpDir;
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tmpDir, "opencode", "windows-scheduler");
-const { parseUsageFromLog } = await import("../../dist/core/record-history.js");
+const { parseUsageFromLog, normalizeRecordedUsage } = await import("../../dist/core/record-history.js");
 const { collectOpenCodeUsage, findOpenCodeDb } = await import("../../dist/core/opencode-usage.js");
 
 let passed = 0;
@@ -62,6 +62,15 @@ function writeLog(name, content) {
   fs.writeFileSync(p, content, "utf8");
   return p;
 }
+
+// TI-4: 0 трактуется как «не сообщено», известное free ($0 при tokens>0) сохраняется.
+check("TI-4: normalizeRecordedUsage различает unknown-0 и known-free", () => {
+  assert.deepStrictEqual(normalizeRecordedUsage(0, 0), { tokens: undefined, costUsd: undefined });
+  assert.deepStrictEqual(normalizeRecordedUsage(0, 5), { tokens: undefined, costUsd: 5 });
+  assert.deepStrictEqual(normalizeRecordedUsage(100, 0), { tokens: 100, costUsd: 0 });
+  assert.deepStrictEqual(normalizeRecordedUsage(undefined, 0), { tokens: undefined, costUsd: undefined });
+  assert.deepStrictEqual(normalizeRecordedUsage(undefined, undefined), { tokens: undefined, costUsd: undefined });
+});
 
 // 1. Простое извлечение токенов и стоимости
 check("извлекает Tokens и cost из хвоста лога", () => {
@@ -246,6 +255,26 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
       .get("Legacy Explicit");
     assert.strictEqual(Number(explicitRow.tokens), 50);
     assert.strictEqual(Number(explicitRow.cost_usd), 0.1);
+
+    // TI-4: лог с явными нулями — unknown, пишется NULL, а не 0.
+    const zeroLog = writeLog("ti4-zero.log", `[2026-12-13 10:00:00] Tokens: 0\ncostUsd=0\n`);
+    const zeroRun = runLegacy("TI4 Zero Usage", zeroLog);
+    assert.strictEqual(zeroRun.status, 0, `recorder exit ${zeroRun.status}: ${zeroRun.stderr}`);
+    const zeroRow = getDb()
+      .prepare("SELECT tokens, cost_usd FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+      .get("TI4 Zero Usage");
+    assert.strictEqual(zeroRow.tokens, null);
+    assert.strictEqual(zeroRow.cost_usd, null);
+
+    // TI-4: $0 при известных токенах — known free/local, сохраняется как 0.
+    const freeLog = writeLog("ti4-free.log", `[2026-12-13 10:00:00] Tokens: 500\ncostUsd=0\n`);
+    const freeRun = runLegacy("TI4 Free Usage", freeLog);
+    assert.strictEqual(freeRun.status, 0, `recorder exit ${freeRun.status}: ${freeRun.stderr}`);
+    const freeRow = getDb()
+      .prepare("SELECT tokens, cost_usd FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+      .get("TI4 Free Usage");
+    assert.strictEqual(Number(freeRow.tokens), 500);
+    assert.strictEqual(Number(freeRow.cost_usd), 0);
 
     // PL-38: когда лог пуст, токены приходят из opencode.db.
     const usageDbPath = path.join(tmpDir, "opencode-recorder.db");

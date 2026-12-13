@@ -357,6 +357,30 @@ export interface RecordRegisteredRunOptions {
   model?: string | null;
 }
 
+/**
+ * TI-4: единая семантика unknown для записываемых usage-значений.
+ * Токены 0 = «не отчитано» (реальный прогон не может потратить 0) → undefined;
+ * стоимость $0 при известных токенах — known free/local и сохраняется;
+ * $0 без токенов — unknown → undefined; положительная стоимость без токенов
+ * (cost-only отчёт) сохраняется. Применяется только к финальным значениям
+ * перед записью — resolution-flow (лог/сессия/офлайн-оценка) не меняется.
+ */
+export function normalizeRecordedUsage(
+  tokens?: number | null,
+  costUsd?: number | null,
+): { tokens?: number; costUsd?: number } {
+  const normalizedTokens =
+    typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0 ? Math.floor(tokens) : undefined;
+  const normalizedCostUsd =
+    typeof costUsd === "number" &&
+    Number.isFinite(costUsd) &&
+    costUsd >= 0 &&
+    (normalizedTokens !== undefined || costUsd > 0)
+      ? costUsd
+      : undefined;
+  return { tokens: normalizedTokens, costUsd: normalizedCostUsd };
+}
+
 /** Строит общий RunContext из определения зарегистрированной задачи. */
 export function buildRegisteredContext(taskName: string): RunContext | null {
   try {
@@ -477,6 +501,7 @@ export function recordRegisteredRun(
       // 'mission'. Derive только на точке feed: planner-bypass по
       // context.taskType не меняется.
       const effectiveTaskType = deriveRegisteredTaskType(context, options);
+      const recordedUsage = normalizeRecordedUsage(options.tokens, options.costUsd);
       writeGateOutcome({
         context,
         runId,
@@ -490,8 +515,8 @@ export function recordRegisteredRun(
         firstPass,
         evidencePath: options.evidencePath ?? null,
         // B-1: экономика зарегистрированного прогона — в тот же ledger-ряд.
-        tokens: options.tokens ?? null,
-        costUsd: options.costUsd ?? null,
+        tokens: recordedUsage.tokens ?? null,
+        costUsd: recordedUsage.costUsd ?? null,
       });
 
       // ST-58.1/58.2: registered-тик обучает capability_map тем же вызовом,
@@ -504,14 +529,8 @@ export function recordRegisteredRun(
       // (рекордер даёт только pass/fail), но проверка явно сохраняет исключение из карты.
       if (verdict === "pass" || verdict === "fail") {
         try {
-          const costUsd =
-            typeof options.costUsd === "number" && Number.isFinite(options.costUsd) && options.costUsd >= 0
-              ? options.costUsd
-              : undefined;
-          const tokens =
-            typeof options.tokens === "number" && Number.isFinite(options.tokens) && options.tokens >= 0
-              ? Math.floor(options.tokens)
-              : undefined;
+          const costUsd = recordedUsage.costUsd;
+          const tokens = recordedUsage.tokens;
           const timeMs =
             typeof options.timeMs === "number" && Number.isFinite(options.timeMs) && options.timeMs >= 0
               ? options.timeMs
@@ -1346,6 +1365,10 @@ async function main() {
       tokensResolved = usage.tokens;
       costResolved = usage.costUsd;
     }
+    // TI-4: финальные значения записи — нули unknown не пишем как known.
+    const normalizedFinishUsage = normalizeRecordedUsage(tokensResolved, costResolved);
+    tokensResolved = normalizedFinishUsage.tokens;
+    costResolved = normalizedFinishUsage.costUsd;
     const preFlightStatus = parseHookStatus(tenth);
     const postFlightStatus = parseHookStatus(eleventh);
     // ST-63.6: 'partial' — легальный статус (src/history.ts). Раньше обёртка
@@ -1497,6 +1520,10 @@ async function main() {
     tokensResolved = usage.tokens;
     costResolved = usage.costUsd;
   }
+  // TI-4: финальная нормализация перед записью (0/0 из лога — unknown, не known-free).
+  const normalizedLegacyUsage = normalizeRecordedUsage(tokensResolved, costResolved);
+  tokensResolved = normalizedLegacyUsage.tokens;
+  costResolved = normalizedLegacyUsage.costUsd;
   // Девятый и десятый — итоги pre/post-flight хуков.
   const preFlightStatus = parseHookStatus(ninth);
   const postFlightStatus = parseHookStatus(tenth);
