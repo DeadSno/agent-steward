@@ -565,7 +565,13 @@ async function runBench(options) {
       const probe = await runAttempt({ task: CLOUD_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath: createdPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), isCloud: true, repoIdentity: gitRoot });
       const preflight = evaluateCloudPreflight(probe);
       if (!preflight.ok) {
-        console.error(`hybrid-bench: cloud preflight abort: ${preflight.reason}`);
+        const tailLines = [probe?.stderrTail, probe?.stdoutTail]
+          .flatMap((value) => (typeof value === 'string' ? value.split(/\r?\n/) : []))
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(-2);
+        const tailText = tailLines.length ? `; agent tail: ${tailLines.join(' | ').slice(0, 800)}` : '';
+        console.error(`hybrid-bench: cloud preflight abort: ${preflight.reason}${tailText}`);
         return 3;
       }
       console.log(`hybrid-bench: cloud preflight ok (${probe.durationMs ?? "—"} ms, ${options.cloudModel})`);
