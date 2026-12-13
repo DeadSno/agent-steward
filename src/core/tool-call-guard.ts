@@ -16,6 +16,7 @@ import {
   type ModelProfile,
 } from "./model-profile.js";
 import { validateToolArgumentsSchema } from "./structured-output.js";
+import { resolve as resolvePath } from "node:path";
 
 export type ToolClassPreset = "full" | "patch" | "read-only" | "triage";
 
@@ -66,6 +67,12 @@ export interface TaskToolPolicy extends ToolPresetResult {
   /** Пресет был сужен профилем модели или глобальной политикой. */
   capped: boolean;
   reason: string;
+  /**
+   * CR-8: абсолютный путь отчёта делегирования, если triage/summary-задаче
+   * разрешён `write` ИМЕННО на этот путь (контракт ST-101.1/ST-114.1 иначе
+   * недостижим: пресет triage запрещает write, а отчёт обязан лежать файлом).
+   */
+  delegationReportPath?: string;
 }
 
 export interface TaskToolPolicyInput {
@@ -75,6 +82,8 @@ export interface TaskToolPolicyInput {
   modelProfile?: ModelProfile | null;
   allowedTools?: readonly string[];
   deniedTools?: readonly string[];
+  /** CR-8: путь файла отчёта делегирования для исключения triage-write (см. TaskToolPolicy). */
+  delegationReportPath?: string;
 }
 
 const TASK_CLASS_PRESET: Record<LocalTaskClass, ToolClassPreset> = {
@@ -183,14 +192,28 @@ export function resolveTaskToolPolicy(input: TaskToolPolicyInput = {}): TaskTool
   }
 
   const resolved = resolveToolClassPreset(preset, input.allowedTools, input.deniedTools);
+  // CR-8 (вариант a): triage-пресет (классы triage/summary; secure-кап переводит
+  // пресет в read-only и исключён условием preset==='triage') запрещает write,
+  // но контракт делегирования ST-101.1/ST-114.1 требует файл отчёта. Исключение —
+  // только когда вызывающий явно запросил write в allowedTools, не запретил его
+  // в deniedTools и передал путь отчёта: write открывается лишь на этот путь
+  // (проверка — validateToolCallWithPolicy), остальные write-инструменты закрыты.
+  const reportPathRaw = input.delegationReportPath?.trim();
+  const wantsWrite = (input.allowedTools ?? []).some((t) => t.trim().toLowerCase() === "write");
+  const writeDenied = (input.deniedTools ?? []).some((t) => t.trim().toLowerCase() === "write");
+  const reportException = Boolean(reportPathRaw) && preset === "triage" && wantsWrite && !writeDenied;
+  const delegationReportPath = reportException && reportPathRaw ? resolvePath(reportPathRaw) : undefined;
   return {
     preset,
     taskClass: effective,
     requestedTaskClass: requested,
-    allowed: resolved.allowed,
-    denied: resolved.denied,
+    allowed: delegationReportPath ? [...new Set([...resolved.allowed, "write"])].sort() : resolved.allowed,
+    denied: delegationReportPath ? resolved.denied.filter((t) => t.toLowerCase() !== "write") : resolved.denied,
     capped,
-    reason,
+    reason: delegationReportPath
+      ? `${reason}; CR-8: write разрешён только на путь отчёта делегирования ${delegationReportPath}`
+      : reason,
+    delegationReportPath,
   };
 }
 
@@ -199,9 +222,10 @@ export function resolveTaskToolPolicyForTask(
   model: string | undefined | null,
   allowedTools?: readonly string[],
   deniedTools?: readonly string[],
+  delegationReportPath?: string,
 ): TaskToolPolicy {
   const taskClass = allowedTools && allowedTools.length > 0 ? inferTaskClassFromTools([...allowedTools]) : undefined;
-  return resolveTaskToolPolicy({ globalPolicy, model, taskClass, allowedTools, deniedTools });
+  return resolveTaskToolPolicy({ globalPolicy, model, taskClass, allowedTools, deniedTools, delegationReportPath });
 }
 
 /** ST-129.12: контракт в промпте с учётом фактического пресета и белого списка. */
@@ -222,7 +246,7 @@ export interface ToolPolicyValidationOptions {
 /** ST-129.12: отклоняет инструмент, которого нет в пресете, до выполнения. */
 export function validateToolCallWithPolicy(
   raw: unknown,
-  policy: Pick<TaskToolPolicy, "preset" | "allowed" | "denied">,
+  policy: Pick<TaskToolPolicy, "preset" | "allowed" | "denied" | "delegationReportPath">,
   options: ToolPolicyValidationOptions = {},
 ): ToolCallValidation {
   const parsed = parseToolCall(raw);
@@ -239,6 +263,26 @@ export function validateToolCallWithPolicy(
         `ST-129.12: инструмент ${parsed.tool} запрещён пресетом ${policy.preset}; ` +
         `разрешены: ${policy.allowed.length > 0 ? policy.allowed.join(", ") : "все объявленные"}.`,
     };
+  }
+  // CR-8: write при делегированном исключении triage разрешён только на путь отчёта.
+  if (tool === "write" && policy.delegationReportPath) {
+    const target = parsed.arguments.path;
+    const targetPath = typeof target === "string" && target.trim() ? resolvePath(target.trim()) : "";
+    const same =
+      Boolean(targetPath) &&
+      (process.platform === "win32"
+        ? targetPath.toLowerCase() === policy.delegationReportPath.toLowerCase()
+        : targetPath === policy.delegationReportPath);
+    if (!same) {
+      return {
+        ok: false,
+        tool: parsed.tool,
+        arguments: {},
+        reason:
+          `CR-8: write разрешён только на путь отчёта делегирования ${policy.delegationReportPath}; ` +
+          `запись в ${typeof target === "string" && target.trim() ? target : "<без пути>"} отклонена.`,
+      };
+    }
   }
   const scope = options.writeScope;
   if (scope && isWriteTool(tool)) {

@@ -211,6 +211,70 @@ check("ST-129.12: инструмент вне пресета отклоняет�
   assert.match(result.reason, /glob, grep, read/);
 });
 
+check("CR-8: triage с явным write и путём отчёта получает write только на отчёт", () => {
+  const policy = resolveTaskToolPolicy({
+    taskClass: "triage",
+    allowedTools: ["read", "write", "glob"],
+    delegationReportPath: "delegation-report.txt",
+  });
+  assert.equal(policy.preset, "triage");
+  assert.ok(policy.allowed.includes("write"));
+  assert.ok(!policy.denied.includes("write"));
+  assert.ok(policy.denied.includes("edit"));
+  assert.ok(policy.denied.includes("bash"));
+  assert.ok(policy.delegationReportPath?.endsWith("delegation-report.txt"));
+  assert.match(policy.reason, /CR-8/);
+  const okWrite = validateToolCallWithPolicy(
+    { tool: "write", arguments: { path: policy.delegationReportPath, content: "FINDING: 1" } },
+    policy,
+  );
+  assert.equal(okWrite.ok, true);
+  const wrongPath = validateToolCallWithPolicy(
+    { tool: "write", arguments: { path: "src/index.ts", content: "x" } },
+    policy,
+  );
+  assert.equal(wrongPath.ok, false);
+  assert.match(wrongPath.reason, /CR-8/);
+  const editAttempt = validateToolCallWithPolicy(
+    { tool: "edit", arguments: { path: policy.delegationReportPath } },
+    policy,
+  );
+  assert.equal(editAttempt.ok, false);
+  assert.match(editAttempt.reason, /ST-129\.12/);
+});
+
+check("CR-8: без явного write в allowedTools или без пути отчёта исключения нет", () => {
+  const noOptIn = resolveTaskToolPolicy({
+    taskClass: "triage",
+    allowedTools: ["read"],
+    delegationReportPath: "delegation-report.txt",
+  });
+  assert.ok(!noOptIn.allowed.includes("write"));
+  assert.equal(noOptIn.delegationReportPath, undefined);
+  const deniedWrite = resolveTaskToolPolicy({
+    taskClass: "summary",
+    allowedTools: ["read", "write"],
+    deniedTools: ["write"],
+    delegationReportPath: "delegation-report.txt",
+  });
+  assert.ok(!deniedWrite.allowed.includes("write"));
+  assert.equal(deniedWrite.delegationReportPath, undefined);
+  const secureCapped = resolveTaskToolPolicy({
+    taskClass: "patch",
+    globalPolicy: "secure",
+    allowedTools: ["read", "write"],
+    delegationReportPath: "delegation-report.txt",
+  });
+  assert.equal(secureCapped.preset, "read-only");
+  assert.equal(secureCapped.delegationReportPath, undefined);
+  const patchClass = resolveTaskToolPolicy({
+    taskClass: "patch",
+    allowedTools: ["read", "write"],
+    delegationReportPath: "delegation-report.txt",
+  });
+  assert.equal(patchClass.delegationReportPath, undefined);
+});
+
 check("ST-129.12: разрешённый инструмент проходит валидацию", () => {
   const policy = resolveTaskToolPolicy({ taskClass: "triage" });
   const result = validateToolCallWithPolicy({ tool: "read", arguments: { path: "README.md" } }, policy);

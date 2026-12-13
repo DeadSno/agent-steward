@@ -230,6 +230,7 @@ import { prepareBudgetedLocalPrompt } from "./core/prompt-budget-run.js";
 import { vramWarningForModel } from "./core/local-vram.js";
 import { appendTaskToolContract, toolCallInvalidStats } from "./core/tool-call-guard.js";
 import { resolveTaskToolPolicyForTask as resolveTaskPolicy } from "./core/tool-call-guard.js";
+import { resolveDelegationReportPath } from "./core/delegation-report.js";
 import { classifyNotification, type TriageInput } from "./core/triage.js";
 import {
   loadTaskDefinitions,
@@ -7194,7 +7195,15 @@ export async function schedulerCreateTask(
   // Guard живёт в execute-пути (как egress): в OPENCODE_CONFIG_CONTENT только поля схемы OpenCode.
   const taskBaseDir = workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory);
   const taskWriteScope = workingDirectory?.trim() ? { allowedRoot: workingDirectory.trim() } : undefined;
-  const taskToolPolicy = resolveTaskPolicy(globalPolicy, model, normalizedAllowedTools, normalizedDeniedTools);
+  const taskToolPolicy = resolveTaskPolicy(
+    globalPolicy,
+    model,
+    normalizedAllowedTools,
+    normalizedDeniedTools,
+    // CR-8: путь отчёта делегирования в cwd задачи — triage-задача с явным
+    // write в allowedTools сможет записать только этот файл (ST-101.1).
+    resolveDelegationReportPath({ cwd: taskBaseDir }),
+  );
   const permissionInput = {
     policy: globalPolicy,
     legacyShell: legacyShell === true,
