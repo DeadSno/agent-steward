@@ -375,7 +375,9 @@ check("HYB-0.3: матрица харнессов покрывает HARNESS_VAL
   assert.equal(rows.get("codex").cost, "none");
   assert.equal(rows.get("gemini").cost, "none");
   // Инвокерная сборка команды не пострадала от подключения нормализатора.
-  const built = new inv.OpencodeCliInvoker().buildCommand({ prompt: "hi" });
+  // QA-HYB-3 follow-up: env:{} обязателен — без него на win32-хосте с реальным
+  // PATH резолвер возвращает настоящий bin/opencode.exe, а не голое имя.
+  const built = new inv.OpencodeCliInvoker().buildCommand({ prompt: "hi", env: {} });
   assert.equal(built.commandPath, "opencode");
 });
 
