@@ -58,6 +58,21 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
   может быть запинен (`--repository`) на чужой репозиторий (CR-29) — перед доверием
   проверять его repository-адрес (`opencode mcp list` / конфиг сервера); при сомнении
   использовать shell `git`.
+- codebase-memory (граф кода): перед графозависимым аудитом/ревью проверить
+  `list_projects` (взять фактическое имя проекта из ответа, не угадывать) и `index_status`;
+  проекта нет или статус не `ready` → `index_repository` с `repo_path=C:\agent-steward`,
+  `mode=fast` (только отфильтрованное дерево; `moderate` добавляет семантику,
+  `full` — всё дерево с семантикой: moderate/full только когда не хватает семантических
+  связей графа). После структурных правок (новые/удалённые модули, переименования)
+  переиндексировать `fast` до доверия графу. `parse_partial` в статусе — для этих
+  файлов/диапазонов предпочитать grep; `not_indexed` по gitignore/skip-листам
+  (`dist`, `node_modules`, `.git` и т.п.) — by design, не ошибка. `.cbmignore` в репозитории
+  нет (решение 2026-12-14, CR-30): заводить только если проверка покрытия покажет шум
+  от деревьев docs/examples/locales в графовых запросах.
+- Покрытие индекса — best-effort сигнал: `check_index_coverage` с `no_recorded_issue`/
+  `not_tracked` НЕ доказывает полноту графа; цитируемые пути перед выводом сверять
+  чтением исходника. ADR в проекте не ведётся (`adr_present: false` при индексации);
+  источник истины по архитектуре — `docs/ARCHITECTURE.md`, `manage_adr` опционален.
 - CI: 3 ОС × Node 22.22/24/26 (ST-142.7: macOS 24/26 возвращены перед v0.1.2; отмены очередью
   раннеров — не падения тестов), lint, en/zh/tr, `compat-v1`, `compat-v2`, `shim-smoke`, `lockfile-drift`.
 
