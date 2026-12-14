@@ -20,9 +20,16 @@ function check(name, fn) {
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (n) => new Date(Date.now() - n * DAY).toISOString();
-const OLD = daysAgo(15);
-const MIDDLE = daysAgo(8);
-const RECENT = daysAgo(1);
+// Якорь дат — середина текущей ISO-недели (UTC), а не «N дней назад»:
+// в понедельник «вчера» ещё прошлая неделя, и фикстура уезжала из points[2].
+const now = new Date();
+const daysSinceMonday = (now.getUTCDay() + 6) % 7;
+const weekStartMs =
+  Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) -
+  daysSinceMonday * DAY;
+const RECENT = new Date(weekStartMs + 12 * 60 * 60 * 1000).toISOString();
+const MIDDLE = new Date(weekStartMs - 7 * DAY + 12 * 60 * 60 * 1000).toISOString();
+const OLD = new Date(weekStartMs - 14 * DAY + 12 * 60 * 60 * 1000).toISOString();
 
 function historyRow(overrides = {}) {
   return {
