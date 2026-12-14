@@ -27,6 +27,26 @@ const restored = createCapabilityRouter({}, snapshot); // 学习继续
 
 静态规则默认获胜 (`reason: "static-rule"`, `source: "static"`, 字段 `transport`)。为了让学习指标能覆盖它们，构造函数传入 `{ learnedOverridesStatic: true }` — 然后在 `minRuns` 个结果后，决策来自层 2 (`source: "learned"`)。
 
+### 静态规则（层 1）
+
+`STATIC_ROUTE_RULES` 是包含七种已知任务类型的冻结表。
+`routeStaticStep()` 会归一化输入（`Run Tests`、`run-tests`、` RUN_TESTS ` →
+`run_tests`），因此计划可以以自由形式出现。未知类型返回 `undefined` 并交给层 2 —
+路由器从不猜测。
+
+| 任务类型 | 传输方式 | 执行器 | 原因 |
+| --- | --- | --- | --- |
+| `read_file` | direct | local | 读取文件，无需模型 |
+| `write_file` | direct | local | 写入文件，无需模型 |
+| `run_tests` | direct | local | 测试作为本地进程运行 |
+| `mission` | direct | local | 临时任务通过本地包装器执行，不在 OS 中注册 |
+| `apply_diff` | direct | local | 补丁在本地应用，无外部调用 |
+| `github_create_pr` | mcp | local | 外部 GitHub 经 MCP，执行器为本地 |
+| `jira_update_task` | mcp | cloud | Jira 仅经 MCP 和云端执行器 |
+
+同一张表也镜像在 `docs/ARCHITECTURE.md` → “第一层 — 静态规则”。
+规则模块不导入数据库、模型或传输层，因此热路径在物理上不可能消耗 token。
+
 ## 指标和阈值
 
 - `successRate = runsPassed / runsTotal` — 累积成功率。

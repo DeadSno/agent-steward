@@ -386,6 +386,7 @@ The task-type → transport + executor mapping table. Most operations are known 
 | `read_file` | direct | local |
 | `write_file` | direct | local |
 | `run_tests` | direct | local |
+| `mission` | direct | local |
 | `apply_diff` | direct | local |
 | `github_create_pr` | mcp | local |
 | `jira_update_task` | mcp | cloud |

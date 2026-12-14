@@ -275,6 +275,7 @@ Görev türü → taşıyıcı + yürütücü eşleme tablosu. Çoğu işlem ön
 | `read_file` | doğrudan | yerel |
 | `write_file` | doğrudan | yerel |
 | `run_tests` | doğrudan | yerel |
+| `mission` | doğrudan | yerel |
 | `apply_diff` | doğrudan | yerel |
 | `github_create_pr` | mcp | yerel |
 | `jira_update_task` | mcp | bulut |

@@ -235,6 +235,7 @@ ad-hoc 运行、执行器失败、workspace 锁、输入校验，以及 mission 
 | `read_file` | direct | local |
 | `write_file` | direct | local |
 | `run_tests` | direct | local |
+| `mission` | direct | local |
 | `apply_diff` | direct | local |
 | `github_create_pr` | mcp | local |
 | `jira_update_task` | mcp | cloud |

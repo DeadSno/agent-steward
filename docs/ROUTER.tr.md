@@ -27,6 +27,27 @@ const restored = createCapabilityRouter({}, snapshot); // öğrenmeye devam ediy
 
 Statik kurallar varsayılan olarak kazanır (`reason: "static-rule"`, `source: "static"`, `transport` alanı). Öğrenilmiş metriğin bunları geçersiz kılabilmesi için kurucuya `{ learnedOverridesStatic: true }` geçilir — o zaman `minRuns` sonucundan sonra karar katman 2'den gelir (`source: "learned"`).
 
+### Statik kurallar (katman 1)
+
+`STATIC_ROUTE_RULES`, yedi bilinen görev türünü içeren dondurulmuş bir tablodur.
+`routeStaticStep()` girdiyi normalize eder (`Run Tests`, `run-tests`,
+` RUN_TESTS ` → `run_tests`), böylece plan serbest biçimde gelebilir. Bilinmeyen
+tür `undefined` döndürür ve katman 2'ye iletilir — yönlendirici asla tahmin etmez.
+
+| Görev türü | Taşıma | Çalıştırıcı | Neden |
+| --- | --- | --- | --- |
+| `read_file` | doğrudan | yerel | Dosya okuma, model gerekmez |
+| `write_file` | doğrudan | yerel | Dosya yazma, model gerekmez |
+| `run_tests` | doğrudan | yerel | Testler yerel süreç olarak çalışır |
+| `mission` | doğrudan | yerel | Ad-hoc görev, OS kaydı olmadan yerel sarmalayıcıyla çalışır |
+| `apply_diff` | doğrudan | yerel | Yama yerel olarak uygulanır, dış çağrı yok |
+| `github_create_pr` | mcp | yerel | Harici GitHub MCP üzerinden, yürütücü yerel |
+| `jira_update_task` | mcp | bulut | Jira yalnızca MCP ve bulut yürütücüsü üzerinden |
+
+Aynı tablo `docs/ARCHITECTURE.md` → “Katman 1 — statik kurallar” bölümünde de
+yansıtılır. Kurallar modülü ne veritabanı, ne model, ne de taşıma katmanı içe
+aktarır; bu yüzden sıcak yol fiziksel olarak token harcayamaz.
+
 ## Ölçümler ve eşikler
 
 - `successRate = runsPassed / runsTotal` — kümülatif başarı.

@@ -28,6 +28,27 @@ const restored = createCapabilityRouter({}, snapshot); // обучение пр�
 Static rules win by default (`reason: "static-rule"`,
 `source: "static"`, `transport` field). To let a learned metric override them, the constructor is passed `{ learnedOverridesStatic: true }` — then after `minRuns` outcomes the decision comes from layer 2 (`source: "learned"`).
 
+### Static rules (layer 1)
+
+`STATIC_ROUTE_RULES` is a frozen table of seven known task types.
+`routeStaticStep()` normalizes the input (`Run Tests`, `run-tests`,
+` RUN_TESTS ` → `run_tests`), so a planner may emit types in free form. An
+unknown type returns `undefined` and is handed to layer 2 — it is never guessed.
+
+| Task type | Transport | Executor | Why |
+| --- | --- | --- | --- |
+| `read_file` | direct | local | Filesystem read, no model needed |
+| `write_file` | direct | local | Filesystem write, no model needed |
+| `run_tests` | direct | local | Tests run as a local process |
+| `mission` | direct | local | Ad-hoc mission runs through the local wrapper, no OS registration |
+| `apply_diff` | direct | local | Patch applied locally, no external calls |
+| `github_create_pr` | mcp | local | External GitHub over MCP, local executor |
+| `jira_update_task` | mcp | cloud | Jira only over MCP and a cloud executor |
+
+The same table is mirrored in `docs/ARCHITECTURE.md` → “Layer 1 — static
+rules”. The rules module imports neither a database, a model, nor a transport,
+so the hot path physically cannot spend tokens.
+
 ## Metrics and thresholds
 
 - `successRate = runsPassed / runsTotal` — cumulative success.
