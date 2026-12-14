@@ -8,8 +8,6 @@
 
 export const DAYGATE_SUITES = ["validation", "workflows", "workspaces", "guards"] as const;
 
-export type DaygateSuite = (typeof DAYGATE_SUITES)[number];
-
 export const DEFAULT_DAYGATE_BUDGET_MS = 180_000;
 
 export interface DaygateSuiteResult {

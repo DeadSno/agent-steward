@@ -22,11 +22,6 @@ export function legacyTaskFolderNameForProfile(profile: string = getProfileName(
 export const TASK_FOLDER_NAME = taskFolderNameForProfile();
 export const LEGACY_TASK_FOLDER_NAME = legacyTaskFolderNameForProfile();
 
-/** Префикс всех задач плагина. */
-export const TASK_PREFIX = `OpenCode\\${TASK_FOLDER_NAME}`;
-/** Исторический префикс задач (до переименования). */
-export const LEGACY_TASK_PREFIX = `OpenCode\\${LEGACY_TASK_FOLDER_NAME}`;
-
 /**
  * Директория для хранения файлов плагина (обёртки, логи, блокировки, история).
  *
