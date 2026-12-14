@@ -66,6 +66,24 @@ check("deniedTools overrides legacy", effDeny.permissions.find((p) => p.action =
 const effAllow = resolvePermissions({ policy: "hybrid", allowedTools: ["shell"] });
 check("allowedTools enables shell in hybrid", effAllow.permissions.find((p) => p.action === "shell").effect === "allow");
 
+// CR-31: Code Mode execute — shell-класс: deniedTools [execute] запрещает shell,
+// allowlist без execute запрещает shell, allowlist с execute разрешает shell.
+const effExecuteDenied = resolvePermissions({ policy: "legacy", deniedTools: ["execute"] });
+check(
+  "CR-31: deniedTools execute запрещает shell в legacy",
+  effExecuteDenied.permissions.find((p) => p.action === "shell").effect === "deny",
+);
+const effNoExecute = resolvePermissions({ policy: "hybrid", allowedTools: ["read", "write"] });
+check(
+  "CR-31: allowlist без execute запрещает shell",
+  effNoExecute.permissions.find((p) => p.action === "shell").effect === "deny",
+);
+const effExecuteAllowed = resolvePermissions({ policy: "hybrid", allowedTools: ["execute"] });
+check(
+  "CR-31: allowlist с execute разрешает shell",
+  effExecuteAllowed.permissions.find((p) => p.action === "shell").effect === "allow",
+);
+
 // PL-133: shell-only allowlist не блокирует чтение кода и загрузку скиллов.
 for (const action of ["read", "glob", "grep", "skill", "shell"]) {
   check(

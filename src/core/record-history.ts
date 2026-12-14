@@ -66,8 +66,13 @@ import { appendStructuredLog } from "./structured-log.js";
 import { collectOpenCodeUsage } from "./opencode-usage.js";
 import { catalogPricePerMillion, zeroCostReason } from "./opencode-models.js";
 import { estimateRunUsage } from "./usage-surface.js";
-import { extractOpencodeExportError, parseOpencodeExportUsage } from "../invokers/usage-parser.js";
+import {
+  extractOpencodeExportAssistantTexts,
+  extractOpencodeExportError,
+  parseOpencodeExportUsage,
+} from "../invokers/usage-parser.js";
 import { resolveOpencodeExecutable } from "../invokers/agent-invoker.js";
+import { recoverDelegationReportArtifact, resolveDelegationReportPath } from "./delegation-report.js";
 
 type Status = "success" | "error" | "timeout" | "partial" | "skipped";
 
@@ -931,6 +936,54 @@ function applyAnswerCompleteness(
 }
 
 /**
+ * CR-31: локальная модель могла ответить по контракту делегирования в чат,
+ * но не вызвать `write` (runs1309/1310) — файл отчёта отсутствует, а ответ в
+ * транскрипте сессии валиден. Рекордер восстанавливает файл из транскрипта/
+ * лога и повторно верифицирует его гейтом; прогон при этом не становится
+ * success (error→partial), подмена доказательства текстом исключена.
+ */
+function recoverDelegationReport(
+  definition: TaskDefinition | undefined,
+  st: Status,
+  error: string | null,
+  logFile: string | undefined,
+  taskName: string,
+): { status: Status; error: string | null } {
+  if (!definition || st === "skipped" || st === "timeout") return { status: st, error };
+  const cwd = definition.workingDirectory?.trim() || definition.workdir?.trim() || process.cwd();
+  let expected: string[] = (definition.filesCreate ?? [])
+    .filter((item) => typeof item === "string" && item.trim())
+    .map((item) => (path.isAbsolute(item) ? path.normalize(item) : path.resolve(cwd, item)));
+  if (expected.length === 0 && (definition.qualityGate ?? "").includes("delegation-gate")) {
+    expected = [resolveDelegationReportPath({ cwd })];
+  }
+  const target = expected.find((item) => !fs.existsSync(item));
+  if (!target) return { status: st, error };
+  const candidates: string[] = [];
+  const exportText = readOpencodeSessionExportText(logFile);
+  if (exportText) {
+    const texts = extractOpencodeExportAssistantTexts(exportText);
+    for (let i = texts.length - 1; i >= 0; i--) candidates.push(texts[i]);
+  }
+  const logText = readLogTextForEstimate(logFile);
+  if (logText) {
+    const cleaned = logText
+      .split(/\r?\n/)
+      .filter((line) => !WRAPPER_SERVICE_LINE_RE.test(line) && !/^=== Run\b/.test(line.trim()))
+      .join("\n");
+    candidates.push(cleaned);
+  }
+  if (candidates.length === 0) return { status: st, error };
+  const recovered = recoverDelegationReportArtifact({ reportPath: target, cwd, candidates });
+  if (!recovered.recovered) return { status: st, error };
+  logRecorderEvent("delegation.recovered", taskName, { reason: target });
+  const note = `CR-31: отчёт восстановлен рекордером из транскрипта сессии и верифицирован (${target})`;
+  if (st === "error") return { status: "partial", error: error ? `${note}; ${error}` : note };
+  if (st === "partial") return { status: st, error: error ? `${note}; ${error}` : note };
+  return { status: st, error };
+}
+
+/**
  * Ищет настройку повторов задачи в БД.
  * Возвращает 0, если повторы не настроены.
  */
@@ -1443,6 +1496,9 @@ async function main() {
     }
 
     const definition = getTask(taskName);
+    // CR-31: восстановление файла отчёта из транскрипта — до verifyCreatedArtifacts,
+    // чтобы восстановленный артефакт не выглядел отсутствующим.
+    ({ status: st, error } = recoverDelegationReport(definition, st, error, logFile, taskName));
     ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
     // ST-107.3: обёртка могла не передать модель (или упасть до --finish).
     // Источником правды остаётся definition.model — он же фиксируется в истории.
@@ -1464,6 +1520,8 @@ async function main() {
       exitCode: delegationDiagnostics.exitCode,
       stderr: delegationDiagnostics.stderr,
       sessionError: delegationDiagnostics.sessionError,
+      // CR-31: filesCreate теперь в определении — классификация видит ожидаемые артефакты.
+      artifactExpected: definition?.filesCreate ?? [],
     });
     const chainTarget =
       st === "success"
@@ -1588,6 +1646,8 @@ async function main() {
             : "error";
 
   const definition = getTask(taskName);
+  // CR-31: восстановление файла отчёта из транскрипта — до verifyCreatedArtifacts.
+  ({ status: st, error } = recoverDelegationReport(definition, st, error, logFile, taskName));
   ({ status: st, error } = verifyCreatedArtifacts(definition, st, error));
   // ST-107.3: тот же fallback для устаревшего пути без --start.
   const resolvedModel = model ?? definition?.model;
@@ -1608,6 +1668,8 @@ async function main() {
     exitCode: delegationDiagnostics.exitCode,
     stderr: delegationDiagnostics.stderr,
     sessionError: delegationDiagnostics.sessionError,
+    // CR-31: filesCreate теперь в определении — классификация видит ожидаемые артефакты.
+    artifactExpected: definition?.filesCreate ?? [],
   });
   const chainTarget =
     st === "success"

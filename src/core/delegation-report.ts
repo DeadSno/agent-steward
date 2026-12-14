@@ -163,3 +163,48 @@ export function verifyDelegationReportArtifact(options: DelegationReportGateOpti
 
   return { path: reportPath, exists: true, ok: reasons.length === 0, codes, reasons, report };
 }
+
+/** CR-31: результат попытки восстановления файла отчёта из кандидатов-текстов. */
+export interface DelegationReportRecoveryResult {
+  recovered: boolean;
+  path: string;
+  reasons: string[];
+}
+
+/**
+ * CR-31: восстанавливает отсутствующий файл отчёта из текстов-кандидатов
+ * (транскрипт сессии / лог прогона), если модель ответила по контракту, но не
+ * вызвала `write`. Кандидат принимается только после полной верификации:
+ * сначала чистый текст (`parseDelegationReport().valid`), затем файл пишется
+ * и перепроверяется `verifyDelegationReportArtifact` (схема, лимиты,
+ * существование READ-путей); при провале файл удаляется. Никогда не бросает.
+ */
+export function recoverDelegationReportArtifact(options: {
+  reportPath: string;
+  cwd?: string;
+  candidates: readonly string[];
+}): DelegationReportRecoveryResult {
+  const reasons: string[] = [];
+  try {
+    if (fs.existsSync(options.reportPath)) {
+      return { recovered: false, path: options.reportPath, reasons: ["CR-31: файл отчёта уже существует"] };
+    }
+    for (const candidate of options.candidates) {
+      if (!candidate?.trim()) continue;
+      if (!parseDelegationReport(candidate).valid) continue;
+      fs.mkdirSync(path.dirname(options.reportPath), { recursive: true });
+      fs.writeFileSync(options.reportPath, `${candidate.trim()}\n`, "utf8");
+      const checked = verifyDelegationReportArtifact({ reportPath: options.reportPath, cwd: options.cwd });
+      if (checked.ok) return { recovered: true, path: options.reportPath, reasons: [] };
+      reasons.push(...checked.reasons);
+      try {
+        fs.unlinkSync(options.reportPath);
+      } catch {
+        // Не удалось удалить отклонённый кандидат — не падаем, просто идём дальше.
+      }
+    }
+  } catch (error) {
+    reasons.push(error instanceof Error ? error.message : String(error));
+  }
+  return { recovered: false, path: options.reportPath, reasons };
+}

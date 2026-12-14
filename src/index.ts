@@ -1822,7 +1822,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
       // PL-75: cron-задача при update пересоздаётся с будущей /sd, чтобы
       // прошедшая start boundary не вызывала catch-up.
       triggerType === "cron",
-      preservedScopePaths, // QA-UPDATE-SCOPE: прежние SCOPE-пути уже валидированы
+      previous.filesCreate ?? preservedScopePaths, // QA-UPDATE-SCOPE: прежние SCOPE-пути уже валидированы; CR-31: сохранённый filesCreate переживает update_task
       autoSelectModel === true,
       modelChoice.autoSelected,
       // P-3.2: харнесс переживает пересоздание задачи.
@@ -1888,7 +1888,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
         delegationReportPath: resolveDelegationReportPath({
           cwd: updatedDefinition?.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory),
         }),
-        // filesCreate — параметр создания, не поле определения; update_task его не принимает.
+        // CR-31: filesCreate сохраняется в определении при создании и переживает update_task (previous.filesCreate в recreate-вызове); сам update_task его не принимает.
         artifactExpected: undefined,
       })),
     ];
@@ -7650,6 +7650,9 @@ export async function schedulerCreateTask(
     retryDelay,
     qualityGate,
     ...(normalizedAnswerExpect.length > 0 ? { answerExpect: normalizedAnswerExpect } : {}),
+    // CR-31: ожидание артефактов должно переживать создание задачи — рекордеру
+    // нужен artifactExpected для классификации и восстановления отчёта.
+    ...(Array.isArray(filesCreate) && filesCreate.length > 0 ? { filesCreate: [...filesCreate] } : {}),
     nextTaskOnSuccess,
     nextTaskOnError,
     triggerType: effectiveTriggerType,
@@ -7995,7 +7998,8 @@ async function recreateTaskFromDefinition(definition: TaskDefinition): Promise<v
     undefined,
     // QA-UPDATE-SCOPE: откат пересоздаёт задачу с тем же промптом; его SCOPE
     // уже проходил pre-flight, повторная проверка ломает восстановление.
-    extractScopePaths(definition.prompt ?? ""),
+    // CR-31: сохранённый filesCreate приоритетнее вывода из промпта.
+    definition.filesCreate ?? extractScopePaths(definition.prompt ?? ""),
     undefined,
     undefined,
     definition.harness,

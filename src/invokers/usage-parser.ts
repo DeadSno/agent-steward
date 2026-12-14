@@ -289,6 +289,48 @@ export function extractOpencodeExportError(text: string): string | null {
 }
 
 /**
+ * CR-31: тексты ассистентских сообщений из `opencode session export`
+ * ({info, messages}) по порядку следования. Источник кандидатов для
+ * восстановления файла отчёта делегирования, если локальная модель ответила
+ * в чат, но не вызвала `write` (runs1309/1310). Никогда не бросает.
+ */
+export function extractOpencodeExportAssistantTexts(text: string): string[] {
+  if (!text || typeof text !== "string") return [];
+  const start = text.indexOf("{");
+  if (start === -1) return [];
+  let root: unknown;
+  try {
+    root = JSON.parse(text.slice(start));
+  } catch {
+    return [];
+  }
+  if (!root || typeof root !== "object" || Array.isArray(root)) return [];
+  const messages = (root as Record<string, unknown>).messages;
+  if (!Array.isArray(messages)) return [];
+  const texts: string[] = [];
+  for (const message of messages) {
+    if (!message || typeof message !== "object" || Array.isArray(message)) continue;
+    const record = message as Record<string, unknown>;
+    if (record.type !== "assistant" && record.role !== "assistant") continue;
+    const parts: string[] = [];
+    if (Array.isArray(record.parts)) {
+      for (const part of record.parts) {
+        if (!part || typeof part !== "object" || Array.isArray(part)) continue;
+        const partRecord = part as Record<string, unknown>;
+        if ((partRecord.type === "text" || partRecord.type === undefined) && typeof partRecord.text === "string") {
+          parts.push(partRecord.text);
+        }
+      }
+    }
+    if (typeof record.content === "string") parts.push(record.content);
+    if (typeof record.text === "string") parts.push(record.text);
+    const joined = parts.join("\n").trim();
+    if (joined) texts.push(joined);
+  }
+  return texts;
+}
+
+/**
  * ST-122.4: JSON-ответ Gemini CLI (`--output-format json`, upstream-документация
  * 11.12.2026 — живой смоук отложен до установки бинаря). Usage лежит в
  * `stats.models.<name>.tokens.{prompt,candidates}`; при нескольких моделях

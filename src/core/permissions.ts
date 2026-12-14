@@ -36,7 +36,10 @@ export const ACTION_ALIASES: Record<PermissionAction, readonly string[]> = {
   edit: ["write", "edit", "apply_patch", "remove"],
   glob: ["glob"],
   grep: ["grep"],
-  shell: ["bash", "shell"],
+  // CR-31: Code Mode `execute` относится к shell-классу — иначе allowlist/denylist
+  // задачи его не видят (PERMISSION_ACTIONS не содержал execute, дочерняя
+  // opencode-сессия предлагала инструмент любому локальному раннеру).
+  shell: ["bash", "shell", "execute"],
   subagent: ["subagent"],
   skill: ["skill"],
   question: ["question"],

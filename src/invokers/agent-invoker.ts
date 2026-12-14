@@ -538,6 +538,8 @@ const OPENCODE_TOOL_UNIVERSE = [
   "todowrite",
   "todoread",
   "skill",
+  // CR-31: без execute в карте limited-agent Code Mode инструмент нельзя запретить.
+  "execute",
 ] as const;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

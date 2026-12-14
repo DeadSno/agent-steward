@@ -6633,6 +6633,64 @@ try {
     gateOk
   );
 
+  // CR-31: рекордер восстанавливает отсутствующий файл отчёта из транскрипта
+  // сессии, если локальная модель ответила по контракту, но не вызвала write
+  // (runs1309/1310). Принимается только кандидат, прошедший полную проверку.
+  const { recoverDelegationReportArtifact } = await import("../../dist/core/delegation-report.js");
+  const { extractOpencodeExportAssistantTexts } = await import("../../dist/invokers/usage-parser.js");
+  const exportFixture = JSON.stringify({
+    info: { id: "ses_cr31" },
+    messages: [
+      { type: "user", parts: [{ type: "text", text: "проверь CR-31" }] },
+      {
+        type: "assistant",
+        parts: [{ type: "text", text: "FINDING 1: гейт на месте\nVERDICT: PASS\nREAD: evidence.txt" }],
+      },
+      { role: "assistant", content: "FINDING 2: второй ответ\nVERDICT: FAIL\nREAD: evidence.txt" },
+    ],
+  });
+  const assistantTexts = extractOpencodeExportAssistantTexts(exportFixture);
+  check(
+    "CR-31: extractor собирает тексты ассистента по порядку",
+    assistantTexts.length === 2 && assistantTexts[0].includes("FINDING 1") && assistantTexts[1].includes("FINDING 2"),
+    assistantTexts
+  );
+  const recoveredTarget = path.join(gateDir, "recovered.txt");
+  const recovered = recoverDelegationReportArtifact({
+    reportPath: recoveredTarget,
+    cwd: gateDir,
+    candidates: ["мусор без контракта", assistantTexts[0]],
+  });
+  check(
+    "CR-31: валидный кандидат восстанавливает файл отчёта",
+    recovered.recovered && fs.existsSync(recoveredTarget),
+    recovered
+  );
+  const recoveredGate = verifyDelegationReportArtifact({ reportPath: recoveredTarget, cwd: gateDir });
+  check("CR-31: восстановленный файл проходит machine-readable гейт", recoveredGate.ok, recoveredGate);
+  const invalidTarget = path.join(gateDir, "cr31-invalid.txt");
+  const notRecovered = recoverDelegationReportArtifact({
+    reportPath: invalidTarget,
+    cwd: gateDir,
+    candidates: ["FINDING 1: нет вердикта и списка чтения"],
+  });
+  check(
+    "CR-31: невалидный кандидат не создаёт файл",
+    !notRecovered.recovered && !fs.existsSync(invalidTarget),
+    notRecovered
+  );
+  const readMissingTarget = path.join(gateDir, "cr31-read-missing.txt");
+  const readMissingRecovered = recoverDelegationReportArtifact({
+    reportPath: readMissingTarget,
+    cwd: gateDir,
+    candidates: ["FINDING 1: читал несуществующий файл\nVERDICT: PASS\nREAD: no-such-file-cr31.md"],
+  });
+  check(
+    "CR-31: READ-путь отсутствует — восстановленный файл гейт отклоняет и удаляет",
+    !readMissingRecovered.recovered && !fs.existsSync(readMissingTarget),
+    readMissingRecovered
+  );
+
   // CR-9: форма без значений пропускала PASS с неверными числами (проба L1:
   // «1 tool / 0 RPC» при реальных 34/63). --expect задаёт машинные значения.
   const countedPath = writeGateReport(
