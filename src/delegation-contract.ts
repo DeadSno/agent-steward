@@ -22,6 +22,7 @@ export type DelegationFailureReason =
   | "timeout"
   | "artifact-missing"
   | "transport"
+  | "provider-auth"
   | "agent-error";
 
 export const DELEGATION_FAILURE_REASONS: readonly DelegationFailureReason[] = [
@@ -32,6 +33,7 @@ export const DELEGATION_FAILURE_REASONS: readonly DelegationFailureReason[] = [
   "timeout",
   "artifact-missing",
   "transport",
+  "provider-auth",
   "agent-error",
 ];
 
@@ -105,6 +107,13 @@ export interface DelegationFailureContext {
   exitCode?: number | null;
   /** ST-116.4: явный stderr-хвост процесса (например, отказ runner'а). */
   stderr?: string | null;
+  /**
+   * CR-17: provider-ошибка, поднятая рекордером из `opencode session export`
+   * (например, `provider.auth 403 This model is not available in your country`).
+   * Обёртка может не печатать её в лог (exit=1 и пустой stdout), поэтому это
+   * единственный источник класса provider-auth для wrapper-пути.
+   */
+  sessionError?: string | null;
 }
 
 export interface DelegationReport {
@@ -217,6 +226,8 @@ export interface DelegationLogDiagnostics {
   exitCode: number | null;
   /** Последняя stderr-строка, которую обёртка записала в лог. */
   stderr: string | null;
+  /** CR-17: provider-ошибка из session export (заполняет рекордер, не парсер лога). */
+  sessionError: string | null;
 }
 
 // ST-116.4: обёртка пишет «Ответ модели получен: код=1»; общий «код=1» из
@@ -235,7 +246,7 @@ export function extractDelegationLogDiagnostics(
   maxLines = 8,
 ): DelegationLogDiagnostics {
   const text = stripAnsi(String(content ?? ""));
-  if (!text.trim()) return { logTail: null, exitCode: null, stderr: null };
+  if (!text.trim()) return { logTail: null, exitCode: null, stderr: null, sessionError: null };
   const lines = text.split(/\r?\n/);
   if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   const logTail = lines.slice(-maxLines).join("\n") || null;
@@ -255,7 +266,7 @@ export function extractDelegationLogDiagnostics(
     if (line) stderr = line.slice(0, 180);
   }
 
-  return { logTail, exitCode, stderr };
+  return { logTail, exitCode, stderr, sessionError: null };
 }
 
 function splitReadPaths(raw: string): string[] {
@@ -433,6 +444,22 @@ export function classifyDelegationFailure(
       firstMatch(plain, /Insufficient Balance|Free usage limit reached|quota is the root cause|PL-114/i),
     );
   }
+  // CR-17: отказ провайдера по авторизации/региону (403 RegionError, 401
+  // invalid api key) — не транспорт и не вина промпта: повтор тем же
+  // маршрутом бесполезен. Источник — текст ошибки, stderr/лог или
+  // provider-ошибка из session export (context.sessionError): wrapper-путь
+  // может дать exit=1 при пустом stdout, и ошибка живёт только в сессии.
+  const authHaystack = [plain, context.sessionError ?? "", context.stderr ?? "", context.logTail ?? ""].join("\n");
+  const authRe =
+    /RegionError|not available in your country|provider\.auth|invalid (?:api key|x-api-key)|incorrect api key|authentication failed|unauthorized/i;
+  const authStatusRe = /"status"\s*:\s*(?:401|403)\b/;
+  if (authRe.test(authHaystack) || (/provider/i.test(authHaystack) && authStatusRe.test(authHaystack))) {
+    const detail =
+      (context.sessionError ?? "").trim().slice(0, 240) ||
+      firstMatch(authHaystack, authRe) ||
+      firstMatch(authHaystack, authStatusRe);
+    return failure("provider-auth", plain, context, detail, explicitNonZeroExit(context) ?? undefined);
+  }
   if (/ST-65\.32|ожидаемые файлы не найдены|artifact(?:s)? (?:is|are|was|were)? ?missing/i.test(plain)) {
     return failure("artifact-missing", plain, context, firstMatch(plain, /ST-65\.32[^\r\n]*/i));
   }
@@ -599,6 +626,18 @@ export function planDelegationFallback(
         "ST-105.1: REFUSE retry — не повторять делегирование и не запускать второго субагента: " +
         "диагностируйте доступность провайдера (проверьте endpoint/health через curl или `ollama ps`), " +
         "затем выполните работу в основном агенте. Повторная отправка того же запроса транспорт не лечит.",
+    };
+  }
+  if (failure.reason === "provider-auth") {
+    return {
+      action: "redo-in-main",
+      reason: failure.reason,
+      owner: failure.owner,
+      artifactExpected: [...failure.artifactExpected],
+      instruction:
+        "CR-17: REFUSE retry тем же маршрутом — отказ провайдера по авторизации/региону (401/403) " +
+        "повтором того же запроса не лечится: проверьте доступность модели для этих credentials " +
+        "(регион, ключи, тариф), при необходимости смените модель/маршрут и выполните работу в основном агенте.",
     };
   }
   if (failure.reason === "artifact-missing") {

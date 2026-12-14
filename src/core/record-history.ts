@@ -66,7 +66,7 @@ import { appendStructuredLog } from "./structured-log.js";
 import { collectOpenCodeUsage } from "./opencode-usage.js";
 import { catalogPricePerMillion, zeroCostReason } from "./opencode-models.js";
 import { estimateRunUsage } from "./usage-surface.js";
-import { parseOpencodeExportUsage } from "../invokers/usage-parser.js";
+import { extractOpencodeExportError, parseOpencodeExportUsage } from "../invokers/usage-parser.js";
 import { resolveOpencodeExecutable } from "../invokers/agent-invoker.js";
 
 type Status = "success" | "error" | "timeout" | "partial" | "skipped";
@@ -617,12 +617,18 @@ function readLogTail(filePath: string, maxLines: number): string[] {
  * exit-код и stderr ищем по всему последнему прогону, а не только в хвосте:
  * content gate дописывает свои строки после «Ответ модели получен: код=N».
  */
-function readDelegationDiagnostics(filePath: string | null | undefined): DelegationLogDiagnostics {
-  if (!filePath || filePath === "-") return { logTail: null, exitCode: null, stderr: null };
+function readDelegationDiagnostics(filePath: string | null | undefined, taskName?: string): DelegationLogDiagnostics {
+  if (!filePath || filePath === "-") return { logTail: null, exitCode: null, stderr: null, sessionError: null };
   try {
-    return extractDelegationLogDiagnostics(extractLastRunLog(readTaskLogTailSync(filePath)), 8);
+    const diagnostics = extractDelegationLogDiagnostics(extractLastRunLog(readTaskLogTailSync(filePath)), 8);
+    // CR-17: при ненулевом exit добираем provider-ошибку из session export —
+    // без неё провал вида 403 RegionError выглядит как agent-error/off-topic.
+    if (diagnostics.exitCode !== null && taskName) {
+      diagnostics.sessionError = resolveSessionErrorText(taskName, filePath);
+    }
+    return diagnostics;
   } catch {
-    return { logTail: null, exitCode: null, stderr: null };
+    return { logTail: null, exitCode: null, stderr: null, sessionError: null };
   }
 }
 
@@ -772,19 +778,24 @@ function findLastOpencodeSessionMarker(logText: string): { id: string; standalon
   return last;
 }
 
-function resolveUsageFromSessionExport(taskName: string, logFile: string | undefined, fallback: UsageInfo): UsageInfo {
-  if (process.env.AGENT_STEWARD_SESSION_USAGE === "0") return fallback;
+// CR-17: рекордер короткоживущий (один запуск), но usage-путь и диагностика
+// провального запуска могут оба дергать session export — кэшируем на процесс.
+let sessionExportCache: { key: string; text: string } | null = null;
+
+function readOpencodeSessionExportText(logFile: string | undefined): string | null {
+  if (process.env.AGENT_STEWARD_SESSION_USAGE === "0") return null;
   const logText = readLogTextForEstimate(logFile);
-  if (!logText) return fallback;
+  if (!logText) return null;
   const marker = findLastOpencodeSessionMarker(logText);
-  if (!marker) return fallback;
+  if (!marker) return null;
+  const key = `${marker.id}|${marker.standalone ? "1" : "0"}`;
+  if (sessionExportCache?.key === key) return sessionExportCache.text;
   const override = process.env.AGENT_STEWARD_OPENCODE_BIN?.trim();
   const [command, ...prefixArgs] = override
     ? override.split(/\s+/).filter(Boolean)
     : [resolveOpencodeExecutable(process.env)];
-  if (!command) return fallback;
+  if (!command) return null;
   const args = [...prefixArgs, "session", "export", marker.id, ...(marker.standalone ? ["--standalone"] : [])];
-  let stdout: string;
   try {
     const run = spawnSync(command, args, {
       cwd: process.cwd(),
@@ -792,11 +803,17 @@ function resolveUsageFromSessionExport(taskName: string, logFile: string | undef
       maxBuffer: 8 * 1024 * 1024,
       encoding: "utf8",
     });
-    if (run.error || run.status !== 0 || !run.stdout) return fallback;
-    stdout = run.stdout;
+    if (run.error || run.status !== 0 || !run.stdout) return null;
+    sessionExportCache = { key, text: run.stdout };
+    return run.stdout;
   } catch {
-    return fallback;
+    return null;
   }
+}
+
+function resolveUsageFromSessionExport(taskName: string, logFile: string | undefined, fallback: UsageInfo): UsageInfo {
+  const stdout = readOpencodeSessionExportText(logFile);
+  if (!stdout) return fallback;
   const usage = parseOpencodeExportUsage(stdout);
   if (!usage || usage.totalTokens <= 0) return fallback;
   logRecorderEvent("usage.from_opencode_session_export", taskName, {
@@ -806,6 +823,21 @@ function resolveUsageFromSessionExport(taskName: string, logFile: string | undef
     tokens: fallback.tokens ?? usage.totalTokens,
     costUsd: fallback.costUsd ?? usage.costUsd ?? undefined,
   };
+}
+
+/**
+ * CR-17: provider-ошибка из session export для классификации отказа.
+ * Обёртка при exit≠0 может не печатать ничего (ошибка только в событиях
+ * сессии), и без этого classifyDelegationFailure видит лишь ST-63.6+agent-error.
+ */
+function resolveSessionErrorText(taskName: string, logFile: string | undefined): string | null {
+  const text = readOpencodeSessionExportText(logFile);
+  if (!text) return null;
+  const sessionError = extractOpencodeExportError(text);
+  if (sessionError) {
+    logRecorderEvent("delegation.session_error", taskName, { reason: sessionError.slice(0, 160) });
+  }
+  return sessionError;
 }
 
 /**
@@ -876,7 +908,14 @@ function applyAnswerCompleteness(
   st: Status,
   error: string | null,
   logFile: string | undefined,
-  context: { model?: string; owner: string; logTail: string | null; exitCode: number | null; stderr: string | null },
+  context: {
+    model?: string;
+    owner: string;
+    logTail: string | null;
+    exitCode: number | null;
+    stderr: string | null;
+    sessionError?: string | null;
+  },
 ): { status: Status; error: string | null } {
   if (st !== "success" || !logFile) return { status: st, error };
   const text = readLogTextForEstimate(logFile);
@@ -1335,7 +1374,7 @@ async function main() {
     // 12-й аргумент — путь к лог-файлу задачи (добавлен в T-08 / D-08).
     const logFile = twelfth;
     // ST-101.4/ST-116.4: хвост, код возврата и stderr — для detail agent-error.
-    const delegationDiagnostics = readDelegationDiagnostics(logFile);
+    const delegationDiagnostics = readDelegationDiagnostics(logFile, taskName);
     const tokens = parseOptionalNumber(seventh);
     const costUsd = parseOptionalNumber(eighth);
     // Если обёртка не передала токены/стоимость ("-"), пробуем распарсить из лога.
@@ -1413,6 +1452,7 @@ async function main() {
       logTail: delegationDiagnostics.logTail,
       exitCode: delegationDiagnostics.exitCode,
       stderr: delegationDiagnostics.stderr,
+      sessionError: delegationDiagnostics.sessionError,
     }));
     // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
     error = annotateDelegationFailure(error, {
@@ -1421,6 +1461,7 @@ async function main() {
       logTail: delegationDiagnostics.logTail,
       exitCode: delegationDiagnostics.exitCode,
       stderr: delegationDiagnostics.stderr,
+      sessionError: delegationDiagnostics.sessionError,
     });
     const chainTarget =
       st === "success"
@@ -1494,7 +1535,7 @@ async function main() {
   // возвращает пустой объект и не бросает).
   const logFile = eleventh && eleventh !== "-" ? eleventh : undefined;
   // ST-101.4/ST-116.4: хвост, код возврата и stderr — для detail agent-error.
-  const delegationDiagnostics = readDelegationDiagnostics(logFile);
+  const delegationDiagnostics = readDelegationDiagnostics(logFile, taskName);
   let tokensResolved = tokens;
   let costResolved = costUsd;
   if ((tokensResolved === undefined || costResolved === undefined) && logFile) {
@@ -1555,6 +1596,7 @@ async function main() {
     logTail: delegationDiagnostics.logTail,
     exitCode: delegationDiagnostics.exitCode,
     stderr: delegationDiagnostics.stderr,
+    sessionError: delegationDiagnostics.sessionError,
   }));
   // ST-101.2: единый код отказа делегирования в тексте error (без миграции).
   error = annotateDelegationFailure(error, {
@@ -1563,6 +1605,7 @@ async function main() {
     logTail: delegationDiagnostics.logTail,
     exitCode: delegationDiagnostics.exitCode,
     stderr: delegationDiagnostics.stderr,
+    sessionError: delegationDiagnostics.sessionError,
   });
   const chainTarget =
     st === "success"
