@@ -123,6 +123,11 @@ try {
     assert.equal(metrics.costKnownRecords, 1);
     assert.equal(metrics.costUnknownRecords, 1);
   });
+  // CR-14: третий бакет присутствует и бакеты суммируются в total.
+  ok("API: бакеты покрытия суммируются в total (CR-14)", () =>
+    assert.equal(
+      metrics.costKnownRecords + metrics.costUnknownRecords + (metrics.tokensUnknownRecords ?? -1),
+      metrics.total));
 } finally {
   await closeDashboardServer();
   // Закрываем SQLite до удаления временной папки (Windows блокирует файл).
