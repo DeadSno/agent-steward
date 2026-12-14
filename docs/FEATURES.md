@@ -959,8 +959,11 @@ separate, host-controlled bridge: it exposes only a subset (8 tools in the docum
 setup: `schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`,
 `get_task_logs`, `dry_run`, `get_dashboard_info`). This is a bridge policy, not a
 plugin regression — all 34 tools stay callable by name through MCP tools, the CLI and
-HTTP RPC. Tool descriptions carry `CODE_MODE_BRIDGE_NOTE` with the same explanation,
-so "not in the Code Mode catalog" means "use MCP, CLI or RPC", not "tool missing".
+HTTP RPC. The exported `CODE_MODE_BRIDGE_NOTE` constant documents the same explanation,
+but it is deliberately not appended to tool descriptions: appending it to all 34
+descriptions broke the B-3.1 description budgets and the core-profile hashes
+(QA-D316-25). So "not in the Code Mode catalog" means "use MCP, CLI or RPC", not
+"tool missing".
 The exact subset depends on the host: in one observed session the catalog exposed
 none of the plugin tools while `node dist/cli.js --help` and the registered tool list
 still worked.

@@ -4715,8 +4715,10 @@ export const PLUGIN_HELP_NOTE = ` OpenCode /help displays at most ${PLUGIN_HELP_
  * QA-D316-19: каталог Code Mode раннера открывает лишь подмножество
  * зарегистрированных инструментов. Это ограничение моста/раннера, а не
  * реестра: все 34 инструмента остаются доступны по имени через MCP/CLI/RPC.
- * Пометка добавляется централизованно к каждому описанию, чтобы агент не
- * делал вывод «инструмента нет» по отсутствию его в каталоге Code Mode.
+ * Пометка НЕ дописывается в описания инструментов: централизованная запись
+ * (QA-D316-19) ломала бюджеты описаний B-3.1 и хэши core-профиля и была
+ * снята в QA-D316-25; константа экспортируется как документированное
+ * объяснение для читателей кода и документации.
  */
 export const CODE_MODE_BRIDGE_NOTE =
   " Code Mode bridge exposes only 8 of 34 registered tools (schedule_task, update_task, list_tasks, run_task_now, get_history, get_task_logs, dry_run, get_dashboard_info); all 34 stay callable by name via MCP tools, CLI and HTTP RPC — absence from the Code Mode catalog does not mean the tool is missing.";

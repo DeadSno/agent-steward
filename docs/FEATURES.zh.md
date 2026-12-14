@@ -537,7 +537,7 @@ Profiles 允许你在单个插件内运行多个独立的调度器安装，每�
 
 ### Code Mode 目录与 OS 绑定（QA-BRIDGE-1）
 
-上述 34 个工具属于插件自身的注册表。主机侧的 Code Mode 目录是一个独立的、由主机控制的桥接层：它只暴露其中的一部分（文档化配置中的 8 个工具：`schedule_task`、`update_task`、`list_tasks`、`run_task_now`、`get_history`、`get_task_logs`、`dry_run`、`get_dashboard_info`）。这是桥接策略，而非插件回归——所有 34 个工具仍可通过 MCP 工具、CLI 和 HTTP RPC 按名称调用。工具描述带有 `CODE_MODE_BRIDGE_NOTE` 及相同说明，因此"不在 Code Mode 目录中"意味着"使用 MCP、CLI 或 RPC"，而不是"工具缺失"。具体子集取决于主机：在一次观察到的会话中，目录未暴露任何插件工具，但 `node dist/cli.js --help` 和已注册工具列表仍然可用。
+上述 34 个工具属于插件自身的注册表。主机侧的 Code Mode 目录是一个独立的、由主机控制的桥接层：它只暴露其中的一部分（文档化配置中的 8 个工具：`schedule_task`、`update_task`、`list_tasks`、`run_task_now`、`get_history`、`get_task_logs`、`dry_run`、`get_dashboard_info`）。这是桥接策略，而非插件回归——所有 34 个工具仍可通过 MCP 工具、CLI 和 HTTP RPC 按名称调用。导出的 `CODE_MODE_BRIDGE_NOTE` 常量记录了相同说明，但故意不附加到工具描述中：在全部 34 个描述中集中附加它会破坏 B-3.1 描述预算与 core 配置文件哈希（QA-D316-25）。因此"不在 Code Mode 目录中"意味着"使用 MCP、CLI 或 RPC"，而不是"工具缺失"。具体子集取决于主机：在一次观察到的会话中，目录未暴露任何插件工具，但 `node dist/cli.js --help` 和已注册工具列表仍然可用。
 
 HTTP 仪表盘（`src/server.ts`，默认端口 3782）在 OS-bound 与非 OS-bound 两种模式下均可工作：`/api/health`、`/api/tasks`、`/api/history` 和 `/api/analytics?days=7` 均会返回响应。非 OS-bound 的 `/api/health` 报告调度器 `agent-steward by DeadSno`，解析模式为 `polling`，且无原生宿主；在 win32 上设置 `OPENCODE_NATIVE_SCHEDULER=1` 并具备完整能力集（`ledger,dlq,budgets,approval,execution-loop`）时，则报告 `native-scheduler`，解析模式为 `native`，合约版本为 1.0。能力集不完整时会以 fail-closed 方式回退到 `polling`。同一开关已通过 `dist/core-entry.js` 在核心 API 层面验证：`resolveSchedulerMode()`、`detectNativeSchedulerHost()`、`externalContractDescriptor()` 和 `buildExternalContractPlan()` 与 HTTP 视图一致。
 
