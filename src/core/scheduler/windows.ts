@@ -731,6 +731,14 @@ export class WindowsScheduler implements SchedulerBackend {
 
     let scheduleFlags: string[];
 
+    // V009-7 (CI windows-latest, PR #26): one-shot/placeholder /sd раньше шли
+    // без retry-лестницы V009-6 — en-US ShortDatePattern «M/d/yyyy» schtasks
+    // отвергал («Invalid Start Date»), и schedule_task падал целиком.
+    // Каноническая DD.MM.YYYY граница уходит в rawStartBoundaries ниже.
+    let oneShotRawBoundary: string | null = null;
+    let oneShotDateFormat: string | undefined;
+    let oneShotLocale: string | undefined;
+
     if (triggerType === "once") {
       // Настоящий one-shot: Windows сам удалит задачу из расписания после
       // единственного запуска, повторных срабатываний не будет.
@@ -739,13 +747,20 @@ export class WindowsScheduler implements SchedulerBackend {
       }
       const [dateFormat, locale] = await Promise.all([getWindowsDateFormat(), getWindowsLocale()]);
       scheduleFlags = buildWindowsOneShotFlags(options.runAt, dateFormat, locale);
+      const rawDate = new Date(options.runAt);
+      oneShotRawBoundary = Number.isFinite(rawDate.getTime()) ? formatCronBoundary(rawDate) : null;
+      oneShotDateFormat = dateFormat;
+      oneShotLocale = locale;
     } else if (triggerType && triggerType !== "cron") {
       // Файловый или MCP-триггер: однократный запуск в далёком будущем.
       // Активация — только вручную (runTask / файловый watcher / emit_event).
       // Дата форматируется в формате системной локали (P1-8), а не захардкожена
       // под русскую DD.MM.YYYY.
-      const dateFormat = await getWindowsDateFormat();
+      const [dateFormat, locale] = await Promise.all([getWindowsDateFormat(), getWindowsLocale()]);
       scheduleFlags = ["/sc", "ONCE", "/sd", await buildNeverDate(dateFormat), "/st", "00:00"];
+      oneShotRawBoundary = formatCronBoundary(new Date("2099-12-31T00:00:00Z"));
+      oneShotDateFormat = dateFormat;
+      oneShotLocale = locale;
     } else {
       // Выражения, которые Windows не выражает нативно (список через запятую, L, #,
       // именованные месяцы и т.д.), падают в минутный опрос + gate во враппере.
@@ -791,6 +806,13 @@ export class WindowsScheduler implements SchedulerBackend {
         rawStartBoundaries.push(raw);
         scheduleFlags.push("/sd", formatCronBoundaryForLocale(raw, dateFormat, locale));
       }
+    }
+
+    // V009-7: one-shot/placeholder граница участвует в той же лестнице форматов.
+    if (oneShotRawBoundary !== null) {
+      detectedDateFormat ??= oneShotDateFormat;
+      detectedLocale ??= oneShotLocale;
+      rawStartBoundaries.push(oneShotRawBoundary);
     }
 
     // Создаём всегда в новой папке, даже если передано полное legacy-имя.
