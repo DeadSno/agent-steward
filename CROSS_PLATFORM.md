@@ -151,7 +151,7 @@ The factory picks an implementation from `process.platform`:
 
 ## Build and checks
 - `npm run build` — OK, no errors.
-- `npm run build:gui` — OK (`gui-experimental.cjs`, ~47.7 kB).
+- `npm run build` — OK; the dashboard is built by tsc into `dist/` (`src/server.ts`) — there is no separate GUI bundle since CUT-1.
 - Verified at runtime:
   - titles for win32/darwin/linux;
   - `cronToLaunchdSchedule` on several expressions;

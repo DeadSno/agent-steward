@@ -135,7 +135,7 @@ interface SchedulerBackend {
 
 ## 构建与检查
 - `npm run build` — OK，无错误。
-- `npm run build:gui` — OK（`gui-experimental.cjs`，约 47.7 kB）。
+- `npm run build` — OK；仪表板由 tsc 构建到 `dist/`（`src/server.ts`），自 CUT-1 起没有单独的 GUI 构建。
 - 运行时已验证：
   - win32/darwin/linux 的标题；
   - 多个表达式上的 `cronToLaunchdSchedule`；

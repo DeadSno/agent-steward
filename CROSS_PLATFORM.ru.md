@@ -139,7 +139,7 @@ interface SchedulerBackend {
 
 ## Сборка и проверки
 - `npm run build` — OK, ошибок нет.
-- `npm run build:gui` — OK (`gui-experimental.cjs`, ~47.7 kB).
+- `npm run build` — OK; дашборд собирается tsc в `dist/` (`src/server.ts`), отдельного GUI-бандла нет (CUT-1).
 - Проверено в runtime:
   - заголовки для win32/darwin/linux;
   - `cronToLaunchdSchedule` на нескольких выражениях;

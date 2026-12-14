@@ -17,13 +17,16 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 - `src/index.ts` — `Plugin.define`, ~34 agent tools, регистрация RPC и встроенного скилла.
 - `src/core/*` — scheduler (Windows/POSIX/mac, cron↔schtasks, at-fallback), guard, matrix,
   worktree, execution, recovery, router/capability, notifications, triage, secrets.
+- `src/core/router/*`, `src/core/model-profile.ts` — гибридный роутинг и локальные модели
+  (классы задач, бюджеты контекста, bandit); измеряется bench-скриптами, не мнением.
+- `src/invokers/*` — инвокеры харнессов (opencode, ACP, CLI) и обёртки запуска.
 - `src/db/*` — схема/миграции, durable runs, DLQ, run journal, step idempotency.
 - `src/rpc.ts` — `Rpc.define` контракт сервер↔дашборд; `src/server.ts` — HTTP + дашборд.
 - `src/skill.ts` — загрузчик встроенного скилла из `skills/scheduled-job-best-practices`.
 
 ## Команды
 
-`npm run build` (tsc + d.ts) → `npm run lint` → `npm test` (166 сюит `test-*.mjs` против `dist/`).
+`npm run build` (tsc + d.ts) → `npm run lint` → `npm test` (сюиты `test-*.mjs` против `dist/`; счётчики не хардкодить — единственный источник `node test/unit/test-docs.mjs`, PL-44).
 Быстрее: `npm run test:parallel`. Локали: `npm run test:en`, `test:zh`, `test:tr`,
 `test:i18n`. Мета-гейты: `node test/unit/test-docs.mjs`, `node test/integration/test-workflows.mjs`,
 `node test/integration/test-package-exports.mjs`. Стресс: `npm run test:chaos`, `npm run bench:local`.
@@ -36,8 +39,8 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 | `src/core/scheduler/*`, cron, schtasks, launchd, at | `test:cron-to-schtasks`, `test:schtasks-*`, `test:mac-*`, `test:at-*`, `test:posix-e2e` |
 | `src/core/worktree*`, guard, W-1…W-4 | `test:worktree`, `test:guards`, `test:w4` |
 | `src/db/*`, SCHEMA_VERSION | `test:run-*`, `test:step-idempotency`, `test:run-dlq`, nightly chaos |
-| i18n / locales / GUI-строки | `test:i18n`, `test:en`, `test:zh`, `test:tr` (все четыре локали обязаны совпадать) |
-| GUI / RPC | `test:dlq-gui`, `test:pause-gui`, `test:gui-bundle`, smoke в Playwright |
+| i18n / locales / строки дашборда | `test:i18n`, `test:en`, `test:zh`, `test:tr` (все четыре локали обязаны совпадать) |
+| Дашборд / RPC | `test:dashboard`, `test:dashboard-dag`, `test:dashboard-json`, `test:dashboard-xss`; browser-smoke в CI нет (TI-18) — ручная проверка на dev-сервере |
 | permissions / secrets / audit | `test:permissions-policy`, `test:secrets`, `test:audit` |
 | docs / README / CHANGELOG | `test:docs`, `test:workflows` |
 
@@ -59,5 +62,6 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 `Known limitations` в `docs/ARCHITECTURE.md` / `docs/EXECUTION-LOOP.md` могут отставать от
 закрытых B1.x-фиксов — при ревью проверять фактом по коду, а не верить тексту. Утверждение
 «Secrets are not encrypted» в `docs/FEATURES.md` уже исправлено: сейчас там описан
-AES-256-GCM (см. CHANGELOG). Актуальные счётчики — 34 tools / 63 RPC / 166 наборов тестов;
-сверять через `node test/unit/test-docs.mjs`, а не копировать из соседнего файла.
+AES-256-GCM (см. CHANGELOG). Актуальные счётчики в скиллы и доки не хардкодить:
+единственный источник — `node test/unit/test-docs.mjs` (PL-44 сверяет числа в SKILL.md
+с кодом и падает на расхождении).

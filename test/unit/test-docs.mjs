@@ -713,6 +713,34 @@ check(
   skillFilesWithAllThree >= 1
 );
 
+// CR-27: каждый локальный SKILL.md обязан начинаться с frontmatter
+// (name + description). qa-deep-audit жил без него (`# Skill: ...` первой
+// строкой) и при резолве скиллов мог теряться/проигрывать чужой версии.
+for (const rel of skillFiles) {
+  const text = fs.readFileSync(path.join(root, rel), "utf8");
+  check(
+    `${rel}: frontmatter с name и description (CR-27)`,
+    /^---\r?\nname:\s*\S[\s\S]*?\r?\ndescription:\s*\S/.test(text)
+  );
+}
+
+// CR-28: CUT-1 удалил build:gui/Vite GUI-бандл. Живых инструкций в доках
+// быть не должно; исторические упоминания допустимы только в CHANGELOG
+// и датированных протоколах (TEST-PLAN §7/§8.1).
+const cut1DocFiles = [
+  "AGENTS.md",
+  "CONTRIBUTING.md",
+  ...fs
+    .readdirSync(root)
+    .filter((n) => /^CROSS_PLATFORM(\.(ru|tr|zh))?\.md$/.test(n)),
+];
+for (const rel of cut1DocFiles) {
+  check(
+    `CR-28: ${rel} без build:gui (CUT-1)`,
+    !fs.readFileSync(path.join(root, rel), "utf8").includes("build:gui")
+  );
+}
+
 // QA-D316-22 / P-4.2: копия SKILL.md обязана быть побайтово идентична
 // исходнику. Рассинхрон ловился только в test-dsh-adapter.mjs (P-4.2)
 // после сборки, поэтому фиксируем его мета-гейтом до полного прогона.

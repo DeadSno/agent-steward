@@ -21,12 +21,11 @@ one of those issues.
 git clone https://github.com/DeadSno/agent-steward.git
 cd agent-steward
 npm install
-npm run build        # tsc
-npm run build:gui    # vite -> gui-experimental.cjs
+npm run build        # tsc (dashboard is built by tsc into dist/; no separate GUI bundle since CUT-1)
 npm test             # all test suites
 ```
 
-Requirements: Node.js 20+ (CI uses 24), npm 10+.
+Requirements: Node.js >=22.22 (CI matrix: 22.22/24/26), npm 10+.
 
 ## Project layout
 
@@ -34,7 +33,7 @@ Requirements: Node.js 20+ (CI uses 24), npm 10+.
 |---|---|
 | `src/index.ts` | plugin lifecycle, agent tools, RPC handlers |
 | `src/rpc.ts` | RPC contract schemas |
-| `src/gui.tsx` | OpenCode sidebar panel (SolidJS) |
+| `src/invokers/` | agent invokers (opencode, ACP, CLI harnesses) |
 | `src/server.ts` | local web dashboard |
 | `src/core/scheduler/` | OS scheduler backends (Windows, Linux, macOS) |
 | `src/core/matrix.ts` | matrix fan-out, aggregation, sync, cancel |
@@ -61,25 +60,25 @@ New behavior needs a test. Matrix sync and DAG logic are the most sensitive area
 - TypeScript strict mode; no `any` unless there is no alternative.
 - Keep platform-specific code inside `src/core/scheduler/` — everything else must stay cross-platform.
 - No new runtime dependencies without an issue and a rationale (the project values a small dependency tree).
-- User-facing strings in Russian are currently used by the GUI; new agent-tool descriptions and docs must be English-first.
+- User-facing strings live in `locales/{ru,en,zh,tr}.json` — all four locales must stay in sync; agent-tool descriptions and docs are English-first.
 - Follow the existing naming and file structure instead of introducing parallel abstractions.
 
 ## Pull requests
 
 1. Fork, create a topic branch (`feat/matrix-retry`, `fix/launchd-weekday`).
 2. Make focused commits with clear messages (`feat: ...`, `fix: ...`, `docs: ...`, `test: ...`).
-3. Run `npm run build && npm run build:gui && npm test`.
+3. Run `npm run build && npm test`.
 4. Describe the problem, the solution and how you verified it; include screenshots for UI changes.
 5. Update `CHANGELOG.md` (the next release section) and keep English/Russian docs in sync. New UI strings go to both `locales/ru.json` and `locales/en.json`; run `npm run test:en` when touching text.
 
-CI runs build, GUI build and tests on Windows, Ubuntu and macOS for every pull request.
+CI runs build and tests on Windows, Ubuntu and macOS for every pull request.
 
 ## Release process
 
-**Do NOT run `npm publish` locally.** Releases are published exclusively by pushing a version tag (for example, `git tag v0.0.12 && git push origin v0.0.12`; the latest published tag is `v0.0.11`), which triggers `.github/workflows/release.yml`. The release workflow:
+**Do NOT run `npm publish` locally.** Releases are published exclusively by pushing a version tag (for example, `git tag v0.1.3 && git push origin v0.1.3`), which triggers `.github/workflows/release.yml`. The release workflow:
 
 1. Verifies `package.json` version matches the tag.
-2. Runs `npm run build`, `npm run build:gui` and `npm test`.
+2. Runs `npm run build` and `npm test`.
 3. Publishes to npm via OIDC trusted publishing with `--provenance` (no `NPM_TOKEN` secret required).
 4. Creates a GitHub release.
 

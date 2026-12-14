@@ -146,7 +146,7 @@ Fabrika, `process.platform` değerinden bir uygulama seçer:
 
 ## Build and checks
 - `npm run build` — OK, no errors.
-- `npm run build:gui` — OK (`gui-experimental.cjs`, ~47.7 kB).
+- `npm run build` — OK; gösterge paneli tsc ile `dist/` içine derlenir (`src/server.ts`), CUT-1'den beri ayrı GUI paketi yoktur.
 - Verified at runtime:
   - titles for win32/darwin/linux;
   - `cronToLaunchdSchedule` on several expressions;
