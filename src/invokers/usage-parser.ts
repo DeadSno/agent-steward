@@ -241,6 +241,54 @@ export function parseOpencodeExportUsage(text: string): ParsedUsage | null {
 }
 
 /**
+ * CR-17: provider-ошибка из `opencode session export` (JSON {info, messages}).
+ * Ассистентские сообщения с `finish="error"` несут `error: {type, status,
+ * message, body}`; обёртка такую ошибку в лог может не печатать вовсе
+ * (exit=1, пустой stdout), и классификация provider-auth возможна только
+ * отсюда. Возвращает компактную строку `provider.auth 403 <message> <body>`
+ * или null, если ошибок нет.
+ */
+export function extractOpencodeExportError(text: string): string | null {
+  if (!text || typeof text !== "string") return null;
+  const start = text.indexOf("{");
+  if (start === -1) return null;
+  let root: unknown;
+  try {
+    root = JSON.parse(text.slice(start));
+  } catch {
+    return null;
+  }
+  if (!root || typeof root !== "object" || Array.isArray(root)) return null;
+  const formatError = (value: unknown): string | null => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const err = value as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof err.type === "string" && err.type) parts.push(err.type);
+    if (typeof err.status === "number" && Number.isFinite(err.status)) parts.push(String(err.status));
+    else if (typeof err.status === "string" && err.status) parts.push(err.status);
+    if (typeof err.message === "string" && err.message.trim()) parts.push(err.message.trim());
+    if (typeof err.body === "string" && err.body.trim()) parts.push(err.body.trim());
+    const joined = parts.join(" ").replace(/\s+/g, " ").trim();
+    return joined ? joined.slice(0, 240) : null;
+  };
+  const rootRecord = root as Record<string, unknown>;
+  const infoRecord =
+    rootRecord.info && typeof rootRecord.info === "object" && !Array.isArray(rootRecord.info)
+      ? (rootRecord.info as Record<string, unknown>)
+      : null;
+  const infoError = formatError(rootRecord.error) ?? formatError(infoRecord?.error);
+  if (infoError) return infoError;
+  if (Array.isArray(rootRecord.messages)) {
+    for (const message of rootRecord.messages) {
+      if (!message || typeof message !== "object") continue;
+      const formatted = formatError((message as Record<string, unknown>).error);
+      if (formatted) return formatted;
+    }
+  }
+  return null;
+}
+
+/**
  * ST-122.4: JSON-ответ Gemini CLI (`--output-format json`, upstream-документация
  * 11.12.2026 — живой смоук отложен до установки бинаря). Usage лежит в
  * `stats.models.<name>.tokens.{prompt,candidates}`; при нескольких моделях

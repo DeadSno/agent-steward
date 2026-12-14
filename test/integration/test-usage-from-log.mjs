@@ -42,6 +42,7 @@ process.env.APPDATA = tmpDir;
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tmpDir, "opencode", "windows-scheduler");
 const { parseUsageFromLog, normalizeRecordedUsage } = await import("../../dist/core/record-history.js");
 const { classifyDelegationFailure, sanitizeModelName } = await import("../../dist/delegation-contract.js");
+const { extractOpencodeExportError } = await import("../../dist/invokers/usage-parser.js");
 const { collectOpenCodeUsage, findOpenCodeDb } = await import("../../dist/core/opencode-usage.js");
 
 let passed = 0;
@@ -89,6 +90,56 @@ check("CR-16: классификация transport с мусорной моде�
   assert.strictEqual(failure?.model, "unknown");
   const ok = classifyDelegationFailure("Error: ECONNREFUSED", { model: "ollama/qwen3-light:latest" });
   assert.strictEqual(ok?.model, "ollama/qwen3-light:latest");
+});
+
+// CR-17: QA loop падал exit=1 с пустым stdout; причина (403 RegionError)
+// жила только в событиях сессии. Класс provider-auth не должен маскироваться
+// agent-error/off-topic, а ECONNREFUSED остаётся transport.
+check("CR-17: provider.auth/RegionError в тексте и sessionError классифицируется provider-auth", () => {
+  const fromText = classifyDelegationFailure(
+    'run failed {"type":"provider.auth","status":403,"message":"This model is not available in your country"}',
+    { model: "opencode/muse-ember-1.1-free", exitCode: 1 },
+  );
+  assert.strictEqual(fromText?.reason, "provider-auth");
+  assert.strictEqual(fromText?.exitCode, 1);
+  const fromSession = classifyDelegationFailure("ST-63.6 content gate: нет FINDING", {
+    model: "opencode/muse-ember-1.1-free",
+    exitCode: 1,
+    sessionError: "provider.auth 403 This model is not available in your country",
+  });
+  assert.strictEqual(fromSession?.reason, "provider-auth");
+  assert.match(String(fromSession?.detail ?? ""), /403/);
+  const region = classifyDelegationFailure("RegionError: model unavailable", {});
+  assert.strictEqual(region?.reason, "provider-auth");
+});
+check("CR-17: extractOpencodeExportError достаёт ошибку из export-JSON и молчит без неё", () => {
+  const withError = JSON.stringify({
+    info: { id: "ses_x", tokens: { input: 0, output: 0 } },
+    messages: [
+      { type: "user", content: "hi" },
+      {
+        type: "assistant",
+        finish: "error",
+        error: { type: "provider.auth", status: 403, message: "This model is not available in your country" },
+      },
+    ],
+  });
+  assert.strictEqual(
+    extractOpencodeExportError(withError),
+    "provider.auth 403 This model is not available in your country",
+  );
+  assert.strictEqual(extractOpencodeExportError(JSON.stringify({ info: {}, messages: [{ type: "assistant" }] })), null);
+  assert.strictEqual(extractOpencodeExportError("not json"), null);
+});
+check("CR-17: guards — ECONNREFUSED остаётся transport, голый exit=1 остаётся agent-error", () => {
+  assert.strictEqual(
+    classifyDelegationFailure("ECONNREFUSED connect", { exitCode: 1 })?.reason,
+    "transport",
+  );
+  assert.strictEqual(
+    classifyDelegationFailure("ST-63.6 content gate", { exitCode: 1 })?.reason,
+    "agent-error",
+  );
 });
 
 // 1. Простое извлечение токенов и стоимости
@@ -553,6 +604,32 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
     .get("Session Usage Task");
   check("QA-HYB-14: bin= из лога игнорируется — работает только env-пин", () => {
     assert.strictEqual(Number(spoofRow.tokens), 1962);
+  });
+
+  // CR-17: wrapper-путь exit=1 + пустой stdout: provider-ошибка только в
+  // session export; рекордер обязан записать delegationFailure provider-auth,
+  // а не agent-error/off-topic (реальный QA loop, ses_48790ff…, 2026-12-14).
+  const stubErrorPath = path.join(tmpDir, "fake-session-error.mjs");
+  fs.writeFileSync(
+    stubErrorPath,
+    "console.log(JSON.stringify({ info: { tokens: { input: 0, output: 0 } }, messages: [{ type: 'assistant', finish: 'error', error: { type: 'provider.auth', status: 403, message: 'This model is not available in your country' } }] }));\n",
+    "utf8",
+  );
+  const authLog = writeLog(
+    "cr17-auth-failure.log",
+    "[agent-steward] opencode-session: id=ses_cr17probe standalone=1\n[agent-steward] Ответ модели получен: код=1\n",
+  );
+  const resAuth = runRecorder("Session Usage Task", authLog, {
+    ...nonexistentDb,
+    AGENT_STEWARD_OPENCODE_BIN: `${process.execPath} ${stubErrorPath}`,
+  });
+  assert.strictEqual(resAuth.status, 0, `recorder exit ${resAuth.status}: ${resAuth.stderr}`);
+  const authRow = getDb()
+    .prepare("SELECT error FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+    .get("Session Usage Task");
+  check("CR-17: рекордер классифицирует provider-auth из session export при пустом stdout", () => {
+    assert.match(String(authRow.error ?? ""), /"reason":"provider-auth"/);
+    assert.match(String(authRow.error ?? ""), /403/);
   });
 
   check("QA-HYB-14: обе обёртки минтят явный id сессии и пишут маркер в лог", () => {
