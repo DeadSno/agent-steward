@@ -141,6 +141,38 @@ export function parseOpencodeJsonlUsage(text: string): ParsedUsage | null {
 }
 
 /**
+ * TI-9: суммарные токены одного события step_finish одной строкой JSONL
+ * (та же арифметика, что в parseOpencodeJsonlUsage: input+cache.read+
+ * cache.write+output+reasoning). Не step_finish / битый JSON — 0.
+ * Потребитель — бюджетный abort инвокера: сумма считается по мере стрима,
+ * без перепарсивания накопленного stdout.
+ */
+export function stepFinishTokensInLine(line: string): number {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("{")) return 0;
+  let event: unknown;
+  try {
+    event = JSON.parse(trimmed);
+  } catch {
+    return 0;
+  }
+  if (!event || typeof event !== "object") return 0;
+  const record = event as Record<string, unknown>;
+  if (record.type !== "step_finish") return 0;
+  const part = record.part;
+  if (!part || typeof part !== "object") return 0;
+  const partRecord = part as Record<string, unknown>;
+  if (partRecord.type !== "step-finish") return 0;
+  const num = (value: unknown): number => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const tokens = (partRecord.tokens ?? {}) as Record<string, unknown>;
+  const cache = (tokens.cache ?? {}) as Record<string, unknown>;
+  return num(tokens.input) + num(cache.read) + num(cache.write) + num(tokens.output) + num(tokens.reasoning);
+}
+
+/**
  * QA-HYB-14: usage из `opencode session export <id>` (JSON {info, messages}).
  * `info.tokens`/`info.cost` — серверные агрегаты сессии; если их нет,
  * суммируем по ассистентским сообщениям. Формулы — как в JSONL-парсере

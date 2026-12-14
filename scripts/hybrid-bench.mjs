@@ -71,6 +71,7 @@ import { HYBRID_PROVIDER_PRESETS, validateHybridProviderConfig } from "../dist/c
 
 const DEFAULTS = {
   timeoutMs: 600_000,
+  tokenBudget: 100_000,
   out: "hybrid-attempts.jsonl",
   localModel: "ollama/qwen3-light:latest",
   localHarness: "opencode",
@@ -102,6 +103,7 @@ function usage() {
     "  --cloud-model <m>       провайдер/модель облачной руки (без неё облачные руки — честный error)",
     "  --cloud-harness <h>     харнесс облачной руки (по умолчанию claude-code)",
     "  --timeout <ms>          таймаут агента и gate (по умолчанию 600000)",
+    "  --token-budget <n>      бюджет токенов попытки: abort при накопленных ≥ n (по умолчанию 100000; 0 — выкл; TI-9)",
     "  --out <path>            JSONL сырых артефактов попыток (по умолчанию hybrid-attempts.jsonl)",
     "  --report-out <path>     JSON-отчёт агрегации после прогона",
     "  --md-out <path>         Markdown-отчёт агрегации после прогона",
@@ -133,6 +135,7 @@ function parseArgs(argv) {
       case "--cloud-model": options.cloudModel = next(); break;
       case "--cloud-harness": options.cloudHarness = next(); break;
       case "--timeout": options.timeoutMs = Number(next()); break;
+      case "--token-budget": options.tokenBudget = Number(next()); break;
       case "--out": options.out = next(); break;
       case "--input": options.input = next(); break;
       case "--report-out": options.reportOut = next(); break;
@@ -414,7 +417,7 @@ function buildAttemptFeatures({ task, harness, model, timeoutMs, isCloud, repoId
   });
 }
 
-async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs, isCloud = false, repoIdentity = null }) {
+async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs, tokenBudget = 0, isCloud = false, repoIdentity = null }) {
   const started = Date.now();
   const promptHash = hashHybridPrompt(task.prompt);
   if (!model) {
@@ -458,6 +461,9 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
       // TI-9 (CR-10): петля одинаковых валидных вызовов без лимита сжигала
       // 1–2M токенов за попытку (снапшот 2026-12-13) — ранний abort по порогу 5.
       identicalToolCallAbortLimit: IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES,
+      // TI-9: бюджет токенов попытки — раздутый контекст/петля без повторов
+      // сигнатур не должна сжигать весь timeout (остаток TI-9).
+      tokenBudgetAbortLimit: tokenBudget,
       jsonOutput: harness === "opencode",
     });
   } catch (error) {
@@ -481,6 +487,7 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
   const errorParts = [];
   if (agent.timedOut) errorParts.push(`agent timeout ${timeoutMs} ms`);
   else if (agent.abortedOnInvalidToolCall) errorParts.push("agent aborted: repeated invalid tool call (QA-HYB-11)");
+  else if (agent.abortedOnTokenBudget) errorParts.push(`agent aborted: token budget exceeded (${agent.tokenBudgetTokensUsed ?? "?"} >= ${tokenBudget}, TI-9)`);
   else if (agent.exitCode !== 0) errorParts.push(`agent exit ${agent.exitCode ?? "null"}`);
   if (agent.exitCode !== 0) {
     const tail = String(agent.stderr ?? "").trim().split(/\r?\n/).slice(-5).join(" | ");
@@ -504,6 +511,8 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
     worktreePath,
     worktreeIsolated: worktreePath !== null,
     error: errorParts.length > 0 ? errorParts.join("; ") : null,
+    abortedOnTokenBudget: agent.abortedOnTokenBudget === true,
+    tokenBudgetTokensUsed: agent.tokenBudgetTokensUsed ?? null,
     stdoutTail: tailOf(agent.stdout),
     stderrTail: tailOf(agent.stderr),
     features: buildAttemptFeatures({ task, harness, model, timeoutMs, isCloud, repoIdentity }),
@@ -567,7 +576,7 @@ async function runBench(options) {
         return 3;
       }
       worktrees.push(createdPreflight.worktree);
-      const probe = await runAttempt({ task: CLOUD_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath: createdPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), isCloud: true, repoIdentity: gitRoot });
+      const probe = await runAttempt({ task: CLOUD_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath: createdPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), tokenBudget: options.tokenBudget, isCloud: true, repoIdentity: gitRoot });
       const preflight = evaluateCloudPreflight(probe);
       if (!preflight.ok) {
         const tailLines = [probe?.stderrTail, probe?.stdoutTail]
@@ -607,16 +616,16 @@ async function runBench(options) {
         worktrees.push(created.worktree);
         const worktreePath = created.worktree.path;
         if (arm === "always-local") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, isCloud: false, repoIdentity: gitRoot }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, isCloud: false, repoIdentity: gitRoot }));
         } else if (arm === "always-cloud") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, isCloud: true, repoIdentity: gitRoot }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, isCloud: true, repoIdentity: gitRoot }));
         } else {
           // router: локальная попытка в worktree, при gate-fail — облачная
           // ступень по тому же артефакту (fix-not-redo — HYB-2.2, здесь только замер).
-          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, isCloud: false, repoIdentity: gitRoot });
+          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, isCloud: false, repoIdentity: gitRoot });
           records.push(local);
           if (!local.gatePassed) {
-            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, isCloud: true, repoIdentity: gitRoot }));
+            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, isCloud: true, repoIdentity: gitRoot }));
           }
         }
         const last = records[records.length - 1];
