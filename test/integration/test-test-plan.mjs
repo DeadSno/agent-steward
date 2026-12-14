@@ -79,6 +79,30 @@ check("S16.1.4: счётчики согласованы с шапкой",
     !d16.includes("119 файлов") && !d16.includes("111 npm-скриптов"));
 check("TP-6.2: маркеры генератора счётчиков на месте",
   plan.includes("<!-- counters:start -->") && plan.includes("<!-- counters:end -->"));
+
+// TP-6.2 (усиление): значения таблицы счётчиков обязаны совпадать с кодом,
+// а не только существовать (ранее таблица расходилась с шапкой: 161 vs 162).
+const appendixC = section(plan, "## Приложение C.", "---");
+const httpCount = new Set(
+  [...appendixC.matchAll(/`\s*(?:GET|POST)\s+([^`]+)`/g)].map((m) => m[1].trim()),
+).size;
+const countersBlock = section(plan, "<!-- counters:start -->", "<!-- counters:end -->");
+check("TP-6.2: таблица счётчиков §0.3.1 согласована с кодом",
+  countersBlock.includes(`| MCP-инструментов | ${mcpCount} |`) &&
+    countersBlock.includes(`| RPC-методов | ${rpcCount} |`) &&
+    countersBlock.includes(`| HTTP-эндпоинтов | ${httpCount} |`) &&
+    countersBlock.includes(`| Файлов test-*.mjs | ${testFiles.length} |`) &&
+    countersBlock.includes(`| npm-скриптов test* | ${npmTestScripts.length} |`) &&
+    countersBlock.includes(`| Покрытие в §5 | ${mentioned.length} |`) &&
+    countersBlock.includes(`| SCHEMA_VERSION | ${schemaVersion} |`));
+
+// Актуализация интерфейсов: в нормативных разделах (§0–§6) не должно быть
+// ссылок на удалённые в CUT-1 поверхности (панель GUI, TUI, Vite-сборка).
+const normative = plan.slice(0, plan.indexOf("## 7."));
+check("актуализация: нет build:gui/TUI/Vite в нормативных разделах §0–§6",
+  !normative.includes("build:gui") && !normative.includes("⌨️") &&
+    !normative.includes("src/tui") && !normative.includes("src/gui.tsx") &&
+    !normative.includes("vite.config") && !normative.includes("gui-experimental"));
 check(`SCHEMA_VERSION в плане = ${schemaVersion} (код)`, plan.includes(`SCHEMA_VERSION = ${schemaVersion}`));
 check("D15/S15.1.2: миграция 10 → 14 (актуальная схема)",
   /SCHEMA_VERSION\s*=\s*14/.test(plan) && /SCHEMA_VERSION\s*=\s*14/.test(d15) &&

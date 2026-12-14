@@ -37,10 +37,11 @@ const backtickNames = (text) =>
   [...text.matchAll(/`([a-z][a-z0-9_-]+)`/g)].map((m) => m[1]);
 const unique = (xs) => [...new Set(xs)];
 
-const testFiles = fs
-  .readdirSync(root)
-  .filter((f) => /^test-.*\.mjs$/.test(f))
-  .sort();
+const testFiles = ["unit", "integration"].flatMap((d) =>
+  fs.readdirSync(path.join(root, "test", d))
+    .filter((f) => /^test-.*\.mjs$/.test(f))
+    .sort(),
+);
 const npmTestScripts = Object.keys(pkg.scripts ?? {}).filter((k) => k.startsWith("test"));
 const rpcMethods = unique(backtickNames(appendixA)).filter((n) => /^[a-z][a-z0-9_]*$/.test(n));
 const mcpTools = unique(backtickNames(appendixB)).filter((n) => /^[a-z][a-z0-9_]*$/.test(n));
@@ -97,7 +98,7 @@ if (args.includes("--write")) {
     `| MCP-инструментов | ${counters.mcpToolsPlan} | Приложение B |`,
     `| RPC-методов | ${counters.rpcMethodsPlan} | Приложение A |`,
     `| HTTP-эндпоинтов | ${counters.httpEndpointsAppendix} | Приложение C |`,
-    `| Файлов test-*.mjs | ${counters.testFiles} | корень репозитория |`,
+    `| Файлов test-*.mjs | ${counters.testFiles} | test/unit, test/integration |`,
     `| npm-скриптов test* | ${counters.npmTestScripts} | package.json |`,
     `| Покрытие в §5 | ${counters.coverageEntries} | TEST-PLAN §5 |`,
     `| SCHEMA_VERSION | ${counters.schemaVersion} | src/db/schema.ts |`,
