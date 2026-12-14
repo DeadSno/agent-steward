@@ -44,6 +44,8 @@ import { normalizeInvocationUsage } from "../dist/core/hybrid-usage.js";
 // HYB-1.1: снимок признаков попытки (shadow) + языки по gate-команде.
 import { buildHybridFeatureSnapshot, languagesFromPaths } from "../dist/core/hybrid-features.js";
 import { getHybridBundleHarnessAdapter, isHybridBundleHarnessId } from "../dist/core/hybrid-bundle.js";
+// TI-9: порог петли одинаковых валидных tool-call (CR-10) — единый источник с инвокером.
+import { IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES } from "../dist/core/local-progress.js";
 
 /** HYB-2.4: режим доставки bundle для harness; неизвестный harness — null, не пропуск молча. */
 function bundleModeOf(harness) {
@@ -453,6 +455,9 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
       timeoutMs,
       env,
       invalidToolCallAbortLimit: 3,
+      // TI-9 (CR-10): петля одинаковых валидных вызовов без лимита сжигала
+      // 1–2M токенов за попытку (снапшот 2026-12-13) — ранний abort по порогу 5.
+      identicalToolCallAbortLimit: IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES,
       jsonOutput: harness === "opencode",
     });
   } catch (error) {

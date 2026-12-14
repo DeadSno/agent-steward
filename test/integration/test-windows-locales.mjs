@@ -140,5 +140,21 @@ check(
     /for \(let attemptIndex = 0; attemptIndex < attempts\.length/.test(windowsSource),
 );
 
+// V009-7 (CI windows-latest, PR #26): one-shot/placeholder /sd раньше шли без
+// лестницы V009-6 — en-US «M/d/yyyy» (без паддинга) schtasks отвергал
+// «Invalid Start Date», и CR-11/TI-1 проверки падали на schedule_task.
+// Каноническая граница once/placeholder обязана попадать в rawStartBoundaries.
+check(
+  "V009-7: one-shot/placeholder /sd регистрируют каноническую границу для ретраев",
+  windowsSource.includes("rawStartBoundaries.push(oneShotRawBoundary)") &&
+    /oneShotRawBoundary = Number\.isFinite/.test(windowsSource) &&
+    windowsSource.includes('formatCronBoundary(new Date("2099-12-31T00:00:00Z"))'),
+);
+check(
+  "V009-7: лестница доходит до паддингового MM/dd/yyyy для en-US",
+  formatCronBoundaryForLocale("02.01.2030", "MM/dd/yyyy", "en-US") === "01/02/2030" &&
+    formatCronBoundaryForLocale("02.01.2030", "M/d/yyyy", "en-US") === "1/2/2030",
+);
+
 console.log(`\n${failures === 0 ? "P1-8.T1.4 locales: OK" : `${failures} ошибок`}.`);
 process.exit(failures > 0 ? 1 : 0);
