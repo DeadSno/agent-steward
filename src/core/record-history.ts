@@ -33,6 +33,7 @@ import {
   annotateDelegationFailure,
   classifyDelegationFailure,
   extractDelegationLogDiagnostics,
+  sanitizeModelName,
   type DelegationLogDiagnostics,
 } from "../delegation-contract.js";
 import {
@@ -452,7 +453,7 @@ function deriveRegisteredTaskType(context: RunContext, options: RecordRegistered
   }
   const policyToolsAll = context.compiledPolicy?.allowedTools ?? [];
   if (policyToolsAll.length > 0) return inferTaskClassFromTools(policyToolsAll);
-  const model = options.model?.trim() || context.profile?.model;
+  const model = sanitizeModelName(options.model) || sanitizeModelName(context.profile?.model);
   const policyTools = policyToolsAll;
   if (
     model &&
@@ -552,7 +553,7 @@ export function recordRegisteredRun(
             ...(tokens !== undefined ? { tokens } : {}),
             ...(costUsd !== undefined ? { costUsd } : {}),
             ...(timeMs !== undefined ? { timeMs } : {}),
-            ...(options.model?.trim() ? { model: options.model.trim() } : {}),
+            ...(sanitizeModelName(options.model) ? { model: sanitizeModelName(options.model) } : {}),
           });
         } catch (err) {
           // Отказ карты не должен ломать историю/цепочки/уведомления.
@@ -1350,7 +1351,9 @@ async function main() {
         costResolved = usage.costUsd;
       }
     }
-    const model = ninth && ninth !== "-" ? ninth.trim() || undefined : undefined;
+    // CR-16: имя модели от обёртки не доверяем — фрагмент «connect.» из
+    // текста provider-ошибки не должен попадать в историю как модель.
+    const model = ninth && ninth !== "-" ? sanitizeModelName(ninth) : undefined;
     // --finish не получает startedAt: восстанавливаем окно из длительности.
     if (tokensResolved === undefined || costResolved === undefined) {
       const approximatedStart = new Date(Date.now() - Math.max(0, durationMs)).toISOString();
@@ -1504,7 +1507,7 @@ async function main() {
     }
   }
   // Восьмой аргумент — модель; "-" означает, что модель не задана.
-  const model = eighth && eighth !== "-" ? eighth.trim() || undefined : undefined;
+  const model = eighth && eighth !== "-" ? sanitizeModelName(eighth) : undefined;
   if (tokensResolved === undefined || costResolved === undefined) {
     const usage = resolveUsageWithOfflineFallback(
       taskName,
