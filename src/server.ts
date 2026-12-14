@@ -1290,25 +1290,12 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
 
     if (req.method === "GET" && (pathname === "/api/metrics" || pathname === "/api/summary")) {
       const metrics = await loadMetrics();
-      // QA-HYB-8: суммируем только известную стоимость (явный costUsd,
-      // включая 0); оценка по токенам в сумму больше не подмешивается
-      // молча — неизвестные записи считаются отдельно и отдаются рядом.
-      const history = await loadHistory();
-      let tokens = 0;
-      let costUsd = 0;
-      let costKnownRecords = 0;
-      let costUnknownRecords = 0;
-      for (const record of history) {
-        const recordTokens = typeof record.tokens === "number" && record.tokens > 0 ? record.tokens : 0;
-        tokens += recordTokens;
-        if (typeof record.costUsd === "number" && Number.isFinite(record.costUsd) && record.costUsd >= 0) {
-          costUsd += record.costUsd;
-          costKnownRecords += 1;
-        } else if (recordTokens > 0) {
-          costUnknownRecords += 1;
-        }
-      }
-      sendJson(res, 200, { ...metrics, tokens, costUsd, costKnownRecords, costUnknownRecords });
+      // QA-HYB-8 + CR-14: в сумму идёт только известная стоимость (явный
+      // costUsd, включая 0); оценка по токенам не подмешивается молча.
+      // Суммы и бакеты отдаёт getTotals() по всей истории одним SQL-запросом;
+      // прежний пересчёт через loadHistory() молча резал выдачу на 200
+      // записей и терял записи без токенов и цены из обоих бакетов.
+      sendJson(res, 200, { ...metrics });
       return;
     }
 

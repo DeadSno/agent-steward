@@ -41,6 +41,7 @@ const { root: tmpDir } = createTestHomeSync("ws-scheduler-usage-log-");
 process.env.APPDATA = tmpDir;
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tmpDir, "opencode", "windows-scheduler");
 const { parseUsageFromLog, normalizeRecordedUsage } = await import("../../dist/core/record-history.js");
+const { classifyDelegationFailure, sanitizeModelName } = await import("../../dist/delegation-contract.js");
 const { collectOpenCodeUsage, findOpenCodeDb } = await import("../../dist/core/opencode-usage.js");
 
 let passed = 0;
@@ -70,6 +71,24 @@ check("TI-4: normalizeRecordedUsage различает unknown-0 и known-free",
   assert.deepStrictEqual(normalizeRecordedUsage(100, 0), { tokens: 100, costUsd: 0 });
   assert.deepStrictEqual(normalizeRecordedUsage(undefined, 0), { tokens: undefined, costUsd: undefined });
   assert.deepStrictEqual(normalizeRecordedUsage(undefined, undefined), { tokens: undefined, costUsd: undefined });
+});
+
+// CR-16: фрагмент предложения из текста provider-ошибки не становится моделью.
+check("CR-16: sanitizeModelName отвергает мусор и пропускает валидные имена", () => {
+  assert.strictEqual(sanitizeModelName("connect."), undefined);
+  assert.strictEqual(sanitizeModelName("failed to connect."), undefined);
+  assert.strictEqual(sanitizeModelName(""), undefined);
+  assert.strictEqual(sanitizeModelName(undefined), undefined);
+  assert.strictEqual(sanitizeModelName("opencode/muse-ember-1.1-free"), "opencode/muse-ember-1.1-free");
+  assert.strictEqual(sanitizeModelName("ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M"), "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M");
+  assert.strictEqual(sanitizeModelName("qwen3-light:latest"), "qwen3-light:latest");
+});
+check("CR-16: классификация transport с мусорной моделью даёт unknown", () => {
+  const failure = classifyDelegationFailure("Error: connect. ECONNREFUSED 127.0.0.1:11434", { model: "connect." });
+  assert.strictEqual(failure?.reason, "transport");
+  assert.strictEqual(failure?.model, "unknown");
+  const ok = classifyDelegationFailure("Error: ECONNREFUSED", { model: "ollama/qwen3-light:latest" });
+  assert.strictEqual(ok?.model, "ollama/qwen3-light:latest");
 });
 
 // 1. Простое извлечение токенов и стоимости
@@ -202,7 +221,7 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
 // --- B10: legacy-режим (без --start/--finish) читает usage из 11-го аргумента ---
 {
   const recorder = path.resolve("dist/core/record-history.js");
-  const runLegacy = (taskName, logFile, tokens = "-", cost = "-", extraEnv = {}) => {
+  const runLegacy = (taskName, logFile, tokens = "-", cost = "-", extraEnv = {}, model = "-") => {
     const result = spawnSync(
       process.execPath,
       [
@@ -214,7 +233,7 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
         "-", // error
         tokens,
         cost,
-        "-", // model
+        model, // model (CR-16: мусор очищается рекордером)
         "-", // pre-flight
         "-", // post-flight
         logFile,
@@ -275,6 +294,21 @@ check("QA-F.1: PS-обёртка распознаёт costUsd/cost_usd без з
       .get("TI4 Free Usage");
     assert.strictEqual(Number(freeRow.tokens), 500);
     assert.strictEqual(Number(freeRow.cost_usd), 0);
+
+    // CR-16: модель «connect.» от обёртки (фрагмент provider-ошибки) не пишется
+    // в историю; валидное имя проходит как есть.
+    const garbageModelRun = runLegacy("CR16 Garbage Model", freeLog, "-", "-", {}, "connect.");
+    assert.strictEqual(garbageModelRun.status, 0, `recorder exit ${garbageModelRun.status}: ${garbageModelRun.stderr}`);
+    const garbageModelRow = getDb()
+      .prepare("SELECT model FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+      .get("CR16 Garbage Model");
+    assert.strictEqual(garbageModelRow.model, null);
+    const validModelRun = runLegacy("CR16 Valid Model", freeLog, "-", "-", {}, "ollama/qwen3-light:latest");
+    assert.strictEqual(validModelRun.status, 0, `recorder exit ${validModelRun.status}: ${validModelRun.stderr}`);
+    const validModelRow = getDb()
+      .prepare("SELECT model FROM history WHERE task_name = ? ORDER BY id DESC LIMIT 1")
+      .get("CR16 Valid Model");
+    assert.strictEqual(validModelRow.model, "ollama/qwen3-light:latest");
 
     // PL-38: когда лог пуст, токены приходят из opencode.db.
     const usageDbPath = path.join(tmpDir, "opencode-recorder.db");

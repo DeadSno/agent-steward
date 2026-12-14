@@ -68,6 +68,10 @@ export interface Metrics {
   partial: number;
   tokens?: number;
   costUsd?: number;
+  /** CR-14: бакеты покрытия стоимости/токенов; три бакета суммируются в total. */
+  costKnownRecords?: number;
+  costUnknownRecords?: number;
+  tokensUnknownRecords?: number;
 }
 
 /**

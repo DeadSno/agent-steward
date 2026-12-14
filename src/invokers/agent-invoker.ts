@@ -37,6 +37,7 @@ import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 import { normalizeInvocationUsage, type NormalizedUsage } from "../core/hybrid-usage.js";
 import { countInvalidToolCallMarkers, maxIdenticalToolCallRepeat } from "../core/local-progress.js";
+import { stepFinishTokensInLine } from "./usage-parser.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
 export const HARNESS_VALUES = [
@@ -90,6 +91,17 @@ export interface BuildCommandOptions {
    */
   identicalToolCallAbortLimit?: number;
   /**
+   * TI-9: бюджет токенов на запуск. Когда накопленные токены событий
+   * step_finish в stdout (см. `stepFinishTokensInLine` в usage-parser.ts)
+   * достигают лимита, дочерний процесс завершается (SIGTERM, затем SIGKILL
+   * через 2 с), результат — `abortedOnTokenBudget: true` без `timedOut`.
+   * 0/undefined — выключено. По умолчанию выключено: включают вызывающие,
+   * платящие за полный timeout (hybrid-bench ставит 100000 — остаток TI-9).
+   * Применяется в локальном runner-пути, как `timeoutMs`; текстовый режим
+   * без step_finish событий бюджет не видит (usage там unknown по построению).
+   */
+  tokenBudgetAbortLimit?: number;
+  /**
    * QA-HYB-13: `--format json` для opencode: stdout — JSONL-события, а не
    * читаемый текст; usage/cost нормализуются из step_finish (см.
    * `parseOpencodeJsonlUsage`). Применяет только OpencodeCliInvoker;
@@ -127,6 +139,9 @@ export interface InvocationResult {
   abortedOnInvalidToolCall?: boolean;
   /** CR-10: запуск остановлен по петле одинаковых валидных tool-call'ов. */
   abortedOnIdenticalToolCallLoop?: boolean;
+  /** TI-9: запуск остановлен по бюджету токенов; used — накоплено к моменту abort'а. */
+  abortedOnTokenBudget?: boolean;
+  tokenBudgetTokensUsed?: number;
   /** HYB-0.3: нормализованный usage/cost запуска; unknown — null, никогда не $0. */
   usage?: NormalizedUsage;
 }
@@ -213,6 +228,8 @@ abstract class BaseInvoker implements AgentInvoker {
         let timedOut = false;
         let abortedOnInvalidToolCall = false;
         let abortedOnIdenticalToolCallLoop = false;
+        let abortedOnTokenBudget = false;
+        let tokenBudgetTokensUsed = 0;
         let timer: NodeJS.Timeout | undefined;
         let killTimer: NodeJS.Timeout | undefined;
         const clearTimers = (): void => {
@@ -248,7 +265,7 @@ abstract class BaseInvoker implements AgentInvoker {
             ? Math.trunc(options.invalidToolCallAbortLimit)
             : 0;
         const noteInvalidToolCallLoop = (chunkText: string): void => {
-          if (abortLimit === 0 || abortedOnInvalidToolCall || timedOut) return;
+          if (abortLimit === 0 || abortedOnInvalidToolCall || abortedOnTokenBudget || timedOut) return;
           if (!/invalid/i.test(chunkText)) return;
           if (countInvalidToolCallMarkers(`${stdout}\n${stderr}`) < abortLimit) return;
           abortedOnInvalidToolCall = true;
@@ -276,11 +293,54 @@ abstract class BaseInvoker implements AgentInvoker {
             ? Math.trunc(options.identicalToolCallAbortLimit)
             : 0;
         const noteIdenticalToolCallLoop = (chunkText: string): void => {
-          if (identicalAbortLimit === 0 || abortedOnIdenticalToolCallLoop || abortedOnInvalidToolCall || timedOut)
+          if (
+            identicalAbortLimit === 0 ||
+            abortedOnIdenticalToolCallLoop ||
+            abortedOnInvalidToolCall ||
+            abortedOnTokenBudget ||
+            timedOut
+          )
             return;
           if (!chunkText.includes("⚙") && !/tools\.[\w]+\(/.test(chunkText)) return;
           if (maxIdenticalToolCallRepeat(`${stdout}\n${stderr}`) < identicalAbortLimit) return;
           abortedOnIdenticalToolCallLoop = true;
+          if (timer) clearTimeout(timer);
+          try {
+            child.kill("SIGTERM");
+          } catch {
+            // процесс уже завершился между чанком и сигналом
+          }
+          killTimer = setTimeout(() => {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // процесс уже завершился между таймерами
+            }
+          }, 2000);
+          killTimer.unref?.();
+        };
+        // TI-9: бюджет токенов по step_finish событиям stdout. Строки могут
+        // рваться между чанками — хвост без перевода строки буферизуется.
+        const tokenBudgetLimit =
+          typeof options.tokenBudgetAbortLimit === "number" && options.tokenBudgetAbortLimit > 0
+            ? Math.trunc(options.tokenBudgetAbortLimit)
+            : 0;
+        let tokenBudgetBuffer = "";
+        const noteTokenBudget = (chunkText: string): void => {
+          if (
+            tokenBudgetLimit === 0 ||
+            abortedOnTokenBudget ||
+            abortedOnInvalidToolCall ||
+            abortedOnIdenticalToolCallLoop ||
+            timedOut
+          )
+            return;
+          tokenBudgetBuffer += chunkText;
+          const lines = tokenBudgetBuffer.split(/\r?\n/);
+          tokenBudgetBuffer = lines.pop() ?? "";
+          for (const line of lines) tokenBudgetTokensUsed += stepFinishTokensInLine(line);
+          if (tokenBudgetTokensUsed < tokenBudgetLimit) return;
+          abortedOnTokenBudget = true;
           if (timer) clearTimeout(timer);
           try {
             child.kill("SIGTERM");
@@ -301,6 +361,7 @@ abstract class BaseInvoker implements AgentInvoker {
           stdout += text;
           noteInvalidToolCallLoop(text);
           noteIdenticalToolCallLoop(text);
+          noteTokenBudget(text);
         });
         child.stderr?.on("data", (chunk) => {
           const text = String(chunk);
@@ -321,6 +382,7 @@ abstract class BaseInvoker implements AgentInvoker {
             ...(timedOut ? { timedOut: true } : {}),
             ...(abortedOnInvalidToolCall ? { abortedOnInvalidToolCall: true } : {}),
             ...(abortedOnIdenticalToolCallLoop ? { abortedOnIdenticalToolCallLoop: true } : {}),
+            ...(abortedOnTokenBudget ? { abortedOnTokenBudget: true, tokenBudgetTokensUsed } : {}),
           });
         });
       });
@@ -337,6 +399,12 @@ abstract class BaseInvoker implements AgentInvoker {
           ...((result as InvocationResult).abortedOnInvalidToolCall ? { abortedOnInvalidToolCall: true } : {}),
           ...((result as InvocationResult).abortedOnIdenticalToolCallLoop
             ? { abortedOnIdenticalToolCallLoop: true }
+            : {}),
+          ...((result as InvocationResult).abortedOnTokenBudget
+            ? {
+                abortedOnTokenBudget: true,
+                tokenBudgetTokensUsed: (result as InvocationResult).tokenBudgetTokensUsed,
+              }
             : {}),
           // HYB-0.3: любой запуск отдаёт нормализованный usage/cost.
           usage: normalizeInvocationUsage({ stdout, stderr }, this.name, {

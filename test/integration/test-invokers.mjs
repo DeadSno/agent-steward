@@ -18,6 +18,7 @@ import {
   parseGeminiJsonUsage,
   parseOpencodeJsonlUsage,
   parseOpencodeExportUsage,
+  stepFinishTokensInLine,
 } from "../../dist/invokers/usage-parser.js";
 import { ToolPolicy } from "../../dist/invokers/tool-policy.js";
 import { scheduleTaskSchema, updateTaskSchema } from "../../dist/index.js";
@@ -342,6 +343,18 @@ check("QA-HYB-13: UsageParser разбирает opencode JSONL (step_finish tok
   assert.equal(parseOpencodeJsonlUsage("not jsonl at all"), null);
   assert.equal(parseOpencodeJsonlUsage(""), null);
   assert.equal(parseOpencodeJsonlUsage("> build · qwen3-light:latest\nOK"), null);
+});
+
+// TI-9: построчный счётчик токенов step_finish для бюджетного abort'а инвокера —
+// та же арифметика, что у суммарного парсера QA-HYB-13.
+check("TI-9: stepFinishTokensInLine считает только step_finish одной строкой", () => {
+  const step = (tokens) => JSON.stringify({ type: "step_finish", part: { type: "step-finish", tokens } });
+  assert.equal(stepFinishTokensInLine(step({ input: 10, output: 5, reasoning: 2, cache: { read: 100, write: 3 } })), 120);
+  assert.equal(stepFinishTokensInLine(step({ input: 30000, output: 1000 })), 31000);
+  assert.equal(stepFinishTokensInLine(JSON.stringify({ type: "step_start", part: { type: "step-start" } })), 0);
+  assert.equal(stepFinishTokensInLine(JSON.stringify({ type: "step_finish", part: { type: "other", tokens: { input: 9 } } })), 0);
+  assert.equal(stepFinishTokensInLine("not json"), 0);
+  assert.equal(stepFinishTokensInLine(""), 0);
 });
 
 // QA-HYB-14: session export opencode (V2): usage берётся из агрегатов info
@@ -841,6 +854,64 @@ await checkAsync("CR-10: invoke абортит петлю одинаковых t
     assert.equal(plain.abortedOnIdenticalToolCallLoop, undefined);
   } finally {
     fs.rmSync(probe, { force: true });
+  }
+});
+
+// TI-9: бюджет токенов по step_finish событиям stdout. Fake-поток строк по
+// 31000 токенов каждые 50 мс: с бюджетом 100000 — abort на 4-й строке (~200 мс);
+// недолет (2 строки, exit 0) завершается штатно без флага; без бюджета тот же
+// поток упирается в timeoutMs.
+await checkAsync("TI-9: invoke абортит запуск по бюджету токенов, недолет не абортит", async () => {
+  const bigLine = JSON.stringify({
+    type: "step_finish",
+    part: { type: "step-finish", tokens: { input: 30000, output: 1000, reasoning: 0, cache: { read: 0, write: 0 } } },
+  });
+  const overflowProbe = path.join(os.tmpdir(), `ti9-overflow-${process.pid}.mjs`);
+  const underProbe = path.join(os.tmpdir(), `ti9-under-${process.pid}.mjs`);
+  fs.writeFileSync(overflowProbe, `setInterval(() => { console.log(${JSON.stringify(bigLine)}); }, 50);`);
+  fs.writeFileSync(
+    underProbe,
+    `console.log(${JSON.stringify(bigLine)}); console.log(${JSON.stringify(bigLine)}); setTimeout(() => process.exit(0), 300);`,
+  );
+  try {
+    const started = Date.now();
+    const aborted = await new OpencodeCliInvoker().invoke({
+      prompt: "loop",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: overflowProbe },
+      runner: { kind: "local" },
+      timeoutMs: 30000,
+      tokenBudgetAbortLimit: 100000,
+    });
+    const abortedElapsed = Date.now() - started;
+    assert.equal(aborted.abortedOnTokenBudget, true, `нет abort-флага: ${JSON.stringify(aborted)}`);
+    assert.equal(aborted.timedOut, undefined, "abort не должен маскироваться под timeout");
+    assert.ok(
+      (aborted.tokenBudgetTokensUsed ?? 0) >= 100000,
+      `used=${aborted.tokenBudgetTokensUsed} обязан быть ≥ бюджета`,
+    );
+    assert.ok(abortedElapsed < 15000, `abort сработал поздно: ${abortedElapsed} мс`);
+
+    const under = await new OpencodeCliInvoker().invoke({
+      prompt: "short",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: underProbe },
+      runner: { kind: "local" },
+      timeoutMs: 30000,
+      tokenBudgetAbortLimit: 100000,
+    });
+    assert.equal(under.exitCode, 0, `недолет не должен абортиться: ${JSON.stringify(under)}`);
+    assert.equal(under.abortedOnTokenBudget, undefined);
+
+    const plain = await new OpencodeCliInvoker().invoke({
+      prompt: "loop",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: overflowProbe },
+      runner: { kind: "local" },
+      timeoutMs: 1200,
+    });
+    assert.equal(plain.timedOut, true, "без лимита поток обязан упереться в timeoutMs");
+    assert.equal(plain.abortedOnTokenBudget, undefined);
+  } finally {
+    fs.rmSync(overflowProbe, { force: true });
+    fs.rmSync(underProbe, { force: true });
   }
 });
 

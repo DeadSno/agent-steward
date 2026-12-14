@@ -279,6 +279,39 @@ assert(
   "PL-24: skipped учитывается отдельно и не увеличивает error"
 );
 
+// CR-14: бакеты стоимости/токенов в getTotals считаются SQL по всей истории
+// (без обрезки на 200 записей старого loadHistory-пути /api/metrics) и
+// суммируются в total: known (cost_usd NOT NULL, включая 0), unknown
+// (токены есть, цены нет), tokensUnknown (нет ни цены, ни токенов).
+const beforeBuckets = metricsRepo.getTotals();
+// Даты в январе: записи «сейчас» вытеснили бы Budget Probe из лимита
+// getHistoryForBudget ниже (выборка по finished_at от 2026-02-02, limit 100).
+const cr14When = "2026-01-15T00:00:00.000Z";
+const cr14Run = (tokens, costUsd) =>
+  historyRepo.recordRun(
+    "CR-14 Bulk", "success", cr14When, 1, null, null, tokens, costUsd,
+    undefined, undefined, undefined, cr14When,
+  );
+for (let i = 0; i < 210; i += 1) cr14Run(10, 0.01);
+cr14Run(7, 0);
+cr14Run(500, undefined);
+cr14Run(undefined, undefined);
+const afterBuckets = metricsRepo.getTotals();
+assert(
+  afterBuckets.total === beforeBuckets.total + 213 &&
+    afterBuckets.tokens === beforeBuckets.tokens + 2607 &&
+    Math.abs(afterBuckets.costUsd - (beforeBuckets.costUsd + 2.1)) < 1e-9 &&
+    afterBuckets.costKnownRecords === beforeBuckets.costKnownRecords + 211 &&
+    afterBuckets.costUnknownRecords === beforeBuckets.costUnknownRecords + 1 &&
+    afterBuckets.tokensUnknownRecords === beforeBuckets.tokensUnknownRecords + 1,
+  "CR-14: getTotals суммирует >200 записей и раскладывает бакеты known/unknown/tokensUnknown"
+);
+assert(
+  afterBuckets.costKnownRecords + afterBuckets.costUnknownRecords + afterBuckets.tokensUnknownRecords ===
+    afterBuckets.total,
+  "CR-14: бакеты стоимости/токенов суммируются в total без потерь"
+);
+
 // QA-FULL-06: причина пропуска PL-121 доступна в истории без миграции схемы.
 const skipReasonText = "PL-121: в чек-ауте уже идёт другая задача — запуск пропущен";
 historyRepo.recordRun("QA-FULL-06 PL121", "skipped", new Date().toISOString(), 0, skipReasonText);

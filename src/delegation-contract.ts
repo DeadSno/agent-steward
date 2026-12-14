@@ -367,6 +367,24 @@ function extractArtifactExpected(text: string): string[] {
   return splitReadPaths(match[1]);
 }
 
+/**
+ * CR-16: валидирует имя модели из недоверенного текста (ошибка провайдера,
+ * лог, аргумент рекордера от обёртки). Фрагмент предложения вида «connect.»
+ * из provider-ошибки ECONNREFUSED физически попал в историю как model и
+ * отравил аналитику по моделям. Валидное имя: без пробелов и управляющих
+ * символов, без хвостовой пунктуации предложения, ≤200 символов.
+ */
+export function sanitizeModelName(model: unknown): string | undefined {
+  if (typeof model !== "string") return undefined;
+  const trimmed = model.trim();
+  if (!trimmed || trimmed.length > 200) return undefined;
+  if (/\s/.test(trimmed)) return undefined;
+  if (/[\u0000-\u001f\u007f<>()[\]{}"]/.test(trimmed)) return undefined;
+  if (/[.,;:!?]$/.test(trimmed)) return undefined;
+  if (trimmed.startsWith("/") || trimmed.startsWith("-")) return undefined;
+  return trimmed;
+}
+
 function failure(
   reason: DelegationFailureReason,
   text: string,
@@ -376,7 +394,7 @@ function failure(
 ): DelegationFailure {
   return {
     reason,
-    model: (context.model ?? "").trim() || "unknown",
+    model: sanitizeModelName(context.model) || "unknown",
     owner: (context.owner ?? "").trim() || "unknown",
     artifactExpected:
       reason === "artifact-missing"
@@ -515,7 +533,7 @@ export function readDelegationFailure(
           : [];
         return {
           reason: parsed.reason,
-          model: (typeof parsed.model === "string" && parsed.model.trim()) || (context.model ?? "").trim() || "unknown",
+          model: sanitizeModelName(parsed.model) || sanitizeModelName(context.model) || "unknown",
           owner: (typeof parsed.owner === "string" && parsed.owner.trim()) || (context.owner ?? "").trim() || "unknown",
           artifactExpected: artifactExpected.length > 0 ? artifactExpected : [...(context.artifactExpected ?? [])],
           ...(typeof parsed.detail === "string" && parsed.detail ? { detail: parsed.detail } : {}),

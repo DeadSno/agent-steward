@@ -34,6 +34,15 @@ export interface MetricsTotals {
   partial: number;
   tokens: number;
   costUsd: number;
+  /** CR-14: записи с известной стоимостью (cost_usd IS NOT NULL, включая 0). */
+  costKnownRecords: number;
+  /** CR-14: записи с токенами >0 при неизвестной стоимости (cost_usd IS NULL). */
+  costUnknownRecords: number;
+  /**
+   * CR-14: записи без известных стоимости и токенов (cost_usd IS NULL и
+   * tokens пусто/0). Вместе с двумя бакетами выше суммируется в total.
+   */
+  tokensUnknownRecords: number;
 }
 
 const GLOBAL_TASK = "__global__";
@@ -137,7 +146,10 @@ export function getTotals(includeInternal = false): MetricsTotals {
           COALESCE(SUM(CASE WHEN status NOT IN ('success', 'partial', 'running', 'skipped')
                              AND COALESCE(error, '') LIKE '%Прервано%' THEN 1 ELSE 0 END), 0) AS interrupted,
          COALESCE(SUM(CASE WHEN tokens > 0 THEN CAST(tokens AS INTEGER) ELSE 0 END), 0) AS tokens,
-         COALESCE(SUM(CASE WHEN cost_usd > 0 THEN cost_usd ELSE 0 END), 0) AS cost_usd
+         COALESCE(SUM(CASE WHEN cost_usd > 0 THEN cost_usd ELSE 0 END), 0) AS cost_usd,
+         COALESCE(SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END), 0) AS cost_known_records,
+         COALESCE(SUM(CASE WHEN cost_usd IS NULL AND tokens > 0 THEN 1 ELSE 0 END), 0) AS cost_unknown_records,
+         COALESCE(SUM(CASE WHEN cost_usd IS NULL AND (tokens IS NULL OR tokens <= 0) THEN 1 ELSE 0 END), 0) AS tokens_unknown_records
        FROM history
        WHERE status <> 'running' ${internalFilter}`,
     )
@@ -152,6 +164,9 @@ export function getTotals(includeInternal = false): MetricsTotals {
     partial: Number(totals?.partial) || 0,
     tokens: Number(totals?.tokens) || 0,
     costUsd: Number(totals?.cost_usd) || 0,
+    costKnownRecords: Number(totals?.cost_known_records) || 0,
+    costUnknownRecords: Number(totals?.cost_unknown_records) || 0,
+    tokensUnknownRecords: Number(totals?.tokens_unknown_records) || 0,
   };
 }
 
