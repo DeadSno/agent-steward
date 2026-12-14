@@ -326,9 +326,12 @@ export function compactionOpenerStallTicksRequired(pollSec: number, graceSec = 6
  * агент продолжает наррацию без tool-call'ов, и без раннего останова
  * запуск сжигает весь timeout (300028 мс в пробе). Одна такая строка —
  * транзиентная ошибка и допустимый шум; петля — это повторы.
+ * CR-18 (проба CRREV2FIX-L1-17B, 2026-12-14): standalone-вывод opencode.exe
+ * отклоняет битые вызовы иначе — `Error: Invalid arguments for tool "grep":`
+ * (10 повторов за прогон) — альтернатива `invalid arguments? for tool`.
  */
 export const INVALID_TOOL_CALL_LOOP_RE =
-  /returned invalid tool ?call|invalid tool ?call|tool[_ -]?call arguments[^\n]*invalid|invalid arguments?[^\n]*tool ?call/i;
+  /returned invalid tool ?call|invalid tool ?call|invalid arguments? for tool|tool[_ -]?call arguments[^\n]*invalid|invalid arguments?[^\n]*tool ?call/i;
 
 /** QA-HYB-11: сколько строк-маркеров в хвосте/выводе означают петлю, а не шум. */
 export const INVALID_TOOL_CALL_LOOP_MIN_OCCURRENCES = 3;
@@ -359,14 +362,34 @@ export function hasInvalidToolCallLoop(
  * QA-HYB-11 нет, запуск сжёг 426 с и ~1,2M токенов до timeout. Сигнатура —
  * нормализованная (trim + схлопнутые пробелы) строка tool-call: префикс ⚙
  * (текстовый вывод opencode CLI) или вызов вида `<tool> tools.<name>(…)`.
+ * CR-18 (проба CRREV2-L1-17B, 2026-12-14): standalone-вывод opencode.exe
+ * маркирует вызовы иначе — `✱ Grep "…" in src · 0 matches` и `→ Read src`;
+ * без этих префиксов детектор петлю локальной модели не видел вовсе.
+ * Проба CRREV2FIX-L1-17B (2026-12-14): провальные вызовы standalone маркирует
+ * префиксом ✗ (U+2717; в консоли путь рендерится как `?`, поэтому факт
+ * установлен чтением кодпоинтов лога) — `✗ Grep "" failed`; он тоже
+ * сигнатура: повтор одного провального вызова байт-в-байт — та же петля.
+ * Префикс `? ` оставлен безобидным запасом на вариант рендера.
  */
 export const IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES = 5;
 
-/** CR-10: сигнатура tool-call строки или null, если строка — не вызов. */
+/** CR-10/CR-18: сигнатура tool-call строки или null, если строка — не вызов. */
 export function toolCallLineSignature(line: string): string | null {
-  const trimmed = String(line ?? "").trim();
+  // CR-18 (физическая проба инвокера 2026-12-14): standalone-вывод через
+  // прямой spawn инвокера несёт ANSI CSI (`\u001b[0m✱ …`) — без снятия
+  // префикс не в начале строки и сигнатура не распознаётся. Лог обёртки
+  // ANSI не содержит (снятие там — no-op).
+  const trimmed = String(line ?? "")
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .trim();
   if (!trimmed) return null;
-  const isToolCall = trimmed.startsWith("⚙") || /^[\w.-]+\s+tools\.[\w]+\(/.test(trimmed);
+  const isToolCall =
+    trimmed.startsWith("⚙") ||
+    trimmed.startsWith("✱") ||
+    trimmed.startsWith("✗") ||
+    trimmed.startsWith("→") ||
+    trimmed.startsWith("? ") ||
+    /^[\w.-]+\s+tools\.[\w]+\(/.test(trimmed);
   if (!isToolCall) return null;
   return trimmed.replace(/\s+/g, " ");
 }

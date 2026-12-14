@@ -45,6 +45,7 @@ import {
 } from "./local-ctx.js";
 import { applyPromptBudget, promptBudgetFromProfile } from "./prompt-budget.js";
 import { formatToolPolicySummary, resolveTaskToolPolicy, type TaskToolPolicy } from "./tool-call-guard.js";
+import { resolveDelegationReportPath } from "./delegation-report.js";
 import {
   formatProtectedModelWarning,
   formatVramPressureWarning,
@@ -1511,6 +1512,8 @@ export async function resolveDryRunLocalVerdict(input: {
   allowedTools?: string[] | null;
   deniedTools?: string[] | null;
   taskClass?: LocalTaskClass;
+  /** CR-26: путь отчёта делегирования — паритет политики с рантаймом (CR-8). */
+  delegationReportPath?: string;
   env?: Record<string, string | undefined>;
 }): Promise<{
   taskClass: LocalTaskClass;
@@ -1529,6 +1532,9 @@ export async function resolveDryRunLocalVerdict(input: {
     model: input.model,
     allowedTools: input.allowedTools ?? undefined,
     deniedTools: input.deniedTools ?? undefined,
+    // CR-26: без пути отчёта dry_run показывал triage+write запрещённым,
+    // хотя рантайм открывает write на файл отчёта (CR-8).
+    delegationReportPath: input.delegationReportPath,
   });
   const ctxFit = await preflightLocalContext({
     model: input.model,
@@ -1781,6 +1787,8 @@ export async function simulatePipeline(
       deniedTools: def.deniedTools,
       // TI-1: явный класс определения перекрывает вывод из allowedTools.
       taskClass: def.taskClass,
+      // CR-26: тот же путь отчёта, что считает рантайм (cwd задачи).
+      delegationReportPath: resolveDelegationReportPath({ cwd: def.workingDirectory?.trim() || undefined }),
     });
     // HYB-2.3: запланированный маршрут шага виден в dry_run только в hybrid-режиме.
     const hybridResolution = resolveHybridStepPreset({ hybrid: def.hybrid === true, taskType: taskClass });

@@ -1585,10 +1585,11 @@ function Invoke-OpenCodeOnce {
                         # QA-HYB-11: петля невалидных tool-call аргументов — модель раз за
                         # разом выдаёт битый JSON, llama-server отвечает invalid tool call,
                         # а агент продолжает наррацию. Одна строка — шум, три в хвосте — петля.
+                        # CR-18: standalone-форма 'Invalid arguments for tool' (проба CRREV2FIX-L1-17B ×10) добавлена в regex ниже.
                         foreach ($tailLine in $tailNow) {
-                            if ([string]$tailLine -match 'returned invalid tool ?call|invalid tool ?call|tool[_ -]?call arguments.*invalid') { $invalidToolCalls++ }
+                            if ([string]$tailLine -match 'returned invalid tool ?call|invalid tool ?call|tool[_ -]?call arguments.*invalid|invalid arguments? for tool') { $invalidToolCalls++ }
                             $sigLine2 = ([string]$tailLine).Trim()
-                            if ($sigLine2 -match 'tools\.[\w]+\(') {
+                            if ($sigLine2 -match 'tools\.[\w]+\(' -or $sigLine2 -match '^(⚙|✱|✗|→|\? )') {
                                 $sigKey2 = $sigLine2 -replace '\s+', ' '
                                 if ($toolCallSigCounts.ContainsKey($sigKey2)) { $toolCallSigCounts[$sigKey2]++ } else { $toolCallSigCounts[$sigKey2] = 1 }
                                 if ($toolCallSigCounts[$sigKey2] -gt $toolCallRepeatMax) { $toolCallRepeatMax = $toolCallSigCounts[$sigKey2] }
@@ -1603,7 +1604,7 @@ function Invoke-OpenCodeOnce {
                     if (-not $forcedReason -and $invalidToolCalls -ge 3) {
                         $forcedReason = "QA-HYB-11: повторяющиеся невалидные tool-call аргументы ($invalidToolCalls строк в хвосте лога) — локальная модель зациклена на битом JSON tool-call; остановлен сторожем прогресса, а не дожидался timeoutSeconds."
                     }
-                    # CR-10: петля одинаковых валидных tool-call'ов (проба L2 13.12.2026: mimo десятки раз повторял валидный exec-вызов, QA-HYB-11 молчал, 426 с до timeout). Зеркало TS maxIdenticalToolCallRepeat: повторы нормализованной строки вызова в хвосте; 5+ — петля (порог выше invalid-3 ради легитимных перепроверок).
+                    # CR-10: петля одинаковых валидных tool-call'ов (проба L2 13.12.2026: mimo десятки раз повторял валидный exec-вызов, QA-HYB-11 молчал, 426 с до timeout). Зеркало TS maxIdenticalToolCallRepeat: повторы нормализованной строки вызова в хвосте; 5+ — петля (порог выше invalid-3 ради легитимных перепроверок). CR-18: сигнатуры расширены standalone-префиксами ⚙/✱/✗/→/? (проба CRREV2FIX-L1-17B: '✗ Grep "" failed' ×N; маркер провальных вызовов — ✗ U+2717, в консоли рендерится как ?).
                     if (-not $forcedReason -and $toolCallRepeatMax -ge 5) {
                         $forcedReason = "CR-10: повторяющийся одинаковый tool-call ($toolCallRepeatMax раз в хвосте лога) — локальная модель зациклена на валидном, но неизменном вызове; остановлен сторожем прогресса, а не дожидался timeoutSeconds."
                     }

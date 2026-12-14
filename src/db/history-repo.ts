@@ -55,22 +55,6 @@ export interface StoredHistoryRecord {
   ownerStartedAt?: string | null;
 }
 
-/** Поля, которые пишутся в history при завершении запуска. */
-export interface RunResult {
-  taskName: string;
-  status: TaskStatus;
-  startedAt: string;
-  durationMs: number;
-  error?: string | null;
-  nextTask?: string | null;
-  tokens?: number;
-  costUsd?: number;
-  model?: string;
-  preFlightStatus?: "success" | "error" | "skipped";
-  postFlightStatus?: "success" | "error" | "skipped";
-  finishedAt?: string;
-}
-
 /**
  * QA-A2-T3: сырая строка таблицы history на границе `node:sqlite`.
  *

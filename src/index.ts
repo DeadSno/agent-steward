@@ -82,6 +82,7 @@ import {
   selfEditFilesFromScope,
 } from "./core/ps-wrapper.js";
 import { taskCreationWarnings, prepareFilesError } from "./core/task-warnings.js";
+import { recordSkippedRun } from "./core/record-history.js";
 import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
 import { describeTaskLogMissing, getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
@@ -770,6 +771,11 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     allowedTools,
     deniedTools,
     taskClass,
+    // CR-26: паритет политики с рантаймом + подсказка про filesCreate.
+    delegationReportPath: resolveDelegationReportPath({
+      cwd: workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory),
+    }),
+    artifactExpected: Array.isArray(filesCreate) && filesCreate.length > 0,
   });
   return {
     content: JSON.stringify({
@@ -1870,6 +1876,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
 
     // Спринт 27.5.2: после пересоздания задачи сообщаем ближайший запуск,
     // рассчитанный из нового определения, не дожидаясь ОС.
+    const updatedDefinition = getTask(name);
     const extraWarnings = [
       ...staleStampWarnings,
       ...(await taskCreationWarnings(name, input.worktree, {
@@ -1877,6 +1884,12 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
         allowedTools: nextAllowedTools,
         deniedTools: nextDeniedTools,
         taskClass: nextTaskClass,
+        // CR-26: паритет политики с рантаймом + подсказка про filesCreate.
+        delegationReportPath: resolveDelegationReportPath({
+          cwd: updatedDefinition?.workingDirectory?.trim() || resolveTaskDefaultDirectory(projectDirectory),
+        }),
+        // filesCreate — параметр создания, не поле определения; update_task его не принимает.
+        artifactExpected: undefined,
       })),
     ];
     return {
@@ -3966,6 +3979,9 @@ export async function emitEventCore(
       if (checkoutNote) checkoutDeferralNames.push(def.name);
       const deferralReason = `${activeLock.reason}${checkoutNote}`;
       skipped.push({ name: def.name, reason: deferralReason });
+      // CR-25: wrapper здесь не запускался, поэтому skipped-записи в истории
+      // нет — пишем её сами (fail-open), иначе отложенная доставка невидима.
+      await recordSkippedRun(def.name, deferralReason).catch(() => undefined);
       // ST-65.43: событие не теряется — клиент получает ожидаемое время повтора.
       deferredRuns.push(eventDeferredRun(def.name, deferralReason));
       console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${deferralReason}`);
@@ -4090,7 +4106,7 @@ export async function emitEventCore(
   // ST-65.43/65.47: занятый чек-аут — не потеря события, а отложенная
   // доставка с ожидаемым временем повтора (без смены кода PL-106/PL-121).
   const deferredRunNote = deferredRuns.length
-    ? ` ST-65.43: отложено ${deferredRuns.length} событий(я) из-за занятого чек-аута; повтор через ~${Math.ceil(EVENT_DEFERRED_RETRY_MS / 1000)} с.`
+    ? ` ST-65.43: отложено ${deferredRuns.length} событий(я) из-за занятого чек-аута; повторите emit_event с тем же eventId через ~${Math.ceil(EVENT_DEFERRED_RETRY_MS / 1000)} с после освобождения чек-аута.`
     : "";
   // ST-114.4: worktree-подписчик, отложенный основным чек-аутом, — не изоляция.
   const checkoutDeferralNote = checkoutDeferralNames.length

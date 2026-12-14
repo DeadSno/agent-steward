@@ -38,6 +38,11 @@ const {
   correlateEvents,
   isDuplicateEvent,
   resetEventDedup,
+  recordEvent,
+  clearEvent,
+  isDeferredEvent,
+  recordDeferredEvent,
+  clearDeferredEvent,
 } = execMod;
 
 // --- 1. Схема входящего события -------------------------------------------
@@ -153,5 +158,29 @@ check(deferredEventDeliveryKey("k", "a") !== deferredEventDeliveryKey("k", "b"),
   "ST-96.3: разные подписчики не делят deferred-ключ");
 resetDeferredEventDeliveryStore();
 check(deferredEventDeliveryStoreSize() === 0, "ST-96.3: reset очищает deferred store");
+
+// --- 7. CR-20: legacy-алиасы — документированная совместимость, запинены ---
+// Решение 2026-12-14 (CR-20, вариант keep): короткие алиасы остаются публичной
+// поверхностью через execution.ts export *; этот блок пинит identity, чтобы
+// удаление/переименование не прошло молча.
+check(recordEvent === recordEventDelivery, "CR-20: recordEvent === recordEventDelivery");
+check(clearEvent === clearEventDelivery, "CR-20: clearEvent === clearEventDelivery");
+check(normalizeEvent === normalizeIncomingEvent, "CR-20: normalizeEvent === normalizeIncomingEvent");
+check(correlateEvents === correlateIncomingEvents, "CR-20: correlateEvents === correlateIncomingEvents");
+check(isDuplicateEvent === isDuplicateEventDelivery, "CR-20: isDuplicateEvent === isDuplicateEventDelivery");
+check(resetEventDedup === resetEventDeliveryStore, "CR-20: resetEventDedup === resetEventDeliveryStore");
+check(isDeferredEvent === isDeferredEventDelivery, "CR-20: isDeferredEvent === isDeferredEventDelivery");
+check(recordDeferredEvent === recordDeferredEventDelivery, "CR-20: recordDeferredEvent === recordDeferredEventDelivery");
+check(clearDeferredEvent === clearDeferredEventDelivery, "CR-20: clearDeferredEvent === clearDeferredEventDelivery");
+resetEventDeliveryStore();
+recordEvent("cr20::alias");
+check(isDuplicateEventDelivery("cr20::alias").duplicate === true, "CR-20: recordEvent пишет в тот же store дедупа");
+clearEvent("cr20::alias");
+check(isDuplicateEventDelivery("cr20::alias").duplicate === false, "CR-20: clearEvent очищает тот же store");
+resetDeferredEventDeliveryStore();
+recordDeferredEvent("cr20::pending");
+check(isDeferredEvent("cr20::pending").duplicate === true, "CR-20: recordDeferredEvent/isDeferredEvent — тот же store");
+clearDeferredEvent("cr20::pending");
+check(isDeferredEvent("cr20::pending").duplicate === false, "CR-20: clearDeferredEvent очищает тот же store");
 
 console.log("events-cep tests done");

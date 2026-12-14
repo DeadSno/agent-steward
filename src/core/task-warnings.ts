@@ -19,6 +19,14 @@ export interface ModelToolClassWarningInput {
   deniedTools?: readonly string[] | null;
   /** TI-1: явный класс задачи; перекрывает вывод из allowedTools и не капится. */
   taskClass?: LocalTaskClass;
+  /**
+   * CR-26: путь отчёта делегирования в cwd задачи (resolveDelegationReportPath).
+   * Без него политика считается консультативно и triage+write выглядит
+   * запрещённым, хотя в рантайме write открыт на файл отчёта (CR-8).
+   */
+  delegationReportPath?: string;
+  /** CR-26: задан ли filesCreate (гейт артефакта) — для подсказки по контракту. */
+  artifactExpected?: boolean;
 }
 
 /**
@@ -53,10 +61,26 @@ export function modelToolClassWarnings(input: ModelToolClassWarningInput): strin
     model: input.model ?? undefined,
     allowedTools,
     deniedTools: input.deniedTools ? [...input.deniedTools] : undefined,
+    // CR-26: без пути отчёта triage+write выглядел запрещённым — паритет с рантаймом (CR-8).
+    delegationReportPath: input.delegationReportPath,
   });
   if (policy.capped) {
     warnings.push(
       `ST-141.2: ${policy.reason} (ST-129.12); при запуске инструменты будут снижены до пресета ${policy.preset}.`,
+    );
+  }
+  // CR-26: контракт triage+write — write открыт только на файл отчёта (CR-8);
+  // без filesCreate гейт артефакта не сработает и отчёт теряется в stdout.
+  if (
+    policy.preset === "triage" &&
+    policy.allowed.some((t) => t.toLowerCase() === "write") &&
+    // Только явное false: undefined = вызывающий не знает (update_task не принимает filesCreate).
+    input.artifactExpected === false
+  ) {
+    warnings.push(
+      "CR-26: triage-задача с write на файл отчёта делегирования, но filesCreate не задан: " +
+        "гейт артефакта не сработает, отчёт может остаться только в stdout. " +
+        "Задайте filesCreate с путём отчёта (и queryGate на него), если нужен файл.",
     );
   }
   return warnings;

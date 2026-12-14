@@ -39,6 +39,7 @@ import { normalizeInvocationUsage, type NormalizedUsage } from "../core/hybrid-u
 import {
   countInvalidToolCallMarkers,
   IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES,
+  INVALID_TOOL_CALL_LOOP_MIN_OCCURRENCES,
   maxIdenticalToolCallRepeat,
 } from "../core/local-progress.js";
 import { stepFinishTokensInLine } from "./usage-parser.js";
@@ -78,10 +79,11 @@ export interface BuildCommandOptions {
    * стольких строк с маркером invalid tool-call (см.
    * `countInvalidToolCallMarkers` в core/local-progress.ts), дочерний процесс
    * завершается (SIGTERM, затем SIGKILL через 2 с), результат —
-   * `abortedOnInvalidToolCall: true` без `timedOut`. 0/undefined — выключено.
-   * По умолчанию выключено: включают вызывающие, которые платят за полный
-   * timeout петли (hybrid-bench ставит 3). Применяется в локальном
-   * runner-пути, как `timeoutMs`.
+   * `abortedOnInvalidToolCall: true` без `timedOut`. `undefined` — дефолт
+   * `INVALID_TOOL_CALL_LOOP_MIN_OCCURRENCES` (3, CR-18: проба
+   * CRREV2FIX-L1-17B 2026-12-14 — локальная 1.7B-модель зацикливалась на
+   * невалидных вызовах и без дефолта сжигала полный timeout); явный 0 —
+   * выключено. Применяется в локальном runner-пути, как `timeoutMs`.
    */
   invalidToolCallAbortLimit?: number;
   /**
@@ -286,9 +288,11 @@ abstract class BaseInvoker implements AgentInvoker {
         // Пересчёт по накопленному выводу — только на чанках с «invalid»,
         // чтобы не платить O(n²) на обычном потоке.
         const abortLimit =
-          typeof options.invalidToolCallAbortLimit === "number" && options.invalidToolCallAbortLimit > 0
-            ? Math.trunc(options.invalidToolCallAbortLimit)
-            : 0;
+          options.invalidToolCallAbortLimit === undefined
+            ? INVALID_TOOL_CALL_LOOP_MIN_OCCURRENCES
+            : typeof options.invalidToolCallAbortLimit === "number" && options.invalidToolCallAbortLimit > 0
+              ? Math.trunc(options.invalidToolCallAbortLimit)
+              : 0;
         const noteInvalidToolCallLoop = (chunkText: string): void => {
           if (abortLimit === 0 || abortedOnInvalidToolCall || abortedOnTokenBudget || timedOut) return;
           if (!/invalid/i.test(chunkText)) return;
@@ -311,7 +315,7 @@ abstract class BaseInvoker implements AgentInvoker {
         };
         // CR-10/CR-18: ранний abort по петле одинаковых валидных tool-call'ов.
         // Пересчёт по накопленному выводу — только на чанках с tool-call
-        // сигнатурой (⚙ / ✱ / → или tools.<name>()), чтобы не платить O(n²)
+        // сигнатурой (⚙ / ✱ / → / ? или tools.<name>()), чтобы не платить O(n²)
         // на обычном потоке. undefined — дефолт CR-18, явный 0 — выключено.
         const identicalAbortLimit =
           options.identicalToolCallAbortLimit === undefined
@@ -331,7 +335,9 @@ abstract class BaseInvoker implements AgentInvoker {
           if (
             !chunkText.includes("⚙") &&
             !chunkText.includes("✱") &&
+            !chunkText.includes("✗") &&
             !chunkText.includes("→") &&
+            !/^\? /m.test(chunkText) &&
             !/tools\.[\w]+\(/.test(chunkText)
           )
             return;

@@ -209,7 +209,9 @@ export function eventMatchesPattern(
   return correlateIncomingEvents(events, pattern).matched;
 }
 
-// Aliases for compatibility with possible naming in tests/docs.
+// CR-20 (2026-12-14): legacy-алиасы оставлены как документированная
+// совместимость публичной поверхности (execution.ts делает export *);
+// identity запинена в test-events-cep.mjs блок 7. Удаление — только мажорной правкой.
 export const normalizeEvent = normalizeIncomingEvent;
 export const correlateEvents = correlateIncomingEvents;
 export const isDuplicateEvent = isDuplicateEventDelivery;

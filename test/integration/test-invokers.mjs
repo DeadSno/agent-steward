@@ -811,8 +811,9 @@ await checkAsync("QA-HYB-11: invoke абортит петлю невалидны
       env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
       runner: { kind: "local" },
       timeoutMs: 1200,
+      invalidToolCallAbortLimit: 0,
     });
-    assert.equal(plain.timedOut, true, "без лимита цикл обязан упереться в timeoutMs");
+    assert.equal(plain.timedOut, true, "лимит выключен явно (0) — цикл обязан упереться в timeoutMs");
     assert.equal(plain.abortedOnInvalidToolCall, undefined);
   } finally {
     fs.rmSync(probe, { force: true });

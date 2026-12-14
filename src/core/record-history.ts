@@ -1120,8 +1120,10 @@ export function selectDependentsToTrigger(
  * B-1.1: общая запись пропуска и в историю, и в durable-слой. Используется
  * guard-пропуском (`--skip`) и бюджетным гейтом registered-пути
  * (`--budget-gate`), чтобы причина была видна в get_history в обоих случаях.
+ * CR-25: экспортирована для emit_event deferred pre-check пути (index.ts),
+ * где wrapper не запускается и без этой записи пропуск невидим в истории.
  */
-async function recordSkippedRun(
+export async function recordSkippedRun(
   taskName: string,
   reason: string,
   evidencePath?: string,

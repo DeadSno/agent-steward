@@ -359,12 +359,20 @@ check("QA-HYB-11: один-два маркера — транзиентный ш
   assert.equal(countInvalidToolCallMarkers("обычный вывод\nбез маркеров"), 0);
 });
 
+check("CR-18/QA-HYB-11: standalone-форма 'Invalid arguments for tool' детектится (проба CRREV2FIX-L1-17B)", () => {
+  const standalone = 'Error: Invalid arguments for tool "grep":';
+  const text = [standalone, "pattern: Missing key", standalone, standalone].join("\n");
+  assert.equal(countInvalidToolCallMarkers(text), 3);
+  assert.equal(hasInvalidToolCallLoop(text), true);
+});
+
 check("QA-HYB-11: PS-сторож зеркалит детект петли (regex + счётчик + forcedReason)", () => {
   const ps = fs.readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "../..", "src/core/ps-wrapper.ts"),
     "utf8",
   );
   assert.match(ps, /returned invalid tool \?call/);
+  assert.match(ps, /invalid arguments\? for tool/);
   assert.match(ps, /\$invalidToolCalls/);
   assert.match(ps, /QA-HYB-11:/);
 });
@@ -397,6 +405,22 @@ check("CR-10: четыре повтора, разные вызовы и обыч
   assert.equal(hasIdenticalToolCallLoop(Array(6).fill("обычная строка").join("\n")), false);
 });
 
+check("CR-18/CR-10: standalone-префиксы ✗ и ✱ — сигнатуры повторов (проба CRREV2FIX-L1-17B)", () => {
+  const failedGrep = '✗ Grep "" failed';
+  const failedText = Array(5).fill(failedGrep).join("\n");
+  assert.equal(maxIdenticalToolCallRepeat(failedText), 5);
+  assert.equal(hasIdenticalToolCallLoop(failedText), true);
+  const starGrep = '✱ Grep "TODO|FIXME" in src · 0 matches';
+  const starText = Array(5).fill(starGrep).join("\n");
+  assert.equal(maxIdenticalToolCallRepeat(starText), 5);
+  assert.equal(hasIdenticalToolCallLoop(starText), true);
+  // CR-18: прямой spawn инвокера несёт ANSI CSI перед маркером — сигнатура обязана видеть и его.
+  const ansiFailed = "\u001b[0m✗ Grep \"\" failed\u001b[0m";
+  const ansiText = Array(5).fill(ansiFailed).join("\n");
+  assert.equal(maxIdenticalToolCallRepeat(ansiText), 5);
+  assert.equal(hasIdenticalToolCallLoop(ansiText), true);
+});
+
 check("CR-10: PS-сторож зеркалит детект одинаковых повторов (счётчик + forcedReason)", () => {
   const ps = fs.readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "../..", "src/core/ps-wrapper.ts"),
@@ -404,6 +428,8 @@ check("CR-10: PS-сторож зеркалит детект одинаковых
   );
   assert.match(ps, /\$toolCallSigCounts/);
   assert.match(ps, /\$toolCallRepeatMax -ge 5/);
+  assert.match(ps, /✱/);
+  assert.match(ps, /✗/);
   assert.match(ps, /CR-10:/);
 });
 
