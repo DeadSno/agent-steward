@@ -25,6 +25,7 @@
 - `node test/unit/test-docs.mjs` — мета-гейт: сверка счётчиков tools/RPC, версии схемы, ключей конфига и доков; `node test/integration/test-workflows.mjs` — структура CI-воркфлоу.
 - `npm run test:chaos` — nightly-проверки crash/kill-9; `npm pack --dry-run`, `node test/integration/test-package-exports.mjs` — целостность тарбола и `exports`.
 - Публикация **только** через `git tag vX.Y.Z` → `.github/workflows/release.yml` (OIDC + provenance). Локальный `npm publish` не делать; `workflow_dispatch` = dry-run `npm pack`.
+- Git: для этого репозитория каноничен shell `git` (`C:\agent-steward`). Глобальный git-MCP может быть запинен на чужой репозиторий (`brain-25-evidence`, CR-29) — не полагаться на него без проверки repository-адреса.
 
 ## Карта кода
 

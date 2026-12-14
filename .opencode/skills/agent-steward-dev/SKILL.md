@@ -54,6 +54,10 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 - Не редактировать вручную `dist/`, `gui-experimental.cjs`, `legacy/gui-experimental.cjs`.
 - Публикация: только `git tag vX.Y.Z` → `.github/workflows/release.yml`; локально —
   `npm pack --dry-run`. `npm publish` из рабочей машины не делать.
+- Git: для agent-steward каноничен shell `git` в `C:\agent-steward`. Глобальный git-MCP
+  может быть запинен (`--repository`) на чужой репозиторий (CR-29) — перед доверием
+  проверять его repository-адрес (`opencode mcp list` / конфиг сервера); при сомнении
+  использовать shell `git`.
 - CI: 3 ОС × Node 22.22/24/26 (ST-142.7: macOS 24/26 возвращены перед v0.1.2; отмены очередью
   раннеров — не падения тестов), lint, en/zh/tr, `compat-v1`, `compat-v2`, `shim-smoke`, `lockfile-drift`.
 
