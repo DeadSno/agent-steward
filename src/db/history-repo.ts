@@ -1,6 +1,6 @@
 import { getDb, withTransaction } from "./index.js";
 import { findRunByMetadata, finishRun as runsFinishRun } from "./runs-repo.js";
-import { incrementMetricsUnsafe } from "./metrics-repo.js";
+import { addLifetimeRollup, incrementMetricsUnsafe, type MetricsTotals } from "./metrics-repo.js";
 import { appendStructuredLog } from "../core/structured-log.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -803,52 +803,106 @@ export interface PruneHistoryResult {
  * Чистит сырую историю: по возрасту и/или по количеству записей.
  *
  * Незавершённые запуски (`finished_at IS NULL`) не удаляются никогда — их
- * обрабатывает crash recovery. Агрегаты в таблице metrics не трогаются:
- * ретеншн чистит детали, а не статистику.
+ * обрабатывает crash recovery. TI-12: агрегаты удаляемых строк не теряются:
+ * в той же транзакции они переносятся в lifetime_rollup, откуда getTotals()
+ * их добавляет к сохранённой истории, — lifetime-итоги при очистке не
+ * уменьшаются. Ретеншн чистит детали, а не статистику.
  */
 export function pruneHistory(options: PruneHistoryOptions = {}): PruneHistoryResult {
   const instance = getDb();
   const now = options.now ?? new Date();
-  let deletedByAge = 0;
-  let deletedByCount = 0;
-  let cutoff: string | null = null;
-
   const days = Number(options.retentionDays ?? 0);
-  if (Number.isFinite(days) && days > 0) {
-    cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
-    const result = instance
-      .prepare(
-        `DELETE FROM history
-         WHERE finished_at IS NOT NULL AND finished_at < ?`,
-      )
-      .run(cutoff);
-    deletedByAge = Number(result.changes) || 0;
-  }
-
   const maxRecords = Number(options.maxRecords ?? 0);
-  if (Number.isFinite(maxRecords) && maxRecords > 0) {
-    const result = instance
+
+  // TI-12: агрегаты удаляемых строк в семантике getTotals() (та же CASE-
+  // логика QA-P1.1: success/partial явные, interrupted — «Прервано»,
+  // бакеты CR-14 по cost_usd/tokens) и с тем же фильтром учитываемых
+  // записей (не running, без служебных `__*`).
+  const countable = "status <> 'running' AND task_name NOT LIKE '\\_%' ESCAPE '\\'";
+  const aggregateWhere = (whereSql: string, params: unknown[]): MetricsTotals => {
+    const row: unknown = instance
       .prepare(
-        `DELETE FROM history
-         WHERE finished_at IS NOT NULL
-           AND id NOT IN (
+        `SELECT
+           COUNT(*) AS total,
+           COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) AS success,
+           COALESCE(SUM(CASE WHEN status = 'partial' THEN 1 ELSE 0 END), 0) AS partial,
+           COALESCE(SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END), 0) AS skipped,
+           COALESCE(SUM(CASE WHEN status NOT IN ('success', 'partial', 'running', 'skipped')
+                              AND COALESCE(error, '') NOT LIKE '%Прервано%' THEN 1 ELSE 0 END), 0) AS error,
+           COALESCE(SUM(CASE WHEN status NOT IN ('success', 'partial', 'running', 'skipped')
+                              AND COALESCE(error, '') LIKE '%Прервано%' THEN 1 ELSE 0 END), 0) AS interrupted,
+           COALESCE(SUM(CASE WHEN tokens > 0 THEN CAST(tokens AS INTEGER) ELSE 0 END), 0) AS tokens,
+           COALESCE(SUM(CASE WHEN cost_usd > 0 THEN cost_usd ELSE 0 END), 0) AS cost_usd,
+           COALESCE(SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END), 0) AS cost_known_records,
+           COALESCE(SUM(CASE WHEN cost_usd IS NULL AND tokens > 0 THEN 1 ELSE 0 END), 0) AS cost_unknown_records,
+           COALESCE(SUM(CASE WHEN cost_usd IS NULL AND (tokens IS NULL OR tokens <= 0) THEN 1 ELSE 0 END), 0) AS tokens_unknown_records
+         FROM history
+         WHERE ${whereSql}`,
+      )
+      .get(...params);
+    const agg = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+    const num = (value: unknown): number => Number(value) || 0;
+    return {
+      total: num(agg.total),
+      success: num(agg.success),
+      error: num(agg.error),
+      skipped: num(agg.skipped),
+      interrupted: num(agg.interrupted),
+      partial: num(agg.partial),
+      tokens: num(agg.tokens),
+      costUsd: num(agg.cost_usd),
+      costKnownRecords: num(agg.cost_known_records),
+      costUnknownRecords: num(agg.cost_unknown_records),
+      tokensUnknownRecords: num(agg.tokens_unknown_records),
+    };
+  };
+
+  return withTransaction<PruneHistoryResult>(() => {
+    let deletedByAge = 0;
+    let deletedByCount = 0;
+    let cutoff: string | null = null;
+
+    if (Number.isFinite(days) && days > 0) {
+      cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+      const agg = aggregateWhere(`finished_at IS NOT NULL AND finished_at < ? AND ${countable}`, [cutoff]);
+      const result = instance
+        .prepare(
+          `DELETE FROM history
+           WHERE finished_at IS NOT NULL AND finished_at < ?`,
+        )
+        .run(cutoff);
+      deletedByAge = Number(result.changes) || 0;
+      if (agg.total > 0) addLifetimeRollup(agg);
+    }
+
+    if (Number.isFinite(maxRecords) && maxRecords > 0) {
+      const limit = Math.max(0, Math.floor(maxRecords));
+      const keepList = `id NOT IN (
              SELECT id FROM history
              WHERE finished_at IS NOT NULL
              ORDER BY started_at DESC, id DESC
              LIMIT ?
-           )`,
-      )
-      .run(Math.max(0, Math.floor(maxRecords)));
-    deletedByCount = Number(result.changes) || 0;
-  }
+           )`;
+      const agg = aggregateWhere(`finished_at IS NOT NULL AND ${keepList} AND ${countable}`, [limit]);
+      const result = instance
+        .prepare(
+          `DELETE FROM history
+           WHERE finished_at IS NOT NULL
+             AND ${keepList}`,
+        )
+        .run(limit);
+      deletedByCount = Number(result.changes) || 0;
+      if (agg.total > 0) addLifetimeRollup(agg);
+    }
 
-  return {
-    deletedByAge,
-    deletedByCount,
-    deleted: deletedByAge + deletedByCount,
-    kept: countHistory(),
-    cutoff,
-  };
+    return {
+      deletedByAge,
+      deletedByCount,
+      deleted: deletedByAge + deletedByCount,
+      kept: countHistory(),
+      cutoff,
+    };
+  });
 }
 
 /**

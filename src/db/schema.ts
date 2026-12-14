@@ -115,6 +115,26 @@ CREATE TABLE IF NOT EXISTS metrics (
   total_cost REAL DEFAULT 0
 );
 
+-- TI-12: lifetime-rollup строк history, удалённых ретеншном. pruneHistory
+-- переносит агрегаты удаляемых записей сюда (в той же транзакции), поэтому
+-- getTotals() = сохранённая history + rollup и не уменьшается при очистке.
+-- Таблица аддитивна и создаётся идемпотентно из SCHEMA_SQL на каждой БД,
+-- поэтому SCHEMA_VERSION не повышается.
+CREATE TABLE IF NOT EXISTS lifetime_rollup (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  total INTEGER DEFAULT 0,
+  success INTEGER DEFAULT 0,
+  error INTEGER DEFAULT 0,
+  partial INTEGER DEFAULT 0,
+  skipped INTEGER DEFAULT 0,
+  interrupted INTEGER DEFAULT 0,
+  tokens INTEGER DEFAULT 0,
+  cost_usd REAL DEFAULT 0,
+  cost_known_records INTEGER DEFAULT 0,
+  cost_unknown_records INTEGER DEFAULT 0,
+  tokens_unknown_records INTEGER DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS templates (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

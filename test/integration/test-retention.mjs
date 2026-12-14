@@ -105,6 +105,74 @@ try {
       Math.abs(totalsAfter.costUsd - totalsBefore.costUsd) < 1e-9
   );
 
+  // TI-12: lifetime-итоги не уменьшаются при удалении строк ретеншном:
+  // агрегаты уходят в lifetime_rollup в той же транзакции, что и DELETE.
+  // Эксперимент: снапшот getTotals() -> prune всех старых строк -> итоги
+  // обязаны совпасть по всем полям, включая interrupted (QA-P1.1) и бакеты.
+  function seedTi12(task, status, tokens, cost, errorText) {
+    const startedAt = new Date(now.getTime() - 60 * DAY).toISOString();
+    recordRun(
+      task,
+      status,
+      startedAt,
+      100,
+      errorText ?? null,
+      undefined,
+      tokens,
+      cost,
+      "test/model",
+      "skipped",
+      "skipped",
+      startedAt
+    );
+  }
+  seedTi12("ti12-a", "success", 100, 0.01, null);
+  seedTi12("ti12-b", "error", 0, undefined, "boom");
+  seedTi12("ti12-c", "error", 50, undefined, "Прервано crash recovery");
+  seedTi12("ti12-d", "partial", 10, 0, null);
+  seedTi12("ti12-e", "skipped", 0, undefined, null);
+  seedTi12("__ti12-probe", "success", 999, 9.99, null);
+  const lifeBefore = getTotals();
+  check(
+    "TI-12 baseline: interrupted/skipped/бакеты на месте, служебная задача исключена",
+    lifeBefore.interrupted >= 1 &&
+      lifeBefore.skipped >= 1 &&
+      lifeBefore.tokensUnknownRecords >= 2 &&
+      lifeBefore.costUnknownRecords >= 1 &&
+      lifeBefore.costKnownRecords >= 2 &&
+      lifeBefore.costKnownRecords + lifeBefore.costUnknownRecords + lifeBefore.tokensUnknownRecords ===
+        lifeBefore.total
+  );
+  const lifePrune = pruneHistory({ retentionDays: 1, now });
+  check(
+    "TI-12 prune удалил старые строки (включая служебную), running цел",
+    lifePrune.deletedByAge >= 6 &&
+      !getHistory(null, 100).some((r) => r.taskName === "ti12-a") &&
+      getHistory("stuck", 10).some((r) => r.id === runningId)
+  );
+  const lifeAfter = getTotals();
+  const sameTotals = (x, y) =>
+    x.total === y.total &&
+    x.success === y.success &&
+    x.error === y.error &&
+    x.skipped === y.skipped &&
+    x.interrupted === y.interrupted &&
+    x.partial === y.partial &&
+    x.tokens === y.tokens &&
+    Math.abs(x.costUsd - y.costUsd) < 1e-9 &&
+    x.costKnownRecords === y.costKnownRecords &&
+    x.costUnknownRecords === y.costUnknownRecords &&
+    x.tokensUnknownRecords === y.tokensUnknownRecords;
+  check(
+    "TI-12 lifetime-итоги не изменились после prune (все поля, включая interrupted и бакеты)",
+    sameTotals(lifeBefore, lifeAfter)
+  );
+  const lifePrune2 = pruneHistory({ retentionDays: 1, now });
+  check(
+    "TI-12 повторный prune ничего не удаляет и не удваивает rollup",
+    lifePrune2.deleted === 0 && sameTotals(lifeBefore, getTotals())
+  );
+
   // Ограничение по количеству: остаются самые новые (running не считается).
   for (let i = 0; i < 6; i += 1) seedRun(`count-${i}`, i * 0.01);
   const byCount = pruneHistory({ maxRecords: 3 });

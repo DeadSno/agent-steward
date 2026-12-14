@@ -118,14 +118,116 @@ export function getAllMetrics(includeInternal = false): TaskMetricsRow[] {
 }
 
 /**
- * Суммарные метрики по единой выборке истории (QA-P1.1).
+ * TI-12: lifetime-rollup строк, удалённых ретеншном из history.
+ *
+ * pruneHistory() в той же транзакции переносит агрегаты удаляемых записей
+ * (missed-only выборка getTotals: не running, без служебных `__*`) сюда, и
+ * getTotals() добавляет их к сохранённой истории. Итоги поэтому lifetime:
+ * очистка истории их не уменьшает, а interrupted из crash recovery (QA-P1.1)
+ * не теряется — в отличие от чистого чтения таблицы metrics, где таких
+ * запусков никогда не было.
+ */
+export function getLifetimeRollup(): MetricsTotals {
+  const zeros: MetricsTotals = {
+    total: 0,
+    success: 0,
+    error: 0,
+    skipped: 0,
+    interrupted: 0,
+    partial: 0,
+    tokens: 0,
+    costUsd: 0,
+    costKnownRecords: 0,
+    costUnknownRecords: 0,
+    tokensUnknownRecords: 0,
+  };
+  try {
+    const row: unknown = getDb()
+      .prepare(
+        `SELECT total, success, error, partial, skipped, interrupted, tokens, cost_usd,
+                cost_known_records, cost_unknown_records, tokens_unknown_records
+           FROM lifetime_rollup WHERE id = 1`,
+      )
+      .get();
+    if (!isRecord(row)) return zeros;
+    return {
+      total: Number(row.total) || 0,
+      success: Number(row.success) || 0,
+      error: Number(row.error) || 0,
+      skipped: Number(row.skipped) || 0,
+      interrupted: Number(row.interrupted) || 0,
+      partial: Number(row.partial) || 0,
+      tokens: Number(row.tokens) || 0,
+      costUsd: Number(row.cost_usd) || 0,
+      costKnownRecords: Number(row.cost_known_records) || 0,
+      costUnknownRecords: Number(row.cost_unknown_records) || 0,
+      tokensUnknownRecords: Number(row.tokens_unknown_records) || 0,
+    };
+  } catch {
+    // Таблица lifetime_rollup отсутствует в БД, созданной до TI-12 без
+    // повторного applySchema: rollup пуст по определению.
+    return zeros;
+  }
+}
+
+function nonNegInt(value: number): number {
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+function nonNegCost(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Добавляет агрегаты удаляемых записей в lifetime-rollup (вызывается из
+ * pruneHistory внутри той же транзакции, что и DELETE).
+ */
+export function addLifetimeRollup(agg: MetricsTotals): void {
+  getDb()
+    .prepare(
+      `INSERT INTO lifetime_rollup
+         (id, total, success, error, partial, skipped, interrupted, tokens, cost_usd,
+          cost_known_records, cost_unknown_records, tokens_unknown_records)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         total = total + excluded.total,
+         success = success + excluded.success,
+         error = error + excluded.error,
+         partial = partial + excluded.partial,
+         skipped = skipped + excluded.skipped,
+         interrupted = interrupted + excluded.interrupted,
+         tokens = tokens + excluded.tokens,
+         cost_usd = cost_usd + excluded.cost_usd,
+         cost_known_records = cost_known_records + excluded.cost_known_records,
+         cost_unknown_records = cost_unknown_records + excluded.cost_unknown_records,
+         tokens_unknown_records = tokens_unknown_records + excluded.tokens_unknown_records`,
+    )
+    .run(
+      nonNegInt(agg.total),
+      nonNegInt(agg.success),
+      nonNegInt(agg.error),
+      nonNegInt(agg.partial),
+      nonNegInt(agg.skipped),
+      nonNegInt(agg.interrupted),
+      nonNegInt(agg.tokens),
+      nonNegCost(agg.costUsd),
+      nonNegInt(agg.costKnownRecords),
+      nonNegInt(agg.costUnknownRecords),
+      nonNegInt(agg.tokensUnknownRecords),
+    );
+}
+
+/**
+ * Суммарные lifetime-метрики (QA-P1.1 + TI-12).
  *
  * Раньше итоги брались из таблицы metrics. Но crash recovery помечает
  * незавершённые запуски прямо в history (UPDATE ... status='error') без
  * инкремента metrics, поэтому get_metrics расходился с analytics и
- * self_analysis на число прерванных запусков. Теперь все три источника
- * считают по одной и той же истории: success/partial явные, всё остальное
- * (error/timeout/skipped) — error, running не участвует.
+ * self_analysis на число прерванных запусков. Поэтому база выборки —
+ * history: success/partial явные, всё остальное (error/timeout/skipped) —
+ * error, running не участвует. С TI-12 к сохранённой истории добавляется
+ * lifetime-rollup удалённых ретеншном строк, иначе prune молча уменьшал
+ * итоги вопреки обещанию retention.ts.
  *
  * Примечание: поточечные метрики	getMetrics()/getAllMetrics() остаются
  * таблицей metrics — там хранится в том числе legacy-хвост без истории.
@@ -155,7 +257,7 @@ export function getTotals(includeInternal = false): MetricsTotals {
     )
     .get();
   const totals = isRecord(row) ? row : undefined;
-  return {
+  const result: MetricsTotals = {
     total: Number(totals?.total) || 0,
     success: Number(totals?.success) || 0,
     error: Number(totals?.error) || 0,
@@ -168,6 +270,24 @@ export function getTotals(includeInternal = false): MetricsTotals {
     costUnknownRecords: Number(totals?.cost_unknown_records) || 0,
     tokensUnknownRecords: Number(totals?.tokens_unknown_records) || 0,
   };
+  // TI-12: lifetime = сохранённая history + rollup удалённых строк. Rollup
+  // по построению учитывает только неслужебные записи, поэтому добавляется
+  // лишь в дефолтную (без internal) выборку.
+  if (!includeInternal) {
+    const rollup = getLifetimeRollup();
+    result.total += rollup.total;
+    result.success += rollup.success;
+    result.error += rollup.error;
+    result.skipped += rollup.skipped;
+    result.interrupted += rollup.interrupted;
+    result.partial += rollup.partial;
+    result.tokens += rollup.tokens;
+    result.costUsd += rollup.costUsd;
+    result.costKnownRecords += rollup.costKnownRecords;
+    result.costUnknownRecords += rollup.costUnknownRecords;
+    result.tokensUnknownRecords += rollup.tokensUnknownRecords;
+  }
+  return result;
 }
 
 /**
