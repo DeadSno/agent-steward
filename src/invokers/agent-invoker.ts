@@ -36,7 +36,11 @@ import path from "node:path";
 import { resolveRunner, type RunnerConfig } from "../core/runner.js";
 import { isSessionScopedEnvName } from "../core/session.js";
 import { normalizeInvocationUsage, type NormalizedUsage } from "../core/hybrid-usage.js";
-import { countInvalidToolCallMarkers, maxIdenticalToolCallRepeat } from "../core/local-progress.js";
+import {
+  countInvalidToolCallMarkers,
+  IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES,
+  maxIdenticalToolCallRepeat,
+} from "../core/local-progress.js";
 import { stepFinishTokensInLine } from "./usage-parser.js";
 
 /** Единственный источник правды для поля `harness` (схемы задач и импорт). */
@@ -81,12 +85,14 @@ export interface BuildCommandOptions {
    */
   invalidToolCallAbortLimit?: number;
   /**
-   * CR-10: ранний abort при петле ОДИНАКОВЫХ валидных tool-call'ов. Когда
+   * CR-10/CR-18: ранний abort при петле ОДИНАКОВЫХ валидных tool-call'ов. Когда
    * накопленный вывод содержит не менее стольких повторов одной сигнатуры
    * tool-call (см. `maxIdenticalToolCallRepeat` в core/local-progress.ts),
    * дочерний процесс завершается (SIGTERM, затем SIGKILL через 2 с), результат —
-   * `abortedOnIdenticalToolCallLoop: true` без `timedOut`. 0/undefined —
-   * выключено, как `invalidToolCallAbortLimit`. Проба L2 (13.12.2026): mimo
+   * `abortedOnIdenticalToolCallLoop: true` без `timedOut`. `undefined` —
+   * дефолт `IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES` (5, CR-18: без дефолта
+   * петля локальной 1.7B-модели сжигала полный timeout — проба L1, 28 повторов
+   * Grep за 602 с); явный 0 — выключено. Проба L2 (13.12.2026): mimo
    * повторял валидный exec-вызов десятки раз и сжёг весь timeout (426 с).
    */
   identicalToolCallAbortLimit?: number;
@@ -111,6 +117,25 @@ export interface BuildCommandOptions {
    * вызывающие, которым нужен usage (hybrid-bench), а не текст ответа.
    */
   jsonOutput?: boolean;
+  /**
+   * TI-10: лимит шагов (turns) агента opencode. Применяется только
+   * OpencodeCliInvoker и только когда `AGENT_ARGS` не задан явно: инвокер
+   * собирает `OPENCODE_CONFIG_CONTENT` с ограниченным агентом
+   * `agent-steward-limited` (см. `buildLimitedAgentConfigContent`) и добавляет
+   * `--agent agent-steward-limited` в префикс. Замер 2026-12-13: облачный
+   * harness на тривиальных классах пересобирал контекст на каждый шаг
+   * (tokensIn 1.9–2.24M при tokensOut 17–23k) — лимит шагов режет хвост
+   * бессмысленных ходов. 0/undefined — выключено (fail-open: существующий
+   * конфиг не парсится — запуск идёт без `--agent` и без правки env).
+   */
+  agentStepsLimit?: number;
+  /**
+   * TI-10: allowlist инструментов ограниченного агента opencode (карта
+   * `tools` в конфиге: перечисленные — true, остальные из вселенной
+   * opencode — false). Только OpencodeCliInvoker, только без явного
+   * `AGENT_ARGS`. Пустой/undefined — карта не строится.
+   */
+  agentToolAllowlist?: readonly string[];
   /**
    * ST-133.2 (WAVE-3b): локальный режим Codex (`codex exec --oss`).
    * oss=true или localProvider задают `--oss --local-provider <ollama|lmstudio>`;
@@ -284,14 +309,16 @@ abstract class BaseInvoker implements AgentInvoker {
           }, 2000);
           killTimer.unref?.();
         };
-        // CR-10: ранний abort по петле одинаковых валидных tool-call'ов.
+        // CR-10/CR-18: ранний abort по петле одинаковых валидных tool-call'ов.
         // Пересчёт по накопленному выводу — только на чанках с tool-call
-        // сигнатурой (префикс ⚙ или tools.<name>()), чтобы не платить O(n²)
-        // на обычном потоке.
+        // сигнатурой (⚙ / ✱ / → или tools.<name>()), чтобы не платить O(n²)
+        // на обычном потоке. undefined — дефолт CR-18, явный 0 — выключено.
         const identicalAbortLimit =
-          typeof options.identicalToolCallAbortLimit === "number" && options.identicalToolCallAbortLimit > 0
-            ? Math.trunc(options.identicalToolCallAbortLimit)
-            : 0;
+          options.identicalToolCallAbortLimit === undefined
+            ? IDENTICAL_TOOL_CALL_LOOP_MIN_OCCURRENCES
+            : typeof options.identicalToolCallAbortLimit === "number" && options.identicalToolCallAbortLimit > 0
+              ? Math.trunc(options.identicalToolCallAbortLimit)
+              : 0;
         const noteIdenticalToolCallLoop = (chunkText: string): void => {
           if (
             identicalAbortLimit === 0 ||
@@ -301,7 +328,13 @@ abstract class BaseInvoker implements AgentInvoker {
             timedOut
           )
             return;
-          if (!chunkText.includes("⚙") && !/tools\.[\w]+\(/.test(chunkText)) return;
+          if (
+            !chunkText.includes("⚙") &&
+            !chunkText.includes("✱") &&
+            !chunkText.includes("→") &&
+            !/tools\.[\w]+\(/.test(chunkText)
+          )
+            return;
           if (maxIdenticalToolCallRepeat(`${stdout}\n${stderr}`) < identicalAbortLimit) return;
           abortedOnIdenticalToolCallLoop = true;
           if (timer) clearTimeout(timer);
@@ -478,6 +511,78 @@ function opencodeStandaloneWanted(commandPath: string, env: NodeJS.ProcessEnv): 
   return opencodeBinaryIsV2(commandPath);
 }
 
+/** TI-10: имя встроенного ограниченного агента opencode (см. ниже). */
+export const LIMITED_OPENCODE_AGENT_NAME = "agent-steward-limited";
+
+/** TI-10: вселенная инструментов opencode для карты `tools` ограниченного агента. */
+const OPENCODE_TOOL_UNIVERSE = [
+  "bash",
+  "edit",
+  "write",
+  "read",
+  "glob",
+  "grep",
+  "list",
+  "patch",
+  "task",
+  "webfetch",
+  "websearch",
+  "codesearch",
+  "question",
+  "todowrite",
+  "todoread",
+  "skill",
+] as const;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * TI-10: собирает `OPENCODE_CONFIG_CONTENT` с ограниченным агентом
+ * `agent-steward-limited`: `steps` (если задан валидный лимит) и карта
+ * `tools` по allowlist (вселенная opencode: true только перечисленным).
+ * Остальные ключи существующего конфига и поля других агентов сохраняются.
+ * Возвращает null (вызывающий fail-open: без `--agent`, env не трогаем),
+ * если существующий конфиг не парсится, не является объектом, его ключ
+ * `agent` не объект, либо не задан ни лимит шагов, ни allowlist.
+ */
+export function buildLimitedAgentConfigContent(
+  existing: string | undefined,
+  stepsLimit: number | undefined,
+  toolAllowlist: readonly string[] | undefined,
+): string | null {
+  const steps =
+    stepsLimit !== undefined && Number.isFinite(stepsLimit) && stepsLimit > 0 ? Math.floor(stepsLimit) : undefined;
+  const allowlist = toolAllowlist && toolAllowlist.length > 0 ? new Set(toolAllowlist) : undefined;
+  if (steps === undefined && allowlist === undefined) return null;
+  let config: Record<string, unknown> = {};
+  if (existing !== undefined && existing.trim() !== "") {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(existing);
+    } catch {
+      return null;
+    }
+    if (!isPlainRecord(parsed)) return null;
+    config = parsed;
+  }
+  const agentsRaw = config.agent;
+  if (agentsRaw !== undefined && !isPlainRecord(agentsRaw)) return null;
+  const agents: Record<string, unknown> = agentsRaw ? { ...agentsRaw } : {};
+  const limitedRaw = agents[LIMITED_OPENCODE_AGENT_NAME];
+  const limited: Record<string, unknown> = isPlainRecord(limitedRaw) ? { ...limitedRaw } : {};
+  if (steps !== undefined) limited.steps = steps;
+  if (allowlist !== undefined) {
+    const tools: Record<string, boolean> = {};
+    for (const tool of OPENCODE_TOOL_UNIVERSE) tools[tool] = allowlist.has(tool);
+    limited.tools = tools;
+  }
+  agents[LIMITED_OPENCODE_AGENT_NAME] = limited;
+  config.agent = agents;
+  return JSON.stringify(config);
+}
+
 /** OpenCode CLI — поведение по умолчанию, полностью совместимое с wrapper'ом. */
 export class OpencodeCliInvoker extends BaseInvoker {
   readonly name = "opencode" as const;
@@ -499,11 +604,32 @@ export class OpencodeCliInvoker extends BaseInvoker {
     // когда AGENT_ARGS не задан явно (overrideArgs тогда возвращает префикс
     // как есть и --format json не подмешивается в чужие аргументы).
     const explicitArgs = override !== undefined && env.AGENT_ARGS !== undefined;
-    const prefix = options.jsonOutput && !explicitArgs ? [...basePrefix, "--format", "json"] : basePrefix;
+    let prefix = options.jsonOutput && !explicitArgs ? [...basePrefix, "--format", "json"] : basePrefix;
+    // TI-10: ограниченный агент (steps/tools) — только без явного AGENT_ARGS,
+    // как --format json выше. OPENCODE_CONFIG_CONTENT мёржится с существующим;
+    // непарсибельный конфиг — fail-open (без --agent, env без изменений).
+    let limitedEnv: Record<string, string> = {};
+    const stepsRequested =
+      options.agentStepsLimit !== undefined && Number.isFinite(options.agentStepsLimit) && options.agentStepsLimit > 0;
+    const toolsRequested = options.agentToolAllowlist !== undefined && options.agentToolAllowlist.length > 0;
+    if ((stepsRequested || toolsRequested) && !explicitArgs) {
+      const merged = buildLimitedAgentConfigContent(
+        env.OPENCODE_CONFIG_CONTENT,
+        options.agentStepsLimit,
+        options.agentToolAllowlist,
+      );
+      if (merged !== null) {
+        prefix = [...prefix, "--agent", LIMITED_OPENCODE_AGENT_NAME];
+        limitedEnv = { OPENCODE_CONFIG_CONTENT: merged };
+      }
+    }
     return {
       commandPath,
       args: override ? [...overrideArgs(env, prefix), ...commonArgs(options)] : [...prefix, ...commonArgs(options)],
-      env: override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? prefix.join(" ") } : {},
+      env: {
+        ...(override ? { AGENT_COMMAND_PATH: override, AGENT_ARGS: env.AGENT_ARGS ?? prefix.join(" ") } : {}),
+        ...limitedEnv,
+      },
     };
   }
 }

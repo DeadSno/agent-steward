@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   HARNESS_VALUES, HARNESS_NAMES, resolveInvoker, OpencodeCliInvoker, DshHeadlessInvoker,
   AcpInvoker, CursorCliInvoker, ClaudeCodeInvoker, CodexInvoker, GeminiInvoker, opencodeBinaryIsV2,
+  buildLimitedAgentConfigContent, LIMITED_OPENCODE_AGENT_NAME,
 } from "../../dist/invokers/agent-invoker.js";
 import {
   HARNESS_VALUES as PUBLIC_HARNESS_VALUES,
@@ -849,9 +850,41 @@ await checkAsync("CR-10: invoke абортит петлю одинаковых t
       env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
       runner: { kind: "local" },
       timeoutMs: 1200,
+      // CR-18: без явного 0 теперь работает дефолт 5 — явное отключение
+      // сохраняет исходную проверку «цикл упирается в timeoutMs».
+      identicalToolCallAbortLimit: 0,
     });
     assert.equal(plain.timedOut, true, "без лимита цикл обязан упереться в timeoutMs");
     assert.equal(plain.abortedOnIdenticalToolCallLoop, undefined);
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+});
+
+// CR-18: дефолтный loop-guard без явной опции + standalone-сигнатура ✱.
+// Проба CRREV2-L1-17B (2026-12-14): 1.7B 28 раз повторяла
+// `✱ Grep "TODO|FIXME" in src · 0 matches` и сжигала полный timeout —
+// детектор не видел ✱-маркера и лимит был opt-in без вызывающих.
+await checkAsync("CR-18: invoke без опции абортит ✱-петлю по дефолтному лимиту", async () => {
+  const probe = path.join(os.tmpdir(), `cr18-loop-${process.pid}.mjs`);
+  const line = `✱ Grep "TODO|FIXME" in src · 0 matches`;
+  fs.writeFileSync(probe, `setInterval(() => { console.log(${JSON.stringify(line)}); }, 50);`);
+  try {
+    const started = Date.now();
+    const aborted = await new OpencodeCliInvoker().invoke({
+      prompt: "loop",
+      env: { AGENT_COMMAND_PATH: process.execPath, AGENT_ARGS: probe },
+      runner: { kind: "local" },
+      timeoutMs: 30000,
+    });
+    const elapsed = Date.now() - started;
+    assert.equal(
+      aborted.abortedOnIdenticalToolCallLoop,
+      true,
+      `нет abort-флага по дефолту/✱-сигнатуре: ${JSON.stringify(aborted)}`,
+    );
+    assert.equal(aborted.timedOut, undefined, "abort не должен маскироваться под timeout");
+    assert.ok(elapsed < 15000, `abort сработал поздно: ${elapsed} мс`);
   } finally {
     fs.rmSync(probe, { force: true });
   }
@@ -913,6 +946,83 @@ await checkAsync("TI-9: invoke абортит запуск по бюджету �
     fs.rmSync(overflowProbe, { force: true });
     fs.rmSync(underProbe, { force: true });
   }
+});
+
+// TI-10: ограниченный агент opencode (steps + allowlist инструментов) —
+// префикс --agent до "--", OPENCODE_CONFIG_CONTENT мёржится, fail-open на
+// непарсибельном конфиге, явный AGENT_ARGS уважается, прочие харнессы игнорят.
+check("TI-10: buildLimitedAgentConfigContent — steps/tools, сохранение ключей, null-кейсы", () => {
+  assert.equal(buildLimitedAgentConfigContent(undefined, 0, undefined), null);
+  assert.equal(buildLimitedAgentConfigContent(undefined, undefined, []), null);
+  assert.equal(buildLimitedAgentConfigContent("[]", 8, undefined), null);
+  assert.equal(buildLimitedAgentConfigContent("{broken", 8, undefined), null);
+  assert.equal(buildLimitedAgentConfigContent('{"agent":"nope"}', 8, undefined), null);
+  const fresh = JSON.parse(buildLimitedAgentConfigContent(undefined, 8, ["read", "write"]));
+  assert.equal(fresh.agent[LIMITED_OPENCODE_AGENT_NAME].steps, 8);
+  assert.equal(fresh.agent[LIMITED_OPENCODE_AGENT_NAME].tools.read, true);
+  assert.equal(fresh.agent[LIMITED_OPENCODE_AGENT_NAME].tools.write, true);
+  assert.equal(fresh.agent[LIMITED_OPENCODE_AGENT_NAME].tools.bash, false);
+  assert.equal(fresh.agent[LIMITED_OPENCODE_AGENT_NAME].tools.task, false);
+  const merged = JSON.parse(
+    buildLimitedAgentConfigContent('{"theme":"x","agent":{"other":{"steps":3}}}', undefined, ["glob"]),
+  );
+  assert.equal(merged.theme, "x");
+  assert.equal(merged.agent.other.steps, 3);
+  assert.equal(merged.agent[LIMITED_OPENCODE_AGENT_NAME].steps, undefined);
+  assert.equal(merged.agent[LIMITED_OPENCODE_AGENT_NAME].tools.glob, true);
+});
+
+check("TI-10: OpencodeCliInvoker ставит --agent и OPENCODE_CONFIG_CONTENT; fail-open и явный AGENT_ARGS", () => {
+  const invoker = new OpencodeCliInvoker();
+  const limited = invoker.buildCommand({
+    prompt: "hi",
+    env: {},
+    agentStepsLimit: 8,
+    agentToolAllowlist: ["read", "glob", "grep", "write", "edit"],
+  });
+  const agentIdx = limited.args.indexOf("--agent");
+  assert.ok(agentIdx >= 0, JSON.stringify(limited.args));
+  assert.equal(limited.args[agentIdx + 1], LIMITED_OPENCODE_AGENT_NAME);
+  assert.ok(agentIdx < limited.args.indexOf("--"), JSON.stringify(limited.args));
+  const cfg = JSON.parse(limited.env.OPENCODE_CONFIG_CONTENT);
+  assert.equal(cfg.agent[LIMITED_OPENCODE_AGENT_NAME].steps, 8);
+  assert.equal(cfg.agent[LIMITED_OPENCODE_AGENT_NAME].tools.edit, true);
+  assert.equal(cfg.agent[LIMITED_OPENCODE_AGENT_NAME].tools.bash, false);
+
+  const broken = invoker.buildCommand({
+    prompt: "hi",
+    env: { OPENCODE_CONFIG_CONTENT: "{broken" },
+    agentStepsLimit: 8,
+  });
+  assert.ok(!broken.args.includes("--agent"), JSON.stringify(broken.args));
+  assert.equal(broken.env.OPENCODE_CONFIG_CONTENT, undefined);
+
+  const explicit = invoker.buildCommand({
+    prompt: "hi",
+    env: { AGENT_COMMAND_PATH: "/fake/oc", AGENT_ARGS: "run --auto" },
+    agentStepsLimit: 8,
+    agentToolAllowlist: ["read"],
+  });
+  assert.ok(!explicit.args.includes("--agent"), JSON.stringify(explicit.args));
+  assert.equal(explicit.env.OPENCODE_CONFIG_CONTENT, undefined);
+
+  const overridePrefix = invoker.buildCommand({
+    prompt: "hi",
+    env: { AGENT_COMMAND_PATH: "/fake/oc" },
+    agentStepsLimit: 5,
+  });
+  assert.ok(overridePrefix.args.includes("--agent"), JSON.stringify(overridePrefix.args));
+  assert.ok(overridePrefix.env.AGENT_ARGS.includes(`--agent ${LIMITED_OPENCODE_AGENT_NAME}`), overridePrefix.env.AGENT_ARGS);
+  assert.ok(overridePrefix.env.OPENCODE_CONFIG_CONTENT);
+
+  const claude = new ClaudeCodeInvoker().buildCommand({
+    prompt: "x",
+    env: {},
+    agentStepsLimit: 8,
+    agentToolAllowlist: ["read"],
+  });
+  assert.ok(!claude.args.includes("--agent"), JSON.stringify(claude.args));
+  assert.equal(claude.env.OPENCODE_CONFIG_CONTENT, undefined);
 });
 
 // HYB-3.7: матрица возможностей харнессов обязана выводиться ИЗ реестра —

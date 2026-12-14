@@ -72,12 +72,33 @@ import { HYBRID_PROVIDER_PRESETS, validateHybridProviderConfig } from "../dist/c
 const DEFAULTS = {
   timeoutMs: 600_000,
   tokenBudget: 100_000,
+  // TI-10: лимит шагов ограниченного агента для тривиальных классов
+  // (triage/summary/read-only); 0 — выкл полностью (ни шагов, ни allowlist).
+  // Измерено 2026-12-14: критерий TI-10 не выполнен (см. CHANGELOG) — дефолт выкл.
+  agentSteps: 0,
   out: "hybrid-attempts.jsonl",
   localModel: "ollama/qwen3-light:latest",
   localHarness: "opencode",
   cloudModel: null,
   cloudHarness: "claude-code",
   arms: [...HYBRID_ARMS],
+};
+
+// TI-10: allowlist инструментов ограниченного агента по тривиальным классам.
+// Гипотеза: на triage/summary/read-only облачный harness пересобирает контекст
+// на каждый шаг сторонних инструментов (tokensIn 1.9–2.24M в снапшоте
+// 2026-12-13) — шаги+allowlist режут tokensIn ≥80% без потери gate-pass.
+// patch/build/test-fix/docs сюда не входят намеренно: там шаги нужны по делу.
+// Измерено 2026-12-14 (ru-triage-classify, muse-ember-1.1-free): steps=8 дал
+// tokensIn 362k (−84%), но агент не завершается — PROVIDER 400 на границе
+// лимита (tool_choice), гейт не оценивается; steps=16 — то же при −68%;
+// allowlist-only — PASS 234s один раз и timeout 300s другой раз, токены не
+// зафиксированы (guard репозитория съел записи). Критерий не выполнен:
+// overhead = неустранимая кумулятивная бухгалтерия, закрывается TI-9 cap.
+const TRIVIAL_AGENT_TOOLS = {
+  triage: ["read", "glob", "grep", "write", "edit"],
+  summary: ["read", "glob", "grep", "write"],
+  "read-only": ["read", "glob", "grep", "write"],
 };
 
 function usage() {
@@ -104,6 +125,7 @@ function usage() {
     "  --cloud-harness <h>     харнесс облачной руки (по умолчанию claude-code)",
     "  --timeout <ms>          таймаут агента и gate (по умолчанию 600000)",
     "  --token-budget <n>      бюджет токенов попытки: abort при накопленных ≥ n (по умолчанию 100000; 0 — выкл; TI-9)",
+    "  --agent-steps <n>       TI-10: ограниченный агент opencode (шаги+allowlist) для triage/summary/read-only (по умолчанию 0 — выкл; эксперимент 2026-12-14 критерий не подтвердил, см. CHANGELOG)",
     "  --out <path>            JSONL сырых артефактов попыток (по умолчанию hybrid-attempts.jsonl)",
     "  --report-out <path>     JSON-отчёт агрегации после прогона",
     "  --md-out <path>         Markdown-отчёт агрегации после прогона",
@@ -136,6 +158,7 @@ function parseArgs(argv) {
       case "--cloud-harness": options.cloudHarness = next(); break;
       case "--timeout": options.timeoutMs = Number(next()); break;
       case "--token-budget": options.tokenBudget = Number(next()); break;
+      case "--agent-steps": options.agentSteps = Number(next()); break;
       case "--out": options.out = next(); break;
       case "--input": options.input = next(); break;
       case "--report-out": options.reportOut = next(); break;
@@ -417,8 +440,15 @@ function buildAttemptFeatures({ task, harness, model, timeoutMs, isCloud, repoId
   });
 }
 
-async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs, tokenBudget = 0, isCloud = false, repoIdentity = null }) {
+async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs, tokenBudget = 0, agentSteps = 0, isCloud = false, repoIdentity = null }) {
   const started = Date.now();
+  // TI-10: ограниченный агент — только opencode-harness и только тривиальные
+  // классы (allowlist задан). Применённые значения пишутся в запись попытки.
+  // TI-10: механизм активен только при явном --agent-steps > 0 (steps И allowlist);
+  // дефолт 0 = байт-в-байт прежний bench без --agent.
+  const trivialAllowlist = agentSteps > 0 && harness === "opencode" ? TRIVIAL_AGENT_TOOLS[task.taskClass] : undefined;
+  const agentStepsLimit = trivialAllowlist && agentSteps > 0 ? agentSteps : undefined;
+  const agentToolAllowlist = trivialAllowlist;
   const promptHash = hashHybridPrompt(task.prompt);
   if (!model) {
     return {
@@ -432,6 +462,8 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
       costUsd: null, costSource: "unknown",
       firstPass: false, escalationReason: "infra",
       worktreePath, worktreeIsolated: worktreePath !== null,
+      agentStepsLimit: agentStepsLimit ?? null,
+      agentToolAllowlist: agentToolAllowlist ?? null,
       error: "модель не задана для этой руки (--cloud-model / --local-model)",
       stdoutTail: null, stderrTail: null,
       features: buildAttemptFeatures({ task, harness, model: null, timeoutMs, isCloud, repoIdentity }),
@@ -464,6 +496,9 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
       // TI-9: бюджет токенов попытки — раздутый контекст/петля без повторов
       // сигнатур не должна сжигать весь timeout (остаток TI-9).
       tokenBudgetAbortLimit: tokenBudget,
+      // TI-10: ограниченный агент opencode для тривиальных классов (см. выше).
+      agentStepsLimit,
+      agentToolAllowlist,
       jsonOutput: harness === "opencode",
     });
   } catch (error) {
@@ -513,6 +548,8 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
     error: errorParts.length > 0 ? errorParts.join("; ") : null,
     abortedOnTokenBudget: agent.abortedOnTokenBudget === true,
     tokenBudgetTokensUsed: agent.tokenBudgetTokensUsed ?? null,
+    agentStepsLimit: agentStepsLimit ?? null,
+    agentToolAllowlist: agentToolAllowlist ?? null,
     stdoutTail: tailOf(agent.stdout),
     stderrTail: tailOf(agent.stderr),
     features: buildAttemptFeatures({ task, harness, model, timeoutMs, isCloud, repoIdentity }),
@@ -576,7 +613,7 @@ async function runBench(options) {
         return 3;
       }
       worktrees.push(createdPreflight.worktree);
-      const probe = await runAttempt({ task: CLOUD_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath: createdPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), tokenBudget: options.tokenBudget, isCloud: true, repoIdentity: gitRoot });
+      const probe = await runAttempt({ task: CLOUD_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath: createdPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot });
       const preflight = evaluateCloudPreflight(probe);
       if (!preflight.ok) {
         const tailLines = [probe?.stderrTail, probe?.stdoutTail]
@@ -616,16 +653,16 @@ async function runBench(options) {
         worktrees.push(created.worktree);
         const worktreePath = created.worktree.path;
         if (arm === "always-local") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, isCloud: false, repoIdentity: gitRoot }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot }));
         } else if (arm === "always-cloud") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, isCloud: true, repoIdentity: gitRoot }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot }));
         } else {
           // router: локальная попытка в worktree, при gate-fail — облачная
           // ступень по тому же артефакту (fix-not-redo — HYB-2.2, здесь только замер).
-          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, isCloud: false, repoIdentity: gitRoot });
+          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot });
           records.push(local);
           if (!local.gatePassed) {
-            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, isCloud: true, repoIdentity: gitRoot }));
+            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot }));
           }
         }
         const last = records[records.length - 1];
