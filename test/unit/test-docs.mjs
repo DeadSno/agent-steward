@@ -741,6 +741,21 @@ for (const rel of cut1DocFiles) {
   );
 }
 
+// CR-28 (follow-up 2026-12-14): vestigial-шаги CI и мёртвый allowUnbuiltGui
+// в тесте упаковки тоже не должны содержать build:gui — иначе --if-present
+// маскирует отсутствующий скрипт (CUT-1), а SKIP-ветка мертва при текущих
+// exports корневого пакета (gui-experimental.cjs там нет).
+const cut1ActiveFiles = [
+  ".github/workflows/release.yml",
+  "test/integration/test-package-exports.mjs",
+];
+for (const rel of cut1ActiveFiles) {
+  check(
+    `CR-28: ${rel} без build:gui (CUT-1)`,
+    !fs.readFileSync(path.join(root, rel), "utf8").includes("build:gui")
+  );
+}
+
 // QA-D316-22 / P-4.2: копия SKILL.md обязана быть побайтово идентична
 // исходнику. Рассинхрон ловился только в test-dsh-adapter.mjs (P-4.2)
 // после сборки, поэтому фиксируем его мета-гейтом до полного прогона.

@@ -1,10 +1,8 @@
 // P1-13: каждый путь из package.json#exports должен попадать в npm-тарбол.
 // Иначе публикация из чистого клона даёт пакет с битым exports
-// (require(".../gui-experimental") -> ERR_MODULE_NOT_FOUND).
+// (ERR_MODULE_NOT_FOUND при require/import недоставленного файла).
 //
 // Проверяются оба пакета: корневой agent-steward и legacy-шим.
-// Для корневого GUI-бандла допускается SKIP, если он ещё не собран:
-// его генерирует prepublishOnly -> build:gui.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -66,7 +64,7 @@ function isLinkedDist(packageDir) {
 }
 
 /** Проверяет один пакет: all exports targets присутствуют в тарболе. */
-function checkPackage(label, packageDir, { allowUnbuiltGui = false } = {}) {
+function checkPackage(label, packageDir) {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(packageDir, "package.json"), "utf8"),
   );
@@ -82,16 +80,6 @@ function checkPackage(label, packageDir, { allowUnbuiltGui = false } = {}) {
   const packed = packedFiles(packageDir);
   for (const target of targets) {
     if (linkedDist && target.startsWith("dist/")) continue;
-    if (
-      allowUnbuiltGui &&
-      target === "gui-experimental.cjs" &&
-      !fs.existsSync(path.join(packageDir, target))
-    ) {
-      console.log(
-        `SKIP ${label}: ${target} не собран локально (генерируется npm run build:gui при publish)`,
-      );
-      continue;
-    }
     check(`${label}: exports "${target}" есть в тарболе`, packed.has(target));
   }
 }
@@ -108,7 +96,7 @@ check("legacy/gui-experimental.cjs отслеживается git", tracked.leng
 checkPackage("legacy", path.join(root, "legacy"));
 
 // 2. Корневой пакет: dist и остальные exports должны быть в тарболе.
-checkPackage("root", root, { allowUnbuiltGui: true });
+checkPackage("root", root);
 
 // 2a. QA-D319-2: guard на линкованный dist и его graceful-поведение.
 {

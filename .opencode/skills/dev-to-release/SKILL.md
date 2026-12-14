@@ -135,8 +135,8 @@ project: agent-steward
 9. Затронуты durable-слой (db/журнал/DLQ), scheduler, worktree или GUI/RPC —
    обязательные точечные сюиты по карте `AGENTS.md`; для durable — также
    `npm run test:chaos` (nightly-сценарии crash/kill-9).
-10. Если существует скрипт `build:gui` — он обязан быть включён до упаковки
-    (CI делает `build:gui --if-present`); артефакты сборки руками не правятся.
+10. Скрипта GUI-сборки нет (CUT-1): дашборд собирается обычным `npm run build`
+    (`src/server.ts` → `dist/`); артефакты сборки руками не правятся.
 
 ## 7. Тег и публикация (только при явной команде — §0)
 
