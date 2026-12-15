@@ -26,7 +26,9 @@ const assert = (cond, msg) => {
 
 const { initDb, closeDb, getDb } = await import("../../dist/db/index.js");
 const { saveTask, getTask } = await import("../../dist/db/tasks-repo.js");
-const { getHistory, listRunningRecords, recoverInterrupted } = await import("../../dist/db/history-repo.js");
+const { getHistory, listRunningRecords, recoverInterrupted, isProcessAlive } = await import(
+  "../../dist/db/history-repo.js"
+);
 const { getMetrics } = await import("../../dist/db/metrics-repo.js");
 const { WRAPPER_SCRIPT } = await import("../../dist/core/ps-wrapper.js");
 const { buildBashWrapperScript } = await import("../../dist/core/wrappers/bash.js");
@@ -137,6 +139,18 @@ assert(record.finishedAt == null, "у живого прогона finished_at = 
 
 // --- 3b. Мёртвый владелец: recovery финализирует ------------------------
 const dead = spawnSync(process.execPath, ["-e", "0"]);
+// CI-flake (run 49484238815, windows/Node 24): PID давно завершённого ребёнка
+// на загруженном раннере может достаться новому процессу — recovery тогда
+// честно видит «живого» владельца и тест падает на предусловии, а не на коде.
+// Свежий завершённый PID в точке использования + проверка !isProcessAlive.
+const freshDeadPid = () => {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const child = spawnSync(process.execPath, ["-e", "0"]);
+    const pid = Number(child.pid);
+    if (Number.isInteger(pid) && pid > 0 && !isProcessAlive(pid)) return pid;
+  }
+  return Number(dead.pid);
+};
 getDb()
   .prepare("UPDATE history SET owner_pid = ? WHERE id = ?")
   .run(Number(dead.pid), crashedId);
@@ -460,11 +474,13 @@ assert(
 {
   const st128Name = "ST128.10 Stage Probe";
   const st128StartedAt = new Date().toISOString();
+  const st128DeadPid = freshDeadPid();
+  assert(!isProcessAlive(st128DeadPid), `ST-128.10: предусловие — владелец мёртв (pid ${st128DeadPid})`);
   getDb()
     .prepare(
       "INSERT INTO history (task_name, status, started_at, finished_at, owner_pid, owner_host, owner_started_at) VALUES (?, 'running', ?, NULL, ?, ?, ?)",
     )
-    .run(st128Name, st128StartedAt, Number(dead.pid), os.hostname(), st128StartedAt);
+    .run(st128Name, st128StartedAt, st128DeadPid, os.hostname(), st128StartedAt);
   fs.mkdirSync(path.join(pluginDir, "logs"), { recursive: true });
   const st128LogPath = path.join(pluginDir, "logs", `${sanitizeName(st128Name)}.log`);
   fs.writeFileSync(
@@ -478,7 +494,7 @@ assert(
   );
   fs.mkdirSync(path.join(pluginDir, "locks"), { recursive: true });
   const st128LockPath = path.join(pluginDir, "locks", `${sanitizeName(st128Name)}.lock`);
-  fs.writeFileSync(st128LockPath, `${dead.pid}\r\n`, "utf8");
+  fs.writeFileSync(st128LockPath, `${st128DeadPid}\r\n`, "utf8");
 
   const st128Outcome = recoverInterrupted();
   const st128Record = getHistory(st128Name, 1)[0];
