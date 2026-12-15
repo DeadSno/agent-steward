@@ -14,7 +14,7 @@ project: agent-steward
 ## Где что лежит
 
 - История и метрики: `src/db/history-repo.ts`, `src/db/metrics-repo.ts`,
-  `src/db/analytics.ts`; запись истории — `src/core/record-history.ts`.
+  `src/core/analytics.ts`; запись истории — `src/core/record-history.ts`.
 - Наблюдаемость: `src/core/structured-log.ts`, `src/core/otel.ts`,
   `src/core/prometheus.ts` — включаются переменными окружения процесса,
   отдельного MCP-инструмента под них нет.
@@ -44,7 +44,7 @@ project: agent-steward
 - `node test/unit/test-metrics.mjs` — метрики и счётчики.
 - `node test/integration/test-retention.mjs` — жизненный цикл истории.
 - `node test/unit/test-history-load.mjs` — загрузка истории.
-- `node test/unit/test-usage-from-log.mjs` — usage из логовых путей.
-- `node test/integration/test-audit.mjs`, `test-self-analysis.mjs`.
+- `node test/integration/test-usage-from-log.mjs` — usage из логовых путей.
+- `node test/integration/test-audit.mjs`, `node test/integration/test-self-analysis.mjs`.
 - `node test/integration/test-feedback.mjs` — отчёт о баге end-to-end.
 - Сверка счётчиков дашборда с историей свежим процессом.

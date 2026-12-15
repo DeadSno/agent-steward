@@ -16,7 +16,7 @@ project: agent-steward
 - **JS/TS:** `npm run build` (tsc) + `npm run lint` + реальный прогон `npm test`.
 - **Данные:** запрос к файлу/БД, не к памяти. Для SQLite — `SELECT` из файла `.sqlite`, не из инстанса в памяти.
 - **MCP:** вызывай инструмент через агентскую сессию, проверяй `success`, `error`, `actor` в аудите.
-- **GUI/дашборд:** проверяй через Playwright или вручную — нет сырых `gui.*`, нет обрезаний, нет переполнения на 360–820 px.
+- **GUI/дашборд:** проверяй браузером вручную или через Playwright (в CI браузерного смоука нет — TI-18) — нет сырых `gui.*`, нет обрезаний, нет переполнения на 360–820 px.
 
 Если не можешь воспроизвести — находка не подтверждена, в отчёт идёт со статусом «требует верификации».
 
@@ -51,7 +51,7 @@ project: agent-steward
   - `src/db/tasks-repo.ts` → `test/integration/test-agent-tools.mjs`, `test/integration/test-task-status.mjs`
   - `src/core/ps-wrapper.ts` → `test/integration/test-ps-watchdog.mjs`
   - `src/core/lock.ts` → `test/integration/test-lock-format.mjs`, `test/integration/test-stale-lock.mjs`
-  - `src/notifications.ts` → `test-notifications-v2/v3.mjs`
+  - `src/notifications.ts` → `test/unit/test-notifications-v2.mjs`, `test/unit/test-notifications-v3.mjs`
   - `src/core/local-ai.ts` → `test/integration/test-local-ai.mjs`
   - `src/core/secrets.ts` → `test/unit/test-secrets.mjs`
   - `src/core/audit.ts` → `test/integration/test-audit.mjs`
@@ -62,7 +62,8 @@ project: agent-steward
 - Пустой массив задач / пустая история
 - Один элемент (одна задача, один клон матрицы)
 - Null/undefined в полях `prompt`, `schedule`, `workspaceId`
-- Очень длинные строки (имя задачи 256 знаков, лимит 209; промпт >100 КБ)
+- Очень длинные строки (имя задачи на границе лимита длины и за ним — `MAX_TASK_NAME_LENGTH`
+  в `src/types.ts`: бюджет пути 237 минус префикс папки, у профиля по умолчанию 213; очень длинный промпт)
 - Очень большие числа (`retryCount`, `concurrency`)
 - Спецсимволы (кавычки, `&`, `;`, `<>`, кириллица в имени и промпте)
 - Кириллица + латиница в одном поле
@@ -97,7 +98,7 @@ project: agent-steward
 
 - Обязательные поля: `name`, `schedule`, `prompt`
 - Формат cron, `timezone`, `notBefore/notAfter`
-- Длина имени задачи (лимит 209)
+- Длина имени задачи (лимит — `MAX_TASK_NAME_LENGTH` в `src/types.ts`)
 - Понятные ошибки на русском и английском
 
 ### 7. Обработка состояний
@@ -118,12 +119,12 @@ project: agent-steward
 - allowedTools/deniedTools → вызов блокируется (S10.1.5)
 - HTTP API без аутентификации для записи → требуется защита (D14.4.BP.1)
 
-### 10. Локализация (ru / en / zh)
+### 10. Локализация (ru / en / zh / tr)
 
-Проверять в трёх локалях: `ru` (по умолчанию), `en`, `zh`. Ключи locais в `locales/{en,ru,zh}.json`, паритет через `test:i18n`.
+Проверять в четырёх локалях: `ru` (по умолчанию), `en`, `zh`, `tr`. Ключи локалей в `locales/{ru,en,zh,tr}.json`, паритет через `test:i18n`.
 
-- Нет кириллицы в интерфейсе `en`/`zh` (кроме данных)
-- Все строки меняются при переключении ru ↔ en ↔ zh без рестарта (S14.1.5)
+- Нет кириллицы в интерфейсе `en`/`zh`/`tr` (кроме данных)
+- Все строки меняются при переключении ru ↔ en ↔ zh ↔ tr без рестарта (S14.1.5)
 - Нет сырых ключей `gui.*` в любой локали (S14.1.2)
 
 ## Формат находки
@@ -135,7 +136,7 @@ project: agent-steward
 ```markdown
 # QA AUDIT — agent-steward (opencode-windows-scheduler)
 Дата: YYYY-MM-DD
-Версия плагина: 0.0.12
+Версия плагина: <версия из package.json на дату аудита>
 
 ## Сводка
 - Модулей без тестов: X
@@ -165,12 +166,12 @@ project: agent-steward
 - Решение о реализации — за владельцем
 - Максимум 20 рекомендаций на отчёт
 
-## Локаль: RU + EN + ZH (обязательно для всех проверок)
+## Локаль: RU + EN + ZH + TR (обязательно для всех проверок)
 
-Проверять во всех трёх локалях. Каждая проверка выполняется трижды; находку помечать локалью `RU` / `EN` / `ZH` / `RU+EN+ZH`.
+Проверять во всех четырёх локалях. Каждая проверка выполняется в каждой локали; находку помечать локалью `RU` / `EN` / `ZH` / `TR` / `RU+EN+ZH+TR`.
 
-- `locales/ru.json`, `locales/en.json`, `locales/zh.json` — паритет ключей через `test:i18n`
-- В `en`/`zh` не должно остаться кириллицы в интерфейсе
+- `locales/ru.json`, `locales/en.json`, `locales/zh.json`, `locales/tr.json` — паритет ключей через `test:i18n`
+- В `en`/`zh`/`tr` не должно остаться кириллицы в интерфейсе
 
 ## См. также
 

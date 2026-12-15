@@ -15,7 +15,7 @@ project: agent-steward
 - `server.json` (MCP Registry, имя `io.github.DeadSno/agent-steward`) и
   `glama.json` — включены в npm-тарбол; версии и имя сверяет test-docs
   (MCP-REGISTRY) с `package.json`: рассинхрон ловится гейтом.
-- README: корневой и локализованные (`docs/README.ru.md`, `docs/README.zh.md`);
+- README: корневой и локализованные (`docs/README.ru.md`, `docs/README.zh.md`, `docs/README.tr.md`);
   описание в `package.json` — канон ST-66, синхронизацию стережёт test-docs.
 - Сайт: `scripts/build-site.mjs` собирает `site/` из docs/ и README,
   публикация — `.github/workflows/pages.yml`; сгенерированное не правится руками.

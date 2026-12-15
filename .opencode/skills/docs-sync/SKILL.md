@@ -6,8 +6,9 @@ project: agent-steward
 
 # Docs Sync — agent-steward
 
-Локальная версия перекрывает глобальный `docs-sync` (тот указывает на `.opencode/skills/CONVENTIONS.md`
-сайта brain-25-evidence — здесь не применим).
+Локальная версия перекрывает глобальный `docs-sync` сайта brain-25-evidence
+(его `CONVENTIONS.md` живёт в том репозитории — здесь не применим; глобальный
+каталог скиллов отсоединён, TI-15).
 
 ## Что синхронизировать
 
@@ -17,14 +18,14 @@ project: agent-steward
 | Схема БД / `SCHEMA_VERSION` | `docs/ARCHITECTURE.md` (текст версии обязателен для `test-docs`) |
 | Поведение scheduler / gate / guard / worktree | `docs/PIPELINE.md`, `docs/SAFETY.md` |
 | Совместимость V1/V2 | `docs/COMPATIBILITY.md` (разделы «Двойной экспорт» и «Связанные документы») |
-| Локали | `locales/{ru,en,zh,tr}.json` — новый ключ во всех четырёх; `README.ru.md`, `README.zh.md`, `README.tr.md` |
+| Локали | `locales/{ru,en,zh,tr}.json` — новый ключ во всех четырёх; `docs/README.ru.md`, `docs/README.zh.md`, `docs/README.tr.md` |
 | Релиз | `CHANGELOG.md`, `package.json` version, `ROADMAP*.md` |
 
 ## Правила
 
 - Приоритет факта: код → тесты → документы. Текст `Known limitations` может отставать от
   закрытых B1.x-фиксов; `docs/FEATURES.md` содержал ложное «Secrets are not encrypted».
-- Актуальные счётчики (сверены с кодом 02.12.2026): **34** MCP-инструментов (`src/index.ts`),
+- Актуальные счётчики (сверены с кодом 2026-12-15): **34** MCP-инструментов (`src/index.ts`),
   **63** RPC-методов (`SchedulerRpc.methods` в `src/rpc.ts`), **166** наборов тестов
   (`npm test`). Числа приведены во всех документах к одним значениям. При сомнении не копировать из соседнего
   файла, а пересчитать по исходникам и прогнать `node test/unit/test-docs.mjs`.

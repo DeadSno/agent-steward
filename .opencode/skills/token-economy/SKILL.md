@@ -52,7 +52,7 @@ project: agent-steward
 
 ## Проверка изменений
 
-- `node test/unit/test-usage-from-log.mjs` — извлечение usage из логов.
+- `node test/integration/test-usage-from-log.mjs` — извлечение usage из логов.
 - `node test/integration/test-retention.mjs` — очистка истории.
 - `node test/unit/test-history-load.mjs`, `node test/unit/test-metrics.mjs`.
 - Замер «до/после» одной названной пробой свежим процессом;

@@ -18,7 +18,8 @@ project: agent-steward
 
 1. **Секреты.** `src/core/secrets.ts`: AES-256-GCM, `secrets.json`, маскирование в логах,
    истории, аудите и подстановках в промпты. Тесты: `npm run test:secrets`, `test:audit`.
-   Устаревшее утверждение «Secrets are not encrypted» в `docs/FEATURES.md` — ложное.
+   Ложное утверждение «Secrets are not encrypted» в `docs/FEATURES.md` исправлено:
+   там описан AES-256-GCM.
 2. **Вебхуки.** HMAC-подпись, constant-time сравнение, replay-защита; тесты `test:integrations`.
 3. **Permissions.** `defaultPolicy` hybrid/secure/legacy; `deniedTools` всегда побеждает;
    порядок `resolvePermissions`; ограничения субагентов (политика не наследуется); qualityGate/afterScript
@@ -26,7 +27,8 @@ project: agent-steward
 4. **Path safety.** Запись только в разрешённые каталоги, защита от `..`-traversal в watchPath,
    worktree, template, secrets. Тесты: `test:path-safety`, `test:watch-paths`, `test:worktree`.
 5. **Дашборд.** `esc()` для всех пользовательских строк, CSP nonce, отсутствие inline-eval;
-   тесты `test:dashboard-xss`, `test:dashboard-trust`. Smoke в Playwright: console/network без ошибок.
+   тесты `test:dashboard-xss`, `test:dashboard-trust`. Browser-smoke — только ручной
+   (Playwright/браузер): console/network без ошибок; в CI браузерного смоука нет (TI-18).
 6. **ОС-команды.** сборка cron/schtasks/launchd команд без интерполяции непроверенного ввода;
    fail-closed watchdog, корректный argv после `--`. Тесты: `test:schtasks-*`, `test:cron-to-schtasks`,
    `test:prompt-argv`, `test:ps-watchdog`.
