@@ -42,7 +42,7 @@ import { createRunWorktree, isGitRepository, removeRunWorktree } from "../dist/c
 import { resolveInvoker } from "../dist/invokers/agent-invoker.js";
 // HYB-0.3: нормализация usage/cost — единый путь для всех харнессов
 // (инвокер отдаёт usage сам; здесь fallback тем же нормализатором).
-import { normalizeInvocationUsage } from "../dist/core/hybrid-usage.js";
+import { normalizeInvocationUsage, applyModeledPriceOverride, validateReferencePriceBook } from "../dist/core/hybrid-usage.js";
 // HYB-1.1: снимок признаков попытки (shadow) + языки по gate-команде.
 import { buildHybridFeatureSnapshot, languagesFromPaths } from "../dist/core/hybrid-features.js";
 import { getHybridBundleHarnessAdapter, isHybridBundleHarnessId } from "../dist/core/hybrid-bundle.js";
@@ -99,6 +99,14 @@ const DEFAULTS = {
   localHarness: "opencode",
   cloudModel: null,
   cloudHarness: "claude-code",
+  // HYB-0.2 modeled-прогон: сценарная книга цен облачной руки (USD за 1k токенов).
+  // null = modeled выкл (reported-цены как есть); пара input/output задана —
+  // reported-$0 свободной модели заменяется estimated по этой книге.
+  modeledInputPer1kUsd: null,
+  modeledOutputPer1kUsd: null,
+  modeledCacheReadPer1kUsd: null,
+  modeledPriceSource: null,
+  modeledPriceAsOf: null,
   arms: [...HYBRID_ARMS],
 };
 
@@ -143,6 +151,11 @@ function usage() {
     "  --cloud-harness <h>     харнесс облачной руки (по умолчанию claude-code)",
     "  --timeout <ms>          таймаут агента и gate (по умолчанию 600000)",
     "  --token-budget <n>      бюджет токенов попытки: abort при накопленных ≥ n (по умолчанию 2000000 — предохранитель от петель; успешная задача набирает 300-800k; 0 — выкл; TI-9)",
+    "  --modeled-input-per-1k <n>  HYB-0.2 modeled: сценарная цена входа облачной руки, USD/1k (только парой с --modeled-output-per-1k)",
+    "  --modeled-output-per-1k <n> HYB-0.2 modeled: сценарная цена выхода облачной руки, USD/1k",
+    "  --modeled-cache-read-per-1k <n> HYB-0.2 modeled: цена cache.read, USD/1k (опционально; без неё кэш считается по входной цене)",
+    "  --modeled-price-source <txt> HYB-0.2 modeled: источник цен для methodology отчёта",
+    "  --modeled-price-as-of <YYYY-MM-DD> HYB-0.2 modeled: дата среза цены (по умолчанию сегодня)",
     "  --agent-steps <n>       TI-10: ограниченный агент opencode (шаги+allowlist) для triage/summary/read-only (по умолчанию 0 — выкл; эксперимент 2026-12-14 критерий не подтвердил, см. CHANGELOG)",
     "  --out <path>            JSONL сырых артефактов попыток (по умолчанию hybrid-attempts.jsonl)",
     "  --report-out <path>     JSON-отчёт агрегации после прогона",
@@ -178,6 +191,11 @@ function parseArgs(argv) {
       case "--timeout": options.timeoutMs = Number(next()); break;
       case "--token-budget": options.tokenBudget = Number(next()); break;
       case "--agent-steps": options.agentSteps = Number(next()); break;
+      case "--modeled-input-per-1k": options.modeledInputPer1kUsd = Number(next()); break;
+      case "--modeled-output-per-1k": options.modeledOutputPer1kUsd = Number(next()); break;
+      case "--modeled-cache-read-per-1k": options.modeledCacheReadPer1kUsd = Number(next()); break;
+      case "--modeled-price-source": options.modeledPriceSource = next(); break;
+      case "--modeled-price-as-of": options.modeledPriceAsOf = next(); break;
       case "--out": options.out = next(); break;
       case "--input": options.input = next(); break;
       case "--report-out": options.reportOut = next(); break;
@@ -392,7 +410,39 @@ function providerOf(model, harness) {
   return slash > 0 ? model.slice(0, slash) : harness;
 }
 
-function extractUsage(harness, stdout, model, preNormalized) {
+/**
+ * HYB-0.2 modeled-прогон: сценарная датированная книга цен облачной руки
+ * из CLI-флагов. {book:null} — modeled выкл; {error} — частичная пара цен
+ * или невалидная книга (runBench завершается кодом 2 до preflight'ов).
+ */
+function buildModeledPriceBook(options) {
+  const input = options.modeledInputPer1kUsd;
+  const output = options.modeledOutputPer1kUsd;
+  if (input === null && output === null) return { book: null, error: null };
+  if (input === null || output === null) {
+    return {
+      book: null,
+      error: "HYB-0.2 modeled: цены входа и выхода задаются только парой (--modeled-input-per-1k/--modeled-output-per-1k)",
+    };
+  }
+  const book = {
+    entries: [
+      {
+        modelId: options.cloudModel,
+        inputPer1kUsd: input,
+        outputPer1kUsd: output,
+        cacheReadPer1kUsd: options.modeledCacheReadPer1kUsd ?? null,
+        priceAsOf: options.modeledPriceAsOf ?? new Date().toISOString().slice(0, 10),
+        source: options.modeledPriceSource ?? "CLI modeled prices",
+      },
+    ],
+  };
+  const errors = validateReferencePriceBook(book);
+  if (errors.length > 0) return { book: null, error: `HYB-0.2 modeled: книга цен невалидна: ${errors.join("; ")}` };
+  return { book, error: null };
+}
+
+function extractUsage(harness, stdout, model, preNormalized, modeledBook = null) {
   // HYB-0.3: полная стоимость считается только по нормализованным полям.
   let normalized = preNormalized ?? null;
   if (!normalized) {
@@ -403,14 +453,18 @@ function extractUsage(harness, stdout, model, preNormalized) {
     }
   }
   if (!normalized) {
-    return { tokensIn: null, tokensOut: null, totalTokens: null, costUsd: null, costSource: "unknown" };
+    return { tokensIn: null, tokensOut: null, totalTokens: null, cacheReadTokens: null, costUsd: null, costSource: "unknown" };
   }
+  // HYB-0.2 modeled: reported-$0 облачной руки заменяется датированной
+  // оценкой, только если modeled-книга задана явно (сценарий, не списание).
+  const effective = applyModeledPriceOverride(normalized, model, modeledBook);
   return {
-    tokensIn: normalized.tokensIn,
-    tokensOut: normalized.tokensOut,
-    totalTokens: normalized.tokensTotal,
-    costUsd: normalized.costUsd,
-    costSource: normalized.costSource,
+    tokensIn: effective.tokensIn,
+    tokensOut: effective.tokensOut,
+    totalTokens: effective.tokensTotal,
+    cacheReadTokens: effective.cacheReadTokens ?? null,
+    costUsd: effective.costUsd,
+    costSource: effective.costSource,
   };
 }
 
@@ -460,7 +514,7 @@ function buildAttemptFeatures({ task, harness, model, timeoutMs, isCloud, repoId
   });
 }
 
-async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs, tokenBudget = 0, agentSteps = 0, isCloud = false, repoIdentity = null }) {
+async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePath, timeoutMs, tokenBudget = 0, agentSteps = 0, isCloud = false, repoIdentity = null, modeledBook = null }) {
   const started = Date.now();
   // TI-10: ограниченный агент — только opencode-harness и только тривиальные
   // классы (allowlist задан). Применённые значения пишутся в запись попытки.
@@ -479,6 +533,7 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
       promptHash, verdict: "error", gatePassed: false, gateExitCode: null,
       gateDurationMs: null, durationMs: Date.now() - started,
       tokensIn: null, tokensOut: null, totalTokens: null,
+      cacheReadTokens: null,
       costUsd: null, costSource: "unknown",
       firstPass: false, escalationReason: "infra",
       worktreePath, worktreeIsolated: worktreePath !== null,
@@ -539,7 +594,7 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
     stdout: `${agent.stdout ?? ""}\n${gate?.stdout ?? ""}`,
     stderr: `${agent.stderr ?? ""}\n${gate?.stderr ?? ""}`,
   });
-  const usage = extractUsage(harness, agent.stdout, model, agent.usage);
+  const usage = extractUsage(harness, agent.stdout, model, agent.usage, modeledBook);
   const errorParts = [];
   if (agent.timedOut) errorParts.push(`agent timeout ${timeoutMs} ms`);
   else if (agent.abortedOnInvalidToolCall) errorParts.push("agent aborted: repeated invalid tool call (QA-HYB-11)");
@@ -608,6 +663,17 @@ async function runBench(options) {
     console.error("hybrid-bench: --timeout должен быть положительным числом");
     return 2;
   }
+  const { book: modeledBook, error: modeledError } = buildModeledPriceBook(options);
+  if (modeledError) {
+    console.error(`hybrid-bench: ${modeledError}`);
+    return 2;
+  }
+  if (modeledBook) {
+    const e = modeledBook.entries[0];
+    console.error(
+      `hybrid-bench: HYB-0.2 modeled prices для ${e.modelId}: input $${e.inputPer1kUsd}/1k, output $${e.outputPer1kUsd}/1k, cache_read $${e.cacheReadPer1kUsd ?? "—"}/1k (${e.source}, ${e.priceAsOf})`,
+    );
+  }
   const repo = path.resolve(options.repo ?? process.cwd());
   const gitRoot = await isGitRepository(repo);
   if (!gitRoot) {
@@ -634,7 +700,7 @@ async function runBench(options) {
         return 3;
       }
       worktrees.push(createdPreflight.worktree);
-      const probe = await runAttempt({ task: CLOUD_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath: createdPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot });
+      const probe = await runAttempt({ task: CLOUD_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath: createdPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot, modeledBook });
       const preflight = evaluateCloudPreflight(probe);
       if (!preflight.ok) {
         const tailLines = [probe?.stderrTail, probe?.stdoutTail]
@@ -662,7 +728,7 @@ async function runBench(options) {
         return 3;
       }
       worktrees.push(createdLocalPreflight.worktree);
-      const localProbe = await runAttempt({ task: LOCAL_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath: createdLocalPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot });
+      const localProbe = await runAttempt({ task: LOCAL_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath: createdLocalPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook });
       const localPreflight = evaluateLocalPreflight(localProbe);
       if (!localPreflight.ok) {
         const tailLines = [localProbe?.stderrTail, localProbe?.stdoutTail]
@@ -690,6 +756,7 @@ async function runBench(options) {
             promptHash: hashHybridPrompt(task.prompt), verdict: "error", gatePassed: false,
             gateExitCode: null, gateDurationMs: null, durationMs: null,
             tokensIn: null, tokensOut: null, totalTokens: null,
+            cacheReadTokens: null,
             costUsd: null, costSource: "unknown", firstPass: false,
             escalationReason: "infra", worktreePath: null, worktreeIsolated: false,
             error: `worktree: ${created.error}`,
@@ -702,16 +769,16 @@ async function runBench(options) {
         worktrees.push(created.worktree);
         const worktreePath = created.worktree.path;
         if (arm === "always-local") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook }));
         } else if (arm === "always-cloud") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot, modeledBook }));
         } else {
           // router: локальная попытка в worktree, при gate-fail — облачная
           // ступень по тому же артефакту (fix-not-redo — HYB-2.2, здесь только замер).
-          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot });
+          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook });
           records.push(local);
           if (!local.gatePassed) {
-            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot }));
+            records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot, modeledBook }));
           }
         }
         const last = records[records.length - 1];
@@ -736,6 +803,12 @@ async function runBench(options) {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.appendFileSync(outFile, `${lines.join("\n")}\n`, "utf8");
   const report = buildHybridBenchReport(records);
+  if (modeledBook) {
+    const e = modeledBook.entries[0];
+    report.methodology.push(
+      `HYB-0.2 modeled-прогон: облачная рука оценена по сценарной датированной книге цен (${e.source}; priceAsOf=${e.priceAsOf}; input $${e.inputPer1kUsd}/1k, output $${e.outputPer1kUsd}/1k, cache_read $${e.cacheReadPer1kUsd ?? "—"}/1k). costSource=estimated у облачных попыток с reported $0 — модель платного тарифа той же модели, не фактическое списание free-tier; экономия ниже считается по modeled-ценам единообразно для always-cloud и router-эскалаций.`,
+    );
+  }
   if (options.reportOut) console.error(`hybrid-bench: JSON-отчёт ${writeText(options.reportOut, `${JSON.stringify(report, null, 2)}\n`)}`);
   if (options.mdOut) console.error(`hybrid-bench: Markdown-отчёт ${writeText(options.mdOut, formatHybridBenchMarkdown(report))}`);
   console.log(formatHybridBenchMarkdown(report));

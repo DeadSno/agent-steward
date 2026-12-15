@@ -331,7 +331,8 @@ check("QA-HYB-13: UsageParser разбирает opencode JSONL (step_finish tok
     step({ input: 1, output: 161, reasoning: 0, cache: { read: 1025, write: 0 } }, 0),
     step({ input: 10, output: 5, reasoning: 2, cache: { read: 100, write: 3 } }, 0.002),
   ].join("\n");
-  const expected = { inputTokens: 1139, outputTokens: 168, totalTokens: 1307, costUsd: 0.002 };
+  // HYB-0.2 modeled: cacheReadTokens = 1025 + 100 (только read, write — свежий input).
+  const expected = { inputTokens: 1139, outputTokens: 168, totalTokens: 1307, costUsd: 0.002, cacheReadTokens: 1125 };
   assert.deepEqual(parseOpencodeJsonlUsage(jsonl), expected);
   assert.deepEqual(parseUsageFromText(jsonl), expected);
   // Шаг без cost: токены есть, цены нет — costUsd null (не выдуманный 0).
@@ -340,6 +341,7 @@ check("QA-HYB-13: UsageParser разбирает opencode JSONL (step_finish tok
     outputTokens: 7,
     totalTokens: 12,
     costUsd: null,
+    cacheReadTokens: 0,
   });
   assert.equal(parseOpencodeJsonlUsage("not jsonl at all"), null);
   assert.equal(parseOpencodeJsonlUsage(""), null);

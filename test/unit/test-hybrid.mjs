@@ -463,6 +463,43 @@ check("HYB-0.3: estimated — только по датированной кни�
   assert.ok(hu.validateReferencePriceBook({ entries: [entry, entry] }).length > 0, "дубликат modelId запрещён");
 });
 
+check("HYB-0.2 modeled: override reported-$0 + cache-раздельный тариф", () => {
+  const entry = {
+    modelId: "fake/cloud-1",
+    inputPer1kUsd: 0.002,
+    outputPer1kUsd: 0.004,
+    cacheReadPer1kUsd: 0.0002,
+    priceAsOf: "2026-12-15",
+    source: "modeled test price book",
+  };
+  const book = { entries: [entry] };
+  assert.deepEqual(hu.validateReferencePriceBook(book), []);
+  assert.ok(hu.validateReferencePriceBook({ entries: [{ ...entry, cacheReadPer1kUsd: -1 }] }).length > 0);
+  // estimateCostFromBook с разделением: tokensIn=100000 (из них cache 90000), out=10000:
+  // fresh 10000×0.002/1k=0.02 + cache 90000×0.0002/1k=0.018 + out 10000×0.004/1k=0.04 → 0.078.
+  assert.equal(hu.estimateCostFromBook(100000, 10000, "fake/cloud-1", book, 90000).costUsd, 0.078);
+  // Без разбивки кэша — прежняя формула целиком по input-цене: 0.2 + 0.04 = 0.24.
+  assert.equal(hu.estimateCostFromBook(100000, 10000, "fake/cloud-1", book, null).costUsd, 0.24);
+  // Проброс cacheReadTokens через нормализатор (без книги цена остаётся reported).
+  const norm = hu.normalizeParsedUsage(
+    { inputTokens: 100000, outputTokens: 10000, totalTokens: 110000, costUsd: 0, cacheReadTokens: 90000 },
+    { modelId: "fake/cloud-1" },
+  );
+  assert.equal(norm.cacheReadTokens, 90000);
+  assert.equal(norm.costSource, "reported");
+  // Modeled override: reported $0 + токены → estimated по датированной книге.
+  const modeled = hu.applyModeledPriceOverride(norm, "fake/cloud-1", book);
+  assert.equal(modeled.costSource, "estimated");
+  assert.equal(modeled.costUsd, 0.078);
+  assert.equal(modeled.priceAsOf, "2026-12-15");
+  assert.match(modeled.methodology, /modeled-price-book:/);
+  // Reported ненулевая цена не трогается; unknown не трогается; чужая модель — без изменений.
+  assert.equal(hu.applyModeledPriceOverride({ ...norm, costUsd: 0.5 }, "fake/cloud-1", book).costUsd, 0.5);
+  assert.equal(hu.applyModeledPriceOverride({ ...norm, costUsd: null, costSource: "unknown" }, "fake/cloud-1", book).costSource, "unknown");
+  assert.equal(hu.applyModeledPriceOverride(norm, "ollama/local-1", book).costUsd, 0);
+  assert.equal(hu.applyModeledPriceOverride(norm, "fake/cloud-1", undefined).costUsd, 0);
+});
+
 check("HYB-0.3: матрица харнессов покрывает HARNESS_VALUES + generic-http", () => {
   const rows = new Map(hu.HARNESS_USAGE_MATRIX.map((row) => [row.harness, row]));
   for (const harness of inv.HARNESS_VALUES) {

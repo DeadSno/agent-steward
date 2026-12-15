@@ -10,6 +10,8 @@ export interface ParsedUsage {
   outputTokens: number;
   totalTokens: number;
   costUsd: number | null;
+  /** HYB-0.2 modeled-прогоны: доля cache.read внутри inputTokens (только opencode JSONL); undefined — парсер кэш не различает. */
+  cacheReadTokens?: number | null;
 }
 
 const TOKEN_PATTERNS = [
@@ -101,6 +103,9 @@ export function parseOpencodeJsonlUsage(text: string): ParsedUsage | null {
   };
   let inputTokens = 0;
   let outputTokens = 0;
+  // HYB-0.2 modeled-прогоны: cache.read отдельно, чтобы тарифицировать его
+  // по cache_read-цене, а не по полной input-цене (в tokensIn он включён).
+  let cacheReadTokens = 0;
   let costSum = 0;
   let costSeen = false;
   let steps = 0;
@@ -123,6 +128,7 @@ export function parseOpencodeJsonlUsage(text: string): ParsedUsage | null {
     const tokens = (partRecord.tokens ?? {}) as Record<string, unknown>;
     const cache = (tokens.cache ?? {}) as Record<string, unknown>;
     inputTokens += num(tokens.input) + num(cache.read) + num(cache.write);
+    cacheReadTokens += num(cache.read);
     outputTokens += num(tokens.output) + num(tokens.reasoning);
     if (typeof partRecord.cost === "number" && Number.isFinite(partRecord.cost) && partRecord.cost >= 0) {
       costSum += partRecord.cost;
@@ -137,6 +143,7 @@ export function parseOpencodeJsonlUsage(text: string): ParsedUsage | null {
     outputTokens,
     totalTokens: inputTokens + outputTokens,
     costUsd: costSeen ? Math.round(costSum * 1e6) / 1e6 : null,
+    cacheReadTokens,
   };
 }
 

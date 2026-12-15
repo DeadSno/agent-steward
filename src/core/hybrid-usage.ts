@@ -25,6 +25,8 @@ export interface NormalizedUsage {
   tokensIn: number | null;
   tokensOut: number | null;
   tokensTotal: number | null;
+  /** Доля cache.read в tokensIn (HYB-0.2 modeled prices); null — не различается/неизвестно. */
+  cacheReadTokens: number | null;
   latencyMs: number | null;
   costUsd: number | null;
   costSource: CostSource;
@@ -38,6 +40,8 @@ export interface ReferencePriceEntry {
   inputPer1kUsd?: number | null;
   outputPer1kUsd?: number | null;
   blendedPer1kUsd?: number | null;
+  /** HYB-0.2 modeled-прогоны: отдельный тариф cache.read за 1k (есть — estimation делит tokensIn). */
+  cacheReadPer1kUsd?: number | null;
   /** Обязательная дата среза цены, ISO date YYYY-MM-DD. */
   priceAsOf: string;
   /** Откуда цена (официальный прайс и т.п.); вторичные каталоги помечаются явно. */
@@ -75,7 +79,7 @@ export function validateReferencePriceBook(book: ReferencePriceBook): string[] {
     if (!hasPair && !hasBlended) {
       errors.push(`${label}: нужна пара input/output цен или blendedPer1kUsd`);
     }
-    for (const value of [entry.inputPer1kUsd, entry.outputPer1kUsd, entry.blendedPer1kUsd]) {
+    for (const value of [entry.inputPer1kUsd, entry.outputPer1kUsd, entry.blendedPer1kUsd, entry.cacheReadPer1kUsd]) {
       if (value !== null && value !== undefined && !isValidPrice(value)) {
         errors.push(`${label}: цена обязана быть конечной и >= 0`);
       }
@@ -99,6 +103,7 @@ export function estimateCostFromBook(
   tokensOut: number | null,
   modelId: string | undefined,
   book: ReferencePriceBook | undefined,
+  cacheReadTokens?: number | null,
 ): EstimatedCost | null {
   if (!modelId || !book) return null;
   const entry = book.entries.find((candidate) => candidate.modelId === modelId);
@@ -106,7 +111,19 @@ export function estimateCostFromBook(
   if (validateReferencePriceBook({ entries: [entry] }).length > 0) return null;
   if (isValidPrice(entry.inputPer1kUsd) && isValidPrice(entry.outputPer1kUsd)) {
     if (tokensIn === null && tokensOut === null) return null;
-    const cost = ((tokensIn ?? 0) / 1000) * entry.inputPer1kUsd! + ((tokensOut ?? 0) / 1000) * entry.outputPer1kUsd!;
+    // HYB-0.2 modeled-прогоны: cache.read тарифицируется по своей цене,
+    // остальные входные (fresh + cache.write) — по input-цене. Без кэш-цены
+    // или без разбивки — прежняя формула целиком по input-цене.
+    let cost: number;
+    if (isValidPrice(entry.cacheReadPer1kUsd) && cacheReadTokens != null && tokensIn !== null) {
+      const freshIn = Math.max(0, tokensIn - cacheReadTokens);
+      cost =
+        (freshIn / 1000) * entry.inputPer1kUsd! +
+        (cacheReadTokens / 1000) * entry.cacheReadPer1kUsd! +
+        ((tokensOut ?? 0) / 1000) * entry.outputPer1kUsd!;
+    } else {
+      cost = ((tokensIn ?? 0) / 1000) * entry.inputPer1kUsd! + ((tokensOut ?? 0) / 1000) * entry.outputPer1kUsd!;
+    }
     return { costUsd: Math.round(cost * 1e6) / 1e6, priceAsOf: entry.priceAsOf, source: entry.source };
   }
   if (isValidPrice(entry.blendedPer1kUsd)) {
@@ -116,6 +133,35 @@ export function estimateCostFromBook(
     return { costUsd: Math.round(cost * 1e6) / 1e6, priceAsOf: entry.priceAsOf, source: entry.source };
   }
   return null;
+}
+
+/**
+ * HYB-0.2 modeled-прогоны: reported-$0 свободной модели (free-tier отдаёт
+ * cost 0) заменяется датированной оценкой из книги цен — ТОЛЬКО когда книга
+ * передана явно: это сценарная модель платного тарифа, не измеренное
+ * списание. Reported ненулевая цена и unknown никогда не трогаются.
+ */
+export function applyModeledPriceOverride(
+  normalized: NormalizedUsage,
+  modelId: string | undefined,
+  book: ReferencePriceBook | undefined,
+): NormalizedUsage {
+  if (!book || normalized.costUsd !== 0 || normalized.costSource !== "reported") return normalized;
+  const estimated = estimateCostFromBook(
+    normalized.tokensIn,
+    normalized.tokensOut,
+    modelId,
+    book,
+    normalized.cacheReadTokens,
+  );
+  if (!estimated) return normalized;
+  return {
+    ...normalized,
+    costUsd: estimated.costUsd,
+    costSource: "estimated",
+    priceAsOf: estimated.priceAsOf,
+    methodology: `modeled-price-book:${estimated.source}`,
+  };
 }
 
 export interface NormalizeUsageOptions {
@@ -131,6 +177,7 @@ function unknownUsage(latencyMs: number | null): NormalizedUsage {
     tokensIn: null,
     tokensOut: null,
     tokensTotal: null,
+    cacheReadTokens: null,
     latencyMs: latencyMs ?? null,
     costUsd: null,
     costSource: "unknown",
@@ -159,16 +206,22 @@ export function normalizeParsedUsage(parsed: ParsedUsage | null, options: Normal
   let tokensIn: number | null = null;
   let tokensOut: number | null = null;
   let tokensTotal: number | null = null;
+  let cacheReadTokens: number | null = null;
   if (rawIn > 0 || rawOut > 0) {
     tokensIn = options.textFallback && rawIn === 0 ? null : rawIn;
     tokensOut = options.textFallback && rawOut === 0 ? null : rawOut;
     tokensTotal = rawTotal > 0 ? rawTotal : (tokensIn ?? 0) + (tokensOut ?? 0);
+    cacheReadTokens =
+      typeof parsed.cacheReadTokens === "number" && Number.isFinite(parsed.cacheReadTokens)
+        ? parsed.cacheReadTokens
+        : null;
   }
 
   const result = unknownUsage(latencyMs);
   result.tokensIn = tokensIn;
   result.tokensOut = tokensOut;
   result.tokensTotal = tokensTotal;
+  result.cacheReadTokens = cacheReadTokens;
 
   if (typeof rawCost === "number" && Number.isFinite(rawCost) && rawCost >= 0) {
     result.costUsd = rawCost;
@@ -177,7 +230,13 @@ export function normalizeParsedUsage(parsed: ParsedUsage | null, options: Normal
     return result;
   }
 
-  const estimated = estimateCostFromBook(tokensIn, tokensOut, options.modelId, options.priceBook);
+  const estimated = estimateCostFromBook(
+    tokensIn,
+    tokensOut,
+    options.modelId,
+    options.priceBook,
+    parsed.cacheReadTokens ?? null,
+  );
   if (estimated) {
     result.costUsd = estimated.costUsd;
     result.costSource = "estimated";

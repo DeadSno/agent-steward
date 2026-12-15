@@ -72,6 +72,8 @@ export interface HybridAttemptRecord {
   totalTokens: number | null;
   costUsd: number | null;
   costSource: HybridCostSource;
+  /** HYB-0.2 modeled-прогон: cache.read внутри tokensIn для раздельного тарифа; null/отсутствие — не различается. */
+  cacheReadTokens?: number | null;
   firstPass: boolean;
   escalationReason: HybridEscalationReason;
   worktreePath: string | null;
@@ -386,6 +388,8 @@ export function isHybridAttemptRecord(value: unknown): value is HybridAttemptRec
   if (!isNullableNumber(value.durationMs)) return false;
   if (!isNullableNumber(value.tokensIn) || !isNullableNumber(value.tokensOut)) return false;
   if (!isNullableNumber(value.totalTokens) || !isNullableNumber(value.costUsd)) return false;
+  // HYB-0.2 modeled-прогоны: аддитивное поле cache.read, старые строки без него валидны.
+  if (value.cacheReadTokens !== undefined && !isNullableNumber(value.cacheReadTokens)) return false;
   if (value.costSource !== "reported" && value.costSource !== "estimated" && value.costSource !== "unknown")
     return false;
   // costSource обязан согласоваться с наличием цены: null-цена — только unknown.
