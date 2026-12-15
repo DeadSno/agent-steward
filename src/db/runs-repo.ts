@@ -612,6 +612,10 @@ export interface GateOutcomeRecord extends GateOutcomeContent {
   costUsd: number | null;
   /** ST-129.7: длительность гейта; аннотация вне хэш-цепочки. */
   gateDurationMs: number | null;
+  /** CR-33: снапшот промпта на момент гейта; вне хэш-цепочки, верифицируется по promptHash. */
+  promptSnapshot: string | null;
+  /** CR-33: снапшот evidence-текста (источник diff для датасета); вне хэш-цепочки. */
+  evidenceSnapshot: string | null;
 }
 
 export interface RecordGateOutcomeOptions {
@@ -642,6 +646,10 @@ export interface RecordGateOutcomeOptions {
   costUsd?: number | null;
   /** ST-129.7: длительность гейта; не входит в хэш-цепочку. */
   gateDurationMs?: number | null;
+  /** CR-33: снапшот промпта; не входит в хэш-цепочку (верификация — по promptHash). */
+  promptSnapshot?: string | null;
+  /** CR-33: снапшот evidence-текста; не входит в хэш-цепочку. */
+  evidenceSnapshot?: string | null;
 }
 
 export interface GateOutcomeChain {
@@ -724,6 +732,9 @@ function gateOutcomeRowToRecord(row: SqliteRow): GateOutcomeRecord {
     tokens: nullableNumber(row.tokens),
     costUsd: nullableNumber(row.cost_usd),
     gateDurationMs: nullableNumber(row.gate_duration_ms),
+    // CR-33: отсутствующие в старых БД колонки читаются как null.
+    promptSnapshot: nullableText(row.prompt_snapshot),
+    evidenceSnapshot: nullableText(row.evidence_snapshot),
   };
 }
 
@@ -731,8 +742,9 @@ const INSERT_GATE_OUTCOME_SQL = `INSERT INTO gate_outcomes (
   outcome_key, mission_id, run_id, step_id, step_name, task_type, trigger_kind,
   executor, route_source, route_reason, gate_type, verdict, attempts_to_pass,
   first_pass, evidence_path, gate_hash, policy_hash, prompt_hash, model_version,
-  prev_hash, row_hash, created_at, tokens, cost_usd, gate_duration_ms
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  prev_hash, row_hash, created_at, tokens, cost_usd, gate_duration_ms,
+  prompt_snapshot, evidence_snapshot
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
  * Пишет один вердикт гейта в ledger. Идемпотентно по outcome_key; цепочка
@@ -780,6 +792,11 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
       typeof options.gateDurationMs === "number" && Number.isFinite(options.gateDurationMs)
         ? Math.max(0, Math.floor(options.gateDurationMs))
         : null;
+    // CR-33: снапшоты — вне хэш-цепочки (как tokens); пустая строка = отсутствие.
+    const promptSnapshot =
+      typeof options.promptSnapshot === "string" && options.promptSnapshot.trim() ? options.promptSnapshot : null;
+    const evidenceSnapshot =
+      typeof options.evidenceSnapshot === "string" && options.evidenceSnapshot.trim() ? options.evidenceSnapshot : null;
     const result = getDb()
       .prepare(INSERT_GATE_OUTCOME_SQL)
       .run(
@@ -808,6 +825,8 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
         tokens,
         costUsd,
         gateDurationMs,
+        promptSnapshot,
+        evidenceSnapshot,
       );
     const inserted = queryRow("SELECT * FROM gate_outcomes WHERE id = ?", result.lastInsertRowid);
     if (!inserted) throw new Error("Запись gate_outcomes не найдена сразу после вставки");

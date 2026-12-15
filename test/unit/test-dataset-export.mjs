@@ -181,4 +181,46 @@ check("formatDatasetExportSummary содержит счётчики и ST-121.3"
   assert.match(text, /промпт: 1\/1, diff: 1\/1/);
 });
 
+check("CR-33: снапшот промпта верифицируется без живых определений задач", () => {
+  const strict = mod.buildDatasetExport({
+    gateOutcomes: [makeRow({ promptSnapshot: PROMPT, evidenceSnapshot: LOG_WITH_DIFF })],
+    tasks: [],
+    options: { strict: true },
+  });
+  assert.equal(strict.exported, 1);
+  assert.equal(strict.samples[0].prompt, PROMPT);
+  assert.equal(strict.samples[0].promptStatus, "verified");
+  assert.equal(strict.samples[0].diffStatus, "included");
+});
+
+check("CR-33: снапшот с несовпадающим хэшем игнорируется целиком", () => {
+  const result = mod.buildDatasetExport({
+    gateOutcomes: [makeRow({ promptSnapshot: "подменённый промпт" })],
+    tasks: [],
+    options: { readEvidence },
+  });
+  assert.equal(result.samples[0].prompt, null);
+  assert.equal(result.samples[0].promptStatus, "missing");
+});
+
+check("CR-33: evidence-снапшот даёт diff без файла evidence", () => {
+  const result = mod.buildDatasetExport({
+    gateOutcomes: [makeRow({ evidencePath: "C:\\logs\\missing.log", evidenceSnapshot: LOG_WITH_DIFF })],
+    tasks,
+    options: {},
+  });
+  assert.equal(result.samples[0].diffStatus, "included");
+  assert.match(result.samples[0].diff ?? "", /\+const parsed = parse\(String\(input\)\);/);
+});
+
+check("CR-33: снапшот без promptHash — unverified, не missing", () => {
+  const result = mod.buildDatasetExport({
+    gateOutcomes: [makeRow({ promptHash: null, promptSnapshot: PROMPT })],
+    tasks: [],
+    options: { readEvidence },
+  });
+  assert.equal(result.samples[0].prompt, PROMPT);
+  assert.equal(result.samples[0].promptStatus, "unverified");
+});
+
 console.log(`\n${passed} checks passed`);

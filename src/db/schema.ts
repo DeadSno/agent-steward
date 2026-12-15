@@ -56,7 +56,13 @@ CREATE TABLE IF NOT EXISTS gate_outcomes (
   tokens INTEGER,
   cost_usd REAL,
   -- ST-129.7: длительность quality gate. Аннотация вне hash-цепочки.
-  gate_duration_ms INTEGER
+  gate_duration_ms INTEGER,
+  -- CR-33: снапшоты происхождения для dataset export (HYB-4.1). Как и
+  -- effect_*/tokens, НЕ входят в GateOutcomeContent/hash-цепочку; экспортёр
+  -- верифицирует prompt_snapshot по prompt_hash из цепочки, поэтому подмена
+  -- снапшота обнаруживается при экспорте, а не молча принимается.
+  prompt_snapshot TEXT,
+  evidence_snapshot TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_gate_outcomes_run ON gate_outcomes(run_id, created_at);
@@ -357,7 +363,7 @@ interface SchemaDb {
  * миграций. Увеличивайте при добавлении новой ступени в {@link MIGRATIONS}
  * и добавляйте соответствующую запись в массив.
  */
-export const SCHEMA_VERSION = 19;
+export const SCHEMA_VERSION = 20;
 
 /** Возвращает сохранённую версию схемы (0 у legacy-БД без user_version). */
 export function getSchemaVersion(db: SchemaDb): number {
@@ -908,6 +914,22 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
           updated_at TEXT NOT NULL
         )
       `);
+    },
+  },
+  {
+    // Ступень 20 — CR-33: снапшоты prompt/evidence в gate_outcomes для
+    // происхождения датасета HYB-4.1. Колонки аддитивные и не входят в
+    // GateOutcomeContent/hash-цепочку; старые строки остаются валидными
+    // (снапшот у них NULL — экспортёр честно даёт missing).
+    to: 20,
+    migrate(db) {
+      const columns = tableColumns(db, "gate_outcomes");
+      if (!columns.includes("prompt_snapshot")) {
+        db.exec("ALTER TABLE gate_outcomes ADD COLUMN prompt_snapshot TEXT");
+      }
+      if (!columns.includes("evidence_snapshot")) {
+        db.exec("ALTER TABLE gate_outcomes ADD COLUMN evidence_snapshot TEXT");
+      }
     },
   },
 ];

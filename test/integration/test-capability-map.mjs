@@ -611,6 +611,40 @@ assert(
 );
 closeDb();
 
+// 19b. CR-33: снапшоты prompt/evidence — аддитивные колонки v20, round-trip через ledger.
+const snapshotDbPath = path.join(tempRoot, "cr33-snapshots.db");
+initDb(snapshotDbPath);
+const snapshotColumns = getDb()
+  .prepare("PRAGMA table_info(gate_outcomes)")
+  .all()
+  .map((column) => column.name);
+assert(snapshotColumns.includes("prompt_snapshot"), "CR-33: колонка prompt_snapshot есть");
+assert(snapshotColumns.includes("evidence_snapshot"), "CR-33: колонка evidence_snapshot есть");
+const snapshotRow = recordGateOutcome({
+  outcomeKey: "cr33-snapshot-1",
+  verdict: "pass",
+  promptSnapshot: "prompt-text-123",
+  evidenceSnapshot: "diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b",
+  createdAt: new Date(Date.UTC(2026, 0, 2, 0, 0, 4)).toISOString(),
+});
+assert(snapshotRow.promptSnapshot === "prompt-text-123", "CR-33: prompt_snapshot round-trip");
+assert(snapshotRow.evidenceSnapshot?.includes("diff --git"), "CR-33: evidence_snapshot round-trip");
+const noSnapshotRow = recordGateOutcome({
+  outcomeKey: "cr33-snapshot-legacy",
+  verdict: "pass",
+  createdAt: new Date(Date.UTC(2026, 0, 2, 0, 0, 5)).toISOString(),
+});
+assert(
+  noSnapshotRow.promptSnapshot === null && noSnapshotRow.evidenceSnapshot === null,
+  "CR-33: без снапшотов — null, не пустая строка",
+);
+assert(verifyGateOutcomeChain().ok, "CR-33: цепочка валидна со снапшот-колонками");
+getDb()
+  .prepare("UPDATE gate_outcomes SET prompt_snapshot = ? WHERE outcome_key = ?")
+  .run("forged", "cr33-snapshot-1");
+assert(verifyGateOutcomeChain().ok, "CR-33: снапшот — аннотация вне row_hash (как tokens)");
+closeDb();
+
 // 20. ST-44.3: победитель турнира попадает в capability map только после гейта.
 const {
   runTournamentWithBudget,

@@ -2,11 +2,12 @@
  * ST-121.3: экспорт gate-passed прогонов в JSONL для локального дообучения.
  *
  * Модуль чистый: получает строки ledger `gate_outcomes`, определения задач и
- * функцию чтения evidence-файла. Сырые промпты в ledger не хранятся — только
- * `promptHash`, поэтому промпт берётся из текущего определения задачи и
- * принимается только при совпадении SHA-256 с хэшем ledger-а. Диффы также не
- * хранятся отдельным полем: они извлекаются из evidence-артефакта, если тот
- * содержит unified diff. Честный `null` и статус важнее подставленного текста.
+ * функцию чтения evidence-файла. CR-33: новые строки ledger несут снапшоты
+ * промпта/evidence; промпт принимается из снапшота только при совпадении
+ * SHA-256 с `promptHash` из hash-цепочки, иначе — из текущего определения
+ * задачи при том же совпадении (старые строки без снапшотов). Дифф берётся из
+ * снапшота evidence или самого evidence-артефакта. Честный `null` и статус
+ * важнее подставленного текста.
  */
 import { createHash } from "node:crypto";
 import { maskAcceptanceSecrets } from "./self-analysis.js";
@@ -30,6 +31,10 @@ export interface DatasetGateRow {
   gateHash: string | null;
   policyHash: string | null;
   promptHash: string | null;
+  /** CR-33: снапшот промпта из ledger; принимается только при совпадении хэша. */
+  promptSnapshot?: string | null;
+  /** CR-33: снапшот evidence-текста из ledger (источник diff без файла). */
+  evidenceSnapshot?: string | null;
   modelVersion: string | null;
   executor: string | null;
   runId: string | null;
@@ -179,7 +184,21 @@ export function extractUnifiedDiff(raw: string | null | undefined): {
   return { diff, truncated };
 }
 
-/** Совместимость: промпт принимается только при точном совпадении хэша. */
+/**
+ * CR-33: снапшот из ledger принимается только при точном совпадении хэша
+ * (без promptHash — как unverified: снапшот не из цепочки). Несовпавший
+ * снапшот игнорируется целиком — вернуть определение-запасной путь выше.
+ */
+function promptFromSnapshot(row: DatasetGateRow): { prompt: string; status: DatasetPromptStatus } | null {
+  const snapshot = row.promptSnapshot;
+  if (!snapshot?.trim()) return null;
+  if (row.promptHash) {
+    return sha256(snapshot) === row.promptHash ? { prompt: redactSecretsInText(snapshot), status: "verified" } : null;
+  }
+  return { prompt: redactSecretsInText(snapshot), status: "unverified" };
+}
+
+/** Совместимость: промпт из определения принимается только при точном совпадении хэша. */
 function promptByHash(tasks: readonly DatasetTaskPrompt[]): Map<string, DatasetTaskPrompt> {
   const byHash = new Map<string, DatasetTaskPrompt>();
   for (const task of tasks) {
@@ -205,6 +224,13 @@ function resolvePrompt(
   byHash: Map<string, DatasetTaskPrompt>,
   byName: Map<string, DatasetTaskPrompt>,
 ): { prompt: string | null; status: DatasetPromptStatus; taskName: string | null } {
+  // CR-33: снапшот строки проверяем первым — он не зависит от того, живо ли
+  // ещё определение задачи с тем же текстом.
+  const fromSnapshot = promptFromSnapshot(row);
+  if (fromSnapshot) {
+    const named = byName.get(lower(row.stepName)) ?? byName.get(lower(row.taskType));
+    return { prompt: fromSnapshot.prompt, status: fromSnapshot.status, taskName: named?.name ?? null };
+  }
   if (row.promptHash) {
     const match = byHash.get(row.promptHash);
     if (match) {
@@ -255,8 +281,13 @@ export function buildDatasetExport(input: DatasetExportInput): DatasetExportResu
     if (seen.has(row.outcomeKey)) continue;
     seen.add(row.outcomeKey);
     const resolved = resolvePrompt(row, byHash, byName);
-    const evidence = readEvidenceSafe(row.evidencePath, options.readEvidence);
-    const extracted = extractUnifiedDiff(evidence);
+    // CR-33: evidence-снапшот строки не зависит от живучести файла лога;
+    // если в обрезанном снапшоте diff нет — пробуем сам файл.
+    let extracted = extractUnifiedDiff(row.evidenceSnapshot ?? null);
+    if (!extracted.diff) {
+      const evidence = readEvidenceSafe(row.evidencePath, options.readEvidence);
+      extracted = extractUnifiedDiff(evidence);
+    }
     const diff = extracted.diff ? redactSecretsInText(extracted.diff) : null;
     if (options.strict && !resolved.prompt) {
       skippedMissingPrompt++;

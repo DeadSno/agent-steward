@@ -521,6 +521,41 @@ export interface WriteGateOutcomeOptions {
  * и рекордером зарегистрированных задач — оба входа пишут одинаковый набор
  * хэшей и trigger_kind. Ключ идемпотентности уникален на (run, step, verdict, attempt).
  */
+/** CR-33: потолки снапшотов происхождения в ledger (размер БД против проверяемости). */
+const PROMPT_SNAPSHOT_MAX_CHARS = 200_000;
+const EVIDENCE_SNAPSHOT_MAX_CHARS = 1_000_000;
+
+/**
+ * CR-33: промпт сохраняется целиком только если влезает в потолок — обрезанный
+ * снапшот не пройдёт сверку по prompt_hash и был бы ложным происхождением.
+ */
+function promptSnapshotFor(prompt: unknown): string | null {
+  return typeof prompt === "string" && prompt.trim() && prompt.length <= PROMPT_SNAPSHOT_MAX_CHARS ? prompt : null;
+}
+
+/** CR-33: best-effort ограниченное чтение evidence на момент записи вердикта. */
+function readEvidenceSnapshot(evidencePath: string | null | undefined): string | null {
+  if (!evidencePath) return null;
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(evidencePath, "r");
+    const buffer = Buffer.alloc(EVIDENCE_SNAPSHOT_MAX_CHARS);
+    const bytes = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const text = buffer.subarray(0, bytes).toString("utf8");
+    return text.trim() ? text : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // best-effort: закрытие не должно маскировать вердикт
+      }
+    }
+  }
+}
+
 export function writeGateOutcome(options: WriteGateOutcomeOptions): GateOutcomeRecord {
   const hashes = contextGateHashes(options.context, options.gate);
   const attempt = Math.max(1, Math.floor(options.attempt ?? 1));
@@ -546,6 +581,10 @@ export function writeGateOutcome(options: WriteGateOutcomeOptions): GateOutcomeR
     modelVersion: options.context.profile.model ?? null,
     tokens: options.tokens ?? null,
     costUsd: options.costUsd ?? null,
+    // CR-33: происхождение для датасета пишется здесь же — один путь для
+    // execution-шагов и registered-рекордера.
+    promptSnapshot: promptSnapshotFor(options.context.prompt),
+    evidenceSnapshot: readEvidenceSnapshot(options.evidencePath ?? null),
   });
 }
 
