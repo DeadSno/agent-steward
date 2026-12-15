@@ -66,22 +66,33 @@ check("deniedTools overrides legacy", effDeny.permissions.find((p) => p.action =
 const effAllow = resolvePermissions({ policy: "hybrid", allowedTools: ["shell"] });
 check("allowedTools enables shell in hybrid", effAllow.permissions.find((p) => p.action === "shell").effect === "allow");
 
-// CR-31: Code Mode execute — shell-класс: deniedTools [execute] запрещает shell,
-// allowlist без execute запрещает shell, allowlist с execute разрешает shell.
+// CR-32: execute — нативное действие хоста, не alias shell: deniedTools [execute]
+// запрещает именно execute (не shell), allowlist без execute запрещает execute,
+// allowlist с execute разрешает execute, но не shell.
 const effExecuteDenied = resolvePermissions({ policy: "legacy", deniedTools: ["execute"] });
 check(
-  "CR-31: deniedTools execute запрещает shell в legacy",
-  effExecuteDenied.permissions.find((p) => p.action === "shell").effect === "deny",
+  "CR-32: deniedTools execute запрещает execute в legacy, shell не трогает",
+  effExecuteDenied.permissions.find((p) => p.action === "execute").effect === "deny" &&
+    effExecuteDenied.permissions.find((p) => p.action === "shell").effect === "allow",
 );
 const effNoExecute = resolvePermissions({ policy: "hybrid", allowedTools: ["read", "write"] });
 check(
-  "CR-31: allowlist без execute запрещает shell",
-  effNoExecute.permissions.find((p) => p.action === "shell").effect === "deny",
+  "CR-32: allowlist без execute запрещает execute",
+  effNoExecute.permissions.find((p) => p.action === "execute").effect === "deny",
 );
 const effExecuteAllowed = resolvePermissions({ policy: "hybrid", allowedTools: ["execute"] });
 check(
-  "CR-31: allowlist с execute разрешает shell",
-  effExecuteAllowed.permissions.find((p) => p.action === "shell").effect === "allow",
+  "CR-32: allowlist с execute разрешает execute, но не shell",
+  effExecuteAllowed.permissions.find((p) => p.action === "execute").effect === "allow" &&
+    effExecuteAllowed.permissions.find((p) => p.action === "shell").effect === "deny",
+);
+const effR3 = resolvePermissions({
+  policy: "legacy",
+  allowedTools: compilePermissionPolicy({ riskClass: "R3" }).allowedTools,
+});
+check(
+  "CR-32: baseline R3 разрешает execute",
+  effR3.permissions.find((p) => p.action === "execute").effect === "allow",
 );
 
 // PL-133: shell-only allowlist не блокирует чтение кода и загрузку скиллов.
@@ -127,8 +138,24 @@ check(
 const config = buildOpencodeConfig({ policy: "hybrid" });
 const parsed = JSON.parse(config);
 check("config has schema", parsed["$schema"] === "https://opencode.ai/config.json");
-check("config has 10 permissions", parsed.permissions.length === 10);
+check("config has 11 permissions", parsed.permissions.length === 11);
 check("config shell deny", parsed.permissions.find((p) => p.action === "shell").effect === "deny");
+check(
+  "CR-32: config эмитит policies hard-deny для deny-действий",
+  parsed.policies.some(
+    (p) => p.action === "tool.use" && p.resource === "shell:*" && p.effect === "deny",
+  ) &&
+    parsed.policies.some(
+      (p) => p.action === "tool.use" && p.resource === "execute:*" && p.effect === "deny",
+    ),
+);
+const skillDenyConfig = JSON.parse(buildOpencodeConfig({ policy: "hybrid", deniedTools: ["skill"] }));
+check(
+  "CR-32: deny skill эмитит skill.use (скилл удаляется, не только tool.use)",
+  skillDenyConfig.policies.some(
+    (p) => p.action === "skill.use" && p.resource === "*" && p.effect === "deny",
+  ),
+);
 
 // ── ARCH-2.1 / ARCH-2.2: класс риска и компиляция политики ─────────────────
 check("risk classes: таблица R0..R3", RISK_CLASSES.join(",") === "R0,R1,R2,R3");
@@ -163,7 +190,7 @@ for (const klass of RISK_CLASSES) {
     allowedTools: compiled.allowedTools,
     deniedTools: compiled.deniedTools,
   });
-  check(`${klass}: скомпилированная политика даёт 10 правил`, effective.permissions.length === 10);
+  check(`${klass}: скомпилированная политика даёт 11 правил`, effective.permissions.length === 11);
 }
 const effectOf = (compiled, action) =>
   resolvePermissions({
@@ -297,10 +324,10 @@ const scoped = JSON.parse(
   buildOpencodeConfig({ policy: "hybrid", egress: { allowedHosts: ["api.github.com"] } }),
 );
 check(
-  "QW-4: scoped-конфиг содержит только поля схемы OpenCode и 10 правил",
+  "QW-4: scoped-конфиг содержит только поля схемы OpenCode (permissions+policies) и 11 правил",
   scoped.egress === undefined &&
-    scoped.permissions.length === 10 &&
-    Object.keys(scoped).every((key) => key === "$schema" || key === "permissions"),
+    scoped.permissions.length === 11 &&
+    Object.keys(scoped).every((key) => key === "$schema" || key === "permissions" || key === "policies"),
 );
 const legacyConfig = JSON.parse(buildOpencodeConfig({ policy: "hybrid" }));
 check(
@@ -515,7 +542,7 @@ check(
   "QW-4: write-scope не попадает в OPENCODE_CONFIG_CONTENT",
   scopedConfig.writeScope === undefined &&
     scopedConfig.egress === undefined &&
-    Object.keys(scopedConfig).every((key) => key === "$schema" || key === "permissions"),
+    Object.keys(scopedConfig).every((key) => key === "$schema" || key === "permissions" || key === "policies"),
 );
 
 // Аудит решений: temp-БД подключается после env, как в test-audit.mjs.

@@ -21,6 +21,7 @@ export const PERMISSION_ACTIONS = [
   "glob",
   "grep",
   "shell",
+  "execute",
   "subagent",
   "skill",
   "question",
@@ -36,10 +37,11 @@ export const ACTION_ALIASES: Record<PermissionAction, readonly string[]> = {
   edit: ["write", "edit", "apply_patch", "remove"],
   glob: ["glob"],
   grep: ["grep"],
-  // CR-31: Code Mode `execute` относится к shell-классу — иначе allowlist/denylist
-  // задачи его не видят (PERMISSION_ACTIONS не содержал execute, дочерняя
-  // opencode-сессия предлагала инструмент любому локальному раннеру).
-  shell: ["bash", "shell", "execute"],
+  shell: ["bash", "shell"],
+  // CR-32: `execute` — нативное действие хоста (ресурс `*`): без правила хост
+  // трактует его как ask, а `--auto` одобряет. CR-31 alias execute→shell этого
+  // не закрывал; deny execute теперь эмитит собственное правило + policy.
+  execute: ["execute"],
   subagent: ["subagent"],
   skill: ["skill"],
   question: ["question"],
@@ -138,6 +140,7 @@ export const RISK_POLICY_BASELINE: Record<RiskClass, RiskBaseline> = {
       ...READ_ONLY_TOOLS,
       ...EDIT_TOOLS,
       ...SHELL_TOOLS,
+      "execute",
       ...SUBAGENT_TOOLS,
       ...QUESTION_TOOLS,
       ...NETWORK_TOOLS,
@@ -798,9 +801,28 @@ export function buildOpencodeConfig(input: PermissionInput = {}): string {
   // отвергла бы весь конфиг (fail-open), мягкая — проигнорировала ограничение.
   // Egress и write-scope живут только в compilePermissionPolicy/resolvePermissions
   // (execute-путь) и в аудите; в OPENCODE_CONFIG_CONTENT их нет.
+  // CR-32: одного `permissions`-массива недостаточно — в дочерней сессии правила
+  // агентов добавляются последними и выигрывают при last-match-wins (физические
+  // пробы A/P1: env-deny не попадал в политику агента, `skill` оставался
+  // доступен). Hard-deny гарантируют только `policies` tool.use, которые
+  // применяются после правил агента и сохранённых одобрений.
+  const denied = effective.permissions.filter((permission) => permission.effect === "deny");
+  const policies: Record<string, unknown>[] = denied.map((permission) => ({
+    action: "tool.use",
+    resource: `${permission.action}:*`,
+    effect: "deny",
+  }));
+  // CR-32: `tool.use skill:*` не убирает сам скилл — физическая нога run1317
+  // показала вызов `Skill "nonexistent-probe"` (loader-ошибка, не policy-block),
+  // хотя shell/execute были недоступны. Удаление скилла — отдельный action
+  // `skill.use`; без него read-only задача сохраняет доступ к скиллам.
+  if (denied.some((permission) => permission.action === "skill")) {
+    policies.push({ action: "skill.use", resource: "*", effect: "deny" });
+  }
   const config: Record<string, unknown> = {
     $schema: "https://opencode.ai/config.json",
     permissions: effective.permissions,
+    ...(policies.length > 0 ? { policies } : {}),
   };
   return JSON.stringify(config, null, 2);
 }
