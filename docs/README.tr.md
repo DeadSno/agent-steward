@@ -9,9 +9,9 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](../LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.3-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.4-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Yayınlanan sürüm: **0.1.3** (npm `latest` ve Resmi MCP Kaydı `isLatest`, `v0.1.3` etiketiyle 13.12.2026 tarihinde yayınlandı). Bu depodaki sonraki sürüm **0.1.4** (sürüm hazırlığı; `v0.1.4` etiketi henüz oluşturulmadı). Rozet canlı bir kayıt sorgusu değil, statik bir etikettir; sürümü yayın kontrol listesi tarafından güncellenir.
+> Yayınlanan sürüm: **0.1.4** (npm `latest` ve Resmi MCP Kaydı `isLatest`, `v0.1.4` etiketiyle 15.12.2026 tarihinde yayınlandı). Önceki yayınlanan sürüm **0.1.3** (13.12.2026). Rozet canlı bir kayıt sorgusu değil, statik bir etikettir; sürümü yayın kontrol listesi tarafından güncellenir.
 
 **Watch → [Tartışmalar](https://github.com/DeadSno/agent-steward/discussions) → [Sorunlar](https://github.com/DeadSno/agent-steward/issues)** — sürümler için depoyu takip edin, sorularınızı Tartışmalar'da sorun ve hataları Sorunlar üzerinden bildirin.
 
