@@ -1,5 +1,6 @@
 {
   "app.dashboardTitle": "网页仪表盘",
+  "app.dashboardMetaDescription": "agent-steward — 本地网页仪表盘，展示计划任务、运行指标和依赖关系图 (DAG)。",
   "common.runsCount": "运行次数：{count, plural, other {# 次}}",
   "dryRun.cron": "按计划 “{schedule}”。",
   "dryRun.cronParseError": "无法解析 cron “{schedule}”，无法计算后续运行时间。",

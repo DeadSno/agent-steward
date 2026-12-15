@@ -1,5 +1,6 @@
 {
   "app.dashboardTitle": "Веб-дашборд",
+  "app.dashboardMetaDescription": "agent-steward — локальный веб-дашборд планировщика задач, метрик запусков и графа зависимостей (DAG).",
   "common.runsCount": "запусков: {count, plural, one {# запуск} few {# запуска} many {# запусков} other {# запуска}}",
   "dryRun.cron": "По расписанию «{schedule}».",
   "dryRun.cronParseError": "Не удалось разобрать cron \"{schedule}\" для расчёта ближайших запусков.",

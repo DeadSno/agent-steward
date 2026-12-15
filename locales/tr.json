@@ -1,5 +1,6 @@
 {
   "app.dashboardTitle": "Web kontrol paneli",
+  "app.dashboardMetaDescription": "agent-steward — yerel web kontrol paneli: zamanlayıcı görevleri, çalıştırma metrikleri ve bağımlılık grafiği (DAG).",
   "common.runsCount": "çalıştırma: {count, plural, one {# çalıştırma} other {# çalıştırma}}",
   "dryRun.cron": "\"{schedule}\" zamanlamasına göre.",
   "dryRun.cronParseError": "Yaklaşan çalıştırmaları hesaplamak için cron \"{schedule}\" ayrıştırılamadı.",

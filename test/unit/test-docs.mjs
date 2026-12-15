@@ -727,6 +727,26 @@ check(
   skillFilesWithAllThree >= 1
 );
 
+// TI-21: литеральные пути в скиллах и TEST-PLAN не должны ссылаться на
+// несуществующие файлы. `docs/data.json` — отрицательное упоминание глобальных
+// скиллов brain-25-evidence ("здесь не применимы"), а не путь этого репозитория.
+const docPathLiterals = new Set();
+const pathLiteralRe = /`((?:src|test|docs|scripts|locales|\.opencode|\.agents)\/[A-Za-z0-9_./-]+\.(?:ts|mjs|md|json))`/g;
+const pathNegativeAllowlist = new Set(["docs/data.json"]);
+for (const rel of [...skillFiles, "TEST-PLAN.md"]) {
+  const text = fs.readFileSync(path.join(root, rel), "utf8");
+  for (const m of text.matchAll(pathLiteralRe)) {
+    const lit = m[1];
+    if (/[*?{}…]/.test(lit) || pathNegativeAllowlist.has(lit)) continue;
+    docPathLiterals.add(lit);
+  }
+}
+const staleDocPaths = [...docPathLiterals].filter((rel) => !fs.existsSync(path.join(root, rel)));
+check(
+  `TI-21: литеральные пути в SKILL.md/TEST-PLAN существуют (${docPathLiterals.size} уникальных, битых ${staleDocPaths.length}${staleDocPaths.length ? `: ${staleDocPaths.join(", ")}` : ""})`,
+  staleDocPaths.length === 0
+);
+
 // CR-27: каждый локальный SKILL.md обязан начинаться с frontmatter
 // (name + description). qa-deep-audit жил без него (`# Skill: ...` первой
 // строкой) и при резолве скиллов мог теряться/проигрывать чужой версии.

@@ -1818,7 +1818,7 @@ function renderPage(nonce: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="agent-steward — локальный веб-дашборд планировщика задач, метрик запусков и графа зависимостей (DAG).">
+<meta name="description" content="${t("app.dashboardMetaDescription")}">
 <title>${getSchedulerTitle()} — ${t("app.dashboardTitle")}</title>
 <style>
   :root {

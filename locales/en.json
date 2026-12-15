@@ -1,5 +1,6 @@
 {
   "app.dashboardTitle": "Web dashboard",
+  "app.dashboardMetaDescription": "agent-steward — local web dashboard for scheduler tasks, run metrics and the dependency graph (DAG).",
   "common.runsCount": "runs: {count, plural, one {# run} other {# runs}}",
   "dryRun.cron": "By schedule \"{schedule}\".",
   "dryRun.cronParseError": "Failed to parse cron \"{schedule}\" to compute upcoming runs.",

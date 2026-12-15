@@ -49,6 +49,7 @@ const {
   probeDashboardOn,
 } = await import("../../dist/server.js");
 const { getSchedulerTitle } = await import("../../dist/core/scheduler/index.js");
+const { setLocale } = await import("../../dist/i18n.js");
 const { closeDb } = await import("../../dist/db/index.js");
 
 const deps = {
@@ -119,6 +120,32 @@ assert(html.includes("<!DOCTYPE html>") && html.includes(getSchedulerTitle()), "
 assert(html.includes("<main>") && html.includes("</main>"), "страница содержит <main> landmark");
 assert(html.includes('<meta name="description"'), "страница содержит meta description");
 assert(html.includes("/api/tasks"), "страница использует fetch к /api/tasks");
+
+// CR-34: meta description должна браться из словаря локали, а не оставаться
+// русской во всех языках (дефект TI-20). Проверяем живой HTTP-ответ для всех
+// четырёх равноправных локалей на том же запущенном сервере.
+const META_KEY = "app.dashboardMetaDescription";
+const metaFor = (loc) =>
+  JSON.parse(fs.readFileSync(path.join(root, "locales", `${loc}.json`), "utf8"))[META_KEY];
+const ruMeta = metaFor("ru");
+try {
+  for (const loc of ["ru", "en", "zh", "tr"]) {
+    setLocale(loc);
+    const localized = await fetch(base + "/").then((r) => r.text());
+    assert(
+      localized.includes(`content="${metaFor(loc)}"`),
+      `CR-34: meta description локали ${loc} взята из словаря`
+    );
+    if (loc !== "ru") {
+      assert(
+        !localized.includes(`content="${ruMeta}"`),
+        `CR-34: в локали ${loc} нет русской meta description`
+      );
+    }
+  }
+} finally {
+  setLocale("ru");
+}
 
 // GET /api/tasks — задачи + метрики из history.json.
 const tasksRes = await fetch(base + "/api/tasks").then(r => r.json());

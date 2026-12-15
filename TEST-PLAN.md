@@ -47,7 +47,7 @@ npm test               # 178 файлов test-*.mjs (166 npm-скриптов),
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
-- Текущая схема БД: `SCHEMA_VERSION = 19` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` (ST-129.7), шаг 16 → 17 пересобирает `capability_map` replay-ем из иммутабельного ledger (ST-135, WAVE-3b), шаг 17 → 18 добавляет карту привязки overlay host-автоматизаций `steward_automations_overlay` (ST-134.2, WAVE-3c), шаг 18 → 19 добавляет cooldown-леджер провайдеров `provider_cooldown_ledger` (HYB-3.6)).
+- Текущая схема БД: `SCHEMA_VERSION = 20` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` (ST-129.7), шаг 16 → 17 пересобирает `capability_map` replay-ем из иммутабельного ledger (ST-135, WAVE-3b), шаг 17 → 18 добавляет карту привязки overlay host-автоматизаций `steward_automations_overlay` (ST-134.2, WAVE-3c), шаг 18 → 19 добавляет cooldown-леджер провайдеров `provider_cooldown_ledger` (HYB-3.6), шаг 19 → 20 добавляет аддитивные колонки происхождения `gate_outcomes.prompt_snapshot`/`evidence_snapshot` вне hash-цепочки (CR-33)).
 - Пользовательский контур: веб-дашборд (`src/server.ts`) и RPC; панель GUI и TUI удалены в CUT-1, сборки Vite больше нет.
 - MCP: 34 инструмента доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
@@ -63,9 +63,9 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | RPC-методов | 63 | Приложение A |
 | HTTP-эндпоинтов | 19 | Приложение C |
 | Файлов test-*.mjs | 178 | test/unit, test/integration |
-| npm-скриптов test* | 162 | package.json |
+| npm-скриптов test* | 166 | package.json |
 | Покрытие в §5 | 178 | TEST-PLAN §5 |
-| SCHEMA_VERSION | 19 | src/db/schema.ts |
+| SCHEMA_VERSION | 20 | src/db/schema.ts |
 <!-- counters:end -->
 
 ### 0.4 Эталонная задача для ручных проверок
@@ -97,7 +97,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D05 | DAG и цепочки задач | `src/core/dry-run.ts`, `src/index.ts` | `dry_run`, `schedule_task.dependsOn`, `nextTaskOn*` | дашборд (форма, граф) | `test-dag`, `test-dag-latest-history`, `test-dry-run`, `test-dashboard-dag`, `test-retry-counter` |
 | D06 | Matrix (fan-out по workspace) | `src/core/matrix.ts` | `matrix_control`, `schedule_task.matrix` | дашборд (форма) | `test-matrix`, `test-matrix-lifecycle`, `test-matrix-sync` |
 | D07 | Триггеры: cron/file/git/MCP/webhook | `src/core/file-watcher.ts`, `git-trigger.ts`, `glob.ts`, `src/server.ts` | `schedule_task`, `update_task`, `emit_event` | форма дашборда, `POST /api/hooks/:name` | `test-git-trigger`, `test-glob`, `test-integrations`, `test-watch-paths` |
-| D08 | История, метрики, аналитика | `src/db/history-repo.ts`, `metrics-repo.ts`, `analytics.ts` | `get_history`, `get_metrics`, `get_analytics`, `cleanup_history` | история дашборда, дашборд | `test-metrics`, `test-retention`, `test-dashboard-json`, `test-usage-from-log` |
+| D08 | История, метрики, аналитика | `src/db/history-repo.ts`, `src/db/metrics-repo.ts`, `src/core/analytics.ts` | `get_history`, `get_metrics`, `get_analytics`, `cleanup_history` | история дашборда, дашборд | `test-metrics`, `test-retention`, `test-dashboard-json`, `test-usage-from-log` |
 | D09 | Уведомления и локальный ассистент триажа | `src/notifications.ts`, `core/telegram.ts`, `native-notify.ts`, `src/core/local-ai.ts` | `send_notification`, `manage_settings`, `manage_local_ai` | секция дашборда «Уведомления», блок триажа | `test-notifications-v2/v3`, `test-notifications-dedup`, `test-notifications-embedding`, `test-notifications-summary`, `test-local-ai` |
 | D10 | Безопасность и аудит | `src/core/secrets.ts`, `audit.ts`, `src/settings.ts` | `manage_secrets`, `get_audit_log`, `manage_settings` | секреты дашборда и аудит | `test-secrets`, `test-audit`, `test-role-scoped`, `test-permissions-policy` |
 | D11 | Профили и workspace | `src/profiles.ts`, `src/workspaces.ts` | `manage_profiles`, `manage_workspaces` | профили дашборда и workspace | `test-profiles`, `test-workspaces`, `test-profile-isolation`, `test-delete-profile` |

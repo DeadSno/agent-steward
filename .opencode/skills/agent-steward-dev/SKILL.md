@@ -86,7 +86,7 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 
 ## Важная оговорка про доки
 
-`Known limitations` в `docs/ARCHITECTURE.md` / `docs/EXECUTION-LOOP.md` могут отставать от
+`Known limitations (execution)` в `docs/ARCHITECTURE.md` может отставать от
 закрытых B1.x-фиксов — при ревью проверять фактом по коду, а не верить тексту. Утверждение
 «Secrets are not encrypted» в `docs/FEATURES.md` уже исправлено: сейчас там описан
 AES-256-GCM (см. CHANGELOG). Актуальные счётчики в скиллы и доки не хардкодить:
