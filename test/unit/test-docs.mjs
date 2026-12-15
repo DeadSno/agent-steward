@@ -532,6 +532,20 @@ check(
   "package.json: pretest:parallel собирает проект перед параллельным прогоном",
   pkgJson.scripts?.["pretest:parallel"] === "npm run build"
 );
+// TI-19: алиасы, на которые скиллы ссылаются как на npm-скрипты, должны существовать.
+for (const [alias, suite] of [
+  ["test:permissions-policy", "test/unit/test-permissions-policy.mjs"],
+  ["test:role-scoped", "test/unit/test-role-scoped.mjs"],
+  ["test:path-safety", "test/integration/test-path-safety.mjs"],
+  ["test:dashboard-trust", "test/integration/test-dashboard-trust.mjs"],
+]) {
+  check(
+    `package.json: алиас ${alias} указывает на существующую сюиту`,
+    typeof pkgJson.scripts?.[alias] === "string" &&
+      pkgJson.scripts[alias].includes(suite) &&
+      fs.existsSync(path.join(root, suite))
+  );
+}
 
 // P3-36: npm переписывает относительные ссылки в README пакета как
 // <repository>/blob/<путь> и теряет ветку. В итоге ссылка из legacy-пакета
