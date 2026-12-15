@@ -639,6 +639,48 @@ function repoSnapshot(repo) {
   return { head: (head.stdout ?? "").trim(), status: status.stdout ?? "" };
 }
 
+// B1 hygiene (2026-12-15): kill прерванного прогона (taskkill по дереву процесса)
+// не даёт finally-очистке сработать — E1 оставил 7 bench-worktree и веток.
+// Sweep на старте run убирает ТОЛЬКО bench-именованные worktree (шаблон
+// hybrid-<task>-<arm>-… / hybrid-(cloud|local)-preflight-… на ветке
+// agent-steward/hybrid-…) старше 120 с: свежие не трогаем (возможен параллельный
+// bench), locked не трогаем, чужие probe-worktree шаблону не совпадают. Ошибки
+// уборки не фатальны — прогон важнее гигиены.
+const BENCH_WORKTREE_TYPED = [/-always-local-/, /-always-cloud-/, /-router-/, /-cloud-preflight-/, /-local-preflight-/];
+async function sweepStaleBenchWorktrees(repo) {
+  const listed = spawnSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8", windowsHide: true });
+  if (listed.status !== 0) return;
+  const entries = [];
+  let cur = null;
+  for (const line of (listed.stdout ?? "").split(/\r?\n/)) {
+    if (line.startsWith("worktree ")) {
+      cur = { path: line.slice("worktree ".length).trim(), branch: null, locked: false };
+      entries.push(cur);
+    } else if (cur && line.startsWith("branch ")) {
+      cur.branch = line.slice("branch ".length).trim().replace(/^refs\/heads\//, "");
+    } else if (cur && line.startsWith("locked")) {
+      cur.locked = true;
+    } else if (!line.trim()) {
+      cur = null;
+    }
+  }
+  for (const e of entries) {
+    const base = path.basename(e.path);
+    if (!base.startsWith("hybrid-") || !BENCH_WORKTREE_TYPED.some((re) => re.test(base))) continue;
+    if (!e.branch || !e.branch.startsWith("agent-steward/hybrid-") || e.locked) continue;
+    let mtimeMs;
+    try {
+      mtimeMs = fs.statSync(e.path).mtimeMs;
+    } catch {
+      continue; // каталога нет — мёртвую регистрацию чистят другие инструменты
+    }
+    if (Date.now() - mtimeMs < 120_000) continue; // свежий: возможен живой параллельный bench
+    const removed = await removeRunWorktree({ path: e.path, repoRoot: repo, branch: e.branch, deleteBranch: true });
+    if (removed.ok) console.error(`hybrid-bench: убрал stale worktree ${e.path} (branch ${e.branch})`);
+    else console.error(`hybrid-bench: не удалось убрать stale worktree ${e.path}: ${removed.error}`);
+  }
+}
+
 async function runBench(options) {
   const corpusErrors = validateHybridCorpus(HYBRID_CORPUS);
   if (corpusErrors.length > 0) {
@@ -680,6 +722,9 @@ async function runBench(options) {
     console.error(`hybrid-bench: ${repo} не является git-репозиторием`);
     return 2;
   }
+  // B1: stale bench-worktree убираем ДО снапшота — иначе уборка во время
+  // прогона выглядела бы для guard'а изменением репозитория.
+  await sweepStaleBenchWorktrees(gitRoot);
   const before = repoSnapshot(gitRoot);
   const records = [];
   const worktrees = [];
