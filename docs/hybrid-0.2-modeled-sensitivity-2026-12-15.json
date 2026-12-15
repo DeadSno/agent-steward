@@ -1,0 +1,278 @@
+{
+  "format": "agent-steward/hybrid-0.2-modeled-sensitivity",
+  "version": 1,
+  "generatedAt": "2026-12-15T14:55:49.606Z",
+  "sourceAttempts": "docs/hybrid-0.2-modeled-attempts-2026-12-15.jsonl",
+  "sourceReport": "docs/hybrid-0.2-modeled-2026-12-15.json",
+  "methodology": "Sensitivity of modeled full-cost saving (router vs always-cloud) to the scenario price book, recomputed from recorded per-attempt tokens (fresh input = tokensIn - cacheReadTokens) with the report definition: full cost per accepted task sums all attempts of the arm for that task, averaged over accepted tasks; local attempts cost $0. No rerun; accepted sets fixed by the recorded run. Saving is invariant to uniform price scaling (local arm $0); only the input/output/cache ratios matter, hence the ratio grid.",
+  "baseBookPer1M": {
+    "input": 2,
+    "output": 4,
+    "cacheRead": 0.2
+  },
+  "reproduction": {
+    "computedAvgCloud": 0.37831813333333336,
+    "reportAvgCloud": 0.378318,
+    "computedAvgRouter": 0.07589045,
+    "reportAvgRouter": 0.07589,
+    "computedSaving": 0.7994004428724185,
+    "reportSaving": {
+      "router": 0.799,
+      "alwaysLocal": 1
+    }
+  },
+  "scenarios": [
+    {
+      "name": "base",
+      "inputPer1M": 2,
+      "outputPer1M": 4,
+      "cacheReadPer1M": 0.2,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.37831813333333336,
+        "router": 0.07589045,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7994004428724185
+    },
+    {
+      "name": "scale-x0.1",
+      "inputPer1M": 0.2,
+      "outputPer1M": 0.4,
+      "cacheReadPer1M": 0.02,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.03783181333333334,
+        "router": 0.007589045000000001,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7994004428724185
+    },
+    {
+      "name": "scale-x0.25",
+      "inputPer1M": 0.5,
+      "outputPer1M": 1,
+      "cacheReadPer1M": 0.05,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.09457953333333334,
+        "router": 0.0189726125,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7994004428724185
+    },
+    {
+      "name": "scale-x0.5",
+      "inputPer1M": 1,
+      "outputPer1M": 2,
+      "cacheReadPer1M": 0.1,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.18915906666666668,
+        "router": 0.037945225,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7994004428724185
+    },
+    {
+      "name": "scale-x2",
+      "inputPer1M": 4,
+      "outputPer1M": 8,
+      "cacheReadPer1M": 0.4,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.7566362666666667,
+        "router": 0.1517809,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7994004428724185
+    },
+    {
+      "name": "scale-x4",
+      "inputPer1M": 8,
+      "outputPer1M": 16,
+      "cacheReadPer1M": 0.8,
+      "avgFullCostUsd": {
+        "alwaysCloud": 1.5132725333333334,
+        "router": 0.3035618,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7994004428724185
+    },
+    {
+      "name": "scale-x10",
+      "inputPer1M": 20,
+      "outputPer1M": 40,
+      "cacheReadPer1M": 2,
+      "avgFullCostUsd": {
+        "alwaysCloud": 3.7831813333333333,
+        "router": 0.7589045000000001,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7994004428724184
+    },
+    {
+      "name": "out=0.5xin",
+      "inputPer1M": 2,
+      "outputPer1M": 1,
+      "cacheReadPer1M": 0.2,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.3505226333333333,
+        "router": 0.070070825,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.8000961469059678
+    },
+    {
+      "name": "out=1xin",
+      "inputPer1M": 2,
+      "outputPer1M": 2,
+      "cacheReadPer1M": 0.2,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.35978780000000005,
+        "router": 0.0720107,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7998523018290226
+    },
+    {
+      "name": "out=4xin",
+      "inputPer1M": 2,
+      "outputPer1M": 8,
+      "cacheReadPer1M": 0.2,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.41537880000000005,
+        "router": 0.08364995,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7986176713881402
+    },
+    {
+      "name": "out=8xin",
+      "inputPer1M": 2,
+      "outputPer1M": 16,
+      "cacheReadPer1M": 0.2,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.4895001333333333,
+        "router": 0.09916895,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7974077160619091
+    },
+    {
+      "name": "cache-free",
+      "inputPer1M": 2,
+      "outputPer1M": 4,
+      "cacheReadPer1M": 0,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.1670353333333333,
+        "router": 0.02818175,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.8312827026617122
+    },
+    {
+      "name": "cache=0.5xin",
+      "inputPer1M": 2,
+      "outputPer1M": 4,
+      "cacheReadPer1M": 1,
+      "avgFullCostUsd": {
+        "alwaysCloud": 1.2234493333333336,
+        "router": 0.26672525,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7819891329105578
+    },
+    {
+      "name": "cache=in",
+      "inputPer1M": 2,
+      "outputPer1M": 4,
+      "cacheReadPer1M": 2,
+      "avgFullCostUsd": {
+        "alwaysCloud": 2.2798633333333336,
+        "router": 0.50526875,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7783776147400648
+    },
+    {
+      "name": "cache=2xin",
+      "inputPer1M": 2,
+      "outputPer1M": 4,
+      "cacheReadPer1M": 4,
+      "avgFullCostUsd": {
+        "alwaysCloud": 4.3926913333333335,
+        "router": 0.9823557500000001,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7763658596848068
+    },
+    {
+      "name": "premium 3/12/0.3",
+      "inputPer1M": 3,
+      "outputPer1M": 12,
+      "cacheReadPer1M": 0.3,
+      "avgFullCostUsd": {
+        "alwaysCloud": 0.6230682,
+        "router": 0.125474925,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7986176713881402
+    },
+    {
+      "name": "flat 5/5/5",
+      "inputPer1M": 5,
+      "outputPer1M": 5,
+      "cacheReadPer1M": 5,
+      "avgFullCostUsd": {
+        "alwaysCloud": 5.6533325,
+        "router": 1.2534725000000002,
+        "alwaysLocal": 0
+      },
+      "savingVsAlwaysCloud": 0.7782772373639796
+    }
+  ],
+  "ratioGrid": {
+    "outInRatios": [
+      0.25,
+      0.5,
+      1,
+      2,
+      4,
+      8,
+      16
+    ],
+    "cacheInRatios": [
+      0,
+      0.1,
+      0.25,
+      0.5,
+      1,
+      2
+    ],
+    "min": {
+      "outInRatio": 0.25,
+      "cacheInRatio": 2,
+      "saving": 0.7762597963551856
+    },
+    "max": {
+      "outInRatio": 0.25,
+      "cacheInRatio": 0,
+      "saving": 0.8410770036532208
+    },
+    "plausibleBand": {
+      "min": {
+        "outInRatio": 0.5,
+        "cacheInRatio": 1,
+        "saving": 0.7782264292364787
+      },
+      "max": {
+        "outInRatio": 0.5,
+        "cacheInRatio": 0,
+        "saving": 0.8393985078503637
+      }
+    }
+  },
+  "verdict": {
+    "scaleInvariant": true,
+    "minSavingInScenarioTable": 0.7763658596848068,
+    "scenariosBelow30Pct": [],
+    "gridMinSaving": 0.7762597963551856,
+    "plausibleBandMinSaving": 0.7782264292364787
+  }
+}
