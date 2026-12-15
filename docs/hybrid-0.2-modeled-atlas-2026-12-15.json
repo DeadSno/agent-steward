@@ -1,0 +1,834 @@
+{
+  "format": "agent-steward/hybrid-0.2-modeled-atlas",
+  "version": 1,
+  "generatedAt": "2026-12-15T14:57:19.837Z",
+  "sourceAttempts": "docs/hybrid-0.2-modeled-attempts-2026-12-15.jsonl",
+  "sourceReport": "docs/hybrid-0.2-modeled-2026-12-15.json",
+  "methodology": "Failure atlas of the counted modeled run 2026-12-15: every recorded attempt classified pass / infra (error verdict, timeout) / quality (gate failure); per task x arm acceptance and wall-to-accepted; cross-arm flips = same task+executor passes in one arm and errors in another (single-run variance at the 600s timeout boundary).",
+  "totals": {
+    "attempts": 26,
+    "pass": 22,
+    "infra": 4,
+    "other": 0
+  },
+  "taxonomy": {
+    "pass": 22,
+    "infra": 4
+  },
+  "timeoutsAtLimitMs": {
+    "limitMs": 600000,
+    "count": 4
+  },
+  "attempts": [
+    {
+      "taskId": "ru-docs-drift",
+      "taskClass": "docs",
+      "arm": "always-local",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 140985,
+      "tokensIn": 66048,
+      "tokensOut": 2021,
+      "cacheReadTokens": 53038,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-docs-drift",
+      "taskClass": "docs",
+      "arm": "always-cloud",
+      "attemptIndex": 1,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 151882,
+      "tokensIn": 1145391,
+      "tokensOut": 14474,
+      "cacheReadTokens": 1064568,
+      "costUsdModeled": 0.432456,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-docs-drift",
+      "taskClass": "docs",
+      "arm": "router",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 122929,
+      "tokensIn": 40295,
+      "tokensOut": 1875,
+      "cacheReadTokens": 18740,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-triage-classify",
+      "taskClass": "triage",
+      "arm": "always-local",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 177763,
+      "tokensIn": 95469,
+      "tokensOut": 2307,
+      "cacheReadTokens": 61255,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-triage-classify",
+      "taskClass": "triage",
+      "arm": "always-cloud",
+      "attemptIndex": 1,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 244917,
+      "tokensIn": 2508069,
+      "tokensOut": 12882,
+      "cacheReadTokens": 2380416,
+      "costUsdModeled": 0.782917,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-triage-classify",
+      "taskClass": "triage",
+      "arm": "router",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 224483,
+      "tokensIn": 187372,
+      "tokensOut": 3721,
+      "cacheReadTokens": 133830,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-patch-i18n",
+      "taskClass": "patch",
+      "arm": "always-local",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 79057,
+      "tokensIn": 46864,
+      "tokensOut": 1196,
+      "cacheReadTokens": 29327,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-patch-i18n",
+      "taskClass": "patch",
+      "arm": "always-cloud",
+      "attemptIndex": 1,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "error",
+      "gatePassed": false,
+      "kind": "infra",
+      "durationMs": 600032,
+      "tokensIn": 1488164,
+      "tokensOut": 9179,
+      "cacheReadTokens": 1422476,
+      "costUsdModeled": 0.452587,
+      "escalationReason": "infra",
+      "error": "agent timeout 600000 ms"
+    },
+    {
+      "taskId": "ru-patch-i18n",
+      "taskClass": "patch",
+      "arm": "router",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "error",
+      "gatePassed": false,
+      "kind": "infra",
+      "durationMs": 600029,
+      "tokensIn": 822226,
+      "tokensOut": 8698,
+      "cacheReadTokens": 726361,
+      "costUsdModeled": 0,
+      "escalationReason": "infra",
+      "error": "agent timeout 600000 ms"
+    },
+    {
+      "taskId": "ru-patch-i18n",
+      "taskClass": "patch",
+      "arm": "router",
+      "attemptIndex": 2,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 414569,
+      "tokensIn": 1903760,
+      "tokensOut": 14937,
+      "cacheReadTokens": 1834552,
+      "costUsdModeled": 0.565074,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-patch-small",
+      "taskClass": "patch",
+      "arm": "always-local",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 68890,
+      "tokensIn": 35187,
+      "tokensOut": 1163,
+      "cacheReadTokens": 12776,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-patch-small",
+      "taskClass": "patch",
+      "arm": "always-cloud",
+      "attemptIndex": 1,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "error",
+      "gatePassed": false,
+      "kind": "infra",
+      "durationMs": 600018,
+      "tokensIn": 3058015,
+      "tokensOut": 31822,
+      "cacheReadTokens": 2962952,
+      "costUsdModeled": 0.910004,
+      "escalationReason": "infra",
+      "error": "agent timeout 600000 ms"
+    },
+    {
+      "taskId": "en-patch-small",
+      "taskClass": "patch",
+      "arm": "router",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 72171,
+      "tokensIn": 35033,
+      "tokensOut": 1204,
+      "cacheReadTokens": 12770,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-readonly-search",
+      "taskClass": "read-only",
+      "arm": "always-local",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 131261,
+      "tokensIn": 88533,
+      "tokensOut": 2669,
+      "cacheReadTokens": 74670,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-readonly-search",
+      "taskClass": "read-only",
+      "arm": "always-cloud",
+      "attemptIndex": 1,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 62392,
+      "tokensIn": 209748,
+      "tokensOut": 2237,
+      "cacheReadTokens": 178476,
+      "costUsdModeled": 0.107187,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-readonly-search",
+      "taskClass": "read-only",
+      "arm": "router",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 84886,
+      "tokensIn": 48781,
+      "tokensOut": 1406,
+      "cacheReadTokens": 36398,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-test-weekly",
+      "taskClass": "test-fix",
+      "arm": "always-local",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 177372,
+      "tokensIn": 42044,
+      "tokensOut": 1986,
+      "cacheReadTokens": 18665,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-test-weekly",
+      "taskClass": "test-fix",
+      "arm": "always-cloud",
+      "attemptIndex": 1,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 510569,
+      "tokensIn": 2525765,
+      "tokensOut": 21749,
+      "cacheReadTokens": 2421944,
+      "costUsdModeled": 0.779027,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-test-weekly",
+      "taskClass": "test-fix",
+      "arm": "router",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 136107,
+      "tokensIn": 38704,
+      "tokensOut": 2538,
+      "cacheReadTokens": 12787,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-build-glob",
+      "taskClass": "build",
+      "arm": "always-local",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 108981,
+      "tokensIn": 45769,
+      "tokensOut": 2165,
+      "cacheReadTokens": 28603,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-build-glob",
+      "taskClass": "build",
+      "arm": "always-cloud",
+      "attemptIndex": 1,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 59835,
+      "tokensIn": 130466,
+      "tokensOut": 698,
+      "cacheReadTokens": 116012,
+      "costUsdModeled": 0.054902,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "en-build-glob",
+      "taskClass": "build",
+      "arm": "router",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "error",
+      "gatePassed": false,
+      "kind": "infra",
+      "durationMs": 600014,
+      "tokensIn": 716404,
+      "tokensOut": 13670,
+      "cacheReadTokens": 692902,
+      "costUsdModeled": 0,
+      "escalationReason": "infra",
+      "error": "agent timeout 600000 ms"
+    },
+    {
+      "taskId": "en-build-glob",
+      "taskClass": "build",
+      "arm": "router",
+      "attemptIndex": 2,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 35565,
+      "tokensIn": 86277,
+      "tokensOut": 582,
+      "cacheReadTokens": 73796,
+      "costUsdModeled": 0.042049,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-summary-router",
+      "taskClass": "summary",
+      "arm": "always-local",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 142443,
+      "tokensIn": 47758,
+      "tokensOut": 2506,
+      "cacheReadTokens": 29625,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-summary-router",
+      "taskClass": "summary",
+      "arm": "always-cloud",
+      "attemptIndex": 1,
+      "executor": "cloud",
+      "model": "opencode/muse-ember-1.1-free",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 47481,
+      "tokensIn": 208969,
+      "tokensOut": 3551,
+      "cacheReadTokens": 177068,
+      "costUsdModeled": 0.11342,
+      "escalationReason": "none",
+      "error": null
+    },
+    {
+      "taskId": "ru-summary-router",
+      "taskClass": "summary",
+      "arm": "router",
+      "attemptIndex": 1,
+      "executor": "local",
+      "model": "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
+      "verdict": "pass",
+      "gatePassed": true,
+      "kind": "pass",
+      "durationMs": 297971,
+      "tokensIn": 107141,
+      "tokensOut": 6533,
+      "cacheReadTokens": 92314,
+      "costUsdModeled": 0,
+      "escalationReason": "none",
+      "error": null
+    }
+  ],
+  "tasks": {
+    "ru-docs-drift": {
+      "taskClass": "docs",
+      "arms": {
+        "always-local": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 140985,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "always-cloud": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 151882,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "router": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 122929,
+          "kinds": [
+            "pass"
+          ]
+        }
+      }
+    },
+    "ru-triage-classify": {
+      "taskClass": "triage",
+      "arms": {
+        "always-local": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 177763,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "always-cloud": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 244917,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "router": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 224483,
+          "kinds": [
+            "pass"
+          ]
+        }
+      }
+    },
+    "ru-patch-i18n": {
+      "taskClass": "patch",
+      "arms": {
+        "always-local": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 79057,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "always-cloud": {
+          "attempts": 1,
+          "accepted": false,
+          "wallToAcceptedMs": 600032,
+          "kinds": [
+            "infra"
+          ]
+        },
+        "router": {
+          "attempts": 2,
+          "accepted": true,
+          "wallToAcceptedMs": 1014598,
+          "kinds": [
+            "infra",
+            "pass"
+          ]
+        }
+      }
+    },
+    "en-patch-small": {
+      "taskClass": "patch",
+      "arms": {
+        "always-local": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 68890,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "always-cloud": {
+          "attempts": 1,
+          "accepted": false,
+          "wallToAcceptedMs": 600018,
+          "kinds": [
+            "infra"
+          ]
+        },
+        "router": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 72171,
+          "kinds": [
+            "pass"
+          ]
+        }
+      }
+    },
+    "en-readonly-search": {
+      "taskClass": "read-only",
+      "arms": {
+        "always-local": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 131261,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "always-cloud": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 62392,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "router": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 84886,
+          "kinds": [
+            "pass"
+          ]
+        }
+      }
+    },
+    "en-test-weekly": {
+      "taskClass": "test-fix",
+      "arms": {
+        "always-local": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 177372,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "always-cloud": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 510569,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "router": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 136107,
+          "kinds": [
+            "pass"
+          ]
+        }
+      }
+    },
+    "en-build-glob": {
+      "taskClass": "build",
+      "arms": {
+        "always-local": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 108981,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "always-cloud": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 59835,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "router": {
+          "attempts": 2,
+          "accepted": true,
+          "wallToAcceptedMs": 635579,
+          "kinds": [
+            "infra",
+            "pass"
+          ]
+        }
+      }
+    },
+    "ru-summary-router": {
+      "taskClass": "summary",
+      "arms": {
+        "always-local": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 142443,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "always-cloud": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 47481,
+          "kinds": [
+            "pass"
+          ]
+        },
+        "router": {
+          "attempts": 1,
+          "accepted": true,
+          "wallToAcceptedMs": 297971,
+          "kinds": [
+            "pass"
+          ]
+        }
+      }
+    }
+  },
+  "crossArmFlips": [
+    {
+      "taskExecutor": "ru-patch-i18n|local",
+      "legs": [
+        {
+          "arm": "always-local",
+          "attemptIndex": 1,
+          "kind": "pass",
+          "durationMs": 79057
+        },
+        {
+          "arm": "router",
+          "attemptIndex": 1,
+          "kind": "infra",
+          "durationMs": 600029
+        }
+      ]
+    },
+    {
+      "taskExecutor": "ru-patch-i18n|cloud",
+      "legs": [
+        {
+          "arm": "always-cloud",
+          "attemptIndex": 1,
+          "kind": "infra",
+          "durationMs": 600032
+        },
+        {
+          "arm": "router",
+          "attemptIndex": 2,
+          "kind": "pass",
+          "durationMs": 414569
+        }
+      ]
+    },
+    {
+      "taskExecutor": "en-build-glob|local",
+      "legs": [
+        {
+          "arm": "always-local",
+          "attemptIndex": 1,
+          "kind": "pass",
+          "durationMs": 108981
+        },
+        {
+          "arm": "router",
+          "attemptIndex": 1,
+          "kind": "infra",
+          "durationMs": 600014
+        }
+      ]
+    }
+  ],
+  "routerEconomics": {
+    "escalations": 2,
+    "wastedLocalTimeoutMs": 1200043,
+    "wastedLocalLegs": [
+      "ru-patch-i18n",
+      "en-build-glob"
+    ],
+    "cloudEscalationSpendUsdModeled": 0.607123
+  },
+  "longestPasses": [
+    {
+      "taskId": "en-test-weekly",
+      "arm": "always-cloud",
+      "executor": "cloud",
+      "durationMs": 510569
+    },
+    {
+      "taskId": "ru-patch-i18n",
+      "arm": "router",
+      "executor": "cloud",
+      "durationMs": 414569
+    },
+    {
+      "taskId": "ru-summary-router",
+      "arm": "router",
+      "executor": "local",
+      "durationMs": 297971
+    },
+    {
+      "taskId": "ru-triage-classify",
+      "arm": "always-cloud",
+      "executor": "cloud",
+      "durationMs": 244917
+    },
+    {
+      "taskId": "ru-triage-classify",
+      "arm": "router",
+      "executor": "local",
+      "durationMs": 224483
+    }
+  ],
+  "reportCrosscheck": {
+    "acceptedByArm": {
+      "always-local": 8,
+      "always-cloud": 6,
+      "router": 8
+    },
+    "attemptsByArm": {
+      "always-local": 8,
+      "always-cloud": 8,
+      "router": 10
+    }
+  }
+}
