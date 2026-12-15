@@ -1818,6 +1818,7 @@ function renderPage(nonce: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="agent-steward — локальный веб-дашборд планировщика задач, метрик запусков и графа зависимостей (DAG).">
 <title>${getSchedulerTitle()} — ${t("app.dashboardTitle")}</title>
 <style>
   :root {
@@ -1948,6 +1949,7 @@ function renderPage(nonce: string): string {
   .hist-hook.errh { color: #ff3b30; }
   .hist-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 2px; font-size: 12px; }
   .hist-tools select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+  .hist-sortbtn.btn { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
   .hist-sortbtn[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
   .th-sortbtn { background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
   .th-sortbtn:hover { text-decoration: underline; }
@@ -2046,6 +2048,7 @@ function renderPage(nonce: string): string {
       </div>
     </header>
 
+    <main>
     <div class="warn" id="server-warn" style="display:none"></div>
 
     <div class="cards">
@@ -2122,6 +2125,8 @@ function renderPage(nonce: string): string {
       <div id="whatif-table"><div class="empty">Загрузка…</div></div>
       <div class="whatif-text" id="whatif-text"></div>
     </div>
+
+    </main>
 
     <footer>Данные обновляются автоматически каждые 5 секунд · <span id="server-url">http://localhost:3782</span> · <span class="db-badge">БД: ✅ SQLite (WAL)</span></footer>
   </div>
@@ -2949,7 +2954,7 @@ function renderPage(nonce: string): string {
     for (var i = 0; i < workspaces.length; i++) {
       var w = workspaces[i];
       var color = w.color || '#8b949e';
-      html += '<button class="ws-tab' + (activeWorkspace === w.id ? ' active' : '') + '" data-ws="' + esc(w.id) + '" aria-pressed="' + (activeWorkspace === w.id) + '" style="color:' + esc(color) + '">📦 ' + esc(w.name) + '</button>';
+      html += '<button class="ws-tab' + (activeWorkspace === w.id ? ' active' : '') + '" data-ws="' + esc(w.id) + '" aria-pressed="' + (activeWorkspace === w.id) + '" style="border-color:' + esc(color) + '">📦 ' + esc(w.name) + '</button>';
     }
     html += '<button class="ws-tab' + (activeWorkspace === 'matrix' ? ' active' : '') + '" data-ws="matrix" aria-pressed="' + (activeWorkspace === 'matrix') + '" title="Только родители матриц и их клоны">📦 Матрицы</button>';
     html += '<button class="ws-tab' + (activeWorkspace === 'none' ? ' active' : '') + '" data-ws="none" aria-pressed="' + (activeWorkspace === 'none') + '">Без workspace</button>';

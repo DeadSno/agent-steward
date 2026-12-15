@@ -114,6 +114,10 @@ const base = "http://127.0.0.1:" + getDashboardPort();
 // поэтому сверяем его с фактическим значением для текущей ОС, а не с константой.
 const html = await fetch(base + "/").then(r => r.text());
 assert(html.includes("<!DOCTYPE html>") && html.includes(getSchedulerTitle()), "GET / отдаёт HTML-страницу");
+// TI-20: семантическая разметка и meta description проверяются HTTP-тестом,
+// чтобы регрессия lighthouse-аудита не прошла незамеченной.
+assert(html.includes("<main>") && html.includes("</main>"), "страница содержит <main> landmark");
+assert(html.includes('<meta name="description"'), "страница содержит meta description");
 assert(html.includes("/api/tasks"), "страница использует fetch к /api/tasks");
 
 // GET /api/tasks — задачи + метрики из history.json.
