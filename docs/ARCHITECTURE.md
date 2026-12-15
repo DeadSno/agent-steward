@@ -239,15 +239,15 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
   otherwise it stays on `schtasks`/`cron`/`launchd`. The native backend only
   registers in the same `TaskRegistry` and delegates the trigger to the existing
   execution loop; ledger, DLQ, budgets and approval are never reimplemented in
-  the host. See `docs/NATIVE-SCHEDULER.md` and `test-native-scheduler.mjs`.
+  the host. See `src/core/scheduler/native.ts` and `test/integration/test-native-scheduler.mjs`.
 
 - AD-1.2: the external surface is versioned as
   `agent-steward.external-contract@1.0` (pipeline YAML v1 + SQLite `scheduler.db`
-  schema 19, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
+  schema 20, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
   same `RunContext -> buildExecutionPlan -> executeExecutionPlan` path; no second
   engine is introduced. A golden fixture pins the descriptor hash
   (`1e05a35afdc1feff`) and `test-external-contract.mjs` checks plan parity for
-  every entry. See `docs/EXTERNAL-CONTRACT.md`.
+  every entry. See `test-external-contract-golden.json` and `test/integration/test-external-contract.mjs`.
 
 - Startup recovery (`recoverInterrupted*`) checks owner liveness before
   finalizing: a row whose `owner_pid` is alive on the same host
@@ -1186,7 +1186,7 @@ after the agent with the user's privileges and are not filtered by tool policy.
 |---|---|---|
 | Миссия | цель + scope + gate-спека + safety + бюджет | `runs` metadata (AB-8); шаблон `missions` — план 38 |
 | Задача | миссия-шаблон + триггер | `tasks` (есть) |
-| Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 19) |
+| Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 20) |
 | Исход гейта | вердикт + provenance + экономика | `gate_outcomes` реализовано (ARCH-1.2/1.3, ST-60.1: `tokens`/`cost_usd`) |
 
 ### Путь исполнения (целевой)

@@ -188,7 +188,7 @@ yolunun işletim sistemi planlayıcısını hiç içermeyen statik kontrolü kap
 
 Her profilin kendi eklenti dizini, kendi SQLite veritabanı, kendi OS-görev namespace ve kendi dashboard portu vardır. `default` 3782'yi (yedek 4782) korur; adlandırılmış bir profil oluşturulduğunda 3783'ten başlayan ilk boş portu alır, bu değer `profile.json`'unda kaydedilir ve `default` veya başka bir profil tarafından zaten ayrılmış hiçbir port kullanılmaz. Her dashboard yanıtı `x-plugin-profile` taşır; böylece ikinci bir profil başka bir profilin sunucusunu hem yeniden kullanmaz hem de onu ölü bir süreç (zombie) olarak kabul etmez.
 
-`SCHEMA_VERSION` şu anda **19**; göçler ekleyici ve idempotenttir,
+`SCHEMA_VERSION` şu anda **20**; göçler ekleyici ve idempotenttir,
 açılışta `PRAGMA user_version` üzerinden uygulanır. Adım 11, `getHistory()`
 filtreleri için işlevsel indeksler `idx_history_task_lower` /
 `idx_history_status_lower` ekler.
@@ -212,10 +212,10 @@ filtreleri için işlevsel indeksler `idx_history_task_lower` /
   ana makine yerli tetikleyiciye geçer; aksi halde `schtasks`/`cron`/`launchd`
   üzerinde kalır. Yerli arka uç yalnızca aynı `TaskRegistry`'de kayıtlı olur ve
   tetiği mevcut yürütme döngüsüne devreder; defter, DLQ, bütçeler ve onay asla
-  ana makinede yeniden uygulanmaz. `docs/NATIVE-SCHEDULER.md` ve
-  `test-native-scheduler.mjs`'e bakın.
+  ana makinede yeniden uygulanmaz. `src/core/scheduler/native.ts` ve
+  `test/integration/test-native-scheduler.mjs`'e bakın.
 
-- AD-1.2: dış yüzey `agent-steward.external-contract@1.0` olarak sürümlenir (pipeline YAML v1 + SQLite `scheduler.db` şeması 19, `SCHEMA_VERSION` → `src/db/schema.ts`). MCP, API, pipeline ve native-scheduler girişlerinin hepsi aynı `RunContext -> buildExecutionPlan -> executeExecutionPlan` yoluna çözüm bulur; ikinci bir motor tanıtılmaz. Altın fixture, betiği hashini (`1e05a35afdc1feff`) sabitler ve `test-external-contract.mjs` her giriş için plan eşitliğini kontrol eder. `docs/EXTERNAL-CONTRACT.md`'ye bakın.
+- AD-1.2: dış yüzey `agent-steward.external-contract@1.0` olarak sürümlenir (pipeline YAML v1 + SQLite `scheduler.db` şeması 20, `SCHEMA_VERSION` → `src/db/schema.ts`). MCP, API, pipeline ve native-scheduler girişlerinin hepsi aynı `RunContext -> buildExecutionPlan -> executeExecutionPlan` yoluna çözüm bulur; ikinci bir motor tanıtılmaz. Altın fixture, betiği hashini (`1e05a35afdc1feff`) sabitler ve `test-external-contract.mjs` her giriş için plan eşitliğini kontrol eder. `test-external-contract-golden.json` ve `test/integration/test-external-contract.mjs`'ye bakın.
 
 - Başlangıç kurtarma (`recoverInterrupted*`) canlılık kontrolü olmadan bitmemiş satırları `error` olarak işaretler; bu nedenle canlı bir çalıştırma sırasında eklenti yeniden başlatması onu erken sonlandırabilir. v8 `owner_pid` / `owner_host` / `owner_started_at` ekledi ve `recoverStaleRunningOnRecorderStart` kayıt cihazı başlangıcında eski satırları kapatır; ancak çöken bir sarf (wrapper) kabuğu, görev zaman aşımına kadar geçmişi `running` olarak bırakabilir (**PL-124**).
 - Yetim kalan çalıştırmalar (**PL-138**) yerinde sonlandırılmaz: `runTaskEntry()` bunları izole kapıdan önce, bir sonraki başlatmada hasat eder. Bir çalıştırma, görev günlüğü `AGENT_STEWARD_STALE_RUN_LOG_SEC` saniye (varsayılan 180) boyunca değiştirilmediğinde yetim sayılır; kayıt `error` olarak açıkça-tekrar-deneme nedeni ile kapatılır. Canlı ama boşta kalan bir ajan sarfı açık tuttuğunda (**PL-134**), Windows tamamlama izleyicisi nedeni («агент не отвечает», boşta kalma penceresi ve log/CPU ilerlemesi yok) işarete ve `Write-Log`'a yazar; PL-124 çıkış uyumluluğunu korur (rapor zaten yazılmış, çıkış kodu 0 kalır).
@@ -921,7 +921,7 @@ Planlayıcı bir giriş adaptörüdür; kayıt isteğe bağlıdır.
 |---|---|---|
 | Misyon | amaç + kapsam + gate-spec + güvenlik + bütçe | `runs` metadata (AB-8); `missions` şablonu — plan 38 |
 | Görev | misyon şablonu + tetikleyici | `tasks` (var) |
-| Çalıştırma | durable-yürütme: adımlar, denemeler, kararlar | `runs` / `run_steps` (var, SCHEMA_VERSION 19) |
+| Çalıştırma | durable-yürütme: adımlar, denemeler, kararlar | `runs` / `run_steps` (var, SCHEMA_VERSION 20) |
 | Gate sonucu | karar + provenance + ekonomi | `gate_outcomes` uygulandı (ARCH-1.2/1.3, ST-60.1: `tokens`/`cost_usd`) |
 
 ### Yürütme yolu (hedef)

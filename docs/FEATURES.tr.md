@@ -361,8 +361,7 @@ Bilinmesi gereken davranış:
 - `shouldPromoteTournamentWinner` terfiyi denetler: yalnızca kazananın skor taban
   çizgisinin üzerinde olduğu, kapı kararı kararlı (`pass` veya `fail`) olduğu,
   yetenek haritasının güncellendiği ve bütçenin tüketlenmediği durumlarda `promote`
-  döner; `flake`/`infra_fail` hiçbir zaman terfi ettirmez. Tam protokol için
-  `docs/TOURNAMENT-AB-PROTOCOL.md`'ye bakın.
+  döner; `flake`/`infra_fail` hiçbir zaman terfi ettirmez.
 - `matchEventPattern` bellek içinde olay dizilerini, sınırlı pencereleri veya
   sayısal toplamları eşler — arka plan zamanlayıcıları veya dış hizmetler yoktur.
 - `rememberRun`, anonimleştirilmiş kimlikler ve sayısal metriklerin sınırlı,
@@ -771,7 +770,7 @@ uygulanır (`manage_*` araçları için `AGENT_STEWARD_TOOL_PROFILE=admin`; RPC 
 
 `gpt-oss-20b` varsayılan olarak **kurulu değildir ve yüklenmez.** Kullanıcı makineden uzakken
 yalnızca `--n-cpu-moe` ile manuel başlatma için llama.cpp/LM Studio kullanın.
-`docs/LOCAL-MODELS.md`'ye bakın.
+`docs/LOCAL-AI.md`'ye bakın.
 
 ### OpenAI uyumlu Ollama sağlayıcısı (`opencode.jsonc`)
 
@@ -811,7 +810,7 @@ Beş gerçek backlog görevi eşli olarak çalıştırıldı (4B vs 9B, aynı pr
 
 Üç altyapı nedeni bulundu ve düzeltildi: (1) OpenCode V2, miras `provider`/`npm`/`options` bloğunu yoksaylar ve `providers` + `package: aisdk:@ai-sdk/openai-compatible` + `settings` gerektirir; Ollama keşif eklaması kapatılmalıdır; (2) `num_ctx 8192`, OpenCode'nin ~10.7k jetonluk sistem promptundan küçük olduğu için llama-server 1 ile çıktı — %100 GPU'da 16384'e çıkarıldı; (3) küresel `model` ve `agents.build/plan` hâlâ 4B'ye bağlıydı, dolayısıyla yardımcı çağrılar 9B ile 8 GB VRAM için yarıştı. PL-134 boşta bekleyen gözcüsü CPU süresini de sayar, GPU çıkarımında CPU boşta kalır; `AGENT_STEWARD_COMPLETION_IDLE_SEC=600` / `AGENT_STEWARD_PROGRESS_STALL_SEC=600` ortam değişkenleri ayarlandı ve OpenCode yeniden başlatmasından sonra uygulanır.
 
-"Geçme oranı ≥%80 ve süre kabul edilebilirse sınıf 4B'de kalır, aksi halde 9B'ye geçer" kuralına göre: hiçbir sınıf 4B'ye hak kazanmıyor, ancak 9B de güvenilir değil — her yerel düzenleme kapıdan geçirilmeli ve başarısızlıkta tırmanmalıdır. Roller değişmedi: triyaj = 4B, arka plan düzenlemeleri = 9B. Tam sonuçlar, süreler ve jetonlar: `docs/LOCAL-MODELS.md`.
+"Geçme oranı ≥%80 ve süre kabul edilebilirse sınıf 4B'de kalır, aksi halde 9B'ye geçer" kuralına göre: hiçbir sınıf 4B'ye hak kazanmıyor, ancak 9B de güvenilir değil — her yerel düzenleme kapıdan geçirilmeli ve başarısızlıkta tırmanmalıdır. Roller değişmedi: triyaj = 4B, arka plan düzenlemeleri = 9B. Tam sonuçlar, süreler ve jetonlar: `docs/LOCAL-AI.md`.
 
 ## Belgeleme sitesi (GitHub Pages)
 

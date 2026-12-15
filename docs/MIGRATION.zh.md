@@ -276,7 +276,7 @@ npm 包 `opencode-windows-scheduler` 在里程碑 **Д7**（发布 `agent-stewar
 
    仍列出 `opencode-windows-scheduler` 的现有安装在精简的再导出包装器被废弃之前仍可正常工作。
 
-3. **旧包（`opencode-windows-scheduler`）**——在一个 major 版本内仍作为围绕 `agent-steward` 的精简再导出包装器发布。它只接收关键补丁。如果你已经安装了该包，无需采取任何操作；该包在 npm 上已被标记为废弃（`Use agent-steward: npm i -g agent-steward`，1.5.8/1.5.9/1.5.10 — 见 `docs/RELEASE-RUNBOOK.md` 中的 X-1/X-2）。
+3. **旧包（`opencode-windows-scheduler`）**——在一个 major 版本内仍作为围绕 `agent-steward` 的精简再导出包装器发布。它只接收关键补丁。如果你已经安装了该包，无需采取任何操作；该包在 npm 上已被标记为废弃（`Use agent-steward: npm i -g agent-steward`，1.5.8/1.5.9/1.5.10 — 见 `.opencode/skills/dev-to-release/SKILL.md` 中的 X-1/X-2）。
 
 4. **验证**——对任意现有任务运行 `dry_run` 并确认它可执行。通过 `get_history` 检查最近的运行记录。任务行为不应发生变化；首次启动后，你的数据会出现在新的状态目录中。
 

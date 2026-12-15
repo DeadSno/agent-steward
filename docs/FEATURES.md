@@ -510,8 +510,7 @@ Pure helpers in `src/core/agents-advanced.ts` (also re-exported from
 - `shouldPromoteTournamentWinner` gates promotion: it only returns `promote`
   when the winner is above the score floor, the gate verdict is stable
   (`pass` or `fail`), the capability map was updated and the budget was not
-  exhausted; `flake`/`infra_fail` never promote. See
-  `docs/TOURNAMENT-AB-PROTOCOL.md` for the full protocol.
+  exhausted; `flake`/`infra_fail` never promote.
 - `matchEventPattern` matches event sequences, bounded windows or numeric
   aggregates in memory — no background timers or external services.
 - `rememberRun` keeps a capped, decaying cross-run memory of anonymized
@@ -1144,7 +1143,7 @@ This is configured per-task via the `model` field and enforced by the plugin pro
 | `mimo-v2.6:9b` | Q4_K_M (5.8 GB) | фоновые правки кода (day-gate) |
 
 `gpt-oss-20b` is NOT installed and NOT loaded by default. Manual launch via llama.cpp/LM Studio
-with `--n-cpu-moe` only when the user is away from the machine. See `docs/LOCAL-MODELS.md`.
+with `--n-cpu-moe` only when the user is away from the machine. See `docs/LOCAL-AI.md`.
 
 ### OpenAI-compatible Ollama provider (`opencode.jsonc`)
 
@@ -1203,7 +1202,7 @@ are set and apply after an OpenCode restart.
 Per the rule "class stays with 4B if pass-rate ≥80% and time is acceptable, otherwise moves
 to 9B": no class qualifies for 4B, but 9B is not reliable either — every local edit must be
 gated and escalated on failure. Roles remain: triage = 4B, background edits = 9B.
-Full results, durations and tokens: `docs/LOCAL-MODELS.md`.
+Full results, durations and tokens: `docs/LOCAL-AI.md`.
 
 ## Documentation site (GitHub Pages)
 

@@ -1,10 +1,10 @@
-# Launch posts — final texts for 0.1.1
+# Launch posts — final texts for 0.1.4
 
 Publication is a separate manual task by the maintainer (ST-72.3): nothing in
 this file has been posted from the repository. These texts are final for the
-0.1.1 release. Post only after the release sequence has finished: the
-maintainer tags `v0.1.1` and publishes, `npm view agent-steward version` and
-the Official MCP Registry both report `0.1.1`, and only then re-check the
+0.1.4 release. Post only after the release sequence has finished: the
+maintainer tags `v0.1.4` and publishes, `npm view agent-steward version` and
+the Official MCP Registry both report `0.1.4`, and only then re-check the
 facts against the current `README.md` and follow each platform's
 self-promotion rules. Every measured number below carries its artifact,
 `generatedAt`, window and denominator — copy them together or not at all.
@@ -172,7 +172,7 @@ OpenAI-совместимому эндпоинту, а гейт проверит
 
 ## Telegram
 
-**agent-steward 0.1.1 — локальный планировщик для кодинг-агентов**
+**agent-steward 0.1.4 — локальный планировщик для кодинг-агентов**
 
 Cron, одноразовые запуски, DAG и матрицы. История в SQLite, дашборд,
 Prometheus/OTLP. Главное — quality gate: запуск считается успешным только
@@ -199,10 +199,10 @@ https://github.com/DeadSno/agent-steward
 - Never ask for upvotes or coordinate voting.
 - If a platform removes the post, record the reason here instead of reposting.
 
-## Pre-post check (maintainer, after the 0.1.1 release lands)
+## Pre-post check (maintainer, after the 0.1.4 release lands)
 
-1. `npm view agent-steward version` prints `0.1.1` and the Official MCP
-   Registry record shows `0.1.1` as latest; do not post version-specific
+1. `npm view agent-steward version` prints `0.1.4` and the Official MCP
+   Registry record shows `0.1.4` as latest; do not post version-specific
    texts before both agree.
 2. The cited artifacts exist in the repository at the cited paths:
    `reports/wave3g-weekly-compounding.json`, `reports/wave3g-routing-lift.json`,

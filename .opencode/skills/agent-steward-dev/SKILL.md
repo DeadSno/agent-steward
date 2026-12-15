@@ -76,7 +76,7 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
   файлов/диапазонов предпочитать grep; `not_indexed` по gitignore/skip-листам
   (`dist`, `node_modules`, `.git` и т.п.) — by design, не ошибка. `.cbmignore` в репозитории
   нет (решение 2026-12-14, CR-30): заводить только если проверка покрытия покажет шум
-  от деревьев docs/examples/locales в графовых запросах.
+  от деревьев docs/ и locales в графовых запросах.
 - Покрытие индекса — best-effort сигнал: `check_index_coverage` с `no_recorded_issue`/
   `not_tracked` НЕ доказывает полноту графа; цитируемые пути перед выводом сверять
   чтением исходника. ADR в проекте не ведётся (`adr_present: false` при индексации);

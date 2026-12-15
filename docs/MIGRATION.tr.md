@@ -292,7 +292,7 @@ OpenCode V2 yapılandırmayı otomatik olarak yeniden yükler (gerekirse `/reloa
 
 Mevcut kurulumlar, ince yeniden dışa aktarma sarmalayıcısı (thin re-export wrapper) deprecation edilene kadar `opencode-windows-scheduler` listesini taşıyan kurulumlar sorunsuz çalışmaya devam eder.
 
-3. **Eski paket (`opencode-windows-scheduler`)** — bir major sürüm boyunca `agent-steward` etrafında ince bir yeniden dışa aktarma sarmalayıcısı olarak yayımlanmaya devam eder. Yalnızca kritik yamalar alır. Zaten yüklüyse hiçbir işlem gerekmez; paket npm üzerinde deprecation edilmiştir (`Use agent-steward: npm i -g agent-steward`, 1.5.8/1.5.9/1.5.10 — bkz. `docs/RELEASE-RUNBOOK.md`, X-1/X-2).
+3. **Eski paket (`opencode-windows-scheduler`)** — bir major sürüm boyunca `agent-steward` etrafında ince bir yeniden dışa aktarma sarmalayıcısı olarak yayımlanmaya devam eder. Yalnızca kritik yamalar alır. Zaten yüklüyse hiçbir işlem gerekmez; paket npm üzerinde deprecation edilmiştir (`Use agent-steward: npm i -g agent-steward`, 1.5.8/1.5.9/1.5.10 — bkz. `.opencode/skills/dev-to-release/SKILL.md`, X-1/X-2).
 
 4. **Doğrula** — mevcut herhangi bir görevde `dry_run` çalıştırın ve çalıştığını doğrulayın. `get_history` son çalıştırmaları kontrol edin. Görev davranışı değişmemelidir; ilk başlatmadan sonra verileriniz yeni durum dizinine görünür.
 

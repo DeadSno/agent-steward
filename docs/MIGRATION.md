@@ -308,7 +308,7 @@ are rewritten; existing tasks and history are preserved.
 3. **Old package (`opencode-windows-scheduler`)** — remains published as a thin
    re-export wrapper around `agent-steward` for one major version. It receives only
    critical patches. No action required if you already have it installed; the package
-   is already deprecated on npm (`Use agent-steward: npm i -g agent-steward`, 1.5.8/1.5.9/1.5.10 — see `docs/RELEASE-RUNBOOK.md`, X-1/X-2).
+   is already deprecated on npm (`Use agent-steward: npm i -g agent-steward`, 1.5.8/1.5.9/1.5.10 — see `.opencode/skills/dev-to-release/SKILL.md`, X-1/X-2).
 
 4. **Verify** — run `dry_run` on any existing task and confirm it executes. Check
    `get_history` for the latest runs. Task behaviour should not change; after the first

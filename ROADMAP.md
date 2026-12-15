@@ -15,7 +15,7 @@
 > **Freeze-правило:** до закрытия HYB-0.2 новые scheduler/UI-поверхности вне HYB не берутся (§4 п. 22).
 > **Сверка предложений с кодом 12.12.2026:** вердикты по доменам 1–9 и принятое как отложенное — §3.6 (триггер — повторный Pareto-снимок HYB-0.2 с пройденным kill-гейтом); продуктовые находки проверки плагином — QA-HYB-9/QA-HYB-10 (закрыты 12.12.2026 и перенесены в CHANGELOG).
 
-Версия пакета на dev: **agent-steward 0.1.3** (подготовка релиза 13.12.2026; тег `v0.1.3` ещё не создан. Опубликованная версия 0.1.2 — релиз 12.12.2026: тег `v0.1.2`, публикация через `release.yml`, npm `latest` = 0.1.2).
+Версия пакета на dev: **agent-steward 0.1.4** (подготовка релиза 15.12.2026; тег `v0.1.4` ещё не создан. Опубликованная версия 0.1.3 — релиз 13.12.2026: тег `v0.1.3`, публикация через `release.yml`, npm `latest` = 0.1.3).
 Legacy: `opencode-windows-scheduler@1.5.10`.
 
 - Стратегия и позиционирование — [ROADMAP-STRATEGY.md](./ROADMAP-STRATEGY.md).
@@ -209,7 +209,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 | ID | Вердикт | Отсутствует в коде (есть вместо этого) | Отложено к |
 |---|---|---|---|
 | TBR-1.1.1–1.1.3 | нет | Классификация модели по параметрам (`classifyModelTier`, `parameters_billions`, Tier0–3), парсер `models.yaml`, `docs/TIER-BASED-ROUTING.md` / `docs/MODELS-CONFIG.md` (есть VRAM-тиеры 8/16/24 GiB, `model-profile` c `num_ctx`, `costTier` economy/balanced/quality; каталог models.dev и `opencode models` разбирает `src/core/opencode-models.ts`, но без тиров) | QW-1 |
-| TBR-1.1.4 | нет | `tier_performance`, колонка `tier` в `capability_map`, индексы `idx_tier_perf_lookup` / `idx_capability_tier` (схема v19, `src/db/schema.ts:340`; следующая миграция — v20, не v21) | QW-1 |
+| TBR-1.1.4 | нет | `tier_performance`, колонка `tier` в `capability_map`, индексы `idx_tier_perf_lookup` / `idx_capability_tier` (схема v20, `src/db/schema.ts`; следующая миграция — v21, не v22) | QW-1 |
 | TBR-1.2 | нет | `routing_reason` / `decision_trace` в `run_steps.metadata_json`, `generateRoutingReason` / `saveDecisionTrace`, JSONL-экспорт решений, вкладка Routing Decisions (есть `route_reason` в `gate_outcomes`, `reasons[]` в `hybrid-router-v2.ts`, аудит эскалаций) | QW-1 |
 | TBR-1.3.1 | нет | Thompson Sampling (Beta α/β, `sampleBetaDistribution`) — сейчас детерминированный ε-greedy `decideExploreBandit` | QW-1 |
 | TBR-1.3.2 | нет | UCB1 и контекстный LinTS | QW-1 |

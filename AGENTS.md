@@ -33,7 +33,7 @@
 - `src/index.ts` — `Plugin.define`, ~34 agent tools, регистрация RPC и встроенного скилла.
 - `src/core/*` — scheduler (schtasks/cron/launchd), guard, matrix, worktree, execution, recovery.
 - `src/db/*` — схема и миграции, durable runs, DLQ, journal; `SCHEMA_VERSION=20`, миграции аддитивные и идемпотентные.
-- `src/rpc.ts` — контракт `Rpc.define` между сервером и GUI; `src/gui.tsx` — дашборд.
+- `src/rpc.ts` — контракт `Rpc.define` между сервером и GUI; `src/server.ts` — HTTP-сервер и рендер веб-дашборда.
 - Durable-слой (leases, идемпотентность шагов, recovery, DLQ) — самое хрупкое место: правки требуют `test-run-*`, `test:worktree`, `test:guards`, `test:w4` и nightly chaos.
 - `src/skill.ts` — загрузчик встроенного скилла из `skills/scheduled-job-best-practices`.
 
@@ -41,8 +41,8 @@
 
 - Правка `src/core/scheduler/*` → тесты schtasks / cron / mac / at-fallback.
 - Правка `src/core/worktree*` → `npm run test:worktree`, `test:guards`, `test:w4`.
-- Правка i18n → `test:i18n`, `test:ru`, `test:en`, `test:zh`, `test:tr` (все четыре локали равноправны).
-- Правка GUI/RPC → `test:dlq-gui`, `test:pause-gui`, `test:gui-bundle` + smoke в Playwright.
+- Правка i18n → `test:i18n`, `test:en`, `test:zh`, `test:tr` (все четыре локали равноправны).
+- Правка GUI/RPC → `test:dlq-gui`, `test:pause-gui`, `test:dashboard`, `test:dashboard-dag`, `test:dashboard-json`, `test:dashboard-xss`, `test:dashboard-trust` + ручной smoke в браузере (CI-смоука нет, TI-18).
 - Новый модуль в `src/core` → новый `test-*.mjs` в корне.
 - Задача в свежем worktree (W-1): сначала подготовить окружение — junction `node_modules` и `dist` из основного чек-аута через `cmd /c mklink /J` либо `npm ci` внутри worktree; иначе `npm run build` и `node test-*.mjs` падают (PL-109). Если `dist/` — junction, self-reference `agent-steward/*` резолвится по реальному пути и не находит зависимости в `node_modules` текущего worktree (QA-PORT-8): тест `test/integration/test-portability-exports.mjs` сам перезапускается с флагом `--preserve-symlinks` (или дайте worktree собственный `dist`). `npm pack` не упаковывает junction `dist/` (QA-PORT-9): публиковать только из чистого чек-аута, состав tarball проверяет CI.
 - Не редактировать вручную `dist/`, `gui-experimental.cjs`, `legacy/gui-experimental.cjs` — это артефакты сборки.

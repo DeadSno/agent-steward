@@ -7,10 +7,10 @@ dated source in the repository.
 
 Re-verified: 11.12.2026 (PROMO-0.1.1: citations synced to the WAVE-3g
 artifacts; catalog thresholds rechecked against the live GitHub API on
-2026-12-11 — 5 stars, see the catalog sections below). These texts are final for the **0.1.1** release.
-The repository still reports `0.1.0` until the maintainer bumps, tags `v0.1.1`
+2026-12-11 — 5 stars, see the catalog sections below). These texts are final for the **0.1.4** release.
+The repository reports `0.1.3` (published 2026-12-13 by tag `v0.1.3`) until the maintainer bumps, tags `v0.1.4`
 and publishes; submit nothing below until both `npm view agent-steward version`
-and the Official MCP Registry report `0.1.1`. No submission was sent from the
+and the Official MCP Registry report `0.1.4`. No submission was sent from the
 repository: every application below is prepared for the maintainer to submit
 manually, in the order given in the submission checklist.
 
@@ -18,10 +18,10 @@ manually, in the order given in the submission checklist.
 
 | Catalog | Status | Action |
 | --- | --- | --- |
-| Official MCP Registry | Listed (`v0.1.0` is latest since 2026-12-10; `0.1.1` replaces it at publish) | Nothing manual; keep the version current |
+| Official MCP Registry | Listed (`v0.1.3` is latest since 2026-12-13; `0.1.4` replaces it at publish) | Nothing manual; keep the version current |
 | Smithery | Submissions closed: `POST /new` returns 404 | Keep the copy ready |
-| mcp.so | Open: <https://mcp.so/submit> | Submit the repository URL after the 0.1.1 publish check |
-| PulseMCP | Submissions paused since 2026-09-03; imports from the Official MCP Registry | Nothing; verify the auto-import after 0.1.1 lands |
+| mcp.so | Open: <https://mcp.so/submit> | Submit the repository URL after the 0.1.4 publish check |
+| PulseMCP | Submissions paused since 2026-09-03; imports from the Official MCP Registry | Nothing; verify the auto-import after 0.1.4 lands |
 | Glama | Open: <https://glama.ai/mcp/servers> → **Add MCP Server**; `glama.json` is already in the repository root | Claim/submit, then check quality and security grades |
 | awesome-mcp-servers | PR-only: <https://github.com/punkpeye/awesome-mcp-servers> | PR package below; prerequisite: claimed Glama listing + Glama backlink in our README |
 | openorchestrators.org | PR-only: <https://github.com/Agent-Analytics/awesome-multi-agent-orchestrators> (site <https://openorchestrators.org>) | PR package below, but not submittable yet: needs ≥10 stars and a custom-domain website (see its section) |
@@ -35,7 +35,7 @@ manually, in the order given in the submission checklist.
 - **Categories:** MCP Servers, Developer Tools
 - **Tags:** agent-steward, DeadSno/agent-steward, local-first, OpenCode, scheduler, cron, DAG, quality gates, MIT, local models, MCP
 - **License:** MIT
-- **Version:** `0.1.1` (target of these texts; submit only once npm and the Official MCP Registry both report it — until then they report `0.1.0`)
+- **Version:** `0.1.4` (target of these texts; submit only once npm and the Official MCP Registry both report it — until then they report `0.1.3`)
 - **Install:** `npm i -g agent-steward`
 - **Links:**
   - GitHub: <https://github.com/DeadSno/agent-steward>
@@ -116,7 +116,7 @@ sent from this repository.
 
 Status: submissions and edits are paused since 2026-09-03. PulseMCP imports
 servers from the Official MCP Registry, where `agent-steward` is listed
-(`v0.1.0` currently; `0.1.1` after the maintainer publishes it). Do not submit
+(`v0.1.3` currently; `0.1.4` after the maintainer publishes it). Do not submit
 a duplicate; verify that the imported record points to the GitHub repository
 and the npm package.
 
@@ -250,8 +250,8 @@ Ready-to-paste entry (repository style: dash, linked name, dash, capitalized sen
 
 ## Submission checklist
 
-1. Confirm the 0.1.1 release: `npm view agent-steward version` and the Official
-   MCP Registry record both report `0.1.1`. Nothing below goes out before this.
+1. Confirm the 0.1.4 release: `npm view agent-steward version` and the Official
+   MCP Registry record both report `0.1.4`. Nothing below goes out before this.
 2. Copy the title, short description and long description from this page
    without edits, so catalogs stay consistent.
 3. Submit the repository URL, not a fork or a mirror.

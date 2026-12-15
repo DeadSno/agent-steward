@@ -331,7 +331,7 @@ ST-65.19：helper CLI 也可以在不依赖 OpenCode 会话目录的情况下检
 - `tournament` 依据外部提供的评分函数对候选模型或提示词进行排名，并返回获胜者及确定性结果表。
 - `runTournamentWithBudget` 以显式的候选、运行、成本和 token 预算执行同样的比较，报告其停止原因（`no-candidates`、`invalid-input`、`budget-exhausted`、`early-lead` 或 `complete`），并为每个候选返回隔离的产物路径。
 - `planTournamentArtifacts` 计算确定性的、经过清理的产物布局 `artifacts/tournament/<runId>/<safeCandidateId>/`，并附带清单摘要。
-- `shouldPromoteTournamentWinner` 控制提升：仅当获胜者分数高于下限、门禁判定稳定（`pass` 或 `fail`）、能力映射已更新且预算未被耗尽时才返回 `promote`；`flake`/`infra_fail` 永不提升。完整协议见 `docs/TOURNAMENT-AB-PROTOCOL.md`。
+- `shouldPromoteTournamentWinner` 控制提升：仅当获胜者分数高于下限、门禁判定稳定（`pass` 或 `fail`）、能力映射已更新且预算未被耗尽时才返回 `promote`；`flake`/`infra_fail` 永不提升。
 - `matchEventPattern` 在内存中匹配事件序列、有界窗口或数值聚合——不使用后台定时器或外部服务。
 - `rememberRun` 保留有上限、可衰减的跨运行记忆，内容为匿名标识符和数值指标；自由文本和密钥会被丢弃。
 - `suggestRecipe` 依据历史运行指标推导确定性的流水线配置，并在历史为空时回退到均衡默认配置。
@@ -620,7 +620,7 @@ QW-12 加固：SSH 目标（主机名和用户）不能以 `-` 开头，否则 `
 | `hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M` | Q4_K_M | triage (`manage_local_ai`), candidate for small code edits |
 | `mimo-v2.6:9b` | Q4_K_M (5.8 GB) | фоновые правки кода (day-gate) |
 
-`gpt-oss-20b` 未安装，默认也不会加载。仅在用户离开机器时，通过 llama.cpp/LM Studio 使用 `--n-cpu-moe` 手动启动。参见 `docs/LOCAL-MODELS.md`。
+`gpt-oss-20b` 未安装，默认也不会加载。仅在用户离开机器时，通过 llama.cpp/LM Studio 使用 `--n-cpu-moe` 手动启动。参见 `docs/LOCAL-AI.md`。
 
 ### OpenAI-compatible Ollama provider (`opencode.jsonc`)
 
@@ -660,7 +660,7 @@ QW-12 加固：SSH 目标（主机名和用户）不能以 `-` 开头，否则 `
 
 发现了三项基础设施原因并予以修复：(1) OpenCode V2 忽略旧的 `provider`/`npm`/`options` 块，需要 `providers` + `package: aisdk:@ai-sdk/openai-compatible` + `settings`，并禁用 Ollama discovery 插件；(2) `num_ctx 8192` 小于 OpenCode 约 10.7k token 的系统提示词，导致 llama-server 以 1 退出 — 在 100% GPU 下提升至 16384；(3) 全局 `model` 和 `agents.build/plan` 仍指向 4B，因此辅助调用与 9B 争夺 8 GB VRAM。PL-134 空闲看门狗同样计入 CPU 时间，而 GPU 推理期间 CPU 处于空闲；已设置 env `AGENT_STEWARD_COMPLETION_IDLE_SEC=600` / `AGENT_STEWARD_PROGRESS_STALL_SEC=600`，并在 OpenCode 重启后生效。
 
-按照规则“通过率 ≥80% 且时间可接受则保留 4B，否则迁移至 9B”：没有类别符合 4B，但 9B 同样不可靠 — 每次本地编辑都必须经过 gate，失败时升级。角色保持不变：分诊 = 4B，后台编辑 = 9B。完整结果、耗时和 token 数：`docs/LOCAL-MODELS.md`。
+按照规则“通过率 ≥80% 且时间可接受则保留 4B，否则迁移至 9B”：没有类别符合 4B，但 9B 同样不可靠 — 每次本地编辑都必须经过 gate，失败时升级。角色保持不变：分诊 = 4B，后台编辑 = 9B。完整结果、耗时和 token 数：`docs/LOCAL-AI.md`。
 
 ## 文档站点（GitHub Pages）
 

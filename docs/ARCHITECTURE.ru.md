@@ -144,7 +144,7 @@ agent-steward — это механизм исполнения с опциона
 
 У каждого профиля свой каталог плагина, собственная база данных SQLite, собственное пространство имён задач ОС и собственный порт панели управления. `default` хранит 3782 (запасной 4782); именованный профиль получает первый свободный порт от 3783 вверх при создании, записываемый в его `profile.json`, и никогда не тот, что уже зарезервирован `default` или другим профилем. Каждый ответ панели управления несёт `x-plugin-profile`, так что второй профиль не переиспользует сервер другого профиля и не считает его зомби.
 
-`SCHEMA_VERSION` сейчас **19**; миграции аддитивны и идемпотентны, применяются через `PRAGMA user_version` при открытии. Шаг 11 добавляет функциональные индексы `idx_history_task_lower` / `idx_history_status_lower` для фильтров `getHistory()`.
+`SCHEMA_VERSION` сейчас **20**; миграции аддитивны и идемпотентны, применяются через `PRAGMA user_version` при открытии. Шаг 11 добавляет функциональные индексы `idx_history_task_lower` / `idx_history_status_lower` для фильтров `getHistory()`.
 
 | Таблицы | Назначение |
 | --- | --- |
@@ -158,9 +158,9 @@ agent-steward — это механизм исполнения с опциона
 
 ### Известные ограничения (исполнение)
 
-- AD-1.1: источник планировщика выбирается через `nativeScheduler.mode` (`polling` / `native` / `auto`) в `settings.json`. `auto` переключается на нативный триггер хоста только когда хост рекламирует способность (`OPENCODE_NATIVE_SCHEDULER`, caps `ledger,dlq,budgets,approval,execution-loop`), иначе остаётся на `schtasks`/`cron`/`launchd`. Нативный бэкенд только регистрируется в том же `TaskRegistry` и delegates триггер существующему циклу исполнения; реестр, DLQ, бюджеты и одобрение никогда не перереализовываются в хосте. См. `docs/NATIVE-SCHEDULER.md` и `test-native-scheduler.mjs`.
+- AD-1.1: источник планировщика выбирается через `nativeScheduler.mode` (`polling` / `native` / `auto`) в `settings.json`. `auto` переключается на нативный триггер хоста только когда хост рекламирует способность (`OPENCODE_NATIVE_SCHEDULER`, caps `ledger,dlq,budgets,approval,execution-loop`), иначе остаётся на `schtasks`/`cron`/`launchd`. Нативный бэкенд только регистрируется в том же `TaskRegistry` и delegates триггер существующему циклу исполнения; реестр, DLQ, бюджеты и одобрение никогда не перереализовываются в хосте. См. `src/core/scheduler/native.ts` и `test/integration/test-native-scheduler.mjs`.
 
-- AD-1.2: внешняя поверхность версии как `agent-steward.external-contract@1.0` (pipeline YAML v1 + схема SQLite `scheduler.db` 19, `SCHEMA_VERSION` в `src/db/schema.ts`). MCP, API, pipeline и native-scheduler входа всё разрешаются к тому же пути `RunContext -> buildExecutionPlan -> executeExecutionPlan`; второй движок не вводится. Золотая фиксация фиксирует хэш дескриптора (`1e05a35afdc1feff`) и `test-external-contract.mjs` проверяет parity плана для каждого входа. См. `docs/EXTERNAL-CONTRACT.md`.
+- AD-1.2: внешняя поверхность версии как `agent-steward.external-contract@1.0` (pipeline YAML v1 + схема SQLite `scheduler.db` 20, `SCHEMA_VERSION` в `src/db/schema.ts`). MCP, API, pipeline и native-scheduler входа всё разрешаются к тому же пути `RunContext -> buildExecutionPlan -> executeExecutionPlan`; второй движок не вводится. Золотая фиксация фиксирует хэш дескриптора (`1e05a35afdc1feff`) и `test-external-contract.mjs` проверяет parity плана для каждого входа. См. `test-external-contract-golden.json` и `test/integration/test-external-contract.mjs`.
 
 - Восстановление при запуске (`recoverInterrupted*`) проверяет живость владельца перед финализацией: строка, чей `owner_pid` жив на том же хосте (`isProcessAlive`), сохраняется, пока её возраст не достигнет порога устаревания (по умолчанию 2 ч, `AGENT_STEWARD_STALE_RUN_MS`), после чего завершается как `timeout`; строки с мёртвым владельцем завершаются как `error` с причиной последней стадии запуска (ST-128.10), а строки с непроверяемым владельцем сохраняются до `UNVERIFIABLE_OWNER_MAX_AGE_MS` (24 ч). Финализация идёт через штатный `finishRun`, а не сырым `UPDATE`. `recoverStaleRunningOnRecorderStart` дополнительно закрывает застрявшие строки при запуске регистратора, но аварийно завершённая обёртка всё ещё может оставить историю `running` до тайм-аута задачи (**PL-124**).
 - Запуски-сироты (**PL-138**) не завершаются на месте: `runTaskEntry()` завершает их при следующем запуске, до изоляционной проверки. Запуск считается сиротой когда его лог задачи не изменялся в течение `AGENT_STEWARD_STALE_RUN_LOG_SEC` секунд (180 по умолчанию); запись закрывается как `error` с явной причиной повторного запуска. С ST-141.3 это завершение откладывается для запуска на локальной модели (`isLocalModelRef`) с ещё живым процессом-владельцем: холодный локальный раннер законно не пишет строк лога, пока ждёт первый токен, поэтому предел тишины расширяется до 3× окна устаревания (540 с по умолчанию). Мёртвые владельцы и истечение `timeoutSeconds` завершаются немедленно, как раньше. Когда активный но простаивающий агент держит обёртку открытой (**PL-134**), Windows наблюдатель завершения пишет причину («агент не отвечает», простаивающее окно и отсутствие прогресса лога/CPU) в маркер и `Write-Log`, сохраняя совместимость с PL-124 exit (отчёт уже записан, код выхода остаётся 0).
@@ -632,7 +632,7 @@ env/              env файлы на рабочую область (<task>.env)
 |---|---|---|
 | Миссия | цель + scope + gate-спека + safety + бюджет | `runs` metadata (AB-8); шаблон `missions` — план 38 |
 | Задача | миссия-шаблон + триггер | `tasks` (есть) |
-| Запуск | durables-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 19) |
+| Запуск | durables-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 20) |
 | Исход гейта | вердикт + provenance + экономика | `gate_outcomes` реализовано (ARCH-1.2/1.3, ST-60.1: `tokens`/`cost_usd`) |
 
 ### Путь исполнения (целевой)

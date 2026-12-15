@@ -9,9 +9,9 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](../LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](../package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.2-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.3-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> 已发布版本：**0.1.2**（npm `latest` 与官方 MCP Registry `isLatest`，12.12.2026 通过标签 `v0.1.2` 发布）。本仓库的下一版本为 **0.1.3**（发布准备中；标签 `v0.1.3` 尚未创建）。徽章为静态标签，并非实时查询注册表；版本号由发布清单更新。
+> 已发布版本：**0.1.3**（npm `latest` 与官方 MCP Registry `isLatest`，13.12.2026 通过标签 `v0.1.3` 发布）。本仓库的下一版本为 **0.1.4**（发布准备中；标签 `v0.1.4` 尚未创建）。徽章为静态标签，并非实时查询注册表；版本号由发布清单更新。
 
 **Watch → [讨论](https://github.com/DeadSno/agent-steward/discussions) → [Issue](https://github.com/DeadSno/agent-steward/issues)** — 关注仓库以获取版本发布，在讨论区提问，并通过 Issue 报告错误。
 
@@ -55,7 +55,7 @@ _仪表板导览于 2026-12-11 使用 `scripts/demo-dashboard.mjs` 的种子演�
 
 我们发布机制和比率，**不承诺美元节省**。
 
-Adapter #1（Claude Code）：本地模式已通过真实冒烟测试验证；云端模式由契约测试覆盖；真实云端冒烟是 0.1.1 的退出标准。任务类别（`taskType`）由工具策略/配置档推导，不再按任务名称（ST-135）。Adapter #2（Codex CLI）：本地 `--oss` 模式（Ollama/LM Studio）已通过真实冒烟测试；oss 模式必须显式指定模型。
+Adapter #1（Claude Code）：本地模式已通过真实冒烟测试验证；云端模式由契约测试覆盖；真实云端冒烟尚未执行。任务类别（`taskType`）由工具策略/配置档推导，不再按任务名称（ST-135）。Adapter #2（Codex CLI）：本地 `--oss` 模式（Ollama/LM Studio）已通过真实冒烟测试；oss 模式必须显式指定模型。
 
 演示序列 —— install → pipeline → local step → gate → escalation → savings —— 无需安装 OpenCode：
 
@@ -261,7 +261,7 @@ Agent 任务以 `opencode run --auto` 运行，因此其工具策略必须显式
     "concurrency": 2,
     "createAggregator": true,
     "overrides": {
-      "mobile-id": { "qualityGate": "npm run test:mobile" }
+      "mobile-id": { "qualityGate": "npm run build" }
     }
   }
 }
