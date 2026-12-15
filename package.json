@@ -96,8 +96,8 @@
   },
   "scripts": {
     "build": "node scripts/build-atomic.mjs",
-    "lint": "eslint src && prettier --check src",
-    "lint-job": "eslint src && prettier --check src",
+    "lint": "eslint src test scripts && prettier --check src",
+    "lint-job": "eslint src test scripts && prettier --check src",
     "lint:strict": "eslint src --max-warnings=0 && prettier --check src",
     "lint:baseline": "node scripts/check-eslint-baseline.mjs",
     "lint:baseline:update": "node scripts/check-eslint-baseline.mjs --update",

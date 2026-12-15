@@ -26,7 +26,7 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 
 ## Команды
 
-`npm run build` (tsc + d.ts) → `npm run lint` → `npm test` (сюиты `test-*.mjs` против `dist/`; счётчики не хардкодить — единственный источник `node test/unit/test-docs.mjs`, PL-44).
+`npm run build` (tsc + d.ts) → `npm run lint` (ESLint: `src/`, `test/**/*.mjs`, `scripts/**/*.mjs`; Prettier: `src/`; TI-17) → `npm test` (сюиты `test-*.mjs` против `dist/`; счётчики не хардкодить — единственный источник `node test/unit/test-docs.mjs`, PL-44).
 Быстрее: `npm run test:parallel`. Локали: `npm run test:en`, `test:zh`, `test:tr`,
 `test:i18n`. Мета-гейты: `node test/unit/test-docs.mjs`, `node test/integration/test-workflows.mjs`,
 `node test/integration/test-package-exports.mjs`. Стресс: `npm run test:chaos`, `npm run bench:local`.

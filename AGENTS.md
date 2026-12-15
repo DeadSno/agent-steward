@@ -18,7 +18,7 @@
 ## Команды
 
 - `npm run build` — tsc с declaration-файлами; обязателен после правки TypeScript.
-- `npm run lint` — eslint по `src/` + `prettier --check src` (ST-86.1: ESLint за семантикой, Prettier за форматированием); `npm run format` — `prettier --write src`, `npm run format:check` — только проверка.
+- `npm run lint` — eslint по `src/` + `test/**/*.mjs` + `scripts/**/*.mjs` (TI-17; mjs-правила только семантические, предупреждения не блокируют CI) и `prettier --check src` (ST-86.1: ESLint за семантикой, Prettier за форматированием); `npm run format` — `prettier --write src`, `npm run format:check` — только проверка.
 - Дашборд собирается обычным `npm run build` (`src/server.ts` → `dist/`); отдельного GUI-бандла нет — CUT-1 удалил GUI-сборку и Vite, не возвращать без правки этого файла, TEST-PLAN и `test/unit/test-docs.mjs`.
 - `npm test` — полный прогон (166 сюит из 178 файлов `test-*.mjs`, 162 npm-скриптов `test*`, тесты идут против `dist/`); `npm run test:parallel` — быстрее; точечно — `npm run test:<name>`.
 - `npm run test:en`, `npm run test:zh` — локали; `npm run test:i18n` — паритет ключей ru/en/zh/tr.

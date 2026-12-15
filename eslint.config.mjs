@@ -2,7 +2,8 @@ import tseslint from "typescript-eslint";
 
 /**
  * ESLint flat config (ESLint v10).
- * Проверяет только src/ — mjs/js тест-файлы не трогаем.
+ * src/ проверяется TypeScript-правилами; TI-17 добавляет отдельный блок для
+ * mjs-тестов и scripts (базовые правила корректности, без стилистики).
  * База: @typescript-eslint/recommended-type-checked + stylistic-type-checked
  * (eslint:recommended здесь не подключён — @eslint/js не является зависимостью).
  * ST-86.1: ESLint отвечает только за семантику; semi/quotes/indent/comma-dangle
@@ -37,7 +38,7 @@ const noAnyInCatch = {
 
 export default tseslint.config(
   {
-    ignores: ["dist/", "node_modules/", "*.cjs", "*.mjs", "*.js", "scripts/"],
+    ignores: ["dist/", "node_modules/", "*.cjs", "*.js"],
     files: ["src/**/*.ts"],
     languageOptions: {
       parserOptions: { project: "./tsconfig.json" }
@@ -78,5 +79,34 @@ export default tseslint.config(
     files: ["src/core/**/*.ts"],
     plugins: { local: { rules: { "no-any-in-catch": noAnyInCatch } } },
     rules: { "local/no-any-in-catch": "error" }
+  },
+  {
+    // TI-17: статический контроль test/**/*.mjs и scripts/**/*.mjs. Только
+    // базовые правила корректности: синтаксис, дублирующиеся ключи, недостижимый код,
+    // неопределённые идентификаторы и неиспользуемые переменные (warn).
+    // Форматирование остаётся за Prettier, стилистика mjs не блокирует CI.
+    files: ["test/**/*.mjs", "scripts/**/*.mjs"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "module",
+      globals: Object.fromEntries(
+        [
+          "process", "console", "Buffer", "URL", "setTimeout", "clearTimeout", "setInterval", "clearInterval",
+          "fetch", "AbortController", "AbortSignal", "Response", "Request", "Headers", "FormData", "File",
+          "structuredClone", "TextEncoder", "TextDecoder", "performance", "queueMicrotask", "crypto",
+          "WebSocket", "EventSource", "URLSearchParams", "Blob", "DOMException", "Event", "atob", "btoa",
+        ].map((name) => [name, "readonly"])
+      ),
+    },
+    rules: {
+      "no-undef": "error",
+      "no-dupe-keys": "error",
+      "no-unreachable": "error",
+      "no-self-assign": "error",
+      "no-cond-assign": "error",
+      "no-fallthrough": "error",
+      "no-constant-condition": "warn",
+      "no-unused-vars": "warn"
+    }
   }
 );

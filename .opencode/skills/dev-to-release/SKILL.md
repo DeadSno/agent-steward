@@ -114,7 +114,7 @@ project: agent-steward
 Порядок обязателен: сначала свежая сборка, потом тесты против неё.
 
 1. `npm run build` — dist собран атомарно.
-2. `npm run lint` и `npm run format:check` — чисто (в `src/`).
+2. `npm run lint` и `npm run format:check` — чисто: ESLint по `src/`, `test/**/*.mjs`, `scripts/**/*.mjs` (TI-17, предупреждения в mjs не блокируют), Prettier — по `src/`.
 3. Полный прогон: `npm run test:parallel` (релизный verify в CI идёт именно им);
    допустим и `npm test`. Пропуск сюит недопустим; упавшая сюита чинится
    отдельной задачей в своих файлах, затем ветка гейтов прогоняется заново.
