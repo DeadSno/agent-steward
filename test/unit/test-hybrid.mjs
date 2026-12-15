@@ -140,6 +140,16 @@ check("TI-7: задача preflight вне корпуса, тривиальна 
   assert.ok(hb.CLOUD_PREFLIGHT_TASK.gateCommand.startsWith("node -e"));
 });
 
+check("HYB-0.2 prereq: evaluateLocalPreflight зеркалит облачную логику, локальная задача вне корпуса", () => {
+  assert.equal(hb.evaluateLocalPreflight({ verdict: "pass", gatePassed: true }).ok, true);
+  const infra = hb.evaluateLocalPreflight({ verdict: "error", gatePassed: false, escalationReason: "infra", error: "timeout", model: "ollama/qwen3-light:latest" });
+  assert.equal(infra.ok, false);
+  assert.ok(infra.reason.includes("local preflight") && infra.reason.includes("timeout"));
+  assert.equal(hb.evaluateLocalPreflight(null).ok, false);
+  assert.ok(!hb.HYBRID_CORPUS.some((t) => t.id === hb.LOCAL_PREFLIGHT_TASK.id));
+  assert.equal(hb.LOCAL_PREFLIGHT_TASK.prompt, hb.CLOUD_PREFLIGHT_TASK.prompt);
+});
+
 check("HYB-0.1: валидация корпуса ловит дубли, пустой gate и отсутствие RU", () => {
   const dup = hb.validateHybridCorpus([hb.HYBRID_CORPUS[0], hb.HYBRID_CORPUS[0]]);
   assert.ok(dup.some((e) => e.includes("дубликат")));
@@ -178,6 +188,36 @@ check("HYB-0.1: classifyEscalationReason различает stable-fail/flake/in
   assert.equal(hb.classifyEscalationReason({ gatePassed: false, agentExitCode: 1, stderr: "maximum context length exceeded" }), "ctx_overflow");
   assert.equal(hb.classifyEscalationReason({ gatePassed: false, agentExitCode: 1, stdout: "unknown tool: bashx" }), "tool-invalid");
   assert.equal(hb.classifyEscalationReason({ gatePassed: false }), "unknown");
+});
+
+check("HYB-0.2 prereq: classifyEscalationReason не путает payload инструментов с ошибками и видит token-budget abort", () => {
+  // JSON-событие tool_use с содержимым файла, где встречается ctx_overflow:
+  // это не ошибка провайдера, а текст, который агент прочитал.
+  const toolUseLine = JSON.stringify({
+    type: "tool_use",
+    part: { type: "tool", tool: "read", state: { status: "completed", output: "infra-триггеры (stall/ctx_overflow/toolCallInvalid)" } },
+  });
+  assert.equal(
+    hb.classifyEscalationReason({ gatePassed: false, gateExitCode: 1, agentExitCode: 0, stdout: toolUseLine }),
+    "stable-fail",
+    "payload инструмента не должен классифицироваться как ctx_overflow",
+  );
+  assert.equal(
+    hb.classifyEscalationReason({ gatePassed: false, agentExitCode: 1, abortedOnTokenBudget: true, stdout: toolUseLine }),
+    "token-budget",
+    "прямой сигнал abort имеет приоритет над регулярками",
+  );
+  // Настоящая ошибка провайдера в error-поле JSON-события сохраняется.
+  const errorLine = JSON.stringify({
+    type: "error",
+    error: { message: "maximum context length exceeded" },
+  });
+  assert.equal(
+    hb.classifyEscalationReason({ gatePassed: false, agentExitCode: 1, stdout: errorLine }),
+    "ctx_overflow",
+    "error-поля JSON-событий остаются сигналами",
+  );
+  assert.ok(hb.HYBRID_ESCALATION_REASONS.includes("token-budget"), "token-budget входит в словарь причин");
 });
 
 check("HYB-0.1: исход пары — первая gate-pass попытка, double-pay в полной стоимости", () => {

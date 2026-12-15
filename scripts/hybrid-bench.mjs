@@ -17,7 +17,7 @@
  *   node scripts/hybrid-bench.mjs corpus
  *   node scripts/hybrid-bench.mjs report --input hybrid-attempts.jsonl --out reports/hybrid-bench.json --md reports/hybrid-bench.md
  *   node scripts/hybrid-bench.mjs run --tasks ru-docs-drift --arms always-local \
- *     --local-model ollama/qwen3-light:latest --out hybrid-attempts.jsonl
+ *     --local-model ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M --out hybrid-attempts.jsonl
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -29,6 +29,8 @@ import {
   CLOUD_PREFLIGHT_TASK,
   buildHybridBenchReport,
   evaluateCloudPreflight,
+  evaluateLocalPreflight,
+  LOCAL_PREFLIGHT_TASK,
   classifyEscalationReason,
   formatHybridBenchMarkdown,
   hashHybridPrompt,
@@ -71,13 +73,29 @@ import { HYBRID_PROVIDER_PRESETS, validateHybridProviderConfig } from "../dist/c
 
 const DEFAULTS = {
   timeoutMs: 600_000,
-  tokenBudget: 100_000,
+  // HYB-0.2 prerequisite fix (2026-12-15): прежний дефолт 100000 абортил
+  // нормальные облачные попытки на шаге ~4 (базовый контекст запроса ~14k,
+  // успешная многошаговая попытка легитимно набирает 300-800k cumulative),
+  // и большинство облачных попыток датированного прогона — именно эти
+  // аборты, а не провалы модели. 2000000 — потолочный предохранитель от
+  // зацикленных попыток, а не калибровка под задачу; 0 — выкл.
+  // HYB-0.2 (2026-12-15): инвокер считает бюджет по свежим токенам
+  // (cache.read исключён в stepFinishTokensInLine) — иначе бюджет на 2M
+  // срабатывал на ~28 шагах здорового прогона (1,88M из 2,01M — кэш).
+  tokenBudget: 2_000_000,
   // TI-10: лимит шагов ограниченного агента для тривиальных классов
   // (triage/summary/read-only); 0 — выкл полностью (ни шагов, ни allowlist).
   // Измерено 2026-12-14: критерий TI-10 не выполнен (см. CHANGELOG) — дефолт выкл.
   agentSteps: 0,
   out: "hybrid-attempts.jsonl",
-  localModel: "ollama/qwen3-light:latest",
+  // HYB-0.2 prerequisite (2026-12-15): qwen3-light через opencode-провайдер
+  // физически мёртв (тривиальный промпт — 0 событий за 369 с), хотя прямой
+  // `ollama run` отвечает — проблема слоя провайдера, не модели. Дефолт
+  // заменён на физически достижимую через харнесс Qwen3-4B (тривиальный
+  // промпт отвечен за ~45 с). Сопоставимость с базлайном 2026-12-13
+  // прервана осознанно (также фиксы классификатора и бюджета) — следующий
+  // датированный повтор = новый бейзлайн, не сравнение со старым.
+  localModel: "ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M",
   localHarness: "opencode",
   cloudModel: null,
   cloudHarness: "claude-code",
@@ -119,18 +137,19 @@ function usage() {
     "  --repo <dir>            репозиторий (по умолчанию текущий каталог)",
     "  --tasks <id,id>         подмножество корпуса (по умолчанию весь)",
     "  --arms <a,b>            руки: always-local, always-cloud, router (по умолчанию все)",
-    "  --local-model <m>       провайдер/модель локальной руки (по умолчанию ollama/qwen3-light:latest)",
+    "  --local-model <m>       провайдер/модель локальной руки (по умолчанию ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M)",
     "  --local-harness <h>     харнесс локальной руки (по умолчанию opencode)",
     "  --cloud-model <m>       провайдер/модель облачной руки (без неё облачные руки — честный error)",
     "  --cloud-harness <h>     харнесс облачной руки (по умолчанию claude-code)",
     "  --timeout <ms>          таймаут агента и gate (по умолчанию 600000)",
-    "  --token-budget <n>      бюджет токенов попытки: abort при накопленных ≥ n (по умолчанию 100000; 0 — выкл; TI-9)",
+    "  --token-budget <n>      бюджет токенов попытки: abort при накопленных ≥ n (по умолчанию 2000000 — предохранитель от петель; успешная задача набирает 300-800k; 0 — выкл; TI-9)",
     "  --agent-steps <n>       TI-10: ограниченный агент opencode (шаги+allowlist) для triage/summary/read-only (по умолчанию 0 — выкл; эксперимент 2026-12-14 критерий не подтвердил, см. CHANGELOG)",
     "  --out <path>            JSONL сырых артефактов попыток (по умолчанию hybrid-attempts.jsonl)",
     "  --report-out <path>     JSON-отчёт агрегации после прогона",
     "  --md-out <path>         Markdown-отчёт агрегации после прогона",
     "  --keep                  не удалять worktree после попыток",
     "  --skip-cloud-preflight  пропустить облачный preflight (только отладка)",
+    "  --skip-local-preflight  пропустить локальный preflight (только отладка)",
     "  --help                  эта справка",
   ].join("\n");
 }
@@ -166,6 +185,7 @@ function parseArgs(argv) {
       case "--md": options.mdOut = next(); break;
       case "--keep": options.keep = true; break;
       case "--skip-cloud-preflight": options.skipCloudPreflight = true; break;
+      case "--skip-local-preflight": options.skipLocalPreflight = true; break;
       case "--help":
       case "-h": options.help = true; break;
       default: throw new Error(`неизвестный аргумент: ${arg}`);
@@ -515,6 +535,7 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
     agentExitCode: agent.exitCode,
     gateExitCode: gate?.exitCode ?? null,
     timedOut: agent.timedOut === true || gate?.timedOut === true,
+    abortedOnTokenBudget: agent.abortedOnTokenBudget === true,
     stdout: `${agent.stdout ?? ""}\n${gate?.stdout ?? ""}`,
     stderr: `${agent.stderr ?? ""}\n${gate?.stderr ?? ""}`,
   });
@@ -626,6 +647,34 @@ async function runBench(options) {
         return 3;
       }
       console.log(`hybrid-bench: cloud preflight ok (${probe.durationMs ?? "—"} ms, ${options.cloudModel})`);
+    }
+    // HYB-0.2 prerequisite fix (2026-12-15): локальный preflight по той же
+    // схеме. Прежняя дефолтная локальная модель (ollama/qwen3-light) через
+    // opencode-харнесс физически не отвечает (0 событий за 369 с на
+    // тривиальном промпте при рабочем прямом ollama) — без пробы
+    // датированный прогон выжигал 300 с × N попыток локальной руки.
+    // Дефолт с тех пор заменён на достижимую Qwen3-4B (см. DEFAULTS).
+    if ((options.arms.includes("always-local") || options.arms.includes("router")) && !options.skipLocalPreflight) {
+      const localPreflightName = `hybrid-local-preflight-${Date.now().toString(36)}`;
+      const createdLocalPreflight = await createRunWorktree({ repoDir: gitRoot, taskName: localPreflightName });
+      if (!createdLocalPreflight.ok) {
+        console.error(`hybrid-bench: local preflight abort: worktree не создан: ${createdLocalPreflight.error}`);
+        return 3;
+      }
+      worktrees.push(createdLocalPreflight.worktree);
+      const localProbe = await runAttempt({ task: LOCAL_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath: createdLocalPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 120_000), tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot });
+      const localPreflight = evaluateLocalPreflight(localProbe);
+      if (!localPreflight.ok) {
+        const tailLines = [localProbe?.stderrTail, localProbe?.stdoutTail]
+          .flatMap((value) => (typeof value === 'string' ? value.split(/\r?\n/) : []))
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(-2);
+        const tailText = tailLines.length ? `; agent tail: ${tailLines.join(' | ').slice(0, 800)}` : '';
+        console.error(`hybrid-bench: local preflight abort: ${localPreflight.reason}${tailText}; подсказка: нужна рабочая через opencode-харнесс локальная модель (--local-model)`);
+        return 3;
+      }
+      console.log(`hybrid-bench: local preflight ok (${localProbe.durationMs ?? "—"} ms, ${options.localModel})`);
     }
     for (const task of tasks) {
       for (const arm of options.arms) {

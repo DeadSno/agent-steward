@@ -141,11 +141,19 @@ export function parseOpencodeJsonlUsage(text: string): ParsedUsage | null {
 }
 
 /**
- * TI-9: суммарные токены одного события step_finish одной строкой JSONL
- * (та же арифметика, что в parseOpencodeJsonlUsage: input+cache.read+
- * cache.write+output+reasoning). Не step_finish / битый JSON — 0.
+ * TI-9: свежие токены одного события step_finish одной строкой JSONL
+ * (input+cache.write+output+reasoning; cache.read НЕ считается).
+ * Не step_finish / битый JSON — 0.
  * Потребитель — бюджетный abort инвокера: сумма считается по мере стрима,
  * без перепарсивания накопленного stdout.
+ *
+ * HYB-0.2 (2026-12-15): cache.read исключён из бюджетной арифметики.
+ * Физическая проба на корпусе: здоровый cloud-прогон ru-triage-classify
+ * за 28 шагов накопил input 127k + cache.read 1,88M; бюджет с кэшем
+ * срабатывал как лимит шагов (~28 шагов на 2M) и абортил работу на
+ * финише, без loop-сигнатур. Cache-read — перечитывание уже оплаченного
+ * контекста: бюджет должен трекать маргинальные (свежие) токены;
+ * защита от петель остаётся за identical/invalid-tool-call abort и timeout.
  */
 export function stepFinishTokensInLine(line: string): number {
   const trimmed = line.trim();
@@ -169,7 +177,9 @@ export function stepFinishTokensInLine(line: string): number {
   };
   const tokens = (partRecord.tokens ?? {}) as Record<string, unknown>;
   const cache = (tokens.cache ?? {}) as Record<string, unknown>;
-  return num(tokens.input) + num(cache.read) + num(cache.write) + num(tokens.output) + num(tokens.reasoning);
+  // HYB-0.2: cache.read не входит в бюджет (см. комментарий выше) —
+  // только свежие токены: input + cache.write + output + reasoning.
+  return num(tokens.input) + num(cache.write) + num(tokens.output) + num(tokens.reasoning);
 }
 
 /**

@@ -350,7 +350,8 @@ check("QA-HYB-13: UsageParser разбирает opencode JSONL (step_finish tok
 // та же арифметика, что у суммарного парсера QA-HYB-13.
 check("TI-9: stepFinishTokensInLine считает только step_finish одной строкой", () => {
   const step = (tokens) => JSON.stringify({ type: "step_finish", part: { type: "step-finish", tokens } });
-  assert.equal(stepFinishTokensInLine(step({ input: 10, output: 5, reasoning: 2, cache: { read: 100, write: 3 } })), 120);
+  // HYB-0.2: cache.read (100) в бюджет не входит — только свежие токены.
+  assert.equal(stepFinishTokensInLine(step({ input: 10, output: 5, reasoning: 2, cache: { read: 100, write: 3 } })), 20);
   assert.equal(stepFinishTokensInLine(step({ input: 30000, output: 1000 })), 31000);
   assert.equal(stepFinishTokensInLine(JSON.stringify({ type: "step_start", part: { type: "step-start" } })), 0);
   assert.equal(stepFinishTokensInLine(JSON.stringify({ type: "step_finish", part: { type: "other", tokens: { input: 9 } } })), 0);

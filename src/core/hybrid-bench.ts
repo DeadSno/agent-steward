@@ -31,6 +31,10 @@ export const HYBRID_ESCALATION_REASONS = [
   "infra",
   "ctx_overflow",
   "tool-invalid",
+  // HYB-0.2 prerequisite fix (2026-12-15): attempts aborted by the bench token
+  // budget (TI-9) previously fell through to regex guessing and were mostly
+  // mislabeled ctx_overflow. The abort is a directly observed signal.
+  "token-budget",
   "unknown",
 ] as const;
 export type HybridEscalationReason = (typeof HYBRID_ESCALATION_REASONS)[number];
@@ -267,6 +271,19 @@ export const CLOUD_PREFLIGHT_TASK: HybridCorpusTask = {
   gateType: "preflight",
 };
 
+/**
+ * HYB-0.2 prerequisite fix (2026-12-15): та же крошечная проба для локальной
+ * ноги. Локальная рука по умолчанию (ollama/qwen3-light) через opencode-
+ * харнесс физически не отвечает (0 событий за 369 с на тривиальном промпте,
+ * тогда как прямой ollama отвечает), и датированный прогон выжигал
+ * 300 с × N попыток на infra-таймаутах. Проба до цикла превращает это в
+ * один явный abort на ~120 с.
+ */
+export const LOCAL_PREFLIGHT_TASK: HybridCorpusTask = {
+  ...CLOUD_PREFLIGHT_TASK,
+  id: "_local-preflight",
+};
+
 export interface CloudPreflightProbeRecord {
   verdict?: string | null;
   gatePassed?: boolean | null;
@@ -286,10 +303,13 @@ export interface CloudPreflightVerdict {
  * пройденном gate; любая infra-ошибка пробы (модель недоступна, квота,
  * таймаут) — явный abort до основного цикла вместо 0/6 infra в снапшоте.
  */
-export function evaluateCloudPreflight(record: CloudPreflightProbeRecord | null | undefined): CloudPreflightVerdict {
-  if (!record) return { ok: false, reason: "cloud preflight: пустая запись пробы" };
+function evaluatePreflight(
+  record: CloudPreflightProbeRecord | null | undefined,
+  leg: "cloud" | "local",
+): CloudPreflightVerdict {
+  if (!record) return { ok: false, reason: `${leg} preflight: пустая запись пробы` };
   if (record.verdict === "pass" && record.gatePassed === true) {
-    return { ok: true, reason: "cloud preflight ok" };
+    return { ok: true, reason: `${leg} preflight ok` };
   }
   const parts = [
     `verdict=${record.verdict ?? "null"}`,
@@ -299,7 +319,16 @@ export function evaluateCloudPreflight(record: CloudPreflightProbeRecord | null 
   if (record.error) parts.push(`error=${String(record.error).slice(0, 200)}`);
   if (record.model) parts.push(`model=${record.model}`);
   if (record.harness) parts.push(`harness=${record.harness}`);
-  return { ok: false, reason: `cloud preflight не пройден (${parts.join(", ")})` };
+  return { ok: false, reason: `${leg} preflight не пройден (${parts.join(", ")})` };
+}
+
+export function evaluateCloudPreflight(record: CloudPreflightProbeRecord | null | undefined): CloudPreflightVerdict {
+  return evaluatePreflight(record, "cloud");
+}
+
+/** HYB-0.2 prerequisite fix: локальная нога проверяется так же, как облачная. */
+export function evaluateLocalPreflight(record: CloudPreflightProbeRecord | null | undefined): CloudPreflightVerdict {
+  return evaluatePreflight(record, "local");
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -402,6 +431,7 @@ export interface EscalationClassifyInput {
   agentExitCode?: number | null;
   gateExitCode?: number | null;
   timedOut?: boolean;
+  abortedOnTokenBudget?: boolean;
   stdout?: string | null;
   stderr?: string | null;
   hint?: HybridEscalationReason | null;
@@ -415,14 +445,50 @@ const INFRA_RE =
   /ENOENT|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network|insufficient balance|\b402\b|\b429\b|\b5\d\d\b|service unavailable|bad gateway/i;
 
 /**
+ * HYB-0.2 prerequisite fix: JSON-события харнесса (`--format json`) содержат
+ * ВЫВОДЫ инструментов — содержимое прочитанных файлов. Регулярки классификатора
+ * по такому тексту срабатывают на содержимом (напр. комментарий про
+ * ctx_overflow в capability-math.ts), а не на ошибках. Поэтому для JSON-строк
+ * с полем type оставляем только явные поля ошибок, payload инструментов
+ * выбрасываем целиком; не-JSON строки проходят как есть.
+ */
+function stripToolPayloadsForClassification(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("{")) return line;
+      try {
+        const event = JSON.parse(trimmed) as Record<string, unknown>;
+        if (typeof event.type !== "string") return line;
+        const part = event.part as Record<string, unknown> | undefined;
+        const state = part?.state as Record<string, unknown> | undefined;
+        const stateError = state?.error as Record<string, unknown> | undefined;
+        if (typeof stateError?.message === "string") return stateError.message;
+        const topError = event.error as Record<string, unknown> | string | undefined;
+        if (typeof topError === "string") return topError;
+        if (topError && typeof topError === "object" && typeof topError.message === "string") {
+          return topError.message;
+        }
+        return "";
+      } catch {
+        return line;
+      }
+    })
+    .join("\n");
+}
+
+/**
  * Классификация причины эскалации по наблюдаемым сигналам попытки.
- * Приоритет: ctx_overflow → tool-invalid → infra → hint/flake → stable-fail → unknown.
+ * Приоритет: token-budget (прямой сигнал abort) → ctx_overflow → tool-invalid →
+ * infra → hint/flake → stable-fail → unknown.
  * gate-pass всегда `none`; gate-fail при живом агенте — stable-fail (предмет
  * починки, а не инфраструктуры).
  */
 export function classifyEscalationReason(input: EscalationClassifyInput): HybridEscalationReason {
   if (input.gatePassed) return "none";
-  const text = `${input.stdout ?? ""}\n${input.stderr ?? ""}`;
+  if (input.abortedOnTokenBudget === true) return "token-budget";
+  const text = stripToolPayloadsForClassification(`${input.stdout ?? ""}\n${input.stderr ?? ""}`);
   if (CTX_OVERFLOW_RE.test(text)) return "ctx_overflow";
   if (TOOL_INVALID_RE.test(text)) return "tool-invalid";
   if (input.timedOut || INFRA_RE.test(text)) return "infra";
@@ -693,13 +759,13 @@ export function formatHybridBenchMarkdown(report: HybridBenchReport): string {
     "",
     "## Причины эскалации (попытки без gate-pass)",
     "",
-    "| Рука | stable-fail | flake | infra | ctx_overflow | tool-invalid | unknown |",
-    "|---|---:|---:|---:|---:|---:|---:|",
+    "| Рука | stable-fail | flake | infra | ctx_overflow | tool-invalid | token-budget | unknown |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|",
   );
   for (const arm of report.arms) {
     const d = arm.escalationDistribution;
     lines.push(
-      `| ${arm.arm} | ${d["stable-fail"]} | ${d.flake} | ${d.infra} | ${d.ctx_overflow} | ${d["tool-invalid"]} | ${d.unknown} |`,
+      `| ${arm.arm} | ${d["stable-fail"]} | ${d.flake} | ${d.infra} | ${d.ctx_overflow} | ${d["tool-invalid"]} | ${d["token-budget"] ?? 0} | ${d.unknown} |`,
     );
   }
   lines.push(
