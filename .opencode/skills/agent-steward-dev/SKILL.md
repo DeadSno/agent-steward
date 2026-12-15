@@ -58,6 +58,14 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
   может быть запинен (`--repository`) на чужой репозиторий (CR-29) — перед доверием
   проверять его repository-адрес (`opencode mcp list` / конфиг сервера); при сомнении
   использовать shell `git`.
+- Внешнее тулинг-окружение (TI-16, физическая проверка 2026-12-15): перед доверием к
+  внешним инструментам сверять `opencode mcp list` (connected) и запиненные версии в
+  `~/.config/opencode/opencode.jsonc`: `@tarquinen/opencode-dcp@3.2.1`,
+  `@playwright/mcp@0.0.87`; git-MCP удалён (CR-29), каноничен shell `git`. Context7 —
+  удалённый `https://mcp.context7.com/mcp` без версионного пина: это осознанная
+  граница (у сервиса нет локального рычага версии), библиотеку фиксировать явно
+  через resolve (`/anomalyco/opencode`, `/websites/opencode_ai_plugins`) и не
+  считать «latest» стабильным. `@latest` в конфиге не оставлять без причины.
 - codebase-memory (граф кода): перед графозависимым аудитом/ревью проверить
   `list_projects` (взять фактическое имя проекта из ответа, не угадывать) и `index_status`;
   проекта нет или статус не `ready` → `index_repository` с `repo_path=C:\agent-steward`,
