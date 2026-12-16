@@ -780,12 +780,13 @@ async function runBench(options) {
         return 3;
       }
       worktrees.push(createdLocalPreflight.worktree);
-      // HYB-0.2 repeat 2026-12-16: кап локального preflight 300 c вместо 120 c —
-      // на холодном кэше ollama тривиальный промпт через opencode-harness
-      // занимает 199–214 c (физические пробы 16.12, exit 0), cap 120 c давал
-      // ложный abort здоровой руки. Preflight в корпус/отчёт не входит;
-      // таймаут попыток (--timeout) не меняется.
-      const localProbe = await runAttempt({ task: LOCAL_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath: createdLocalPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 300_000), tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook });
+      // HYB-0.2 repeat 2026-12-16: кап локального preflight 600 c вместо 300 c —
+      // ручная проба той же standalone-командой инвокера в пустом каталоге
+      // завершилась exit 0 за 313 c (генерация шага 311 c; прямой ollama при
+      // этом отвечает за ~4 c), а worktree-preflight дважды абортился на 300 c.
+      // Кап 300 c — ложный abort здоровой, но медленной руки. Preflight в
+      // корпус/отчёт не входит; таймаут попыток (--timeout) не меняется.
+      const localProbe = await runAttempt({ task: LOCAL_PREFLIGHT_TASK, arm: "preflight", attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath: createdLocalPreflight.worktree.path, timeoutMs: Math.min(options.timeoutMs, 600_000), tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook });
       const localPreflight = evaluateLocalPreflight(localProbe);
       if (!localPreflight.ok) {
         const tailLines = [localProbe?.stderrTail, localProbe?.stdoutTail]
