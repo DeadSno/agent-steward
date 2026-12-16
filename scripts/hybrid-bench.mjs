@@ -551,6 +551,13 @@ async function runAttempt({ task, arm, attemptIndex, harness, model, worktreePat
     PATH: process.env.PATH ?? process.env.Path ?? "",
     AGENT_CWD: worktreePath ?? process.cwd(),
     ...binaryOverrideEnv(harness, process.env),
+    // HYB-0.2 repeat 2026-12-16: свежий --standalone сервер потерял маршрут
+    // free-модели (provider.no-route в cloud preflight при рабочем service-пути),
+    // а локальная рука на service-пути зависает (QA-HYB-4) — облако на service,
+    // локаль на авто-выборе инвокера. Явный env владельца старше этого дефолта.
+    ...(harness === "opencode" && isCloud && process.env.AGENT_OPENCODE_STANDALONE === undefined
+      ? { AGENT_OPENCODE_STANDALONE: "0" }
+      : {}),
   };
   let agent;
   try {
