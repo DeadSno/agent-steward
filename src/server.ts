@@ -534,9 +534,12 @@ export function isDashboardRequestTrusted(req: http.IncomingMessage): boolean {
 
 /**
  * Путь защищён проверкой источника: весь /api/*, кроме /api/hooks/*
- * (hooks аутентифицируются HMAC и должны принимать внешние вызовы).
+ * (hooks аутентифицируются HMAC и должны принимать внешние вызовы),
+ * и Prometheus /metrics — он отдаёт те же данные о задачах (имена, runs,
+ * токены, стоимость, длительности) вне /api/*.
  */
 export function needsDashboardSourceCheck(pathname: string): boolean {
+  if (pathname === "/metrics") return true;
   if (!/^\/api(?:\/|$)/.test(pathname)) return false;
   if (pathname === "/api/hooks" || pathname.startsWith("/api/hooks/")) return false;
   return true;
@@ -937,12 +940,12 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       return;
     }
 
-    // --- CSRF / DNS-rebinding защита для всего /api/* (кроме /api/hooks) --- //
+    // --- CSRF / DNS-rebinding защита для всего /api/* (кроме /api/hooks) и /metrics --- //
     // Требуем либо кастомный заголовок X-Scheduler-Client (браузер не отправит
     // его межсайтово без ответа на preflight, которого сервер не даёт),
     // либо локальный Origin, либо (для не-браузерных клиентов) локальный Host.
     // GET-запросы защищены тоже: иначе DNS-rebinding позволяет прочитать
-    // /api/export-db (вся SQLite-база), историю, аудит и настройки.
+    // /api/export-db (вся SQLite-база), историю, аудит, настройки и Prometheus-метрики.
     // POST /api/hooks остаётся без этой проверки: он защищён HMAC отдельно.
     if (needsDashboardSourceCheck(pathname) && !isDashboardRequestTrusted(req)) {
       sendJson(res, 403, { error: "Запрос не прошёл проверку источника (CSRF/DNS-rebinding)." });

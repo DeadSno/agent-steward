@@ -14,8 +14,13 @@ const { root: tempRoot } = createTestHomeSync("ws-scheduler-trust-");
 process.env.APPDATA = tempRoot;
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-scheduler");
 
-const { isDashboardRequestTrusted, startDashboardServer, closeDashboardServer, getDashboardPort } =
-  await import("../../dist/server.js");
+const {
+  isDashboardRequestTrusted,
+  needsDashboardSourceCheck,
+  startDashboardServer,
+  closeDashboardServer,
+  getDashboardPort,
+} = await import("../../dist/server.js");
 const { closeDb } = await import("../../dist/db/index.js");
 
 let passed = 0;
@@ -93,6 +98,13 @@ check(
   "QW-13: стандартный порт плагина без запущенного сервера → доверяем",
   isDashboardRequestTrusted(request({ origin: "https://localhost:3782" })) === true
 );
+check("needsDashboardSourceCheck: /metrics под проверкой источника", needsDashboardSourceCheck("/metrics") === true);
+check("needsDashboardSourceCheck: /api/tasks под проверкой источника", needsDashboardSourceCheck("/api/tasks") === true);
+check(
+  "needsDashboardSourceCheck: /api/hooks/* вне проверки (HMAC)",
+  needsDashboardSourceCheck("/api/hooks/task") === false
+);
+check("needsDashboardSourceCheck: оболочка дашборда вне проверки", needsDashboardSourceCheck("/") === false);
 
 // Живые запросы к реальному серверу: unit-проверки выше не ловят
 // рассинхрон между isDashboardRequestTrusted и handleRequest.
@@ -156,6 +168,23 @@ try {
     body: JSON.stringify({ name: "test-task" }),
   });
   check("живой POST с внешним Origin → 403", evilRun.status === 403);
+
+  // Prometheus /metrics вне /api/*, но отдаёт имена задач, runs/tokens/cost —
+  // тот же источник-гейт, что и /api/* (репорт bakayaroww, 2026-12-17).
+  const metricsNoOrigin = await fetch(`${base}/metrics`);
+  check("живой GET /metrics без Origin (loopback Host) → 200", metricsNoOrigin.status === 200);
+  const metricsText = await metricsNoOrigin.text();
+  check("живой GET /metrics отдаёт Prometheus-текст", metricsText.includes("opencode_scheduler_up"));
+
+  const metricsEvilOrigin = await fetch(`${base}/metrics`, {
+    headers: { origin: "https://evil.example" },
+  });
+  check("живой GET /metrics с внешним Origin → 403", metricsEvilOrigin.status === 403);
+
+  const metricsLocalOrigin = await fetch(`${base}/metrics`, {
+    headers: { origin: `http://127.0.0.1:${getDashboardPort()}` },
+  });
+  check("живой GET /metrics с локальным Origin → 200", metricsLocalOrigin.status === 200);
 } finally {
   await closeDashboardServer().catch(() => {});
   if (foreignServer) {

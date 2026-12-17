@@ -664,6 +664,9 @@ regardless.
 separate `success`, `error` and `partial` statuses; `errors_total` counts only
 errors and timeouts, so `partial` never inflates it. Values are read from
 SQLite at scrape time, so no extra agent or exporter process is required.
+`GET /metrics` is covered by the same dashboard source check as `/api/*`:
+point the scraper at the loopback host (`127.0.0.1`/`localhost`); requests
+with a foreign `Host`/`Origin` are rejected with 403.
 
 ### Structured logs
 
