@@ -397,7 +397,13 @@ const ciOsMatrix = ciSrc.match(/os:\s*\[([^\]]+)\]/)?.[1] ?? "";
 const releaseOsMatrix = releaseSrc.match(/os:\s*\[([^\]]+)\]/)?.[1] ?? "";
 check(
   "CI/release: macOS покрыт CI, релиз проверяет windows и ubuntu",
-  ciOsMatrix.includes("macos-latest") &&
+  ciOsMatrix.includes("windows-latest") &&
+    ciOsMatrix.includes("ubuntu-latest") &&
+    // CI-hotfix (17.12.2026): macOS задан include-ногами, не os-списком —
+    // Node 22.22.0 на macos-15-intel (arm64-пул macos-latest трижды не
+    // выдал раннер main run 49541015803), Node 24/26 — на macos-latest.
+    ciSrc.includes("os: macos-latest") &&
+    ciSrc.includes("os: macos-15-intel") &&
     releaseOsMatrix.includes("windows-latest") &&
     releaseOsMatrix.includes("ubuntu-latest")
 );

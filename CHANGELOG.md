@@ -4,6 +4,8 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+- **CI macOS arm64 runner-capacity hotfix (2026-12-17, fix/ci): нога macOS/Node 22.22.0 переведена с `macos-latest` (arm64) на `macos-15-intel` (x64); macOS 24/26 остаются на `macos-latest`, покрытие 3 ОС × 3 Node (9 джоб) сохранено.** Диагностика main run 49541015803: джоб `macos-latest / Node 22.22.0` трижды отменён в очереди без раннера (исходный запуск 15.12 и два rerun 17.12, ~15 мин ожидания каждый; аннотация `The job was not acquired by Runner of type hosted`, шагов у джоба не было), остальные 14 джоб, включая macOS 24/26, — success; та же нога зелёна на dev 16.12 — дефект кода исключён, причина инфраструктурная (capacity macOS arm64). По правилу `bugfix-workflow` rerun лечит только инфраструктуру, поэтому после третьей отмены матрица разнесена include-ногами: windows/ubuntu × {22.22.0, 24, 26} + macOS 22.22.0 → `macos-15-intel`, 24/26 → `macos-latest`; гейт «macOS покрыт CI» в `test/unit/test-docs.mjs` обновлён под include-форму. Доставлено хотфиксом в `main` и зеркально в `dev` по решению владельца. Гейты свежим процессом: `test-docs` 382/382, `test-workflows` 255/255.
+
 ## [0.1.4] - 2026-12-15
 
 - **v0.1.4 released (2026-12-15, release):** тег `v0.1.4` создан по явной команде владельца (процедура dev-to-release); публикация — через `release.yml` (verify → npm publish по OIDC → MCP Registry). Документация всего репозитория актуализирована под этот тег (README во всех локалях, ROADMAP, VISION-SCOPE, ROADMAP-STRATEGY).

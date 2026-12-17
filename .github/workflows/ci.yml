@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
         # CUT-2 (v0.0.13): TUI/GUI вырезан, @opentui/core (node >=26.4.0) ушёл
         # из devDependencies. Проверяем нижнюю границу engines — 22.22.0 (node:sqlite).
         # Проверяем три линии LTS/current: 22.22, 24 и 26.
@@ -33,6 +33,18 @@ jobs:
         # ST-142.7 (12.12.2026): macOS 24/26 restored after ST-142.6
         # exclusion — queue cancellations were runner capacity, not code
         # (every macOS job that actually started passed).
+        # CI-hotfix (17.12.2026): macOS/Node 22.22.0 — на macos-15-intel.
+        # main run 49541015803: macos-latest (arm64) трижды не выдал раннер
+        # (15.12 + два rerun 17.12 отменены в очереди ~15 мин, без единого
+        # шага; остальные 14 джоб — success). macOS 24/26 остаются на
+        # macos-latest (arm64); покрытие 3 ОС x 3 Node = 9 джоб сохранено.
+        include:
+          - os: macos-15-intel
+            node: "22.22.0"
+          - os: macos-latest
+            node: "24"
+          - os: macos-latest
+            node: "26"
 
     steps:
       - name: Checkout
