@@ -448,3 +448,20 @@ export function loadHybridPolicy(): HybridPolicy | null {
 export function clearHybridPolicy(): void {
   deleteSetting(HYBRID_POLICY_SETTING_KEY);
 }
+
+/**
+ * FAZA-A: ключ флага production-вызова Router v2. По умолчанию ВЫКЛЮЧЕН:
+ * текущий kill-gate закрыт (`HYBRID_ROUTER_V2_CURRENT_GATE`), поэтому
+ * включение флага не меняет маршруты — оно лишь включает запись следа.
+ */
+export const HYBRID_ROUTER_V2_ENFORCE_SETTING_KEY = "hybrid.routerV2.enforce";
+
+/** FAZA-A: читает флаг; только строго `true` включает вызов (fail closed). */
+export function isHybridRouterV2EnforceEnabled(): boolean {
+  return getSetting<unknown>(HYBRID_ROUTER_V2_ENFORCE_SETTING_KEY, false) === true;
+}
+
+/** FAZA-A: включает/выключает production-вызов Router v2. */
+export function setHybridRouterV2EnforceEnabled(enabled: boolean): void {
+  setSetting(HYBRID_ROUTER_V2_ENFORCE_SETTING_KEY, enabled === true);
+}

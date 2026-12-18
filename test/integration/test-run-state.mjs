@@ -116,6 +116,7 @@ for (const column of [
   "status",
   "attempt",
   "position",
+  "metadata_json",
   "idempotency_key",
   "started_at",
   "finished_at",
@@ -135,7 +136,14 @@ const run = repo.createRun({
   workspaceId: "ws-1",
   metadata: { source: "test" },
   steps: [
-    { stepName: "prepare", idempotencyKey: "nightly:prepare" },
+    {
+      stepName: "prepare",
+      idempotencyKey: "nightly:prepare",
+      metadata: {
+        routingReason: "STATIC-RULE:static-rule → local/direct",
+        decisionTrace: { taskType: "run_tests", target: "local" },
+      },
+    },
     { stepName: "build" },
     { stepName: "publish" },
   ],
@@ -152,6 +160,17 @@ assert(prepare.startedAt === null && prepare.finishedAt === null, "pending-ша�
 assert(
   repo.findStepByIdempotencyKey(run.id, "nightly:prepare")?.stepName === "prepare",
   "шаг находится по idempotency_key",
+);
+assert(
+  prepare.metadata?.routingReason === "STATIC-RULE:static-rule → local/direct" &&
+    prepare.metadata?.decisionTrace?.target === "local",
+  "FAZA-A: decision_trace шага сохраняется в metadata_json",
+);
+assert(
+  repo.updateStepMetadata(prepare.id, { routerV2: { enforced: false } }) &&
+    repo.getStepById(prepare.id).metadata?.routerV2?.enforced === false &&
+    repo.getStepById(prepare.id).metadata?.decisionTrace?.target === "local",
+  "FAZA-A: updateStepMetadata мержит новое поле, не затирая след маршрута",
 );
 
 // Дубликат имени шага внутри запуска откатывает всю транзакцию создания.
@@ -288,11 +307,19 @@ assert(
   columnsOf("run_steps").includes("position"),
   "старая БД v1 получила колонку position",
 );
+assert(
+  columnsOf("run_steps").includes("metadata_json"),
+  "FAZA-A: старая БД v1 получила колонку metadata_json (v22)",
+);
 
 const legacyRun = repo.createRun({
   taskName: "After migration",
   steps: [{ stepName: "only" }],
 });
+assert(
+  repo.getStep(legacyRun.id, "only")?.metadata === null,
+  "FAZA-A: шаг без следа читается с пустым metadata",
+);
 repo.startStep(repo.getStep(legacyRun.id, "only").id);
 repo.finishStep(repo.getStep(legacyRun.id, "only").id, "passed");
 assert(

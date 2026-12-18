@@ -192,8 +192,8 @@ ad-hoc 运行、执行器失败、workspace 锁、输入校验，以及 mission 
 
 - AD-1.2: 外部接口以版本 `agent-steward.external-contract@1.0` 记录（pipeline YAML v1 + SQLite `scheduler.db` 模式 20，`SCHEMA_VERSION` 见 `src/db/schema.ts`）。MCP、API、pipeline 和 native-scheduler 条目均解析到同一条 `RunContext -> buildExecutionPlan -> executeExecutionPlan` 路径；不引入第二个引擎。一个 golden fixture 固定了描述符哈希（`1e05a35afdc1feff`），`test-external-contract.mjs` 检查每个条目的计划一致性。参见 `test-external-contract-golden.json` 和 `test/integration/test-external-contract.mjs`。
 
-- 启动恢复（`recoverInterrupted*`）在无存活检查的情况下将未完成的行标记为 `error`，因此在实时运行期间插件重启可能会提前结束它。v8 新增了 `owner_pid` / `owner_host` / `owner_started_at`，且 `recoverStaleRunningOnRecorderStart` 会在录制器启动时清理过期行，但崩溃的包装器仍可能使历史记录保持 `running`，直到任务超时（**PL-124**）。
-- 孤儿运行（**PL-138**）不会就地结束：`runTaskEntry()` 会在下次启动、隔离门之前回收它们。当任务日志在 `AGENT_STEWARD_STALE_RUN_LOG_SEC` 秒（默认 180）内未被修改时，该运行即被视为孤儿；记录以 `error` 状态关闭，并附带显式重试原因。当实时但空闲的代理保持包装器处于打开状态（**PL-134**）时，Windows 完成监视器会将原因（«агент не отвечает»、空闲窗口以及无日志/CPU 进展）写入标记和 `Write-Log`，同时保持 PL-124 退出兼容性（报告已写入，退出码仍为 0）。
+- 启动恢复（`recoverInterrupted*`）在无存活检查的情况下将未完成的行标记为 `error`，因此在实时运行期间插件重启可能会提前结束它。v8 新增了 `owner_pid` / `owner_host` / `owner_started_at`，且 `recoverStaleRunningOnRecorderStart` 会在录制器启动时清理过期行，FAZA-A 增加了后台 reaper（启动时立即扫描，之后每 30 秒一次），也能回收日志缺失的记录；但仍在写日志的崩溃包装器可能使历史记录保持 `running` 直到任务超时（**PL-124**）。
+- 孤儿运行（**PL-138**）现在由后台 reaper 就地回收（`startStaleRunReaper`，30 秒，V2 `setup` 与 V1 `createV1Hooks` 均启动）；`runTaskEntry()` 保留下次启动时的兜底回收。当任务日志在 `AGENT_STEWARD_STALE_RUN_LOG_SEC` 秒（默认 180）内未被修改时，该运行即被视为孤儿；日志缺失时以 `startedAt` 为基准而非跳过记录（FAZA-A）。记录以 `error` 状态关闭，并附带显式重试原因。当实时但空闲的代理保持包装器处于打开状态（**PL-134**）时，Windows 完成监视器会将原因（«агент не отвечает»、空闲窗口以及无日志/CPU 进展）写入标记和 `Write-Log`，同时保持 PL-124 退出兼容性（报告已写入，退出码仍为 0）。
 - 持久步骤目前仍通过同一套包装器机制执行。运行器抽象（`runner.ts` / `runner-docker.ts` / `runner-ssh.ts` / `runner-run.ts`，fail-open 到本地）通过 `AgentInvoker` 接缝接入生产路径（P-3.2）：显式调用使用 `resolveRunner(...).runner.execute(...)`。自 EX-1.1 起，运行器可通过声明方式选择——通过任务 schema / RPC `create_task`/`update_task`/`run_mission` 的 `runner` 字段；对于临时运行，通过 `agent-steward run --runner local|docker|ssh`（配合 `--runner-image/--runner-host/--runner-user/--runner-opt-out`）。不存在 `add` CLI 子命令——已注册的任务通过 schema/RPC/GUI 获得运行器。选择被编码为注册到 OS-scheduler 的包装器中的 `runner-run.js` 桥接，因此定时运行与交互式运行使用相同的传输。无效、缺失或不可用的运行器配置会降级为 `local`（fail-open）；`docker`/`ssh` 还额外需要镜像/主机和相应的二进制文件。自 EX-1.2 起，`src/core/agents.ts` 中的角色轮换和事后分析策略已成为执行循环本身的一部分：每个步骤都会通过 `StepExecutionInput.agentRole` 接收 `assignRole(...)`（`worker` → `reviewer`），失败由 `postmortem()` 分类并记录在 `ExecutedStep.postmortem` 中。公开重新导出仍保留以维持 API 兼容性，但已不再是启用这些策略的唯一途径。自我纠正重试通过显式设置 `ExecutePlanOptions.agentPolicies.retry.maxAttempts > 1` 启用；默认只尝试一次，因此现有运行仍保持确定性。密钥、配额和未知原因永远不会重试。`agents-advanced.ts` 中的高级原语仍然是纯辅助函数，不改变循环。EX-1.3 证明了传输独立性：`test-execution-pipeline.mjs` 通过两个具有不同描述符的 `StepExecutor`（直接 `opencode` 和 `mission-wrapper`）运行同一份不可变计划和任务，并断言步骤结果逐字节相同以及每步 trace 一致；只有 `runId` 和传输身份不同。
 - `checkBudgetGate` / `checkRunBudgetGate` 在工具/RPC/手动入口点以及注册到 OS-scheduler 的路径（通过包装器的 `--budget-gate` 检查，B-1.1、PL-125）处调用；超限运行会记录为 `skipped` 并附带原因。
 - ST-121.1 增加了飞行中检查。PowerShell 进度看门狗每约 30 秒调用 `record-history --inflight-gate <task> <log>`（bash 包装器在后台循环中执行同一检查）。退出码 3 会终止进程树，并向日志/标记写入 `ST-121.1` 原因。进程内的 `executeExecutionPlan` 接受 `inflightBudget` 监视器：一旦某个步骤报告的 `usage.tokens`/`costUsd` 与历史记录合计超过每个任务的 `tokenBudget` 或每日/每周 USD 限额，剩余步骤会被标记为 `skipped`，运行以 `failed` 结束，`notifyInflightBudgetExceeded` 会发送告警。
@@ -457,7 +457,7 @@ History 受保留策略约束：`settings.json` 中配置 `history.retentionDays
 （`evaluateTaskTokenBudgetGate`）。成本预测（`forecastSpend`，E-4.1）和 Grafana JSON
 导出（`buildGrafanaDashboard`，E-4.2）已实现并通过 metrics 暴露。
 `tokenEfficiencyScore` KPI（E-3.1）已计算并上报，但将该分数自动执行
-为运行门槛仍属设计事项。账本 schema（`SCHEMA_VERSION=21`）在 `history` 和
+为运行门槛仍属设计事项。账本 schema（`SCHEMA_VERSION=22`）在 `history` 和
 `gate_outcomes` 的经济列中同时存储 `tokens`/`cost_usd`（ST-60.1）。
 
 ## Chains、重试与 DAG

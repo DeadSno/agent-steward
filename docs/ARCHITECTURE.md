@@ -216,7 +216,7 @@ profile gets the first free port from 3783 upward when it is created, recorded i
 dashboard response carries `x-plugin-profile`, so a second profile neither reuses
 another profile's server nor treats it as a zombie.
 
-`SCHEMA_VERSION` is currently **21**; migrations are additive and idempotent,
+`SCHEMA_VERSION` is currently **22**; migrations are additive and idempotent,
 applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 `idx_history_task_lower` / `idx_history_status_lower` for `getHistory()` filters.
 
@@ -243,10 +243,10 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 
 - AD-1.2: the external surface is versioned as
   `agent-steward.external-contract@1.0` (pipeline YAML v1 + SQLite `scheduler.db`
-  schema 21, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
+  schema 22, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
   same `RunContext -> buildExecutionPlan -> executeExecutionPlan` path; no second
   engine is introduced. A golden fixture pins the descriptor hash
-  (`4a04cb26e15ce097`) and `test-external-contract.mjs` checks plan parity for
+  (`62cc9e7de04093f8`) and `test-external-contract.mjs` checks plan parity for
   every entry. See `test-external-contract-golden.json` and `test/integration/test-external-contract.mjs`.
 
 - Startup recovery (`recoverInterrupted*`) checks owner liveness before
@@ -258,12 +258,18 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
   to `UNVERIFIABLE_OWNER_MAX_AGE_MS` (24 h) before finalization. Finalization
   goes through the regular `finishRun` path, not a raw UPDATE, so metrics and
   the durable-run journal stay consistent. `recoverStaleRunningOnRecorderStart`
-  additionally closes stale rows at recorder start, but a crashed wrapper can
-  still leave history `running` until the task timeout (**PL-124**).
-- Orphaned runs (**PL-138**) are not finalized in-place: `runTaskEntry()` reaps them
-  at the next launch, before the isolation gate. A run is considered orphaned when
-  its task log has not been modified for `AGENT_STEWARD_STALE_RUN_LOG_SEC` seconds
-  (180 by default); the record is closed as `error` with an explicit-retry reason.
+  additionally closes stale rows at recorder start. FAZA-A mitigates **PL-124**
+  with a background reaper (first sweep immediately at startup, then every 30 s)
+  that also finalizes rows whose task log is missing; a crashed wrapper whose log
+  keeps being written can still leave history `running` until the task timeout.
+- Orphaned runs (**PL-138**) are now finalized in-place by the background reaper
+  (`startStaleRunReaper`, 30 s, started in both V2 `setup` and V1 `createV1Hooks`);
+  `runTaskEntry()` still reaps them at the next launch as a fallback. A run is
+  considered orphaned when its task log has not been modified for
+  `AGENT_STEWARD_STALE_RUN_LOG_SEC` seconds (180 by default); if the log is missing
+  or unreadable the reaper uses `startedAt` as the silence reference instead of
+  skipping the record forever (FAZA-A). The record is closed as `error` with an
+  explicit-retry reason.
   Since ST-141.3 this reap is deferred for a run on a local model
   (`isLocalModelRef`) whose owner process is still alive: a cold local runner
   legitimately produces no log lines while the first token is pending, so the
@@ -664,7 +670,7 @@ Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`) on tool/RPC
 and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JSON export
 (`buildGrafanaDashboard`, E-4.2) are implemented and exposed through metrics. The
 `tokenEfficiencyScore` KPI (E-3.1) is computed and reported, but automatic enforcement of
-that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=21`)
+that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=22`)
 stores `tokens`/`cost_usd` both in `history` and in economic columns of `gate_outcomes`
 (ST-60.1). The `gate_outcomes` hash chain (HYB-4.1/HYB-4.2) binds
 `features_snapshot` via `featuresSnapshotHash`; legacy pre-v21 row hashes verify only as a
@@ -775,7 +781,7 @@ the whole plugin directory (database, logs, locks, wrappers, prompts) with
 
 Schema evolution is additive: `applySchema` runs `CREATE TABLE IF NOT EXISTS` on every
 connection and adds missing columns after `PRAGMA table_info`, so upgrading the plugin
-never requires a manual migration. `SCHEMA_VERSION` (currently `21`) is stored in
+never requires a manual migration. `SCHEMA_VERSION` (currently `22`) is stored in
 `PRAGMA user_version`; incremental steps live in `MIGRATIONS`.
 
 ### Durable run state (Sprint 36.1)
@@ -1189,7 +1195,7 @@ after the agent with the user's privileges and are not filtered by tool policy.
 |---|---|---|
 | Миссия | цель + scope + gate-спека + safety + бюджет | `runs` metadata (AB-8); шаблон `missions` — план 38 |
 | Задача | миссия-шаблон + триггер | `tasks` (есть) |
-| Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 21) |
+| Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 22) |
 | Исход гейта | вердикт + provenance + экономика | `gate_outcomes` реализовано (ARCH-1.2/1.3, ST-60.1: `tokens`/`cost_usd`) |
 
 ### Путь исполнения (целевой)

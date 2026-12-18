@@ -282,6 +282,9 @@ CREATE TABLE IF NOT EXISTS run_steps (
   finished_at TEXT,
   error TEXT,
   output_json TEXT,
+  -- v22 (FAZA-A): структурированный след принятия решения о маршруте шага.
+  -- routing_reason / decision_trace пишутся в metadata_json, колонка аддитивная.
+  metadata_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE(run_id, step_name)
@@ -367,7 +370,7 @@ interface SchemaDb {
  * миграций. Увеличивайте при добавлении новой ступени в {@link MIGRATIONS}
  * и добавляйте соответствующую запись в массив.
  */
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 /** Возвращает сохранённую версию схемы (0 у legacy-БД без user_version). */
 export function getSchemaVersion(db: SchemaDb): number {
@@ -946,6 +949,17 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
       const columns = tableColumns(db, "gate_outcomes");
       if (!columns.includes("features_snapshot")) {
         db.exec("ALTER TABLE gate_outcomes ADD COLUMN features_snapshot TEXT");
+      }
+    },
+  },
+  {
+    // Ступень 22 — FAZA-A: metadata_json у шага запуска ( маршрут и след
+    // решения Router v2). Колонка аддитивная и идемпотентная.
+    to: 22,
+    migrate(db) {
+      const columns = tableColumns(db, "run_steps");
+      if (!columns.includes("metadata_json")) {
+        db.exec("ALTER TABLE run_steps ADD COLUMN metadata_json TEXT");
       }
     },
   },

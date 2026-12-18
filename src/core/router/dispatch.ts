@@ -165,6 +165,82 @@ function executorForTarget(target: RouteTarget): RouterExecutor | null {
 }
 
 /* ------------------------------------------------------------------------- *
+ * FAZA-A (QW-1): след принятия решения о маршруте шага
+ * ------------------------------------------------------------------------- */
+
+/** Одна строка-объяснение: слой, причина, цель и доказательство (если есть). */
+export function buildRoutingReason(route: StepRoute): string {
+  const layer = route.source === "static" ? "STATIC-RULE" : "CAPABILITY";
+  const decision = route.decision;
+  const rate =
+    decision && Number.isFinite(decision.effectiveSuccessRate) ? decision.effectiveSuccessRate.toFixed(3) : "n/a";
+  const runs = decision ? String(decision.runsTotal) : "n/a";
+  const evidence = decision ? ` rate=${rate} runs=${runs}` : "";
+  return `${layer}:${route.reason}${evidence} → ${route.target}/${route.transport ?? "none"}`;
+}
+
+/** Санитизированный след решения, безопасный для записи в metadata_json. */
+export interface RoutingDecisionTrace {
+  taskType: string;
+  target: RouteTarget;
+  transport: RouterTransport | null;
+  executor: RouterExecutor | null;
+  source: RouteSource;
+  reason: string;
+  routingReason: string;
+  decision?: {
+    target: string;
+    reason: string;
+    effectiveSuccessRate: number | null;
+    runsTotal: number;
+  };
+  exploreBandit?: {
+    target: string;
+    reason: string;
+    exploration: boolean;
+    remainingRuns: number;
+  };
+}
+
+/**
+ * FAZA-A (QW-1): компактный decision_trace для шага. Без сырых объектов
+ * capability/bandit — только поля, нужные для объяснения и аудита.
+ */
+export function buildDecisionTrace(route: StepRoute, extra?: Record<string, unknown>): RoutingDecisionTrace {
+  const trace: RoutingDecisionTrace = {
+    taskType: route.taskType,
+    target: route.target,
+    transport: route.transport,
+    executor: route.executor,
+    source: route.source,
+    reason: route.reason,
+    routingReason: buildRoutingReason(route),
+  };
+  if (route.decision) {
+    trace.decision = {
+      target: route.decision.target,
+      reason: route.decision.reason,
+      effectiveSuccessRate: Number.isFinite(route.decision.effectiveSuccessRate)
+        ? route.decision.effectiveSuccessRate
+        : null,
+      runsTotal: route.decision.runsTotal,
+    };
+  }
+  if (route.exploreBandit) {
+    trace.exploreBandit = {
+      target: route.exploreBandit.target,
+      reason: route.exploreBandit.reason,
+      exploration: route.exploreBandit.exploration,
+      remainingRuns: route.exploreBandit.remainingRuns,
+    };
+  }
+  if (extra && Object.keys(extra).length > 0) {
+    return { ...trace, ...extra };
+  }
+  return trace;
+}
+
+/* ------------------------------------------------------------------------- *
  * ARCH-5: контекст Po маршруту и пересборка при эскалации
  * ------------------------------------------------------------------------- */
 

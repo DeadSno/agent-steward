@@ -31,6 +31,7 @@ import type { CompiledContext, CompileContextOptions } from "../db/run-context.j
 import {
   capabilityRouterLearn,
   consumeExploreUsage,
+  getCapability,
   getExploreUsage,
   isGateQuarantined,
   recordGateVerdict,
@@ -58,12 +59,21 @@ import {
 } from "./gate-integrity.js";
 import { planMission, type MissionDecomposer, type MissionStep, type PlanSource } from "./router/planner.js";
 import {
+  buildDecisionTrace,
   compileContextForRoute,
   EXECUTOR_MODEL,
   recompileContextForRouteEscalation,
   routeStep,
+  type RoutingDecisionTrace,
   type StepRoute,
 } from "./router/dispatch.js";
+import { decideHybridRouterV2Enforce, HYBRID_ROUTER_V2_CURRENT_GATE } from "./hybrid-router-v2.js";
+import {
+  DEFAULT_HYBRID_POLICY,
+  isHybridRouterV2EnforceEnabled,
+  loadHybridPolicy,
+  type HybridPolicy,
+} from "./hybrid-policy.js";
 import type { CapabilityThresholds } from "../db/capability-repo.js";
 import {
   escalationAllowedByLearning,
@@ -711,6 +721,8 @@ export interface PlannedStep extends MissionStep {
    * именно он, а не сырой `RunContext`; при эскалации пересобирается заново.
    */
   compiledContext?: CompiledContext;
+  /** FAZA-A (QW-1): структурированный след решения о маршруте шага. */
+  trace?: RoutingDecisionTrace & { routerV2?: Record<string, unknown> };
 }
 
 /** План исполнения: контекст + шаги + источник декомпозиции. */
@@ -779,6 +791,44 @@ function planStepsForContext(
 }
 
 /**
+ * FAZA-A: опциональный вызов Router v2 за включённым флагом. Текущий
+ * kill-gate закрыт, поэтому enforced=false и маршрут НЕ меняется — в след
+ * шага пишется только вердикт (честно: без включения предиктора).
+ */
+function routerV2TraceForStep(stepName: string, taskType: string): Record<string, unknown> | null {
+  if (!isHybridRouterV2EnforceEnabled()) return null;
+  let policy: HybridPolicy;
+  try {
+    policy = loadHybridPolicy() ?? DEFAULT_HYBRID_POLICY;
+  } catch {
+    // Повреждённая persisted-политика не ломает план: дефолт + след причины.
+    policy = DEFAULT_HYBRID_POLICY;
+  }
+  const capability = getCapability(taskType);
+  const digest = createHash("sha256").update(`${taskType}/${stepName}`).digest();
+  const canarySlot = digest.readUInt32BE(0) / 0x1_0000_0000;
+  const decision = decideHybridRouterV2Enforce({
+    policy,
+    gate: HYBRID_ROUTER_V2_CURRENT_GATE,
+    prediction: { applies: false, pLocalFirstPass: null, expectedFullCostUsd: null },
+    taskClass: taskType,
+    canarySlot,
+    capability: capability
+      ? { effectiveSuccessRate: capability.effectiveSuccessRate, runsTotal: capability.runsTotal }
+      : null,
+  });
+  return {
+    enforced: decision.enforced,
+    gateOpen: decision.gateOpen,
+    target: decision.target,
+    canaryShare: decision.canaryShare,
+    canaryCohort: decision.canaryCohort,
+    rolledBack: decision.rolledBack,
+    reasons: decision.reasons,
+  };
+}
+
+/**
  * AC-1.3: строит план и маршрут каждого шага до первого исполнения.
  * Сам по себе план ничего не запускает — это и есть dry-run.
  */
@@ -814,7 +864,10 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
       rootDir: context.cwd,
       ...(options.compileContext ?? {}),
     });
-    return { ...step, order, route, compiledContext };
+    const trace: PlannedStep["trace"] = buildDecisionTrace(route);
+    const routerV2 = routerV2TraceForStep(step.stepName, route.taskType);
+    if (routerV2) trace.routerV2 = routerV2;
+    return { ...step, order, route, compiledContext, trace };
   });
   return {
     context,
@@ -2490,7 +2543,11 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
 
   const run = createRun({
     taskName: plan.context.taskName,
-    steps: plan.steps.map((step) => ({ stepName: step.stepName })),
+    steps: plan.steps.map((step) => ({
+      stepName: step.stepName,
+      // FAZA-A (QW-1): решение и объяснение маршрута — в run_steps.metadata_json.
+      ...(step.trace ? { metadata: step.trace } : {}),
+    })),
     metadata: {
       origin: plan.context.origin,
       trigger: plan.context.trigger,
@@ -2503,6 +2560,7 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         executor: step.route.executor,
         source: step.route.source,
         reason: step.route.reason,
+        routingReason: step.trace?.routingReason ?? null,
       })),
       ...(plan.context.metadata ?? {}),
       ...(options.metadata ?? {}),

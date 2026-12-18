@@ -188,6 +188,7 @@ import {
   describeStaleRunOutcome,
   deriveHookStatusesFromLogText,
   deriveHookStatusesFromStructuredRecords,
+  reaperLogReferenceMs,
   shouldDeferCloudSilenceReap,
   shouldDeferLocalSilenceReap,
   shouldReapStaleRun,
@@ -202,6 +203,7 @@ export {
   deriveHookStatusesFromLogText,
   deriveHookStatusesFromStructuredRecords,
   localModelSilenceLimitSec,
+  reaperLogReferenceMs,
   shouldDeferCloudSilenceReap,
   shouldDeferLocalSilenceReap,
   shouldReapStaleRun,
@@ -6750,15 +6752,21 @@ export async function createV1Hooks(
   }
   shutdownGate.reset();
   const runtime = await createRuntime({ location: { directory: input.directory } });
+  // FAZA-A (PL-138): фоновый дозор зависших запусков нужен и V1-только пользователям.
+  const staleRunReaper = startStaleRunReaper();
   const tools = createV1Tools(runtime);
   if (options.startDashboard !== false) {
     await startSchedulerDashboard();
   }
+  const shutdown = createShutdownHandler(runtime);
   return {
     // QA-A2.1: граница внешнего V1 API — у плагина отдельная копия zod,
     // типы несовместимы структурно. Значения и поведение не меняются.
     tool: tools as unknown as V1Hooks["tool"],
-    dispose: createShutdownHandler(runtime),
+    dispose: async () => {
+      staleRunReaper.dispose();
+      await shutdown();
+    },
   };
 }
 
@@ -8200,14 +8208,16 @@ async function reapStaleRuns(): Promise<number> {
   const nowMs = Date.now();
 
   for (const rec of listRunningRecords()) {
-    let mtimeMs: number;
+    let logMtimeMs: number | null = null;
     try {
       const stat = await fs.stat(await resolveTaskLogPath(rec.taskName));
-      mtimeMs = stat.mtimeMs;
+      logMtimeMs = stat.mtimeMs;
     } catch {
-      // Нет лога или путь недоступен — не считаем запуск осиротевшим.
-      continue;
+      // FAZA-A (PL-138): нет лога или путь недоступен — ориентир по startedAt,
+      // иначе запуск без лога висел бы навсегда (раньше здесь был continue).
     }
+    const mtimeMs = reaperLogReferenceMs(logMtimeMs, rec.startedAt);
+    if (mtimeMs === null) continue;
     const staleDefinition = definitions.find((def) => def.name.toLowerCase() === rec.taskName.toLowerCase());
     // ST-65.23: два независимых основания — тишина лога PL-138 и жёсткий
     // timeoutSeconds от старта. Второе нужно, когда агент продолжает писать
@@ -8369,24 +8379,25 @@ export const STALE_RUN_SWEEP_INTERVAL_MS = 30_000;
 /** ST-65.7: фоновый дозор, который снимает зависшее дерево процесса сразу после таймаута. */
 export function startStaleRunReaper(intervalMs: number = STALE_RUN_SWEEP_INTERVAL_MS): { dispose: () => void } {
   let sweeping = false;
-  const timer = setInterval(
-    () => {
-      if (sweeping) return;
-      sweeping = true;
-      void reapStaleRuns()
-        .catch((err) => {
-          console.warn(
-            `[agent-steward] ST-65.7: ошибка фоновой уборки запусков — ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
-        })
-        .finally(() => {
-          sweeping = false;
-        });
-    },
-    Math.max(1000, Math.floor(intervalMs)),
-  );
+  const sweep = () => {
+    if (sweeping) return;
+    sweeping = true;
+    void reapStaleRuns()
+      .catch((err) => {
+        console.warn(
+          `[agent-steward] ST-65.7: ошибка фоновой уборки запусков — ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      })
+      .finally(() => {
+        sweeping = false;
+      });
+  };
+  // FAZA-A (PL-138): первый проход сразу при старте, а не только через interval —
+  // иначе после перезапуска хоста зависший run живёт до первой минуты.
+  sweep();
+  const timer = setInterval(sweep, Math.max(1000, Math.floor(intervalMs)));
   timer.unref?.();
   return { dispose: () => clearInterval(timer) };
 }

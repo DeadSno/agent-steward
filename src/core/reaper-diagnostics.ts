@@ -30,6 +30,18 @@ export function shouldReapStaleRun(input: {
 }
 
 /**
+ * FAZA-A (PL-138): ориентир тишины, когда лог недоступен. Раньше вызывающий
+ * код просто `continue`-ил, и запуск без лога висел навсегда. Возвращаем
+ * mtime лога, иначе время старта записи; null — если и старт нечитаем (тогда
+ * реап по тишине невозможен, но жёсткий timeoutSeconds всё ещё работает).
+ */
+export function reaperLogReferenceMs(logMtimeMs: number | null | undefined, startedAt: string): number | null {
+  if (typeof logMtimeMs === "number" && Number.isFinite(logMtimeMs) && logMtimeMs > 0) return logMtimeMs;
+  const started = Date.parse(startedAt);
+  return Number.isFinite(started) ? started : null;
+}
+
+/**
  * ST-65.23: timeoutSeconds — жёсткий лимит от старта запуска, а не только
  * тишина лога. Живой зонд с `timeoutSeconds:90` продолжал писать ответ модели
  * в лог и висел >90 с, поэтому `shouldReapStaleRun` (ориентир на mtime лога)

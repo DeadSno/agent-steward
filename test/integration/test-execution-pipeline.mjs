@@ -43,6 +43,7 @@ const mission = await import("../../dist/core/mission.js");
 // record-history имеет isDirectInvocation guard — импорт не запускает main().
 const recorder = await import("../../dist/core/record-history.js");
 const settings = await import("../../dist/db/settings-repo.js");
+const hybridPolicy = await import("../../dist/core/hybrid-policy.js");
 
 initDb(dbPath);
 
@@ -126,6 +127,45 @@ check(
 check("plan: источник эвристики", registeredPlan.source === "heuristic");
 check("plan: предупреждений нет", registeredPlan.warnings.length === 0);
 
+// FAZA-A (QW-1): объяснение маршрута есть у каждого шага плана.
+check(
+  "FAZA-A: plan несёт routingReason/decisionTrace",
+  registeredPlan.steps.every(
+    (step) =>
+      typeof step.trace?.routingReason === "string" &&
+      /^(STATIC-RULE|CAPABILITY):/.test(step.trace.routingReason) &&
+      step.trace?.taskType === step.route.taskType &&
+      step.trace?.target === step.route.target,
+  ),
+);
+check(
+  "FAZA-A: флаг Router v2 по умолчанию выключен — следа нет",
+  hybridPolicy.isHybridRouterV2EnforceEnabled() === false &&
+    registeredPlan.steps.every((step) => step.trace?.routerV2 === undefined),
+);
+
+// FAZA-A: при включённом флаге вердикт фиксируется в след, но маршрут не меняется
+// (kill-gate закрыт). Флаг сбрасывается в finally, чтобы не затронуть другие сюиты.
+try {
+  hybridPolicy.setHybridRouterV2EnforceEnabled(true);
+  const flaggedPlan = await ac1.buildExecutionPlan(registered);
+  check(
+    "FAZA-A: Router v2 включён — план фиксирует закрытый гейт без enforced",
+    flaggedPlan.steps.every(
+      (step) =>
+        step.trace?.routerV2?.enforced === false &&
+        step.trace.routerV2.gateOpen === false &&
+        typeof step.trace.routerV2.target === "string",
+    ),
+  );
+  check(
+    "FAZA-A: включение флага не меняет маршрут local/direct",
+    flaggedPlan.steps[0].route.target === registeredPlan.steps[0].route.target,
+  );
+} finally {
+  hybridPolicy.setHybridRouterV2EnforceEnabled(false);
+}
+
 const trace = ac1.describeExecutionPlan(registeredPlan);
 check("trace: содержит имя задачи", trace.includes("registered-report"));
 check("trace: содержит маршрут local/direct", trace.includes("local/direct"));
@@ -173,6 +213,20 @@ check(
   "ledger: metadata содержит origin и маршруты",
   repo.getRun(adhocRun.runId)?.metadata?.origin === "ad-hoc" &&
     Array.isArray(repo.getRun(adhocRun.runId)?.metadata?.routes),
+);
+check(
+  "FAZA-A:Routing trace шага сохранён в ledger",
+  repo.listRunSteps(registeredRun.runId).every(
+    (step, index) =>
+      typeof step.metadata?.routingReason === "string" &&
+      step.metadata?.target === registeredPlan.steps[index]?.route.target,
+  ),
+);
+check(
+  "FAZA-A: routes запуска несут объяснение маршрута",
+  repo.getRun(registeredRun.runId)?.metadata?.routes?.every(
+    (route) => typeof route.routingReason === "string",
+  ),
 );
 check(
   "execute: attempt = 1 у первого шага",

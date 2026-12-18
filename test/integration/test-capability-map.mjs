@@ -833,6 +833,23 @@ assert(
     assert(clearOut.status === 0, "HYB-4.2: CLI hybrid-policy clear");
     const showAfter = runCli(["hybrid-policy", "show", "--json"]);
     assert(showAfter.stdout.includes('"none"'), "HYB-4.2: после clear persisted отсутствует");
+
+    const enableOut = runCli(["hybrid-policy", "router-v2", "--enable", "--json"]);
+    assert(
+      enableOut.status === 0 && JSON.parse(enableOut.stdout).enabled === true,
+      "FAZA-A: CLI hybrid-policy router-v2 --enable",
+    );
+    const enabledFlag = hpersist.isHybridRouterV2EnforceEnabled();
+    assert(enabledFlag === true, "FAZA-A: флаг enforce читается из SQLite");
+    const badFlags = runCli(["hybrid-policy", "router-v2", "--enable", "--disable", "--json"]);
+    assert(badFlags.status === 2, "FAZA-A: router-v2 отвергает оба флага сразу");
+    const disableOut = runCli(["hybrid-policy", "router-v2", "--disable", "--json"]);
+    assert(
+      disableOut.status === 0 &&
+        JSON.parse(disableOut.stdout).enabled === false &&
+        hpersist.isHybridRouterV2EnforceEnabled() === false,
+      "FAZA-A: CLI hybrid-policy router-v2 --disable",
+    );
   } finally {
     initDb(snapshotDbPath);
   }

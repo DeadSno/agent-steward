@@ -69,8 +69,10 @@ import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
 import { listColdCapabilityClasses, listDisputedCapabilityClasses } from "./db/capability-repo.js";
 import {
   clearHybridPolicy,
+  isHybridRouterV2EnforceEnabled,
   loadHybridPolicy,
   saveHybridPolicy,
+  setHybridRouterV2EnforceEnabled,
   validateHybridPolicy,
   DEFAULT_HYBRID_POLICY,
   type HybridPolicy,
@@ -104,6 +106,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward hybrid-policy show [--json]
   agent-steward hybrid-policy set --input <policy.json> [--json]
   agent-steward hybrid-policy clear [--json]
+  agent-steward hybrid-policy router-v2 [--enable|--disable] [--json]
   agent-steward github-issue <owner/repo#123|URL> [--task-name <name>] [--cwd <dir>]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward --version|-v|version [--json]
@@ -1152,7 +1155,7 @@ function runHybridPolicy(args: string[]): number {
     console.log(USAGE);
     return command === undefined ? 2 : 0;
   }
-  if (command !== "show" && command !== "set" && command !== "clear") {
+  if (command !== "show" && command !== "set" && command !== "clear" && command !== "router-v2") {
     console.error(`hybrid-policy: неизвестная подкоманда «${command}».`);
     console.error(USAGE);
     return 2;
@@ -1162,6 +1165,20 @@ function runHybridPolicy(args: string[]): number {
   try {
     initDb();
     opened = true;
+    if (command === "router-v2") {
+      const enable = rest.includes("--enable");
+      const disable = rest.includes("--disable");
+      if (enable === disable) {
+        console.error("hybrid-policy router-v2: укажите ровно один флаг --enable или --disable.");
+        return 2;
+      }
+      setHybridRouterV2EnforceEnabled(enable);
+      const enabled = isHybridRouterV2EnforceEnabled();
+      if (json) console.log(JSON.stringify({ enabled }));
+      else
+        console.log(`Router v2 enforce: ${enabled ? "включён" : "выключен"} (гейт остаётся закрытым до shadow-win).`);
+      return 0;
+    }
     if (command === "show") {
       const policy = loadHybridPolicy();
       if (json) console.log(JSON.stringify({ policy, source: policy ? "persisted" : "none" }, null, 2));

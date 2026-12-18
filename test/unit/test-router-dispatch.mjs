@@ -18,6 +18,8 @@ import {
   compileContextForRoute,
   recompileContextForRouteEscalation,
   contextWindowForModel,
+  buildRoutingReason,
+  buildDecisionTrace,
   EXECUTOR_MODEL,
 } from "../../dist/core/router/dispatch.js";
 import { initDb, closeDb } from "../../dist/db/index.js";
@@ -234,6 +236,44 @@ assert(
 assert(
   escalated.context.estimatedTokens <= escalated.context.tokenBudget,
   `бюджет после эскалации соблюдён (${escalated.context.estimatedTokens})`,
+);
+
+// 12. FAZA-A (QW-1): объяснение и след решения о маршруте шага.
+const staticTrace = buildDecisionTrace(staticRoute);
+assert(
+  staticTrace.routingReason === "STATIC-RULE:static-rule → local/direct",
+  "FAZA-A: статический маршрут объясняется одной строкой",
+);
+assert(
+  staticTrace.taskType === "run_tests" && staticTrace.target === "local" && staticTrace.executor === "local",
+  "FAZA-A: след содержит тип, цель и исполнителя",
+);
+assert(staticTrace.decision === undefined, "FAZA-A: у статики нет решения слоя 2 в следе");
+assert(
+  buildRoutingReason(unknown) === "CAPABILITY:no-data rate=0.000 runs=0 → explore/none",
+  "FAZA-A: explain тоже показывает capability-слой и причину",
+);
+const stableTrace = buildDecisionTrace(stable);
+assert(
+  stableTrace.decision?.reason === "local-reliable" && stableTrace.decision.runsTotal === 3,
+  "FAZA-A: след capability-решения несёт причину и объём выборки",
+);
+assert(
+  stableTrace.routingReason.includes("rate=1.000 runs=3"),
+  "FAZA-A: объяснение capability-решения включает долю успеха",
+);
+const banditTrace = buildDecisionTrace(capped, { routerV2: { enforced: false } });
+assert(
+  banditTrace.exploreBandit?.exploration === true,
+  "FAZA-A: след bandit'а сохраняет флаг исследования",
+);
+assert(
+  banditTrace.routerV2.enforced === false,
+  "FAZA-A: дополнительный блок (Router v2) попадает в след без мутации маршрута",
+);
+assert(
+  JSON.stringify(banditTrace).length < 2000 && !("exploreBudget" in banditTrace),
+  "FAZA-A: в след не попадают сырые объекты бюджета",
 );
 
 closeDb();

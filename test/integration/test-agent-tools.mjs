@@ -33,6 +33,7 @@ const {
   findNewRunSince,
   findNewRunningRunSince,
   shouldReapStaleRun,
+  reaperLogReferenceMs,
   shouldReapTimedOutRun,
   shouldDeferLocalSilenceReap,
   localModelSilenceLimitSec,
@@ -1132,6 +1133,23 @@ check(
 );
 const reaper = startStaleRunReaper(60_000);
 check("ST-65.7: фоновый дозор запускается и останавливается", typeof reaper.dispose === "function");
+check(
+  "FAZA-A (PL-138): mtime лога имеет приоритет над startedAt",
+  reaperLogReferenceMs(1_700_000_000_000, "2026-01-01T00:00:00.000Z") === 1_700_000_000_000,
+);
+check(
+  "FAZA-A (PL-138): при отсутствии лога время берётся из startedAt",
+  reaperLogReferenceMs(null, "2026-01-01T00:00:00.000Z") === Date.parse("2026-01-01T00:00:00.000Z"),
+);
+check(
+  "FAZA-A (PL-138): мtime=0 и невалидная дата не дают опоры для дозора",
+  reaperLogReferenceMs(0, "not-a-date") === null && reaperLogReferenceMs(Number.NaN, "") === null,
+);
+check(
+  "FAZA-A (PL-138): дозор не пропускает запись без лога",
+  reaperSource.includes("reaperLogReferenceMs(logMtimeMs") &&
+    reaperDiagnosticsSource.includes("reaperLogReferenceMs"),
+);
 reaper.dispose();
 {
   // ST-65.22: осиротевший PL-138-запуск оставляет лок задачи и checkout-lock

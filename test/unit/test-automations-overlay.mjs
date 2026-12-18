@@ -335,7 +335,7 @@ await checkAsync("ST-134.2 репозиторий: карта в БД, мигр�
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-steward-overlay-"));
   const dbPath = path.join(dir, "overlay.db");
   try {
-    assert.equal(schema.SCHEMA_VERSION, 21);
+    assert.equal(schema.SCHEMA_VERSION, 22);
     initDb(dbPath);
     assert.deepEqual(repo.listOverlayBindings(), []);
     const binding = createOverlayBinding(cronDesired, { hostId: "aut_repo_1" });

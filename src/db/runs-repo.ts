@@ -85,6 +85,8 @@ export interface RunStepRecord {
   finishedAt: string | null;
   error: string | null;
   output: unknown;
+  /** v22 (FAZA-A): структурированный след маршрутизации (routing_reason/decision_trace). */
+  metadata: unknown;
   createdAt: string;
   updatedAt: string;
 }
@@ -109,6 +111,8 @@ export interface CreateStepOptions {
   status?: StepStatus;
   /** Полезная нагрузка (JSON-сериализуемая). */
   output?: unknown;
+  /** v22 (FAZA-A): структурированный след маршрутизации (JSON-объект). */
+  metadata?: unknown;
 }
 
 export interface FinishOptions {
@@ -232,6 +236,8 @@ function stepRowToRecord(row: SqliteRow): RunStepRecord {
     finishedAt: nullableText(row.finished_at),
     error: nullableText(row.error),
     output: parseJson(nullableText(row.output_json)),
+    // v22: на legacy-БД колонка отсутствует; не превращаем undefined в "undefined".
+    metadata: row.metadata_json === undefined ? null : parseJson(nullableText(row.metadata_json)),
     createdAt: asText(row.created_at),
     updatedAt: asText(row.updated_at),
   };
@@ -248,8 +254,8 @@ const INSERT_RUN_SQL = `INSERT INTO runs (
 
 const INSERT_STEP_SQL = `INSERT INTO run_steps (
   id, run_id, step_name, position, status, attempt, idempotency_key,
-  started_at, finished_at, error, output_json, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`;
+  started_at, finished_at, error, output_json, metadata_json, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`;
 
 /**
  * QA-D315-1: в старых пользовательских БД `runs.started_at` объявлен NOT NULL,
@@ -317,6 +323,7 @@ function insertStepUnsafe(runId: string, options: CreateStepOptions, timestamp: 
       options.idempotencyKey ?? null,
       startedAt,
       serializeJson(options.output),
+      serializeJson(options.metadata),
       timestamp,
       timestamp,
     );
@@ -493,6 +500,22 @@ export function finishStep(
         timestamp,
         id,
       );
+    return true;
+  });
+}
+
+/**
+ * v22 (FAZA-A): добавить/обновить структурированный след маршрутизации шага.
+ * Мердж поверх существующего metadata_json (мелкий объект); невалидный
+ * старый JSON трактуется как пустой объект, чтобы не терять новый след.
+ */
+export function updateStepMetadata(id: string, patch: Record<string, unknown>): boolean {
+  return withTransaction(() => {
+    const step = getStepById(id);
+    if (!step) return false;
+    const base = isRecord(step.metadata) ? step.metadata : {};
+    const merged = serializeJson({ ...base, ...patch });
+    getDb().prepare("UPDATE run_steps SET metadata_json = ?, updated_at = ? WHERE id = ?").run(merged, nowIso(), id);
     return true;
   });
 }
