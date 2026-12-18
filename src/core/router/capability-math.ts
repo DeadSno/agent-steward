@@ -511,6 +511,160 @@ export function decideExploreBandit(
 }
 
 /* ------------------------------------------------------------------------- *
+ * QW-1: офлайн-benchmark стратегий bandit (без онлайн-переключения).
+ * CONCEPT §9: сравнение политик идёт пакетно на накопленных исходах;
+ * production-маршрут по-прежнему использует только decideExploreBandit.
+ * ------------------------------------------------------------------------- */
+
+export type ExplorePolicyName = "epsilon-greedy" | "ucb1" | "thompson";
+
+export interface ExploreBenchmarkConfig {
+  /** Истинная (модельная) вероятность успеха локального исполнителя, [0, 1]. */
+  localReward: number;
+  /** Истинная вероятность успеха облачного исполнителя, [0, 1]. */
+  cloudReward: number;
+  /** Число раундов симуляции; по умолчанию 200. */
+  rounds?: number;
+  /** Seed детерминированной симуляции; по умолчанию "qw1-offline". */
+  seed?: string;
+  /** ε для ε-greedy; по умолчанию 0.1. */
+  epsilon?: number;
+}
+
+export interface ExplorePolicyBenchmark {
+  policy: ExplorePolicyName;
+  averageReward: number;
+  /** Сожаление относительно оракула (всегда выбирает лучший исполнитель). */
+  regret: number;
+  localPulls: number;
+  cloudPulls: number;
+}
+
+export interface ExploreBenchmarkResult {
+  rounds: number;
+  seed: string;
+  localReward: number;
+  cloudReward: number;
+  epsilon: number;
+  /** Лучшая политика по среднему reward (tie → порядок объявления). */
+  bestPolicy: ExplorePolicyName;
+  policies: ExplorePolicyBenchmark[];
+  /** advisory: результат только для сравнения, не меняет онлайн-маршрут. */
+  advisory: "offline-benchmark-only";
+}
+
+function benchmarkUniform(seed: string, policy: ExplorePolicyName, round: number, salt: string): number {
+  return exploreUnitInterval(`${seed}:${policy}:${round}:${salt}`);
+}
+
+function clampUnitOpen(value: number): number {
+  return Math.min(1 - Number.EPSILON, Math.max(Number.EPSILON, value));
+}
+
+/** Детерминированная гауссова величина (Box-Muller) по seed'у. */
+function deterministicGaussian(seed: string, policy: ExplorePolicyName, round: number, salt: string): number {
+  const u1 = clampUnitOpen(benchmarkUniform(seed, policy, round, `${salt}:u1`));
+  const u2 = benchmarkUniform(seed, policy, round, `${salt}:u2`);
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+/**
+ * QW-1: симуляция ε-greedy / UCB1 / Thompson на двух рукавах (local/cloud).
+ * Чистая детерминированная функция: одинаковый seed → одинаковый результат.
+ * Thompson использует нормальную аппроксимацию Beta-постериора — достаточно
+ * для офлайн-сравнения на малых выборках и не требует Math.random.
+ */
+export function benchmarkExplorePolicies(config: ExploreBenchmarkConfig): ExploreBenchmarkResult {
+  const validateReward = (value: number, field: string): number => {
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new Error(`QW-1: ${field} должен быть числом от 0 до 1.`);
+    }
+    return value;
+  };
+  const localReward = validateReward(config.localReward, "localReward");
+  const cloudReward = validateReward(config.cloudReward, "cloudReward");
+  const rounds = config.rounds ?? 200;
+  if (!Number.isInteger(rounds) || rounds < 1 || rounds > 50000) {
+    throw new Error("QW-1: rounds должен быть целым числом от 1 до 50000.");
+  }
+  const epsilon = config.epsilon ?? 0.1;
+  if (!Number.isFinite(epsilon) || epsilon < 0 || epsilon > 1) {
+    throw new Error("QW-1: epsilon должен быть числом от 0 до 1.");
+  }
+  const seed = String(config.seed ?? "qw1-offline").trim() || "qw1-offline";
+  const rates: [number, number] = [localReward, cloudReward];
+  const oracleReward = Math.max(localReward, cloudReward);
+
+  const simulate = (policy: ExplorePolicyName): ExplorePolicyBenchmark => {
+    const pulls: [number, number] = [0, 0];
+    const successes: [number, number] = [0, 0];
+    let totalReward = 0;
+
+    for (let round = 0; round < rounds; round += 1) {
+      let arm: 0 | 1 = 0;
+      if (policy === "epsilon-greedy") {
+        const explore = benchmarkUniform(seed, policy, round, "explore") < epsilon;
+        if (explore) {
+          arm = benchmarkUniform(seed, policy, round, "arm") < 0.5 ? 0 : 1;
+        } else {
+          const mean0 = pulls[0] > 0 ? successes[0] / pulls[0] : 0;
+          const mean1 = pulls[1] > 0 ? successes[1] / pulls[1] : 0;
+          arm = mean1 > mean0 ? 1 : 0;
+        }
+      } else if (policy === "ucb1") {
+        if (pulls[0] === 0) arm = 0;
+        else if (pulls[1] === 0) arm = 1;
+        else {
+          const total = pulls[0] + pulls[1];
+          const ucb0 = successes[0] / pulls[0] + Math.sqrt((2 * Math.log(total)) / pulls[0]);
+          const ucb1 = successes[1] / pulls[1] + Math.sqrt((2 * Math.log(total)) / pulls[1]);
+          arm = ucb1 > ucb0 ? 1 : 0;
+        }
+      } else {
+        const sample = (successCount: number, failureCount: number, salt: string): number => {
+          const alpha = 1 + successCount;
+          const beta = 1 + failureCount;
+          const mean = alpha / (alpha + beta);
+          const variance = (alpha * beta) / ((alpha + beta) ** 2 * (alpha + beta + 1));
+          return mean + Math.sqrt(variance) * deterministicGaussian(seed, policy, round, salt);
+        };
+        const sample0 = sample(successes[0], pulls[0] - successes[0], "arm0");
+        const sample1 = sample(successes[1], pulls[1] - successes[1], "arm1");
+        arm = sample1 > sample0 ? 1 : 0;
+      }
+      pulls[arm] += 1;
+      const reward = benchmarkUniform(seed, policy, round, `reward:${arm}`) < rates[arm] ? 1 : 0;
+      successes[arm] += reward;
+      totalReward += reward;
+    }
+
+    return {
+      policy,
+      averageReward: totalReward / rounds,
+      regret: rounds * oracleReward - totalReward,
+      localPulls: pulls[0],
+      cloudPulls: pulls[1],
+    };
+  };
+
+  const policies: ExplorePolicyBenchmark[] = [simulate("epsilon-greedy"), simulate("ucb1"), simulate("thompson")];
+  let best = policies[0];
+  for (const candidate of policies.slice(1)) {
+    if (candidate.averageReward > best.averageReward) best = candidate;
+  }
+  return {
+    rounds,
+    seed,
+    localReward,
+    cloudReward,
+    epsilon,
+    bestPolicy: best.policy,
+    policies,
+    advisory: "offline-benchmark-only",
+  };
+}
+
+/* ------------------------------------------------------------------------- *
  * ST-43.1/43.2: confidence сигнала и деградация локальной модели.
  * ------------------------------------------------------------------------- */
 

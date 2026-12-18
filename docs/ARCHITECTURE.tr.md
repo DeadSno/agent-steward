@@ -875,19 +875,10 @@ filtrelenmezler.
   otomatik onaylar). `--allow-tool` / `--deny-tool` CLI bayrakları **yoktur**, bu yüzden
   görev bazlı kısıtlamalar argümanlarla geçirilemez. Uygulama, görev kapsamına sahip bir
   yapılandırma üretip onu `OPENCODE_CONFIG_CONTENT` üzerinden geçerek yapılır.
-- OpenCode, geçerli dizinden dosya sistemi köküne kadar `opencode.json(c)`'i birleştirir.
-  İzin veren kurallara sahip proje düzeyinde bir `opencode.jsonc`, görev kapsamındaki
-  reddi geçersiz kılabilir veya zayıflatabilir (son eşleşen kural kazanır, birleştirme
-  için en yakın dizin kazanır). Sistem yapılandırması (`/etc/opencode`,
-  `%ProgramData%\opencode`) proje yapılandırmasını üstelendirir.
-- Yıkan ajan çağrıları (subagent'ler) **kendi** izinlerini kullanır, velisinin bir
-  alt kümesini değil. `subagent`'i reddeden bir görev subagent başlatmayı engeller, ancak
-  başlatılan subagent veli görevinin politikası tarafından daha fazla kısıtlanmaz.
-- **Plan B**: `OPENCODE_CONFIG_CONTENT` üzerinden geçirilen görev kapsamındaki
-  yapılandırma yetersizse, uygulama sarf edici düzeyinde araç filtresine (
-  `opencode run` çağrısını yakalayıp reddedilen bir araç gerektiğinde başlatmayı reddetmek)
-  veya belirli araçları küresel olarak kesin biçimde reddeden yönetilen bir sistem düzeyinde
-  `policies` girdisine taşınabilir.
+- Görev kapsamlı yapılandırma, `permissions`'a ek olarak OpenCode `policies` (`action: "tool.use"`, `effect: "deny"`, CR-32) katmanını içerir: reddedilen her eylem için bir `<action>:*` (`subagent:*` dahil), `skill` reddedildiğinde ise `skill.use` için hem `*` hem `*:*` (MCP beceri kimlikleri `<server>:<skill>` biçimindedir) üretilir. OpenCode bu üst düzey politikaları ajan/oturum izin kurallarından ve kayıtlı onaylardan sonra uygular; böylece ajan veya proje yapılandırması reddedilen eylemi yeniden izinli yapamaz — ancak izinli eylemleri de kısıtlayamaz.
+- OpenCode, geçerli dizinden dosya sistemi köküne kadar `opencode.json(c)`'i birleştirir. Proje düzeyindeki `opencode.jsonc`, görev kapsamındaki **izinli** kuralları hâlâ ekleyebilir veya zayıflatabilir (son eşleşen kural kazanır, birleştirmede en yakın dizin kazanır). Sistem yapılandırması (`/etc/opencode`, `%ProgramData%\opencode`) proje yapılandırmasını üstelendirir; harici olarak yönetilen (konsol/sistem) politika katmanı bu eklentinin dışındadır.
+- Yıkan ajan çağrıları (subagent'ler) veli izinlerinin alt kümesini değil, **kendi** izinlerini kullanır. `subagent`'i reddeden görev subagent başlatmayı engeller (`tool.use subagent:*` o süreçteki her ajan oturumuna uygulanır), fakat başlatılan subagent velinin izin verdiği diğer eylemlerle sınırlanmaz — çocuk izinleri veli kurallarıyla kesiştirilmez.
+- Kancalar, Kalite Kapıları, sarf edici betikleri ve yürütücü süreç komutları araç politikasının dışında, kullanıcının yetkileriyle çalışır; sarf edici düzeyinde reddedilen araç çağrısı yakalama yoktur. **Yönetilen sistem düzeyinde `policies`** kurulumu harici OpenCode/konsol sorumluluğudur; eklenti sert-red `policies`'i yalnızca `OPENCODE_CONFIG_CONTENT` üzerinden sağlar.
 
 ## Extension points
 

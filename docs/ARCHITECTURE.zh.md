@@ -752,9 +752,10 @@ Hooks、Quality Gates 和包装器脚本不属于本模型：它们以用户的�
 ### 权限执行 — 已知限制（spike 29.1 发现）
 
 - `opencode run` CLI（v2.2.3）仅支持 `--auto`（自动批准非拒绝的权限）。**没有** `--allow-tool` / `--deny-tool` CLI 标志，因此无法通过参数传递任务级限制。执行是通过生成任务级配置并经由 `OPENCODE_CONFIG_CONTENT` 传入完成的。
-- OpenCode 会从当前目录向上合并到文件系统根目录的 `opencode.json(c)`。具有宽松规则的项目级 `opencode.jsonc` 可以覆盖或削弱任务级拒绝（最后匹配的规则胜出，合并时更近的目录胜出）。系统配置（`/etc/opencode`、`%ProgramData%\opencode`）覆盖项目配置。
-- 嵌套代理调用（子代理）使用其**自身**的权限，而不是父任务的子集。拒绝 `subagent` 的任务可以阻止启动子代理，但已启动的子代理不会受到父任务策略的进一步限制。
-- **Plan B**：如果通过 `OPENCODE_CONFIG_CONTENT` 传入的任务级配置证明不足，执行可以转移到包装器级的工具过滤（拦截 `opencode run` 调用，并在需要被拒绝的工具时拒绝启动），或者转移到全局硬性拒绝特定工具的管理系统级 `policies` 条目。
+- 任务级配置除 `permissions` 外还包含 OpenCode `policies`（`action: "tool.use"`，`effect: "deny"`，CR-32）作为硬拒绝层：每个被拒绝动作输出一条 `<action>:*`（包括 `subagent:*`）；当 `skill` 被拒绝时，同时输出 `skill.use` 的 `*` 和 `*:*`（MCP 技能 ID 为 `<server>:<skill>`）。OpenCode 在代理/会话权限规则和已保存批准之后应用这些顶层策略，因此代理或项目配置无法重新允许被拒绝的动作——但也不会限制已允许的动作。
+- OpenCode 会从当前目录向上合并到文件系统根目录的 `opencode.json(c)`。项目级 `opencode.jsonc` 仍可添加或削弱**已允许**的规则（最后匹配的规则胜出，合并时更近的目录胜出）。系统配置（`/etc/opencode`、`%ProgramData%\opencode`）覆盖项目配置；外部管理的（控制台/系统）策略层不在本插件范围内。
+- 嵌套代理调用（子代理）使用其**自身**的权限，而不是父任务的子集。拒绝 `subagent` 的任务会阻止启动子代理（`tool.use subagent:*` 作用于该进程中的任何代理会话），但已启动的子代理不会受父任务其余允许集的限制——子代理权限不与父规则求交。
+- Hooks、Quality Gates、包装器脚本和执行器进程命令以宿主机用户权限在工具策略之外运行；包装器不拦截被拒绝的工具调用。**受管系统级 `policies`** 的安装仍属于外部 OpenCode/控制台职责；插件仅通过 `OPENCODE_CONFIG_CONTENT` 提供硬拒绝 `policies`。
 
 ## 扩展点
 

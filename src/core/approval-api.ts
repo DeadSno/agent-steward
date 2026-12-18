@@ -85,6 +85,7 @@ export async function decideApprovalPanel(
     const approval = decideApproval(id, decision, {
       actor: typeof decidedBy === "string" && decidedBy.trim() ? decidedBy.trim() : "gui",
       source: options.source ?? "approval-panel",
+      reason: options.decisionReason ?? null,
     });
     if (!approval) {
       return { success: false, error: "approval request not found" };

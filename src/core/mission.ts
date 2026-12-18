@@ -955,7 +955,14 @@ export async function runMission(input: MissionSpec, dependencies: MissionDepend
         ...(dependencies.escalation ?? {}),
         // ST-143.3: approval из спецификации миссии выигрывает у dependencies.
         ...(spec.approval && typeof spec.approval === "object" && "channel" in spec.approval
-          ? { approval: { channel: spec.approval.channel, includeDiff: spec.approval.includeDiff } }
+          ? {
+              approval: {
+                channel: spec.approval.channel,
+                includeDiff: spec.approval.includeDiff,
+                timeoutSeconds: spec.approval.timeoutSeconds,
+                onTimeout: spec.approval.onTimeout,
+              },
+            }
           : {}),
       },
       ...(inflightBudget ? { inflightBudget } : {}),

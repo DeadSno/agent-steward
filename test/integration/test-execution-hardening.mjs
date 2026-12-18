@@ -189,10 +189,12 @@ const {
   approvalCallbackData,
   parseTelegramApprovalCallbackData,
   handleTelegramApprovalCallback,
+  handleTelegramApprovalTextCommand,
+  handleTelegramUpdate,
   sendTelegramMessage,
 } = await import("../../dist/core/telegram.js");
 const { formatApprovalMessage } = await import("../../dist/notifications.js");
-const { requestApproval, getApproval } = await import("../../dist/core/audit.js");
+const { requestApproval, getApproval, expireApprovals, listPendingApprovals } = await import("../../dist/core/audit.js");
 const { decideApprovalPanel } = await import("../../dist/core/approval-api.js");
 const { createRun, getRun: getRunRecord } = await import("../../dist/db/runs-repo.js");
 const { listRunPanel, pauseRunPanel, resumeRunPanel } = await import(
@@ -5686,6 +5688,236 @@ try {
 } catch (err) {
   console.log("[diag] ST-120.2 section THREW:", err instanceof Error ? err.stack : String(err));
   check("ST-120.2: секция не выбросила исключение", false, "section threw");
+}
+
+// ---------------------------------------------------------------------------
+// QW-3: текстовые команды Telegram /approve /reject /diff /escalate,
+// авторизация чата, единый update-обработчик и auto-reject по таймауту.
+// ---------------------------------------------------------------------------
+try {
+  const approveParse = parseTelegramCommand("/approve");
+  const approvePrefix = parseTelegramCommand("/approve approval:abc123");
+  const rejectParsed = parseTelegramCommand("/REJECT@MyBot approval:xyz123 слишком рискованно");
+  const diffParsed = parseTelegramCommand("/diff approval:def456");
+  const escalateParsed = parseTelegramCommand("/escalate approval:ghi789");
+  check(
+    "QW-3: парсер распознаёт /approve /reject /diff /escalate",
+    approveParse.type === "approve" &&
+      approveParse.requestIdPrefix === null &&
+      approvePrefix.type === "approve" &&
+      approvePrefix.requestIdPrefix === "approval:abc123" &&
+      rejectParsed.type === "reject" &&
+      rejectParsed.requestIdPrefix === "approval:xyz123" &&
+      rejectParsed.reason === "слишком рискованно" &&
+      diffParsed.type === "diff" &&
+      diffParsed.requestIdPrefix === "approval:def456" &&
+      escalateParsed.type === "escalate" &&
+      escalateParsed.requestIdPrefix === "approval:ghi789",
+  );
+  check(
+    "QW-3: парсер отвергает невалидные requestId и лишние аргументы",
+    parseTelegramCommand("/approve bad/id!").error !== null &&
+      parseTelegramCommand("/diff a b").error !== null &&
+      parseTelegramCommand("/escalate approval:a b").error !== null &&
+      parseTelegramCommand(`/reject approval:a ${"x".repeat(400)}`).error !== null,
+  );
+  check(
+    "QW-3: handleTelegramCommand не исполняет approval-команды как pause/resume",
+    handleTelegramCommand("/approve approval:a", { notifications: { telegram: { enabled: true } } }).ok === false,
+  );
+
+  const qw3Settings = { notifications: { telegram: { enabled: true, chatId: "42" } } };
+  const qw3Message = (text, chatId = "42", fromId = "777") => ({
+    update_id: 1,
+    message: { message_id: 1, from: { id: fromId }, chat: { id: chatId }, text },
+  });
+  const stamp = Date.now();
+  const approveId = `approval:qw3-${stamp}-approve`;
+  requestApproval({
+    requestId: approveId,
+    taskName: "qw3-approve",
+    riskClass: "R2",
+    runRef: "run-qw3",
+    reason: "нужно подтверждение",
+    diff: "--- a/file.ts\n+++ b/file.ts\n+ new line",
+    timeoutSeconds: 120,
+    onTimeout: "wait",
+  });
+  const wrongChat = await handleTelegramUpdate(
+    qw3Message(`/approve ${approveId}`, "999"),
+    qw3Settings,
+  );
+  check(
+    "QW-3: команда из чужого чата запрещена без изменения запроса",
+    wrongChat.ok === false &&
+      /Нет прав/i.test(wrongChat.text) &&
+      getApproval(approveId)?.status === "pending",
+  );
+  const diffResult = await handleTelegramUpdate(qw3Message(`/diff ${approveId}`), qw3Settings);
+  check(
+    "QW-3: /diff возвращает сохранённый diff запроса",
+    diffResult.ok === true &&
+      diffResult.command === "diff" &&
+      diffResult.requestId === approveId &&
+      diffResult.text.includes("+ new line"),
+  );
+  const approvedText = await handleTelegramUpdate(qw3Message(`/approve ${approveId}`), qw3Settings);
+  const approvedRecord = getApproval(approveId);
+  check(
+    "QW-3: /approve подтверждает запрос от actor telegram:<id>",
+    approvedText.ok === true &&
+      approvedText.command === "approve" &&
+      approvedText.decision === "approve" &&
+      approvedText.requestId === approveId &&
+      approvedRecord?.status === "approved" &&
+      approvedRecord?.decidedBy === "telegram:777",
+  );
+
+  const rejectId = `approval:qw3-${stamp}-reject`;
+  requestApproval({
+    requestId: rejectId,
+    taskName: "qw3-reject",
+    riskClass: "R2",
+    timeoutSeconds: 60,
+    onTimeout: "reject",
+  });
+  const noDiff = await handleTelegramUpdate(qw3Message(`/diff ${rejectId}`), qw3Settings);
+  check(
+    "QW-3: /diff без сохранённого diff честно сообщает об этом",
+    noDiff.ok === false && /не сохранён/i.test(noDiff.text),
+  );
+  const escalated = await handleTelegramUpdate(qw3Message(`/escalate ${rejectId}`), qw3Settings);
+  const escalationAudit = readAuditLog({ action: "approval.escalated", target: rejectId, limit: 5 });
+  check(
+    "QW-3: /escalate фиксирует эскалацию в аудите, не принимая решение",
+    escalated.ok === true &&
+      escalated.status === "escalated" &&
+      escalationAudit.total >= 1 &&
+      getApproval(rejectId)?.status === "pending",
+  );
+  const rejectedText = await handleTelegramUpdate(
+    qw3Message(`/reject ${rejectId} слишком рискованно`),
+    qw3Settings,
+  );
+  const rejectedRecord = getApproval(rejectId);
+  check(
+    "QW-3: /reject сохраняет причину и отклоняет запрос",
+    rejectedText.ok === true &&
+      rejectedText.decision === "reject" &&
+      rejectedRecord?.status === "rejected" &&
+      rejectedRecord?.decidedBy === "telegram:777" &&
+      rejectedRecord?.reason === "слишком рискованно",
+  );
+
+  const timeoutId = `approval:qw3-${stamp}-timeout`;
+  requestApproval({
+    requestId: timeoutId,
+    taskName: "qw3-timeout",
+    riskClass: "R2",
+    timeoutSeconds: 30,
+    onTimeout: "reject",
+  });
+  const pendingBeforeTimeout = getApproval(timeoutId);
+  check(
+    "QW-3: запрос с onTimeout=reject получает expiresAt",
+    pendingBeforeTimeout?.status === "pending" &&
+      typeof pendingBeforeTimeout?.expiresAt === "string" &&
+      pendingBeforeTimeout?.autoReject === true &&
+      formatApprovalMessage({ approval: pendingBeforeTimeout }).includes("автоотклонение"),
+  );
+  const future = Date.now() + 60_000;
+  const expired = getApproval(timeoutId, future);
+  const rejectEvents = readAuditLog({ action: "approval.rejected", target: timeoutId, limit: 10 });
+  check(
+    "QW-3: просроченный запрос автоматически отклоняется ровно один раз",
+    expired?.status === "rejected" &&
+      expired?.decision === "reject" &&
+      expired?.decidedBy === "system:timeout" &&
+      expired?.reason === "approval-timeout" &&
+      rejectEvents.total === 1 &&
+      getApproval(timeoutId, future)?.decidedBy === "system:timeout" &&
+      readAuditLog({ action: "approval.rejected", target: timeoutId, limit: 10 }).total === 1,
+  );
+
+  const waitId = `approval:qw3-${stamp}-wait`;
+  requestApproval({
+    requestId: waitId,
+    taskName: "qw3-wait",
+    riskClass: "R2",
+    timeoutSeconds: 30,
+    onTimeout: "wait",
+  });
+  check(
+    "QW-3: onTimeout=wait оставляет запрос ожидающим после срока",
+    getApproval(waitId, future)?.status === "pending" &&
+      getApproval(waitId, future)?.autoReject === false,
+  );
+
+  const sweepId = `approval:qw3-${stamp}-sweep`;
+  requestApproval({
+    requestId: sweepId,
+    taskName: "qw3-sweep",
+    riskClass: "R3",
+    timeoutSeconds: 10,
+    onTimeout: "reject",
+  });
+  const swept = expireApprovals(future);
+  check(
+    "QW-3: expireApprovals закрывает просроченные и убирает их из pending",
+    swept.some((item) => item.requestId === sweepId && item.status === "rejected") &&
+      getApproval(sweepId)?.status === "rejected" &&
+      listPendingApprovals(5000, future).every((item) => item.requestId !== sweepId),
+  );
+
+  const noConfiguredChat = await handleTelegramUpdate(
+    qw3Message(`/approve ${approveId}`),
+    { notifications: { telegram: { enabled: true } } },
+  );
+  check(
+    "QW-3: approval-команды требуют настроенный chatId",
+    noConfiguredChat.ok === false && /chatId/i.test(noConfiguredChat.text),
+  );
+
+  const callbackRouted = await handleTelegramUpdate(
+    {
+      callback_query: {
+        id: "cb-qw3",
+        from: { id: "777" },
+        message: { message_id: 5, chat: { id: "42" } },
+        data: approvalCallbackData(approveId, "approve"),
+      },
+    },
+    qw3Settings,
+    {
+      resolveRequestId: (prefix) => (prefix && approveId.startsWith(prefix) ? approveId : null),
+      decideApproval: async () => ({ success: true, restart: "skipped" }),
+    },
+  );
+  check(
+    "QW-3: handleTelegramUpdate маршрутизирует callback_query в approval-callback",
+    callbackRouted.source === "callback_query" &&
+      callbackRouted.command === "callback" &&
+      callbackRouted.requestId === approveId &&
+      callbackRouted.restart === "skipped",
+  );
+  const standalone = await handleTelegramApprovalTextCommand(
+    `/approve ${approveId}`,
+    qw3Settings,
+    { chatId: "999", fromId: "777" },
+    {
+      resolveRequestId: () => approveId,
+      decideApproval: async () => {
+        throw new Error("не должно вызываться для чужого чата");
+      },
+    },
+  );
+  check(
+    "QW-3: handleTelegramApprovalTextCommand проверяет чат до решения",
+    standalone.ok === false && /Нет прав/i.test(standalone.text),
+  );
+} catch (err) {
+  console.log("[diag] QW-3 section THREW:", err instanceof Error ? err.stack : String(err));
+  check("QW-3: секция не выбросила исключение", false, "section threw");
 }
 
 // --- M-5.1..M-8.1: расширенная мульти-агентная оркестрация ---

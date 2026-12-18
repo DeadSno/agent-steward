@@ -156,6 +156,30 @@ check(
     (p) => p.action === "skill.use" && p.resource === "*" && p.effect === "deny",
   ),
 );
+check(
+  "QW-3: deny skill закрывает и MCP-скиллы шаблоном *:*",
+  skillDenyConfig.policies.some(
+    (p) => p.action === "skill.use" && p.resource === "*:*" && p.effect === "deny",
+  ),
+);
+const hybridDeny = JSON.parse(
+  buildOpencodeConfig({ policy: "hybrid", deniedTools: ["subagent"] }),
+);
+check(
+  "QW-3: запрещённый subagent получает hard-deny tool.use subagent:*",
+  hybridDeny.policies.some(
+    (p) => p.action === "tool.use" && p.resource === "subagent:*" && p.effect === "deny",
+  ),
+);
+const r0Deny = JSON.parse(
+  buildOpencodeConfig({ policy: "secure", deniedTools: ["subagent", "edit", "shell", "skill"] }),
+);
+check(
+  "QW-3: hard-deny применяется и к дочерним агентам (subagent/skill/execute)",
+  r0Deny.policies.some((p) => p.action === "tool.use" && p.resource === "subagent:*") &&
+    r0Deny.policies.some((p) => p.action === "tool.use" && p.resource === "edit:*") &&
+    r0Deny.policies.some((p) => p.action === "skill.use" && p.resource === "*:*"),
+);
 
 // ── ARCH-2.1 / ARCH-2.2: класс риска и компиляция политики ─────────────────
 check("risk classes: таблица R0..R3", RISK_CLASSES.join(",") === "R0,R1,R2,R3");

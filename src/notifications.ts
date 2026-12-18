@@ -1111,6 +1111,10 @@ export function formatApprovalMessage(input: ApprovalNotificationInput): string 
     `Запрос: ${approval.requestId}`,
   ];
   if (approval.runRef) lines.push(`Run: ${approval.runRef}`);
+  if (approval.expiresAt) {
+    const mode = approval.autoReject ? " (по таймауту — автоотклонение)" : "";
+    lines.push(`Дедлайн: ${approval.expiresAt}${mode}`);
+  }
   if (approval.reason) lines.push(`Причина: ${approval.reason}`);
   const planSummary = formatApprovalPlan(input.plan);
   if (planSummary) lines.push("", "План:", planSummary);

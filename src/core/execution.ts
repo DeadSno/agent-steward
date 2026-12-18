@@ -1580,6 +1580,10 @@ export interface ApprovalGateOptions {
   diff?: string | null;
   /** ST-120.2: false — не включать дифф в сообщение. */
   includeDiff?: boolean;
+  /** QW-3: срок ожидания решения в секундах. */
+  timeoutSeconds?: number | null;
+  /** QW-3: `reject` — автоотклонить по истечении timeoutSeconds. */
+  onTimeout?: "wait" | "reject";
 }
 
 /** Результат выполнения плана. */
@@ -2210,6 +2214,9 @@ async function executeStepWithEscalation(
           reason: escApproval.reason ?? `ST-143.3: облачная эскалация шага "${step.stepName}" (${target} → cloud)`,
           actor: escApproval.actor ?? "execution-loop",
           source: "executeStepWithEscalation",
+          timeoutSeconds: escApproval.timeoutSeconds ?? null,
+          onTimeout: escApproval.onTimeout ?? null,
+          diff: escApproval.diff ?? null,
         });
         if (record.status !== "approved") {
           recordAudit({
@@ -2455,6 +2462,9 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
       reason: options.approval?.reason ?? null,
       actor: options.approval?.actor ?? "system",
       source: "execution-loop",
+      timeoutSeconds: options.approval?.timeoutSeconds ?? null,
+      onTimeout: options.approval?.onTimeout ?? null,
+      diff: options.approval?.diff ?? null,
     });
     if (approval.status !== "approved") {
       // PL-103: сохраняем план, чтобы approve через RPC/GUI мог доиграть его.

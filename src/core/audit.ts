@@ -663,6 +663,8 @@ export const RUN_APPROVAL_REJECTED_ACTION = "run.approval_rejected";
  */
 export const APPROVAL_PENDING_EXECUTION_ACTION = "approval.execution_pending";
 export const APPROVAL_EXECUTION_STARTED_ACTION = "approval.execution_started";
+/** QW-3: ручная эскалация ожидающего одобрения из Telegram. */
+export const APPROVAL_ESCALATED_ACTION = "approval.escalated";
 
 /** PL-103: Self-contained описание плана, который нужно запустить после approve. */
 export interface ApprovalPendingExecution {
@@ -681,6 +683,8 @@ export interface ApprovalPendingExecution {
 
 export type ApprovalDecision = "approve" | "reject";
 export type ApprovalStatus = "pending" | "approved" | "rejected";
+/** QW-3: что делать с запросом, если решение не принято до expiresAt. */
+export type ApprovalTimeoutPolicy = "wait" | "reject";
 
 export interface ApprovalRecord {
   /** Стабильный ключ запроса (= target в аудите). */
@@ -701,6 +705,12 @@ export interface ApprovalRecord {
   requestedBy: string | null;
   /** Когда создан запрос (ISO). */
   createdAt: string;
+  /** QW-3: срок ожидания решения (ISO) или null, если таймаут не задан. */
+  expiresAt: string | null;
+  /** QW-3: true — по истечении срока запрос автоматически отклоняется. */
+  autoReject: boolean;
+  /** QW-3: сохранённый diff/патч для команды /diff и Telegram-сообщения. */
+  diff: string | null;
 }
 
 export interface ApprovalRequestInput {
@@ -711,6 +721,12 @@ export interface ApprovalRequestInput {
   reason?: string | null;
   actor?: AuditActor;
   source?: string | null;
+  /** QW-3: срок ожидания решения в секундах. */
+  timeoutSeconds?: number | null;
+  /** QW-3: `reject` — автоотклонение по таймауту, `wait` — ждать бессрочно. */
+  onTimeout?: ApprovalTimeoutPolicy | null;
+  /** QW-3: diff/патч, который покажет `/diff` и Telegram-уведомление. */
+  diff?: string | null;
 }
 
 export interface ApprovalDecisionInput {
@@ -734,8 +750,23 @@ function asDetails(value: unknown): Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+const MAX_APPROVAL_DIFF_CHARS = 4000;
+
 function optionalString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/** QW-3: положительный конечный таймаут в секундах или null. */
+function normalizeApprovalTimeoutSeconds(value: unknown): number | null {
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+/** QW-3: срок хранения diff в аудите ограничен, чтобы не раздувать журнал. */
+function normalizeApprovalDiff(value: unknown): string | null {
+  const text = optionalString(value);
+  if (!text) return null;
+  return text.length > MAX_APPROVAL_DIFF_CHARS ? `${text.slice(0, MAX_APPROVAL_DIFF_CHARS)}…` : text;
 }
 
 function approvalFromEvents(events: readonly AuditRecord[]): ApprovalRecord | null {
@@ -763,10 +794,13 @@ function approvalFromEvents(events: readonly AuditRecord[]): ApprovalRecord | nu
     decidedAt: decision?.ts ?? null,
     requestedBy: request.actor ?? null,
     createdAt: request.ts,
+    expiresAt: optionalString(requestDetails.expiresAt),
+    autoReject: requestDetails.autoReject === true,
+    diff: optionalString(requestDetails.diff),
   };
 }
 
-function readApprovalEvents(requestId: string): AuditRecord[] {
+function readApprovalEventsRaw(requestId: string): AuditRecord[] {
   if (!requestId.trim()) return [];
   const { records } = readAuditLog({ target: requestId, limit: 5000 });
   return records.filter((record) =>
@@ -774,62 +808,12 @@ function readApprovalEvents(requestId: string): AuditRecord[] {
   );
 }
 
-/**
- * ARCH-7.1: создаёт запрос на одобрение. Повторный вызов с тем же requestId
- * возвращает существующую запись и НЕ пишет новый approval.requested.
- */
-export function requestApproval(input: ApprovalRequestInput): ApprovalRecord {
-  const requestId = String(input.requestId ?? "").trim();
-  if (!requestId) throw new Error("ARCH-7.1: requestId обязателен");
-  const existing = getApproval(requestId);
-  if (existing) return existing;
-
-  const runRef = optionalString(input.runRef);
-  recordAudit({
-    action: APPROVAL_REQUESTED_ACTION,
-    targetType: "approval",
-    target: requestId,
-    actor: input.actor ?? "system",
-    source: input.source ?? "approval-queue",
-    details: {
-      requestId,
-      taskName: input.taskName,
-      riskClass: input.riskClass,
-      runRef,
-      reason: optionalString(input.reason),
-      status: "pending",
-    },
-  });
-  return (
-    getApproval(requestId) ?? {
-      requestId,
-      taskName: input.taskName,
-      riskClass: input.riskClass,
-      runRef,
-      reason: optionalString(input.reason),
-      status: "pending",
-      decision: null,
-      decidedBy: null,
-      decidedAt: null,
-      requestedBy: input.actor ?? "system",
-      createdAt: new Date().toISOString(),
-    }
-  );
-}
-
-/**
- * ARCH-7.1: фиксирует решение approve/reject. Первое решение побеждает:
- * повторные вызовы идут по идемпотентному пути и не дублируют аудит.
- */
-export function decideApproval(
-  requestId: string,
+/** QW-3: запись решения без ленивого истечения — база для decide/expire. */
+function recordApprovalDecision(
+  current: ApprovalRecord,
   decision: ApprovalDecision,
   input: ApprovalDecisionInput = {},
 ): ApprovalRecord | null {
-  const current = getApproval(requestId);
-  if (!current) return null;
-  if (current.status !== "pending") return current;
-
   const action = decision === "approve" ? APPROVAL_APPROVED_ACTION : APPROVAL_REJECTED_ACTION;
   recordAudit({
     action,
@@ -846,16 +830,14 @@ export function decideApproval(
       taskName: current.taskName,
     },
   });
-  return getApproval(current.requestId) ?? current;
+  return getApprovalRaw(current.requestId);
 }
 
-/** Возвращает текущее состояние запроса или null. */
-export function getApproval(requestId: string): ApprovalRecord | null {
-  return approvalFromEvents(readApprovalEvents(requestId));
+function getApprovalRaw(requestId: string): ApprovalRecord | null {
+  return approvalFromEvents(readApprovalEventsRaw(requestId));
 }
 
-/** Все известные запросы (новые сверху). */
-export function listApprovals(limit = 5000): ApprovalRecord[] {
+function listApprovalsRaw(limit = 5000): ApprovalRecord[] {
   const actions = [APPROVAL_REQUESTED_ACTION, APPROVAL_APPROVED_ACTION, APPROVAL_REJECTED_ACTION];
   const byTarget = new Map<string, AuditRecord[]>();
   const { records } = readAuditLog({ limit });
@@ -874,9 +856,125 @@ export function listApprovals(limit = 5000): ApprovalRecord[] {
   return result.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+/** QW-3: пора ли автоотклонить запрос по таймауту. */
+function isApprovalExpired(approval: ApprovalRecord, now: number): boolean {
+  if (approval.status !== "pending" || !approval.autoReject || !approval.expiresAt) return false;
+  const deadline = Date.parse(approval.expiresAt);
+  return Number.isFinite(deadline) && deadline <= now;
+}
+
+/**
+ * QW-3: автоматически отклоняет просроченные запросы (onTimeout=reject).
+ * Ленивая точка входа для таймеров/крона и чтения очереди: не требует
+ * отдельной таблицы или фонового процесса и не дублирует решение в аудите.
+ */
+export function expireApprovals(now = Date.now()): ApprovalRecord[] {
+  const expired: ApprovalRecord[] = [];
+  for (const approval of listApprovalsRaw(5000)) {
+    if (!isApprovalExpired(approval, now)) continue;
+    const updated = recordApprovalDecision(approval, "reject", {
+      actor: "system:timeout",
+      reason: "approval-timeout",
+      source: "approval-timeout",
+    });
+    if (updated) expired.push(updated);
+  }
+  return expired;
+}
+
+/**
+ * ARCH-7.1: создаёт запрос на одобрение. Повторный вызов с тем же requestId
+ * возвращает существующую запись и НЕ пишет новый approval.requested.
+ */
+export function requestApproval(input: ApprovalRequestInput): ApprovalRecord {
+  const requestId = String(input.requestId ?? "").trim();
+  if (!requestId) throw new Error("ARCH-7.1: requestId обязателен");
+  const existing = getApproval(requestId);
+  if (existing) return existing;
+
+  const runRef = optionalString(input.runRef);
+  const timeoutSeconds = normalizeApprovalTimeoutSeconds(input.timeoutSeconds);
+  const autoReject = timeoutSeconds !== null && input.onTimeout === "reject";
+  const createdAt = new Date().toISOString();
+  const expiresAt =
+    timeoutSeconds !== null ? new Date(Date.parse(createdAt) + timeoutSeconds * 1000).toISOString() : null;
+  recordAudit({
+    action: APPROVAL_REQUESTED_ACTION,
+    targetType: "approval",
+    target: requestId,
+    actor: input.actor ?? "system",
+    source: input.source ?? "approval-queue",
+    details: {
+      requestId,
+      taskName: input.taskName,
+      riskClass: input.riskClass,
+      runRef,
+      reason: optionalString(input.reason),
+      status: "pending",
+      ...(timeoutSeconds !== null ? { timeoutSeconds } : {}),
+      ...(input.onTimeout === "wait" || input.onTimeout === "reject" ? { onTimeout: input.onTimeout } : {}),
+      ...(expiresAt ? { expiresAt } : {}),
+      ...(timeoutSeconds !== null ? { autoReject } : {}),
+      diff: normalizeApprovalDiff(input.diff),
+    },
+  });
+  return (
+    getApprovalRaw(requestId) ?? {
+      requestId,
+      taskName: input.taskName,
+      riskClass: input.riskClass,
+      runRef,
+      reason: optionalString(input.reason),
+      status: "pending",
+      decision: null,
+      decidedBy: null,
+      decidedAt: null,
+      requestedBy: input.actor ?? "system",
+      createdAt,
+      expiresAt,
+      autoReject,
+      diff: normalizeApprovalDiff(input.diff),
+    }
+  );
+}
+
+/**
+ * ARCH-7.1: фиксирует решение approve/reject. Первое решение побеждает:
+ * повторные вызовы идут по идемпотентному пути и не дублируют аудит.
+ */
+export function decideApproval(
+  requestId: string,
+  decision: ApprovalDecision,
+  input: ApprovalDecisionInput = {},
+): ApprovalRecord | null {
+  const current = getApproval(requestId);
+  if (!current) return null;
+  if (current.status !== "pending") return current;
+  return recordApprovalDecision(current, decision, input) ?? current;
+}
+
+/** Возвращает текущее состояние запроса или null (с ленивым автоотклонением). */
+export function getApproval(requestId: string, now = Date.now()): ApprovalRecord | null {
+  const current = getApprovalRaw(requestId);
+  if (!current || !isApprovalExpired(current, now)) return current;
+  return (
+    recordApprovalDecision(current, "reject", {
+      actor: "system:timeout",
+      reason: "approval-timeout",
+      source: "approval-timeout",
+    }) ?? current
+  );
+}
+
+/** Все известные запросы (новые сверху). Просроченные auto-reject закрываются первыми. */
+export function listApprovals(limit = 5000, now = Date.now()): ApprovalRecord[] {
+  expireApprovals(now);
+  return listApprovalsRaw(limit);
+}
+
 /** Только ожидающие решения запросы. */
-export function listPendingApprovals(limit = 5000): ApprovalRecord[] {
-  return listApprovals(limit).filter((approval) => approval.status === "pending");
+export function listPendingApprovals(limit = 5000, now = Date.now()): ApprovalRecord[] {
+  return listApprovals(limit, now).filter((approval) => approval.status === "pending");
 }
 
 /**
@@ -966,6 +1064,35 @@ export function hasApprovalExecutionStarted(requestId: string): boolean {
       limit: 1,
     }).total > 0
   );
+}
+
+/**
+ * QW-3: фиксирует эскалацию ожидающего запроса из Telegram. Решение при этом
+ * не принимается — запись нужна оператору/аудиту, а само ожидание сохраняется.
+ */
+export function recordApprovalEscalation(
+  requestId: string,
+  actor = "system",
+  source = "telegram",
+  note: string | null = null,
+): boolean {
+  const current = getApproval(requestId);
+  if (!current || current.status !== "pending") return false;
+  recordAudit({
+    action: APPROVAL_ESCALATED_ACTION,
+    targetType: "approval",
+    target: current.requestId,
+    actor,
+    source,
+    details: {
+      requestId: current.requestId,
+      taskName: current.taskName,
+      riskClass: current.riskClass,
+      runRef: current.runRef,
+      note: optionalString(note),
+    },
+  });
+  return true;
 }
 
 /**

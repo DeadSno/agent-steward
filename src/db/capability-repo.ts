@@ -1,5 +1,13 @@
 import type { GateVerdict } from "../core/router/escalation.js";
-import { normalizeTaskType } from "../core/router/rules.js";
+import {
+  inferExecutorPriceTier,
+  normalizeTaskType,
+  selectExecutorForTask,
+  type ExecutorPriceTier,
+  type ExecutorRegistryConfig,
+  type ExecutorRegistryEntry,
+  type ExecutorSelection,
+} from "../core/router/rules.js";
 import {
   LOCAL_SUCCESS_THRESHOLD as MATH_LOCAL_SUCCESS_THRESHOLD,
   CLOUD_FAILURE_THRESHOLD as MATH_CLOUD_FAILURE_THRESHOLD,
@@ -1014,6 +1022,84 @@ export function rebuildCapabilityMapFromLedger(): CapabilityRebuildSummary {
       taskTypes: aggregates.length,
       preservedAdapterRows: Number(preservedRow.c),
     };
+  });
+}
+
+/**
+ * QW-1: измеренная матрица класс×исполнитель×модель из иммутабельного ledger
+ * `gate_outcomes` (без новой таблицы и без изменения SCHEMA_VERSION). Пустая
+ * выборка честно означает «данных ещё нет» — вызывающий использует шаблон
+ * реестра local → cloud_free → cloud_paid.
+ */
+export interface ExecutorPerformanceRow {
+  taskType: string;
+  executor: string;
+  modelVersion: string | null;
+  tier: ExecutorPriceTier | "unknown";
+  signals: number;
+  passed: number;
+  firstPassSignals: number;
+  firstPassRate: number;
+  avgCostUsd: number | null;
+}
+
+export function listExecutorPerformance(limit = 500): ExecutorPerformanceRow[] {
+  const max = Number.isFinite(Number(limit)) ? Math.max(1, Math.min(5000, Math.floor(Number(limit)))) : 500;
+  const rows = getDb()
+    .prepare(
+      "SELECT task_type AS task_type, executor AS executor, model_version AS model_version, " +
+        "COUNT(*) AS signals, " +
+        "SUM(CASE WHEN verdict = 'pass' THEN 1 ELSE 0 END) AS passed, " +
+        "SUM(CASE WHEN first_pass = 1 THEN 1 ELSE 0 END) AS first_pass_signals, " +
+        "SUM(CASE WHEN cost_usd IS NOT NULL THEN cost_usd ELSE 0 END) AS cost_sum, " +
+        "SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END) AS cost_count " +
+        "FROM gate_outcomes " +
+        "WHERE verdict IN ('pass', 'fail') AND task_type IS NOT NULL AND TRIM(task_type) <> '' " +
+        "AND executor IS NOT NULL AND TRIM(executor) <> '' " +
+        "GROUP BY task_type, executor, model_version " +
+        "ORDER BY task_type ASC, executor ASC, COALESCE(model_version, '') ASC " +
+        "LIMIT ?",
+    )
+    .all(max) as Record<string, unknown>[];
+  return rows.map((row) => {
+    const taskType = normalizeTaskType(String(row.task_type ?? ""));
+    const executor = String(row.executor ?? "").trim();
+    const rawModel = typeof row.model_version === "string" ? row.model_version.trim() : "";
+    const signals = Number(row.signals) || 0;
+    const passed = Number(row.passed) || 0;
+    const firstPassSignals = Number(row.first_pass_signals) || 0;
+    const costCount = Number(row.cost_count) || 0;
+    const avgCostUsd = costCount > 0 ? (Number(row.cost_sum) || 0) / costCount : null;
+    return {
+      taskType,
+      executor,
+      modelVersion: rawModel || null,
+      tier: inferExecutorPriceTier(executor, avgCostUsd),
+      signals,
+      passed,
+      firstPassSignals,
+      firstPassRate: signals > 0 ? firstPassSignals / signals : 0,
+      avgCostUsd,
+    };
+  });
+}
+
+/**
+ * QW-1: авто-выбор исполнителя по типу задачи на основе ledger-матрицы и
+ * декларативного реестра. Advisory: вызывающий сам решает, применять ли его
+ * к маршруту (онлайн-обучение и смена hot-path не выполняются).
+ */
+export function selectExecutorFromLedger(
+  taskType: string,
+  options: {
+    registry?: readonly ExecutorRegistryEntry[] | ExecutorRegistryConfig;
+    minSignals?: number;
+  } = {},
+): ExecutorSelection {
+  return selectExecutorForTask(taskType, {
+    registry: options.registry,
+    minSignals: options.minSignals,
+    performance: listExecutorPerformance(5000),
   });
 }
 

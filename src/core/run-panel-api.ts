@@ -291,6 +291,8 @@ export interface ResumeDurableExecutionOptions {
   invokeOpenCode?: (input: OpenCodeInvocation) => unknown;
   /** ST-120.2: источник решения для аудита (`approval-panel`, `telegram`, …). */
   source?: string;
+  /** QW-3: причина решения (например, текст `/reject <id> <причина>`). */
+  decisionReason?: string | null;
 }
 
 export interface ResumeExecutionResult extends RunPanelActionResult {

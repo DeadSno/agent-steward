@@ -1169,18 +1169,27 @@ feed the same task-scoped policy; the Docker runner can optionally be hardened w
   generating a task-scoped config and passing it through `OPENCODE_CONFIG_CONTENT`;
   the plugin's own CLI exposes `--allow-tools` / `--deny-tools` for ad-hoc runs.
 - The task-scoped config includes OpenCode `policies` (`action: "tool.use"`,
-  `effect: "deny"`, CR-32) as a hard-deny layer in addition to `permissions`.
+  `effect: "deny"`, CR-32) as a hard-deny layer in addition to `permissions`. One policy
+  is emitted per denied action (`<action>:*`, including `subagent:*`); when `skill` is
+  denied, `skill.use` is emitted for both `*` and `*:*` (MCP skill IDs are
+  `<server>:<skill>`). OpenCode applies these top-level policies after agent/session
+  permission rules and saved approvals, so an agent or project config cannot re-allow a
+  denied action — but it still cannot restrict actions that were allowed.
 - OpenCode merges `opencode.json(c)` from the current directory up to the filesystem
-  root. A project-level `opencode.jsonc` with permissive rules can override or weaken
-  task-scoped denies (last matching rule wins, closer directory wins for merge).
-  System config (`/etc/opencode`, `%ProgramData%\opencode`) overrides project config.
+  root. A project-level `opencode.jsonc` with permissive rules can still add or weaken
+  **allowed** rules (last matching rule wins, closer directory wins for merge). System
+  config (`/etc/opencode`, `%ProgramData%\opencode`) overrides project config; an
+  externally managed (console/system) policy layer is outside this plugin.
 - Nested agent calls (subagents) use their **own** permissions, not a subset of the
-  parent's. A task that denies `subagent` prevents launching subagents, but a launched
-  subagent is not further restricted by the parent task's policy.
-- **Plan B**: partially landed — wrapper-level `--allow-tools` / `--deny-tools` and
-  generated hard-deny `policies` exist in the plugin; a managed system-level
-  `policies` entry or wrapper-side interception of denied tool calls is still not
-  shipped and remains a limitation.
+  parent's. A task that denies `subagent` prevents launching subagents (and
+  `tool.use subagent:*` hard-deny applies to any agent session in that process), but a
+  launched subagent is not otherwise limited by the parent's allowed set — child
+  permissions are not intersected with parent rules.
+- Hooks, Quality Gates, wrapper scripts and executor process commands run with the
+  host user's privileges outside the tool policy; there is no wrapper-side interception
+  of denied tool calls. **Managed system-level `policies`** installation remains an
+  external OpenCode/console concern; the plugin ships hard-deny `policies` only through
+  `OPENCODE_CONFIG_CONTENT`.
 
 ## Extension points
 

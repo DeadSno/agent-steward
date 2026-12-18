@@ -401,13 +401,20 @@ export async function sendTelegramMessage(
  * A-6: команды бота pause/resume с привязкой к запускам.
  * ------------------------------------------------------------------------- */
 
-/** Тип команды, распознанной из текста сообщения. */
-export type TelegramCommandType = "pause" | "resume" | "unknown";
+/**
+ * Тип команды, распознанной из текста сообщения.
+ * QW-3: к pause/resume добавлены approve/reject/diff/escalate.
+ */
+export type TelegramCommandType = "pause" | "resume" | "approve" | "reject" | "diff" | "escalate" | "unknown";
 
-/** Результат чистого парсера: только тип, runId и ошибка — без сети и БД. */
+/** Результат чистого парсера: только тип, аргументы и ошибка — без сети и БД. */
 export interface TelegramCommandParseResult {
   type: TelegramCommandType;
   runId: string | null;
+  /** QW-3: префикс requestId для approve/reject/diff/escalate. */
+  requestIdPrefix: string | null;
+  /** QW-3: причина решения для `/reject <id> <причина>`. */
+  reason: string | null;
   error: string | null;
 }
 
@@ -419,10 +426,16 @@ export interface TelegramCommandSettings {
 /** Ответ обработчика с понятным текстом для пользователя. */
 export interface TelegramCommandResult {
   ok: boolean;
-  type: TelegramCommandType;
+  type: TelegramCommandType | "callback";
   runId: string | null;
   status: string | null;
   text: string;
+  /** QW-3: requestId, к которому относилось решение/дифф/эскалация. */
+  requestId?: string | null;
+  /** QW-3: принятое решение для approve/reject. */
+  decision?: "approve" | "reject" | null;
+  /** QW-3: что случилось с отложенным планом после approve. */
+  restart?: "auto" | "manual" | "failed" | "skipped";
 }
 
 /**
@@ -446,48 +459,95 @@ export interface TelegramCommandDeps {
 
 const TELEGRAM_PAUSE_ALIASES = new Set(["pause", "p", "hold"]);
 const TELEGRAM_RESUME_ALIASES = new Set(["resume", "r", "unpause", "continue", "play"]);
+const TELEGRAM_APPROVE_ALIASES = new Set(["approve", "ok", "yes"]);
+const TELEGRAM_REJECT_ALIASES = new Set(["reject", "deny", "no"]);
+const TELEGRAM_DIFF_ALIASES = new Set(["diff", "patch", "show"]);
+const TELEGRAM_ESCALATE_ALIASES = new Set(["escalate", "escalation"]);
 /** UUID, короткие ID и имена запусков подходят; пробелы/кавычки — нет. */
 const TELEGRAM_RUN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+/** QW-3: requestId вида `approval:<sha256>` и короткие префиксы. */
+const TELEGRAM_REQUEST_ID_RE = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/;
+/** Максимальная длина причины ручного отклонения. */
+const TELEGRAM_REJECT_REASON_MAX = 300;
+
+const TELEGRAM_COMMANDS_HELP =
+  "Доступны: /pause [runId], /resume [runId], /approve [requestId], /reject [requestId] [причина], /diff [requestId], /escalate [requestId].";
 
 /**
- * A-6.1/A-6.2: разбор команды `/pause [runId]` / `/resume [runId]`.
- * Чистая функция: не читает настройки, не трогает БД и не делает запросов.
- * Поддерживаются регистронезависимые aliases и форма `/pause@BotName <runId>`.
+ * A-6.1/A-6.2 + QW-3: разбор команд `/pause [runId]` / `/resume [runId]` /
+ * `/approve [requestId]` / `/reject [requestId] [причина]` / `/diff [requestId]`
+ * / `/escalate [requestId]`. Чистая функция: не читает настройки, не трогает
+ * БД и не делает запросов. Поддерживается форма `/cmd@BotName <arg>`.
  */
 export function parseTelegramCommand(text: string): TelegramCommandParseResult {
+  const unknown = (error: string | null = null): TelegramCommandParseResult => ({
+    type: "unknown",
+    runId: null,
+    requestIdPrefix: null,
+    reason: null,
+    error,
+  });
   const raw = String(text ?? "").trim();
-  if (!raw.startsWith("/")) {
-    return { type: "unknown", runId: null, error: null };
-  }
+  if (!raw.startsWith("/")) return unknown();
   const body = raw.slice(1).trim();
-  if (!body) {
-    return { type: "unknown", runId: null, error: null };
-  }
+  if (!body) return unknown();
   const parts = body.split(/\s+/);
   const name = (parts[0] ?? "").split("@")[0].toLowerCase();
+  const args = parts.slice(1);
   const type: TelegramCommandType = TELEGRAM_PAUSE_ALIASES.has(name)
     ? "pause"
     : TELEGRAM_RESUME_ALIASES.has(name)
       ? "resume"
-      : "unknown";
-  if (type === "unknown") {
-    return { type: "unknown", runId: null, error: null };
+      : TELEGRAM_APPROVE_ALIASES.has(name)
+        ? "approve"
+        : TELEGRAM_REJECT_ALIASES.has(name)
+          ? "reject"
+          : TELEGRAM_DIFF_ALIASES.has(name)
+            ? "diff"
+            : TELEGRAM_ESCALATE_ALIASES.has(name)
+              ? "escalate"
+              : "unknown";
+  if (type === "unknown") return unknown();
+
+  const result = (
+    runId: string | null = null,
+    requestIdPrefix: string | null = null,
+    reason: string | null = null,
+    error: string | null = null,
+  ): TelegramCommandParseResult => ({ type, runId, requestIdPrefix, reason, error });
+
+  if (type === "pause" || type === "resume") {
+    if (args.length > 1) {
+      return result(null, null, null, "Слишком много аргументов. Формат: /pause [runId] или /resume [runId].");
+    }
+    const runId = (args[0] ?? "").trim();
+    if (!runId) return result();
+    if (!TELEGRAM_RUN_ID_RE.test(runId)) return result(null, null, null, `Некорректный runId: ${runId}`);
+    return result(runId);
   }
-  if (parts.length > 2) {
-    return {
-      type,
-      runId: null,
-      error: "Слишком много аргументов. Формат: /pause [runId] или /resume [runId].",
-    };
+
+  if (type === "approve" || type === "diff" || type === "escalate") {
+    if (args.length > 1) {
+      return result(null, null, null, `Слишком много аргументов. Формат: /${type} [requestId].`);
+    }
+    const prefix = (args[0] ?? "").trim();
+    if (!prefix) return result();
+    if (!TELEGRAM_REQUEST_ID_RE.test(prefix)) {
+      return result(null, null, null, `Некорректный requestId: ${prefix}`);
+    }
+    return result(null, prefix);
   }
-  const runId = (parts[1] ?? "").trim();
-  if (!runId) {
-    return { type, runId: null, error: null };
+
+  // reject: /reject [requestId] [причина…]; причина — все оставшиеся слова.
+  const prefix = (args[0] ?? "").trim();
+  if (prefix && !TELEGRAM_REQUEST_ID_RE.test(prefix)) {
+    return result(null, null, null, `Некорректный requestId: ${prefix}`);
   }
-  if (!TELEGRAM_RUN_ID_RE.test(runId)) {
-    return { type, runId: null, error: `Некорректный runId: ${runId}` };
+  const reasonText = args.slice(1).join(" ").trim();
+  if (reasonText.length > TELEGRAM_REJECT_REASON_MAX) {
+    return result(null, null, null, `Причина отклонения длиннее ${TELEGRAM_REJECT_REASON_MAX} символов.`);
   }
-  return { type, runId, error: null };
+  return result(null, prefix || null, reasonText || null);
 }
 
 function defaultTelegramCommandDeps(): TelegramCommandDeps {
@@ -531,7 +591,15 @@ export function handleTelegramCommand(
 
   const parsed = parseTelegramCommand(text);
   if (parsed.type === "unknown") {
-    return fail("unknown", null, null, "Неизвестная команда. Доступны: /pause [runId], /resume [runId].");
+    return fail("unknown", null, null, `Неизвестная команда. ${TELEGRAM_COMMANDS_HELP}`);
+  }
+  if (parsed.type === "approve" || parsed.type === "reject" || parsed.type === "diff" || parsed.type === "escalate") {
+    return fail(
+      parsed.type,
+      null,
+      null,
+      `Команда /${parsed.type} принимается только из Telegram-обновления с проверенным чатом (handleTelegramUpdate).`,
+    );
   }
   if (parsed.error) {
     return fail(parsed.type, null, null, parsed.error);
@@ -698,6 +766,30 @@ export function parseTelegramCallbackQuery(update: unknown): TelegramCallbackQue
   };
 }
 
+/** QW-3: минимальный вид входящего message update (внешние данные). */
+export interface TelegramMessageUpdate {
+  messageId: number | null;
+  fromId: string | null;
+  chatId: string | null;
+  text: string | null;
+}
+
+/** QW-3: сужаем внешний update до message; мусор возвращает null. */
+export function parseTelegramMessageUpdate(update: unknown): TelegramMessageUpdate | null {
+  if (!isRecord(update)) return null;
+  const raw = update.message;
+  if (!isRecord(raw)) return null;
+  const from = isRecord(raw.from) ? raw.from : null;
+  const chat = isRecord(raw.chat) ? raw.chat : null;
+  return {
+    messageId:
+      typeof raw.message_id === "number" && Number.isFinite(raw.message_id) ? Math.trunc(raw.message_id) : null,
+    fromId: from && (typeof from.id === "string" || typeof from.id === "number") ? String(from.id) : null,
+    chatId: chat && (typeof chat.id === "string" || typeof chat.id === "number") ? String(chat.id) : null,
+    text: typeof raw.text === "string" ? raw.text : null,
+  };
+}
+
 /** Настройки, нужные для проверки авторизации callback. */
 export interface TelegramApprovalSettings {
   notifications?: { telegram?: { enabled?: boolean; chatId?: string | number | null } } | null;
@@ -715,11 +807,13 @@ export interface TelegramApprovalDecisionResult {
  * import, чтобы не тянуть execution-цикл в модуль форматирования).
  */
 export interface TelegramApprovalDeps {
-  resolveRequestId: (prefix: string) => string | null;
+  /** prefix=null — выбрать единственный ожидающий запрос. */
+  resolveRequestId: (prefix: string | null) => string | null;
   decideApproval: (
     requestId: string,
     decision: "approve" | "reject",
     actor: string,
+    reason?: string | null,
   ) => Promise<TelegramApprovalDecisionResult>;
 }
 
@@ -739,12 +833,15 @@ async function defaultTelegramApprovalDeps(): Promise<TelegramApprovalDeps> {
   return {
     resolveRequestId: (prefix) => {
       const matches = listApprovals(5000).filter(
-        (item) => item.status === "pending" && item.requestId.startsWith(prefix),
+        (item) => item.status === "pending" && (prefix === null || item.requestId.startsWith(prefix)),
       );
       return matches.length === 1 ? matches[0].requestId : null;
     },
-    decideApproval: (requestId, decision, actor) =>
-      decideApprovalPanel(requestId, decision, actor, { source: "telegram" }),
+    decideApproval: (requestId, decision, actor, reason) =>
+      decideApprovalPanel(requestId, decision, actor, {
+        source: "telegram",
+        decisionReason: reason ?? null,
+      }),
   };
 }
 
@@ -834,4 +931,379 @@ export async function handleTelegramApprovalCallback(
     };
   }
   return { ok: true, requestId, decision, restart: "skipped", text: `ℹ️ Решение уже было принято ранее: ${requestId}` };
+}
+
+/* ------------------------------------------------------------------------- *
+ * QW-3: текстовые команды одобрения /approve, /reject, /diff, /escalate.
+ * ------------------------------------------------------------------------- */
+
+/** QW-3: компактная запись одобрения для команды /diff. */
+export interface TelegramApprovalSnapshot {
+  requestId: string;
+  taskName: string;
+  riskClass: string;
+  status: string;
+  reason: string | null;
+  diff: string | null;
+  expiresAt?: string | null;
+  autoReject?: boolean;
+}
+
+export interface TelegramEscalationResult {
+  success: boolean;
+  error?: string;
+}
+
+/** QW-3: зависимости текстовых команд над очередью одобрений. */
+export interface TelegramApprovalTextDeps {
+  /** prefix=null — выбрать единственный ожидающий запрос. */
+  resolveRequestId: (prefix: string | null) => string | null;
+  decideApproval: (
+    requestId: string,
+    decision: "approve" | "reject",
+    actor: string,
+    reason?: string | null,
+  ) => Promise<TelegramApprovalDecisionResult>;
+  getApproval: (requestId: string) => TelegramApprovalSnapshot | null;
+  escalateApproval: (requestId: string, actor: string, chatId: string) => Promise<TelegramEscalationResult>;
+}
+
+async function defaultTelegramApprovalTextDeps(): Promise<TelegramApprovalTextDeps> {
+  const [{ listApprovals, getApproval, recordApprovalEscalation }, { decideApprovalPanel }] = await Promise.all([
+    import("./audit.js"),
+    import("./approval-api.js"),
+  ]);
+  return {
+    resolveRequestId: (prefix) => {
+      const pending = listApprovals(5000).filter((item) => item.status === "pending");
+      if (prefix) {
+        const exact = pending.find((item) => item.requestId === prefix);
+        if (exact) return exact.requestId;
+        const matches = pending.filter((item) => item.requestId.startsWith(prefix));
+        return matches.length === 1 ? matches[0].requestId : null;
+      }
+      return pending.length === 1 ? pending[0].requestId : null;
+    },
+    decideApproval: (requestId, decision, actor, reason) =>
+      decideApprovalPanel(requestId, decision, actor, {
+        source: "telegram",
+        decisionReason: reason ?? null,
+      }),
+    getApproval: (requestId) => {
+      const approval = getApproval(requestId);
+      if (!approval) return null;
+      return {
+        requestId: approval.requestId,
+        taskName: approval.taskName,
+        riskClass: approval.riskClass,
+        status: approval.status,
+        reason: approval.reason,
+        diff: approval.diff,
+        expiresAt: approval.expiresAt,
+        autoReject: approval.autoReject,
+      };
+    },
+    escalateApproval: async (requestId, actor) => {
+      const ok = recordApprovalEscalation(requestId, actor, "telegram");
+      return ok ? { success: true } : { success: false, error: "Запрос уже обработан или не найден." };
+    },
+  };
+}
+
+function commandFailure(
+  type: TelegramCommandType,
+  requestId: string | null,
+  status: string | null,
+  text: string,
+): TelegramCommandResult {
+  return { ok: false, type, runId: null, requestId, status, text };
+}
+
+/**
+ * QW-3: обработка текстовых команд одобрения. Авторизация та же, что у
+ * inline-кнопок: Telegram включён, настроен chatId и чат совпадает точно.
+ */
+export async function handleTelegramApprovalTextCommand(
+  text: string,
+  settings: TelegramApprovalSettings | null | undefined,
+  message: { chatId: string | null; fromId: string | null },
+  overrides: Partial<TelegramApprovalTextDeps> = {},
+): Promise<TelegramCommandResult> {
+  if (!telegramCommandsEnabled(settings)) {
+    return commandFailure(
+      "unknown",
+      null,
+      null,
+      "Telegram-команды отключены: включите notifications.telegram.enabled в настройках.",
+    );
+  }
+  const configuredChat = String(settings?.notifications?.telegram?.chatId ?? "").trim();
+  if (!configuredChat) {
+    return commandFailure(
+      "unknown",
+      null,
+      null,
+      "Не настроен notifications.telegram.chatId — некому доверять решение.",
+    );
+  }
+  if (message.chatId !== configuredChat) {
+    return commandFailure("unknown", null, null, "Нет прав: команда принимается только из настроенного чата.");
+  }
+  const parsed = parseTelegramCommand(text);
+  if (parsed.type !== "approve" && parsed.type !== "reject" && parsed.type !== "diff" && parsed.type !== "escalate") {
+    return commandFailure(parsed.type, null, null, `Команда не относится к одобрению. ${TELEGRAM_COMMANDS_HELP}`);
+  }
+  if (parsed.error) return commandFailure(parsed.type, null, null, parsed.error);
+
+  const defaults = await defaultTelegramApprovalTextDeps();
+  const deps: TelegramApprovalTextDeps = {
+    resolveRequestId: overrides.resolveRequestId ?? defaults.resolveRequestId,
+    decideApproval: overrides.decideApproval ?? defaults.decideApproval,
+    getApproval: overrides.getApproval ?? defaults.getApproval,
+    escalateApproval: overrides.escalateApproval ?? defaults.escalateApproval,
+  };
+  const requestId = deps.resolveRequestId(parsed.requestIdPrefix);
+  if (!requestId) {
+    return commandFailure(
+      parsed.type,
+      null,
+      null,
+      parsed.requestIdPrefix
+        ? `Запрос ${parsed.requestIdPrefix} не найден или уже не ожидает решения.`
+        : "Нет однозначного ожидающего запроса — укажите requestId: /approve <requestId> или /diff <requestId>.",
+    );
+  }
+  const actor = `telegram:${message.fromId ?? "unknown"}`;
+
+  if (parsed.type === "diff") {
+    const approval = deps.getApproval(requestId);
+    if (!approval) return commandFailure("diff", requestId, null, `Запрос не найден: ${requestId}`);
+    const diff = String(approval.diff ?? "").trim();
+    if (!diff) {
+      return {
+        ok: false,
+        type: "diff",
+        runId: null,
+        requestId,
+        status: approval.status,
+        text: `Дифф для запроса ${requestId} не сохранён (задача: ${approval.taskName}, статус: ${approval.status}).`,
+      };
+    }
+    return {
+      ok: true,
+      type: "diff",
+      runId: null,
+      requestId,
+      status: approval.status,
+      text: `Дифф запроса ${requestId}:\n${diff}`,
+    };
+  }
+
+  if (parsed.type === "escalate") {
+    const result = await deps.escalateApproval(requestId, actor, configuredChat);
+    if (!result.success) {
+      return commandFailure(
+        "escalate",
+        requestId,
+        null,
+        `Не удалось эскалировать ${requestId}: ${result.error ?? "неизвестная ошибка"}`,
+      );
+    }
+    return {
+      ok: true,
+      type: "escalate",
+      runId: null,
+      requestId,
+      status: "escalated",
+      text: `🚨 Эскалация запроса ${requestId} зарегистрирована. Решение всё ещё ожидается.`,
+    };
+  }
+
+  const decision: "approve" | "reject" = parsed.type === "approve" ? "approve" : "reject";
+  const result = await deps.decideApproval(requestId, decision, actor, parsed.reason);
+  if (!result.success) {
+    return commandFailure(
+      parsed.type,
+      requestId,
+      null,
+      `Не удалось применить решение: ${result.error ?? "неизвестная ошибка"}`,
+    );
+  }
+  if (decision === "reject") {
+    return {
+      ok: true,
+      type: "reject",
+      runId: null,
+      requestId,
+      status: "rejected",
+      decision,
+      text: `⛔ Отклонено: ${requestId}`,
+    };
+  }
+  if (result.restart === "auto") {
+    const run = result.restartRunId ? `, запуск ${result.restartRunId}` : "";
+    return {
+      ok: true,
+      type: "approve",
+      runId: null,
+      requestId,
+      status: "approved",
+      decision,
+      restart: "auto",
+      text: `✅ Одобрено${run}. План перезапущен.`,
+    };
+  }
+  if (result.restart === "failed") {
+    return {
+      ok: false,
+      type: "approve",
+      runId: null,
+      requestId,
+      status: "approved",
+      decision,
+      restart: "failed",
+      text: `⚠️ Одобрено, но перезапуск не удался: ${result.error ?? "неизвестная ошибка"}`,
+    };
+  }
+  if (result.restart === "manual") {
+    return {
+      ok: true,
+      type: "approve",
+      runId: null,
+      requestId,
+      status: "approved",
+      decision,
+      restart: "manual",
+      text: `✅ Одобрено. Автозапуск недоступен — запустите задачу вручную (${requestId}).`,
+    };
+  }
+  return {
+    ok: true,
+    type: "approve",
+    runId: null,
+    requestId,
+    status: "approved",
+    decision,
+    restart: "skipped",
+    text: `ℹ️ Решение уже было принято ранее: ${requestId}`,
+  };
+}
+
+/* ------------------------------------------------------------------------- *
+ * QW-3: единая точка входа Telegram update (callback_query + message).
+ * Сетевой polling/webhook остаётся транспортом; здесь только авторизация и
+ * маршрутизация в обработчики команд.
+ * ------------------------------------------------------------------------- */
+
+export type TelegramUpdateOverrides = Partial<TelegramCommandDeps> &
+  Partial<TelegramApprovalDeps> &
+  Partial<TelegramApprovalTextDeps>;
+
+export interface TelegramUpdateResult {
+  ok: boolean;
+  source: "callback_query" | "message" | "ignored";
+  command: TelegramCommandType | "callback" | null;
+  text: string;
+  runId: string | null;
+  requestId: string | null;
+  decision: "approve" | "reject" | null;
+  status: string | null;
+  restart?: "auto" | "manual" | "failed" | "skipped";
+}
+
+/** QW-3: обрабатывает одно обновление Bot API без сетевых вызовов. */
+export async function handleTelegramUpdate(
+  update: unknown,
+  settings: TelegramApprovalSettings | null | undefined,
+  overrides: TelegramUpdateOverrides = {},
+): Promise<TelegramUpdateResult> {
+  const fail = (
+    source: TelegramUpdateResult["source"],
+    command: TelegramUpdateResult["command"],
+    text: string,
+  ): TelegramUpdateResult => ({
+    ok: false,
+    source,
+    command,
+    text,
+    runId: null,
+    requestId: null,
+    decision: null,
+    status: null,
+  });
+
+  const query = parseTelegramCallbackQuery(update);
+  if (query) {
+    const callbackOverrides: Partial<TelegramApprovalDeps> = {};
+    if (overrides.resolveRequestId) callbackOverrides.resolveRequestId = overrides.resolveRequestId;
+    if (overrides.decideApproval) callbackOverrides.decideApproval = overrides.decideApproval;
+    const result = await handleTelegramApprovalCallback(update, settings, callbackOverrides);
+    return {
+      ok: result.ok,
+      source: "callback_query",
+      command: "callback",
+      text: result.text,
+      runId: null,
+      requestId: result.requestId,
+      decision: result.decision,
+      status: result.decision === "approve" ? "approved" : result.decision === "reject" ? "rejected" : null,
+      ...(result.restart ? { restart: result.restart } : {}),
+    };
+  }
+
+  const message = parseTelegramMessageUpdate(update);
+  if (!message) return fail("ignored", null, "Некорректный Telegram update: нет message или callback_query.");
+  if (!telegramCommandsEnabled(settings)) {
+    return fail("message", null, "Telegram-команды отключены: включите notifications.telegram.enabled в настройках.");
+  }
+  if (!message.text || !message.text.trim()) {
+    return fail("message", null, "Сообщение без текста команды проигнорировано.");
+  }
+  const parsed = parseTelegramCommand(message.text);
+  const configuredChat = String(settings?.notifications?.telegram?.chatId ?? "").trim();
+  if (configuredChat && message.chatId !== configuredChat) {
+    return fail("message", parsed.type, "Нет прав: команда принимается только из настроенного чата.");
+  }
+
+  if (parsed.type === "approve" || parsed.type === "reject" || parsed.type === "diff" || parsed.type === "escalate") {
+    const commandOverrides: Partial<TelegramApprovalTextDeps> = {};
+    if (overrides.resolveRequestId) commandOverrides.resolveRequestId = overrides.resolveRequestId;
+    if (overrides.decideApproval) commandOverrides.decideApproval = overrides.decideApproval;
+    if (overrides.getApproval) commandOverrides.getApproval = overrides.getApproval;
+    if (overrides.escalateApproval) commandOverrides.escalateApproval = overrides.escalateApproval;
+    const result = await handleTelegramApprovalTextCommand(
+      message.text,
+      settings,
+      { chatId: message.chatId, fromId: message.fromId },
+      commandOverrides,
+    );
+    return {
+      ok: result.ok,
+      source: "message",
+      command: result.type,
+      text: result.text,
+      runId: result.runId,
+      requestId: result.requestId ?? null,
+      decision: result.decision ?? null,
+      status: result.status,
+      ...(result.restart ? { restart: result.restart } : {}),
+    };
+  }
+
+  const commandOverrides: Partial<TelegramCommandDeps> = {};
+  if (overrides.listActiveRuns) commandOverrides.listActiveRuns = overrides.listActiveRuns;
+  if (overrides.getRunStatus) commandOverrides.getRunStatus = overrides.getRunStatus;
+  if (overrides.pauseRun) commandOverrides.pauseRun = overrides.pauseRun;
+  if (overrides.resumeRun) commandOverrides.resumeRun = overrides.resumeRun;
+  const result = handleTelegramCommand(message.text, settings, commandOverrides);
+  return {
+    ok: result.ok,
+    source: "message",
+    command: result.type,
+    text: result.text,
+    runId: result.runId,
+    requestId: null,
+    decision: null,
+    status: result.status,
+  };
 }

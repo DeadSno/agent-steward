@@ -1124,6 +1124,30 @@ assert(
   assert(runsAnchor.verifyGateOutcomeAnchor(path.join(tempRoot, "missing-anchor.json"), rowsA).ok === false, "SE-1.3: отсутствующий якорь — честный ok:false");
 }
 
+// QW-1: измеренная матрица класс×модель из gate_outcomes и авто-выбор исполнителя.
+{
+  recordGateOutcome({ outcomeKey: "qw1-local-1", taskType: "qw1_matrix_probe", executor: "mission-wrapper-local", modelVersion: "local-a", verdict: "pass", firstPass: true, costUsd: 0 });
+  recordGateOutcome({ outcomeKey: "qw1-local-2", taskType: "qw1_matrix_probe", executor: "mission-wrapper-local", modelVersion: "local-a", verdict: "pass", firstPass: true, costUsd: 0 });
+  recordGateOutcome({ outcomeKey: "qw1-local-3", taskType: "qw1_matrix_probe", executor: "mission-wrapper-local", modelVersion: "local-a", verdict: "fail", firstPass: false, costUsd: 0 });
+  recordGateOutcome({ outcomeKey: "qw1-local-4", taskType: "qw1_matrix_probe", executor: "mission-wrapper-local", modelVersion: "local-a", verdict: "fail", firstPass: false, costUsd: 0 });
+  for (let index = 1; index <= 4; index += 1) {
+    recordGateOutcome({ outcomeKey: `qw1-cloud-${index}`, taskType: "qw1_matrix_probe", executor: "mission-wrapper-cloud", modelVersion: "cloud-b", verdict: "pass", firstPass: true, costUsd: 0.05 });
+  }
+  const matrix = capability.listExecutorPerformance(500);
+  const localRow = matrix.find((row) => row.taskType === "qw1_matrix_probe" && row.executor === "mission-wrapper-local");
+  const cloudRow = matrix.find((row) => row.taskType === "qw1_matrix_probe" && row.executor === "mission-wrapper-cloud");
+  assert(localRow && localRow.signals === 4 && localRow.firstPassRate === 0.5 && localRow.tier === "local", "QW-1: локальная строка матрицы агрегирована из ledger");
+  assert(cloudRow && cloudRow.signals === 4 && cloudRow.firstPassRate === 1 && cloudRow.tier === "cloud_paid" && Math.abs(cloudRow.avgCostUsd - 0.05) < 1e-9, "QW-1: облачная строка матрицы и tier cloud_paid по стоимости");
+  const selected = capability.selectExecutorFromLedger("qw1_matrix_probe");
+  assert(selected.source === "measured" && selected.executorId === "cloud-paid" && selected.modelVersion === "cloud-b" && selected.firstPassRate === 1, "QW-1: авто-выбор по измеренной матрице выбирает cloud-paid");
+  const noData = capability.selectExecutorFromLedger("qw1_no_data_task");
+  assert(noData.source === "registry-template" && noData.executorId === "local", "QW-1: без данных действует шаблон local → cloud_free → cloud_paid");
+  const onlyLocal = capability.selectExecutorFromLedger("qw1_matrix_probe", {
+    registry: [{ id: "local", kind: "local", tier: "local", enabled: true }],
+  });
+  assert(onlyLocal.executorId === "local" && onlyLocal.source === "measured" && onlyLocal.firstPassRate === 0.5, "QW-1: выбор учитывает включённых исполнителей реестра");
+}
+
 closeDb();
 
 console.log(process.exitCode ? "\nЕсть провалы." : "\nВсе проверки Capability Map пройдены.");

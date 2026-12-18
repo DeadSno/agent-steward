@@ -422,6 +422,77 @@ check("EV-2.3: normalizeExploreBudget валидирует параметры", 
   assert.throws(() => router.normalizeExploreBudget({ maxRuns: 0 }));
 });
 
+check("QW-1: офлайн-benchmark ε-greedy/UCB1/Thompson детерминирован", () => {
+  const config = { localReward: 0.35, cloudReward: 0.85, rounds: 120, seed: "qw1-test", epsilon: 0.1 };
+  const first = router.benchmarkExplorePolicies(config);
+  const second = router.benchmarkExplorePolicies(config);
+  assert.deepEqual(first, second);
+  assert.equal(first.advisory, "offline-benchmark-only");
+  assert.deepEqual(
+    first.policies.map((item) => item.policy),
+    ["epsilon-greedy", "ucb1", "thompson"],
+  );
+  for (const item of first.policies) {
+    assert.equal(item.localPulls + item.cloudPulls, 120);
+    assert(item.averageReward >= 0 && item.averageReward <= 1);
+    assert(item.regret >= -1e-9);
+  }
+  assert(first.policies.some((item) => item.averageReward >= 0.6));
+  assert.throws(() => router.benchmarkExplorePolicies({ localReward: 1.1, cloudReward: 0.5 }));
+  assert.throws(() => router.benchmarkExplorePolicies({ localReward: 0.5, cloudReward: 0.5, rounds: 0 }));
+  assert.throws(() =>
+    router.benchmarkExplorePolicies({ localReward: 0.5, cloudReward: 0.5, epsilon: -0.1 }),
+  );
+});
+
+check("QW-1: декларативный реестр local → cloud_free → cloud_paid без имён моделей", () => {
+  assert.deepEqual(
+    router.DEFAULT_EXECUTOR_REGISTRY.map((entry) => [entry.id, entry.tier, entry.priority]),
+    [
+      ["local", "local", 0],
+      ["cloud-free", "cloud_free", 1],
+      ["cloud-paid", "cloud_paid", 2],
+    ],
+  );
+  assert.deepEqual(router.normalizeExecutorRegistry(), router.DEFAULT_EXECUTOR_REGISTRY);
+  const picked = router.selectExecutorForTask("Run Tests");
+  assert.equal(picked.executorId, "local");
+  assert.equal(picked.tier, "local");
+  assert.equal(picked.source, "registry-template");
+  assert.equal(picked.modelVersion, null);
+  assert.throws(() =>
+    router.normalizeExecutorRegistry([{ id: "bad", kind: "local", tier: "cloud_paid" }]),
+  );
+  assert.equal(router.inferExecutorPriceTier("mission-wrapper-local", 0), "local");
+  assert.equal(router.inferExecutorPriceTier("mission-wrapper-cloud", 0), "cloud_free");
+  assert.equal(router.inferExecutorPriceTier("mission-wrapper-cloud", 0.03), "cloud_paid");
+});
+
+check("QW-1: измеренная матрица класс×модель выбирает лучшего исполнителя", () => {
+  const performance = [
+    { taskType: "run_tests", executor: "mission-wrapper-local", modelVersion: "local-model", signals: 5, firstPassRate: 0.4, avgCostUsd: 0 },
+    { taskType: "run_tests", executor: "mission-wrapper-cloud", modelVersion: "cloud-model", signals: 5, firstPassRate: 0.9, avgCostUsd: 0.02 },
+  ];
+  const measured = router.selectExecutorForTask("run_tests", { performance });
+  assert.equal(measured.source, "measured");
+  assert.equal(measured.executorId, "cloud-paid");
+  assert.equal(measured.modelVersion, "cloud-model");
+  assert.equal(measured.firstPassRate, 0.9);
+  const lowSignals = router.selectExecutorForTask("run_tests", {
+    minSignals: 3,
+    performance: [{ taskType: "run_tests", executor: "mission-wrapper-cloud", signals: 2, firstPassRate: 1, avgCostUsd: 0.02 }],
+  });
+  assert.equal(lowSignals.source, "registry-template");
+  assert.equal(lowSignals.executorId, "local");
+  const disabled = router.selectExecutorForTask("run_tests", {
+    registry: [
+      { id: "local", kind: "local", tier: "local", enabled: false },
+      { id: "cloud-free", kind: "cloud", tier: "cloud_free", priority: 1 },
+    ],
+  });
+  assert.equal(disabled.executorId, "cloud-free");
+});
+
 check("ST-43.1: capabilityConfidence — минимум прогонов и границы", () => {
   assert.equal(router.capabilityConfidence(null), 0);
   assert.equal(router.capabilityConfidence({ runsTotal: 2, effectiveSuccessRate: 1 }), 0);

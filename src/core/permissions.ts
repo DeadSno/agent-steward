@@ -793,21 +793,20 @@ export function resolvePermissions(input: PermissionInput = {}): EffectivePermis
   };
 }
 
-/** Готовый OPENCODE_CONFIG_CONTENT для обёрток. */
-export function buildOpencodeConfig(input: PermissionInput = {}): string {
-  const effective = resolvePermissions(input);
-  // QW-4: https://opencode.ai/config.json объявляет additionalProperties: false
-  // и не знает корневых ключей egress / writeScope. Строгая валидация хостом
-  // отвергла бы весь конфиг (fail-open), мягкая — проигнорировала ограничение.
-  // Egress и write-scope живут только в compilePermissionPolicy/resolvePermissions
-  // (execute-путь) и в аудите; в OPENCODE_CONFIG_CONTENT их нет.
-  // CR-32: одного `permissions`-массива недостаточно — в дочерней сессии правила
-  // агентов добавляются последними и выигрывают при last-match-wins (физические
-  // пробы A/P1: env-deny не попадал в политику агента, `skill` оставался
-  // доступен). Hard-deny гарантируют только `policies` tool.use, которые
-  // применяются после правил агента и сохранённых одобрений.
+export interface OpencodeHardDenyPolicy {
+  action: "tool.use" | "skill.use";
+  resource: string;
+  effect: "deny";
+}
+
+/**
+ * CR-32/QW-3: hard-deny `policies` для OPENCODE_CONFIG_CONTENT. OpenCode
+ * применяет этот слой ПОСЛЕ правил агента и сохранённых одобрений, поэтому
+ * запрет нельзя обойти project-конфигом или дочерним агентом.
+ */
+export function buildHardDenyPolicies(effective: Pick<EffectivePermissions, "permissions">): OpencodeHardDenyPolicy[] {
   const denied = effective.permissions.filter((permission) => permission.effect === "deny");
-  const policies: Record<string, unknown>[] = denied.map((permission) => ({
+  const policies: OpencodeHardDenyPolicy[] = denied.map((permission) => ({
     action: "tool.use",
     resource: `${permission.action}:*`,
     effect: "deny",
@@ -816,9 +815,28 @@ export function buildOpencodeConfig(input: PermissionInput = {}): string {
   // показала вызов `Skill "nonexistent-probe"` (loader-ошибка, не policy-block),
   // хотя shell/execute были недоступны. Удаление скилла — отдельный action
   // `skill.use`; без него read-only задача сохраняет доступ к скиллам.
+  // QW-3: ID скилла из MCP имеет формат `<server>:<skill>`, поэтому нужен и
+  // шаблон `*:*`, а не только `*`.
   if (denied.some((permission) => permission.action === "skill")) {
     policies.push({ action: "skill.use", resource: "*", effect: "deny" });
+    policies.push({ action: "skill.use", resource: "*:*", effect: "deny" });
   }
+  return policies;
+}
+
+/** Готовый OPENCODE_CONFIG_CONTENT для обёрток. */
+export function buildOpencodeConfig(input: PermissionInput = {}): string {
+  const effective = resolvePermissions(input);
+  // QW-4: https://opencode.ai/config.json объявляет additionalProperties: false
+  // и не знает корневых ключей egress / writeScope. Строгая валидация хостом
+  // отвергла бы весь конфиг (fail-open), мягкая — проигнорировала ограничение.
+  // Egress и write-scope живут только в compilePermissionPolicy/resolvePermissions
+  // (execute-путь) и в аудите; в OPENCODE_CONFIG_CONTENT их нет.
+  // CR-32/QW-3: одного `permissions`-массива недостаточно — в дочерней сессии
+  // правила агентов добавляются последними и выигрывают при last-match-wins.
+  // Hard-deny гарантируют только `policies` tool.use/skill.use, которые
+  // применяются после правил агента и сохранённых одобрений.
+  const policies = buildHardDenyPolicies(effective);
   const config: Record<string, unknown> = {
     $schema: "https://opencode.ai/config.json",
     permissions: effective.permissions,
