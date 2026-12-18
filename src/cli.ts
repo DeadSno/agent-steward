@@ -38,6 +38,13 @@ import { saveTaskDefinition, type TaskDefinition } from "./task-transfer.js";
 import { listWorkspaces } from "./workspaces.js";
 import { runMission, type MissionSpec } from "./core/mission.js";
 import { normalizeRunnerConfig, RUNNER_KINDS } from "./core/runner.js";
+import {
+  listSecrets,
+  normalizeSecretBackend,
+  readSecretAudit,
+  resolveSecretFromBackend,
+  rotateSecret,
+} from "./core/secrets.js";
 import { HARNESS_VALUES } from "./invokers/agent-invoker.js";
 import { DEBUG_ENV, debugLog, parseDebugArgs, setDebugEnabled } from "./shared/debug.js";
 import {
@@ -65,7 +72,7 @@ import {
   replaceAbTable,
   summarizeAbRecords,
 } from "./core/ab-local.js";
-import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
+import { listAllGateOutcomes, listRuns, verifyGateOutcomeAnchor, writeGateOutcomeAnchor } from "./db/runs-repo.js";
 import { listColdCapabilityClasses, listDisputedCapabilityClasses } from "./db/capability-repo.js";
 import {
   clearHybridPolicy,
@@ -95,7 +102,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward recipes verify [id] [--json]
   agent-steward chat verify <file.json> [--json]
   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]
-  agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--json]
+  agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--runner-sandbox] [--json]
   agent-steward local-model profile <model> [--json]
   agent-steward local-model setup [--model <model>] [--ctx <n>] [--dry-run] [--json]
   agent-steward local-model probe [--model <model>] [--no-load] [--force] [--json]
@@ -107,6 +114,11 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward hybrid-policy set --input <policy.json> [--json]
   agent-steward hybrid-policy clear [--json]
   agent-steward hybrid-policy router-v2 [--enable|--disable] [--json]
+  agent-steward secret list [--json]
+  agent-steward secret rotate --name <NAME> [--json]
+  agent-steward secret audit [--limit <n>] [--json]
+  agent-steward secret resolve --name <NAME> [--backend auto|local|env|vault|aws|gcp] [--json]
+  agent-steward ledger anchor-write|anchor-verify --path <file.json> [--json]
   agent-steward github-issue <owner/repo#123|URL> [--task-name <name>] [--cwd <dir>]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward --version|-v|version [--json]
@@ -665,6 +677,9 @@ async function runAdHoc(args: string[]): Promise<number> {
     "--runner-image",
     "--runner-host",
     "--runner-user",
+    "--runner-sandbox-pids",
+    "--runner-sandbox-memory",
+    "--runner-sandbox-cpus",
     "--harness",
   ]);
   let prompt: string | undefined;
@@ -683,7 +698,7 @@ async function runAdHoc(args: string[]): Promise<number> {
         "[--model <model>] [--cloud-model <model>] [--token-budget <n>] [--timeout <sec>] [--policy hybrid|secure|legacy] " +
         "[--allow-tools a,b] [--deny-tools a,b] [--session new|reuse|last] " +
         "[--session-id ses_...] [--runner local|docker|ssh] [--runner-image <img>] " +
-        "[--runner-host <host>] [--runner-user <user>] [--runner-opt-out] " +
+        "[--runner-host <host>] [--runner-user <user>] [--runner-opt-out] [--runner-sandbox] " +
         "[--harness <opencode|dsh-headless|acp|cursor-cli|claude-code|codex|gemini>] " +
         "[--name <name>] [--dry-run] [--json]",
     );
@@ -727,12 +742,43 @@ async function runAdHoc(args: string[]): Promise<number> {
     console.error(`--harness должен быть ${HARNESS_VALUES.join(" | ")}.`);
     return 2;
   }
+  // SE-1.1: --runner-sandbox включает детерминированный жёсткий профиль
+  // (network=none, read-only, cap-drop, no-new-privileges, pids/memory/cpu).
+  const sandboxRaw = args.includes("--runner-sandbox");
+  const sandboxPidsRaw = flagValue(args, "--runner-sandbox-pids");
+  const sandboxMemoryRaw = flagValue(args, "--runner-sandbox-memory");
+  const sandboxCpusRaw = flagValue(args, "--runner-sandbox-cpus");
+  const sandboxPids = sandboxPidsRaw === undefined ? 256 : Number(sandboxPidsRaw);
+  const sandboxCpus = sandboxCpusRaw === undefined ? 1 : Number(sandboxCpusRaw);
+  if (sandboxRaw && (!Number.isInteger(sandboxPids) || sandboxPids < 1 || sandboxPids > 4096)) {
+    console.error("--runner-sandbox-pids должен быть целым 1..4096.");
+    return 2;
+  }
+  if (sandboxRaw && (!Number.isFinite(sandboxCpus) || sandboxCpus <= 0 || sandboxCpus > 128)) {
+    console.error("--runner-sandbox-cpus должен быть числом 0..128.");
+    return 2;
+  }
+  if (sandboxRaw && sandboxMemoryRaw !== undefined && !/^\d+[kmg]$/i.test(sandboxMemoryRaw)) {
+    console.error("--runner-sandbox-memory должен быть docker-формата (например 512m).");
+    return 2;
+  }
   const runner = normalizeRunnerConfig({
     kind: runnerRaw,
     image: flagValue(args, "--runner-image"),
     host: flagValue(args, "--runner-host"),
     user: flagValue(args, "--runner-user"),
     optOut: args.includes("--runner-opt-out") ? true : undefined,
+    sandbox: sandboxRaw
+      ? {
+          network: "none",
+          readOnly: true,
+          capDropAll: true,
+          noNewPrivileges: true,
+          pidsLimit: sandboxPids,
+          memory: (sandboxMemoryRaw ?? "512m").toLowerCase(),
+          cpus: sandboxCpus,
+        }
+      : undefined,
   });
 
   const spec: MissionSpec = {
@@ -1344,6 +1390,114 @@ async function runGithubIssue(args: string[]): Promise<number> {
   }
 }
 
+/** SE-1.3: внешний якорь цепочки gate_outcomes в отдельном файле. */
+async function runLedger(args: string[]): Promise<number> {
+  const [command, ...rest] = args;
+  const json = rest.includes("--json");
+  if (!command || command === "--help" || command === "-h" || command === "help") {
+    console.error("agent-steward ledger anchor-write|anchor-verify --path <file.json> [--json]");
+    return command ? 0 : 2;
+  }
+  if (command !== "anchor-write" && command !== "anchor-verify") {
+    console.error(`Неизвестная подкоманда ledger: ${command}`);
+    return 2;
+  }
+  const filePath = flagValue(rest, "--path");
+  if (!filePath) {
+    console.error("--path обязателен для ledger anchor-write|anchor-verify.");
+    return 2;
+  }
+  initDb();
+  try {
+    const rows = listAllGateOutcomes();
+    if (command === "anchor-write") {
+      const anchor = writeGateOutcomeAnchor(path.resolve(filePath), rows);
+      if (json) console.log(JSON.stringify(anchor));
+      else console.log(`Якорь записан: count=${anchor.count}, head=${anchor.headHash.slice(0, 12)}…`);
+      return 0;
+    }
+    const verdict = verifyGateOutcomeAnchor(path.resolve(filePath), rows);
+    if (json) console.log(JSON.stringify(verdict));
+    else console.log(verdict.ok ? `Якорь совпадает: ${verdict.reason}` : `Якорь НЕ совпадает: ${verdict.reason}`);
+    return verdict.ok ? 0 : 1;
+  } catch (err) {
+    console.error(`ledger: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    closeDb();
+  }
+}
+
+/**
+ * SE-1.3: управление секретами без вывода значений. `secret resolve` печатает
+ * только факт резолва и бэкенд — само значение в CLI не попадает.
+ */
+async function runSecret(args: string[]): Promise<number> {
+  const [command, ...rest] = args;
+  const json = rest.includes("--json");
+  if (!command || command === "--help" || command === "-h" || command === "help") {
+    console.error(
+      "agent-steward secret list [--json] | rotate --name <NAME> [--json] | " +
+        "audit [--limit <n>] [--json] | resolve --name <NAME> [--backend <auto|local|env|vault|aws|gcp>] [--json]",
+    );
+    return command ? 0 : 2;
+  }
+  try {
+    if (command === "list") {
+      const items = listSecrets();
+      if (json) console.log(JSON.stringify(items));
+      else
+        console.log(
+          items.length
+            ? items.map((item) => `${item.name}\t${item.preview}\t${item.updatedAt}`).join("\n")
+            : "Секретов нет.",
+        );
+      return 0;
+    }
+    if (command === "rotate") {
+      const name = flagValue(rest, "--name");
+      if (!name) {
+        console.error("--name обязателен для secret rotate.");
+        return 2;
+      }
+      const item = rotateSecret(name);
+      if (json) console.log(JSON.stringify({ name: item.name, rotated: true, updatedAt: item.updatedAt }));
+      else console.log(`Секрет ${item.name} ротирован (значение не отображается).`);
+      return 0;
+    }
+    if (command === "audit") {
+      const raw = flagValue(rest, "--limit");
+      const limit = raw === undefined ? 100 : Number(raw);
+      if (!Number.isInteger(limit) || limit < 1) {
+        console.error("--limit должен быть целым положительным числом.");
+        return 2;
+      }
+      const entries = readSecretAudit(limit);
+      if (json) console.log(JSON.stringify(entries));
+      else
+        console.log(entries.length ? entries.map((e) => `${e.at}\t${e.action}\t${e.name}`).join("\n") : "Журнал пуст.");
+      return 0;
+    }
+    if (command === "resolve") {
+      const name = flagValue(rest, "--name");
+      if (!name) {
+        console.error("--name обязателен для secret resolve.");
+        return 2;
+      }
+      const backend = normalizeSecretBackend(flagValue(rest, "--backend") ?? "auto");
+      const resolved = resolveSecretFromBackend(name, backend) !== undefined;
+      if (json) console.log(JSON.stringify({ name, backend, resolved }));
+      else console.log(`${name}: ${resolved ? "найден" : "не найден"} (${backend}), значение не выводится.`);
+      return 0;
+    }
+    console.error(`Неизвестная подкоманда secret: ${command}`);
+    return 2;
+  } catch (err) {
+    console.error(`secret: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
 async function main(rawArgv: string[]): Promise<number> {
   // D16 (IM-15): `--debug` снимается до разбора команд, чтобы флаг можно было
   // передать в любой подкоманде; env дублируется для дочерних процессов.
@@ -1436,6 +1590,12 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "hybrid-policy") {
     return runHybridPolicy([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "secret") {
+    return runSecret([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "ledger") {
+    return runLedger([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group === "github-issue") {
     if (command === "--help" || command === "-h" || command === "help") {

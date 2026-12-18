@@ -31,6 +31,11 @@ const {
   resetSecretsCache,
   chmodPrivateAsync,
   restrictWindowsAclAsync,
+  rotateSecret,
+  readSecretAudit,
+  resolveSecretFromBackend,
+  normalizeSecretBackend,
+  SECRETS_AUDIT_FILE,
 } = secrets;
 
 const results = [];
@@ -455,6 +460,39 @@ if (process.platform !== "win32") {
 }
 await restrictWindowsAclAsync(path.join(tempRoot, "no-such-file.txt"));
 check("ST-142.1: restrictWindowsAclAsync на отсутствующем файле fail-open (не бросает)", true);
+
+// --- 9c. SE-1.3: ротация, аудит без значений, честные backend'ы -------------
+resetSecretsCache();
+setSecret("rotate_target", "old-value-123456");
+const beforeRotate = results.length;
+const rotated = rotateSecret("rotate_target");
+check("SE-1.3: rotateSecret возвращает имя и меняет значение", rotated.name === "rotate_target" && getSecret("rotate_target") !== "old-value-123456" && getSecret("rotate_target")?.length > 0);
+check(
+  "SE-1.3: аудит содержит set и rotate только с именем/временем",
+  readSecretAudit(50).some((e) => e.action === "set" && e.name === "rotate_target") &&
+    readSecretAudit(50).some((e) => e.action === "rotate" && e.name === "rotate_target"),
+);
+const auditRaw = fs.readFileSync(SECRETS_AUDIT_FILE, "utf8");
+check("SE-1.3: аудит не содержит значений секрета", !auditRaw.includes("old-value-123456") && !auditRaw.includes(String(getSecret("rotate_target"))));
+deleteSecret("rotate_target");
+check("SE-1.3: delete пишется в аудит", readSecretAudit(50).some((e) => e.action === "delete" && e.name === "rotate_target"));
+check("SE-1.3: аудит непустой и лимит работает", readSecretAudit(1).length === 1 && beforeRotate < results.length);
+
+setSecret("backend_local", "local-backend-value");
+check("SE-1.3: backend local возвращает значение", resolveSecretFromBackend("backend_local", "local") === "local-backend-value");
+process.env.AGENT_STEWARD_SECRET_ENV_ONLY = "env-backend-value";
+check("SE-1.3: backend env читает переменную", resolveSecretFromBackend("env_only", "env") === "env-backend-value");
+check("SE-1.3: backend auto идёт local→env", resolveSecretFromBackend("env_only", "auto") === "env-backend-value");
+check("SE-1.3: отсутствующий env-секрет → undefined", resolveSecretFromBackend("missing_env_secret", "env") === undefined);
+let cloudThrew = false;
+try {
+  resolveSecretFromBackend("backend_local", "vault");
+} catch {
+  cloudThrew = true;
+}
+check("SE-1.3: cloud backend честно бросает ошибку, а не fallback", cloudThrew);
+check("SE-1.3: normalizeSecretBackend отклоняет неизвестное в auto", normalizeSecretBackend("bogus") === "auto");
+delete process.env.AGENT_STEWARD_SECRET_ENV_ONLY;
 
 // --- 10. Итог ----------------------------------------------------------------
 const failures = results.filter((item) => !item.ok);

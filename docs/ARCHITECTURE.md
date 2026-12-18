@@ -286,7 +286,12 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
   Since EX-1.1 the runner is selectable declaratively — via the `runner` field of
   the task schema / RPC `create_task`/`update_task`/`run_mission`; for ad-hoc runs
   via `agent-steward run --runner local|docker|ssh`
-  (with `--runner-image/--runner-host/--runner-user/--runner-opt-out`). There is no
+  (with `--runner-image/--runner-host/--runner-user/--runner-opt-out`). For Docker,
+  `--runner-sandbox` (with optional `--runner-sandbox-pids/--runner-sandbox-memory/--runner-sandbox-cpus`)
+  adds `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges`
+  and pids/memory/cpu limits via `buildDockerSandboxArgs()`; the flags are validated
+  fail-closed (unknown/out-of-range values throw). Container execution itself still
+  requires a running Docker daemon; the argv builder is testable without it. There is no
   `add` CLI subcommand — registered tasks receive the runner through the schema/RPC.
   The choice is baked into the registered OS-scheduler
   wrapper as an encoded `runner-run.js` bridge, so the scheduled run uses the same
@@ -1107,7 +1112,16 @@ Rules:
   inheritance and grants the current user only, applied by `icacls` on create and
   re-applied on read for keys created before 1.5.5). Workspace `env` can reference them
   as `${secret:NAME}`; values are substituted at run time and masked in logs,
-  history and audit.
+  history and audit. Rotation (`rotateSecret`), name-only audit (`secrets-audit.jsonl`:
+  `set` / `rotate` / `delete`, never values) and a backend resolver are available:
+  `local` and `env` (`AGENT_STEWARD_SECRET_<NAME>`) work locally; `vault` / `aws` /
+  `gcp` fail honestly as not implemented (no silent fallback). CLI:
+  `agent-steward secret list|rotate|audit|resolve`.
+- The gate-outcome ledger hash chain proves internal integrity; an external anchor
+  file (`agent-steward ledger anchor-write|anchor-verify --path <file>`) stores the
+  head hash/count and detects tampering between runs. A DB writer can still recompute
+  the whole chain, so real authenticity still needs an externally protected anchor or
+  signature (documented as integrity, not authenticity).
 - Workspace paths are validated, but hooks are not sandboxed: only schedule jobs from
   repositories you trust.
 
@@ -1144,13 +1158,18 @@ Tool mapping used by both wrappers:
 
 Hooks, Quality Gates and wrapper scripts are outside this model: they run before or
 after the agent with the user's privileges and are not filtered by tool policy.
+Ad-hoc CLI runs accept `--allow-tools` / `--deny-tools` flags (`src/cli.ts`) that
+feed the same task-scoped policy; the Docker runner can optionally be hardened with
+`--runner-sandbox` (see below).
 
 ### Permission enforcement — known limitations (spike 29.1 findings)
 
-- `opencode run` CLI (v2.2.3) supports only `--auto` (auto-approve non-denied
-  permissions). There are **no** `--allow-tool` / `--deny-tool` CLI flags, so
-  per-task restrictions cannot be passed via arguments. Enforcement is done by
-  generating a task-scoped config and passing it through `OPENCODE_CONFIG_CONTENT`.
+- `opencode run` CLI (v2.2.3) has **no** `--allow-tool` / `--deny-tool` CLI flags;
+  per-task restrictions cannot be passed via arguments there. Enforcement is done by
+  generating a task-scoped config and passing it through `OPENCODE_CONFIG_CONTENT`;
+  the plugin's own CLI exposes `--allow-tools` / `--deny-tools` for ad-hoc runs.
+- The task-scoped config includes OpenCode `policies` (`action: "tool.use"`,
+  `effect: "deny"`, CR-32) as a hard-deny layer in addition to `permissions`.
 - OpenCode merges `opencode.json(c)` from the current directory up to the filesystem
   root. A project-level `opencode.jsonc` with permissive rules can override or weaken
   task-scoped denies (last matching rule wins, closer directory wins for merge).
@@ -1158,11 +1177,10 @@ after the agent with the user's privileges and are not filtered by tool policy.
 - Nested agent calls (subagents) use their **own** permissions, not a subset of the
   parent's. A task that denies `subagent` prevents launching subagents, but a launched
   subagent is not further restricted by the parent task's policy.
-- **Plan B**: if the task-scoped config passed via `OPENCODE_CONFIG_CONTENT` proves
-  insufficient, enforcement can be moved to wrapper-level tool filtering (intercepting
-  `opencode run` invocation and refusing to start when a denied tool would be needed)
-  or to a managed system-level `policies` entry that hard-denies specific tools
-  globally.
+- **Plan B**: partially landed — wrapper-level `--allow-tools` / `--deny-tools` and
+  generated hard-deny `policies` exist in the plugin; a managed system-level
+  `policies` entry or wrapper-side interception of denied tool calls is still not
+  shipped and remains a limitation.
 
 ## Extension points
 

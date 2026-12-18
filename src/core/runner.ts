@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createDockerRunner } from "./runner-docker.js";
+import { createDockerRunner, normalizeDockerSandbox, type DockerSandboxOptions } from "./runner-docker.js";
 import { createSSHRunner } from "./runner-ssh.js";
 import { cachedShellResult, cachedShellResultAsync } from "./shell-cache.js";
 import { execFileText } from "./async-shell.js";
@@ -86,6 +86,8 @@ export interface RunnerConfig {
   user?: string;
   /** Явный opt-out: принудительный fail-open на local. */
   optOut?: boolean;
+  /** SE-1.1: песочница docker-раннера (только для kind=docker). */
+  sandbox?: DockerSandboxOptions;
   deps?: RunnerDeps;
 }
 
@@ -149,6 +151,7 @@ export function normalizeRunnerConfig(value: unknown): RunnerConfig | undefined 
   clean("host");
   clean("user");
   if (raw.optOut === true) config.optOut = true;
+  if (raw.sandbox !== undefined) config.sandbox = normalizeDockerSandbox(raw.sandbox) ?? undefined;
   return config;
 }
 
@@ -462,7 +465,7 @@ export function resolveRunner(config: RunnerConfig = {}): ResolvedRunner {
 
   if (requested === "docker") {
     if (!config.image) throw new RunnerUnavailableError("docker", "docker image missing");
-    const runner = createDockerRunner({ image: config.image, deps });
+    const runner = createDockerRunner({ image: config.image, deps, sandbox: config.sandbox });
     if (!runner.available()) {
       throw new RunnerUnavailableError("docker", "docker binary not available");
     }

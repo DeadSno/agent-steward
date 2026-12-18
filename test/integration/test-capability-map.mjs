@@ -1109,6 +1109,21 @@ assert(
   assert(snapshot135() === snap1, "ST-135: rebuild идемпотентен (второй прогон идентичен)");
 }
 
+// SE-1.3: внешний якорь цепочки gate_outcomes (integrity, не authenticity).
+{
+  const runsAnchor = await import("../../dist/db/runs-repo.js");
+  const anchorFile = path.join(tempRoot, "ledger-anchor.json");
+  const rowsA = runsAnchor.listAllGateOutcomes();
+  const anchor = runsAnchor.writeGateOutcomeAnchor(anchorFile, rowsA);
+  assert(anchor.algorithm === "sha256-chain-v1" && anchor.count === rowsA.length, "SE-1.3: anchor содержит алгоритм и длину цепочки");
+  assert(runsAnchor.verifyGateOutcomeAnchor(anchorFile, rowsA).ok === true, "SE-1.3: неизменённая цепочка совпадает с якорем");
+  const stored = JSON.parse(fs.readFileSync(anchorFile, "utf8"));
+  stored.headHash = "forged";
+  fs.writeFileSync(anchorFile, JSON.stringify(stored), "utf8");
+  assert(runsAnchor.verifyGateOutcomeAnchor(anchorFile, rowsA).ok === false, "SE-1.3: подмена якоря обнаруживается");
+  assert(runsAnchor.verifyGateOutcomeAnchor(path.join(tempRoot, "missing-anchor.json"), rowsA).ok === false, "SE-1.3: отсутствующий якорь — честный ok:false");
+}
+
 closeDb();
 
 console.log(process.exitCode ? "\nЕсть провалы." : "\nВсе проверки Capability Map пройдены.");

@@ -4064,7 +4064,9 @@ try {
   const { resolveRunner, binaryAvailable, createLocalRunner, RunnerUnavailableError } = await import(
     "../../dist/core/runner.js"
   );
-  const { createDockerRunner } = await import("../../dist/core/runner-docker.js");
+  const { createDockerRunner, buildDockerSandboxArgs, normalizeDockerSandbox } = await import(
+    "../../dist/core/runner-docker.js"
+  );
   const { createSSHRunner, buildRemoteCommand, quoteRemoteArg } = await import(
     "../../dist/core/runner-ssh.js"
   );
@@ -4144,6 +4146,53 @@ try {
     "D-1.2: docker.available — чистый флаг из бинарника",
     docker.available() === true && docker.name === "docker",
   );
+
+  // SE-1.1: детерминированные флаги песочницы docker (физический smoke
+  // невозможен без daemon — проверяется сборка argv и валидация опций).
+  const sandboxArgs = buildDockerSandboxArgs({});
+  check(
+    "SE-1.1: buildDockerSandboxArgs даёт жёсткий профиль по умолчанию",
+    JSON.stringify(sandboxArgs) ===
+      JSON.stringify([
+        "--network=none",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=256",
+        "--memory=512m",
+        "--cpus=1",
+      ]),
+    JSON.stringify(sandboxArgs),
+  );
+  const sandboxed = createDockerRunner({ image: "alpine:3.20", deps, sandbox: {} });
+  const sandboxedCmd = sandboxed.buildCommand(launch);
+  check(
+    "SE-1.1: docker runner вставляет флаги песочницы после run --rm",
+    sandboxedCmd.args[0] === "run" &&
+      sandboxedCmd.args[1] === "--rm" &&
+      sandboxedCmd.args[2] === "--network=none" &&
+      sandboxedCmd.args.includes("--read-only") &&
+      sandboxedCmd.args.indexOf("--workdir") > sandboxedCmd.args.indexOf("--cpus=1"),
+    JSON.stringify(sandboxedCmd.args),
+  );
+  check(
+    "SE-1.1: normalizeDockerSandbox принимает whitelisted опции",
+    JSON.stringify(normalizeDockerSandbox({ pidsLimit: 64, memory: "256M", cpus: 0.5 })) ===
+      JSON.stringify({ pidsLimit: 64, memory: "256m", cpus: 0.5 }),
+  );
+  let badPids = false;
+  try {
+    normalizeDockerSandbox({ pidsLimit: 0 });
+  } catch {
+    badPids = true;
+  }
+  let badNetwork = false;
+  try {
+    normalizeDockerSandbox({ network: "host" });
+  } catch {
+    badNetwork = true;
+  }
+  check("SE-1.1: normalizeDockerSandbox отклоняет невалидные pids/network", badPids && badNetwork);
 
   // D-1.3: ssh CLI — BatchMode, user@host и экранирование удалённой команды.
   const ssh = createSSHRunner({ host: "build.example", user: "ci", deps });

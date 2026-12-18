@@ -25,6 +25,8 @@ import { spawnWait } from "./async-shell.js";
 
 export const SECRETS_FILE = path.join(PLUGIN_DIR, "secrets.json");
 export const SECRETS_KEY_FILE = path.join(PLUGIN_DIR, "secrets.key");
+/** SE-1.3: журнал операций только с именами/временем — никогда со значениями. */
+export const SECRETS_AUDIT_FILE = path.join(PLUGIN_DIR, "secrets-audit.jsonl");
 export const SECRET_REF_RE = /\$\{secret:([A-Za-z0-9_.-]{1,64})\}/g;
 const SECRET_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const KEY_BYTES = 32;
@@ -419,6 +421,50 @@ function decryptValue(name: string, entry: StoredSecret, key: Buffer): string {
   return Buffer.concat([decipher.update(Buffer.from(entry.data, "base64")), decipher.final()]).toString("utf8");
 }
 
+export type SecretAuditAction = "set" | "rotate" | "delete";
+
+export interface SecretAuditEntry {
+  at: string;
+  action: SecretAuditAction;
+  name: string;
+}
+
+function appendSecretAudit(action: SecretAuditAction, name: string): void {
+  try {
+    // Локальный журнал: только имена и время, без значения и preview.
+    fs.appendFileSync(SECRETS_AUDIT_FILE, `${JSON.stringify({ at: new Date().toISOString(), action, name })}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+  } catch (err) {
+    warn("не удалось записать аудит секретов", err);
+  }
+}
+
+/** SE-1.3: читает последние записи локального журнала (битые строки пропускаются). */
+export function readSecretAudit(limit = 100): SecretAuditEntry[] {
+  if (!fs.existsSync(SECRETS_AUDIT_FILE)) return [];
+  const max = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 10_000) : 100;
+  const lines = fs.readFileSync(SECRETS_AUDIT_FILE, "utf8").split(/\r?\n/).filter(Boolean);
+  const result: SecretAuditEntry[] = [];
+  for (const line of lines.slice(-max)) {
+    try {
+      const entry: unknown = JSON.parse(line);
+      if (
+        isRecord(entry) &&
+        typeof entry.at === "string" &&
+        typeof entry.name === "string" &&
+        (entry.action === "set" || entry.action === "rotate" || entry.action === "delete")
+      ) {
+        result.push({ at: entry.at, action: entry.action, name: entry.name });
+      }
+    } catch {
+      // Битая строка журнала не ломает чтение остальных.
+    }
+  }
+  return result;
+}
+
 /** Сохраняет (или перезаписывает) секрет. Значение не логируется. */
 export function setSecret(name: string, value: string): SecretListItem {
   if (corruptedStore) {
@@ -434,6 +480,7 @@ export function setSecret(name: string, value: string): SecretListItem {
     const file = readFileSafe();
     file.secrets[secretName] = encryptValue(secretName, text, key);
     writeFileSafe(file);
+    appendSecretAudit("set", secretName);
     return {
       name: secretName,
       preview: previewOf(text),
@@ -469,8 +516,58 @@ export function deleteSecret(name: string): boolean {
     if (!(secretName in file.secrets)) return false;
     delete file.secrets[secretName];
     writeFileSafe(file);
+    appendSecretAudit("delete", secretName);
     return true;
   });
+}
+
+/**
+ * SE-1.3: ротация значения. Без явного нового значения генерируется случайный
+ * base64url (32 байта). Старое значение никуда не копируется и не логируется.
+ */
+export function rotateSecret(name: string, value?: string): SecretListItem {
+  const secretName = validateSecretName(name);
+  const next = value !== undefined ? String(value) : crypto.randomBytes(32).toString("base64url");
+  const item = setSecret(secretName, next);
+  appendSecretAudit("rotate", secretName);
+  return item;
+}
+
+/**
+ * SE-1.3: честный seam бэкендов. Локальное хранилище и env-переменные
+ * работают физически; облачные бэкенды объявлены, но НЕ реализованы —
+ * вызов бросает ошибку вместо молчаливого fall-back в локальный секрет.
+ */
+export const SECRET_BACKENDS = ["auto", "local", "env", "vault", "aws", "gcp"] as const;
+export type SecretBackend = (typeof SECRET_BACKENDS)[number];
+
+export function normalizeSecretBackend(value: unknown): SecretBackend {
+  if (typeof value === "string" && (SECRET_BACKENDS as readonly string[]).includes(value)) {
+    return value as SecretBackend;
+  }
+  return "auto";
+}
+
+export function resolveSecretFromBackend(name: string, backend: SecretBackend = "auto"): string | undefined {
+  const secretName = validateSecretName(name);
+  if (backend === "auto" || backend === "local") {
+    const local = getSecret(secretName);
+    if (local !== undefined) return local;
+    if (backend === "local") return undefined;
+  }
+  if (backend === "auto" || backend === "env") {
+    const envName = `AGENT_STEWARD_SECRET_${secretName.replace(/[.-]/g, "_").toUpperCase()}`;
+    const envValue = process.env[envName];
+    if (envValue !== undefined && envValue !== "") return envValue;
+    if (backend === "env") return undefined;
+  }
+  if (backend === "vault" || backend === "aws" || backend === "gcp") {
+    throw new Error(
+      `Секретный backend ${backend} не реализован локально: нужен внешний провайдер и явная конфигурация. ` +
+        "Используйте local/env или настройте интеграцию провайдера.",
+    );
+  }
+  return undefined;
 }
 
 function previewOf(value: string): string {

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { getDb, withTransaction } from "./index.js";
 
 /**
@@ -962,6 +963,74 @@ export function verifyGateOutcomeChain(rows?: GateOutcomeRecord[]): GateOutcomeC
     }
   }
   return { ok: true, length: records.length, brokenAt: null };
+}
+
+/**
+ * SE-1.3 (честный seam): внешний якорь цепочки gate_outcomes.
+ *
+ * Хэш-цепочка доказывает только внутреннюю согласованность: владелец БД может
+ * пересчитать её целиком. Якорь, записанный в отдельный файл (в идеале — на
+ * другом хосте/в backup-only хранилище), позволяет обнаружить такую перезапись.
+ * Локальный файл НЕ даёт криптографической подлинности — это лишь разнесение хранения;
+ * настоящая подлинность требует подписи или внешнего неизменяемого журнала.
+ */
+export interface GateOutcomeAnchor {
+  algorithm: "sha256-chain-v1";
+  count: number;
+  headHash: string;
+  anchorHash: string;
+  createdAt: string;
+}
+
+export function computeGateOutcomeAnchor(rows: GateOutcomeRecord[]): GateOutcomeAnchor {
+  const headHash = rows.length === 0 ? GATE_OUTCOME_GENESIS_HASH : rows[rows.length - 1].rowHash;
+  const body = { algorithm: "sha256-chain-v1" as const, count: rows.length, headHash };
+  return {
+    ...body,
+    anchorHash: createHash("sha256").update(JSON.stringify(body)).digest("hex"),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/** Записывает якорь в отдельный файл (не в БД). */
+export function writeGateOutcomeAnchor(filePath: string, rows: GateOutcomeRecord[]): GateOutcomeAnchor {
+  const anchor = computeGateOutcomeAnchor(rows);
+  writeFileSync(filePath, `${JSON.stringify(anchor, null, 2)}\n`, "utf8");
+  return anchor;
+}
+
+/** Сверяет текущую цепочку с якорем; битый файл — честный ok:false. */
+export function verifyGateOutcomeAnchor(
+  filePath: string,
+  rows: GateOutcomeRecord[],
+): { ok: boolean; reason: string; expected?: string; actual?: string } {
+  let stored: unknown;
+  try {
+    stored = JSON.parse(readFileSync(filePath, "utf8"));
+  } catch (err) {
+    return { ok: false, reason: `якорь недоступен или повреждён: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+    return { ok: false, reason: "якорь не является объектом JSON" };
+  }
+  const anchor = stored as Record<string, unknown>;
+  if (anchor.algorithm !== "sha256-chain-v1" || typeof anchor.anchorHash !== "string") {
+    return { ok: false, reason: "неизвестный формат якоря" };
+  }
+  const current = computeGateOutcomeAnchor(rows);
+  if (
+    anchor.anchorHash !== current.anchorHash ||
+    anchor.headHash !== current.headHash ||
+    anchor.count !== current.count
+  ) {
+    return {
+      ok: false,
+      reason: "цепочка изменилась относительно якоря",
+      expected: String(anchor.anchorHash),
+      actual: current.anchorHash,
+    };
+  }
+  return { ok: true, reason: "якорь совпадает" };
 }
 
 /**
