@@ -4372,6 +4372,9 @@ try {
   const {
     buildContextArtifact,
     assignRole,
+    delegateToRole,
+    calculateRoleCost,
+    ROLE_COST_WEIGHTS,
     postmortem,
     retryWithPostmortem,
     fallbackModel,
@@ -4446,6 +4449,20 @@ try {
   check(
     "M-2.1: роли детерминированы",
     assignRole({ role: "reviewer" }, "worker") === assignRole({ role: "reviewer" }, "worker")
+  );
+  check(
+    "QW-6/AF-1.4: planner только в начале декомпозиции, не посреди исполнения",
+    assignRole({ role: "planner" }, null) === "planner" &&
+      assignRole({ role: "planner" }, "worker") === "reviewer" &&
+      assignRole({ stepName: "next", role: "planner" }, "planner") === "worker",
+  );
+  const delegation = delegateToRole({ stepName: "plan", role: "planner" }, null);
+  check(
+    "QW-6/AF-1.4: delegateToRole возвращает роль и стоимость",
+    delegation.role === "planner" &&
+      delegation.missionStep === "plan" &&
+      delegation.costUnits === ROLE_COST_WEIGHTS.planner &&
+      calculateRoleCost([{ role: "planner" }, { role: "worker" }, { role: "reviewer" }]) === 4.5,
   );
 
   const timeoutPm = postmortem({ error: "ETIMEDOUT: step exceeded timeout", exitCode: 1 });
@@ -7295,6 +7312,114 @@ try {
       planCloudFallback("unknown-reason").reason === "stall",
     { zeroTokenFailure, cloudFallback, timeoutCloudFallback }
   );
+}
+
+// --- QW-6: sandbox gate + chaos helpers (детерминированные, без daemon) ---
+try {
+  const { executeInSandbox, buildSandboxVolumes, normalizeDockerSandbox } = await import(
+    "../../dist/core/runner-docker.js"
+  );
+  const {
+    createMockQualityGateFailure,
+    mockQualityGateFailure,
+    computeChaosRecoveryRate,
+    verifyChaosRecovery,
+  } = await import("../../dist/core/execution.js");
+
+  const sandboxDeps = { env: { PATH: fakeBin }, exists: () => true, dockerBinary: "docker" };
+  let captured;
+  const sandboxResult = await executeInSandbox(
+    { command: "npm", args: ["test"], workdir: "/work" },
+    {
+      image: "alpine:3.20",
+      sandbox: { writablePaths: ["/work"], readOnlyPaths: ["/etc/hosts"] },
+      deps: sandboxDeps,
+      invoke: async (command, args) => {
+        captured = { command, args: [...args] };
+        return { exitCode: 0, stdout: "ok" };
+      },
+    },
+  );
+  check(
+    "QW-6/SE-1.1: executeInSandbox — жёсткий профиль и volumes через fake invoke",
+    sandboxResult.exitCode === 0 &&
+      captured?.command === "docker" &&
+      captured.args.includes("--network=none") &&
+      captured.args.includes("--read-only") &&
+      captured.args.includes("--cap-drop=ALL") &&
+      captured.args.includes("-v") &&
+      captured.args.includes("/work:/work") &&
+      captured.args.includes("/etc/hosts:/etc/hosts:ro"),
+    JSON.stringify(captured),
+  );
+  check(
+    "QW-6/SE-1.1: buildSandboxVolumes — rw/ro монтирования",
+    JSON.stringify(buildSandboxVolumes({ writablePaths: ["/a"], readOnlyPaths: ["/b"] })) ===
+      JSON.stringify(["/a:/a", "/b:/b:ro"]),
+  );
+  let domainThrew = false;
+  try {
+    await executeInSandbox(
+      { command: "echo" },
+      { image: "alpine:3.20", sandbox: { allowedDomains: ["example.com"] }, deps: sandboxDeps, invoke: async () => ({ exitCode: 0 }) },
+    );
+  } catch {
+    domainThrew = true;
+  }
+  let badDomain = false;
+  try {
+    normalizeDockerSandbox({ allowedDomains: ["https://blocked"] });
+  } catch {
+    badDomain = true;
+  }
+  check(
+    "QW-6/SE-1.1: allowedDomains не включается молча при network=none, невалидный хост отбрасывается",
+    domainThrew && badDomain,
+  );
+
+  const failingGate = createMockQualityGateFailure({ reason: "chaos: намеренный fail" });
+  const gateVerdict = await failingGate();
+  check(
+    "QW-6/AU-1.2: createMockQualityGateFailure — честный fail-вердикт",
+    gateVerdict.ok === false &&
+      gateVerdict.verdict === "fail" &&
+      gateVerdict.reason === "chaos: намеренный fail" &&
+      typeof mockQualityGateFailure === "function",
+  );
+  const phases = [
+    { id: "a", ok: true },
+    { id: "b", ok: false },
+    { id: "c", ok: true },
+  ];
+  check(
+    "QW-6/AU-1.2: computeChaosRecoveryRate по фазам",
+    computeChaosRecoveryRate(phases) === 0.6667 && computeChaosRecoveryRate([]) === 0,
+  );
+  const goodRecovery = verifyChaosRecovery({
+    phases,
+    integrityOk: true,
+    gateFailedHonestly: true,
+    completedStepsReplayed: 0,
+    lingeringLeases: 0,
+  });
+  const badRecovery = verifyChaosRecovery({
+    phases,
+    integrityOk: false,
+    gateFailedHonestly: false,
+    completedStepsReplayed: 1,
+    lingeringLeases: 2,
+  });
+  check(
+    "QW-6/AU-1.2: verifyChaosRecovery различает восстановление и остаточные артефакты",
+    goodRecovery.ok === true &&
+      goodRecovery.recoveryRate === 0.6667 &&
+      goodRecovery.totalPhases === 3 &&
+      badRecovery.ok === false &&
+      badRecovery.reasons.length === 4,
+    JSON.stringify({ goodRecovery, badRecovery }),
+  );
+} catch (error) {
+  check("QW-6: sandbox/chaos секция не выбросила исключение", false, String(error));
 }
 
 const failed = results.filter((r) => !r.ok);

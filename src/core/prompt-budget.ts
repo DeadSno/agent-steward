@@ -311,3 +311,284 @@ export function promptBudgetHistoryFields(result: PromptBudgetResult): Record<st
 export function formatPromptBudgetResult(result: PromptBudgetResult): string {
   return result.reason;
 }
+
+/* ------------------------------------------------------------------------- *
+ * QW-6 (AF-1.2): распределение контекстного бюджета, extractive-сжатие и
+ * алерт при превышении. Детерминированно, без вызовов модели: суммаризация
+ * локальной Tier-0 моделью остаётся внешним оптом, здесь — TF-IDF scoring.
+ * ------------------------------------------------------------------------- */
+
+export interface ContextBudgetPart {
+  id: string;
+  estimatedTokens: number;
+  priority: PromptSectionPriority;
+  required?: boolean;
+}
+
+export interface ContextBudgetAllocation {
+  id: string;
+  allocatedTokens: number;
+  estimatedTokens: number;
+  required: boolean;
+  truncated: boolean;
+}
+
+export interface ContextBudgetPlan {
+  totalBudgetTokens: number;
+  allocatedTokens: number;
+  unallocatedTokens: number;
+  requiredTokens: number;
+  overBudget: boolean;
+  allocations: ContextBudgetAllocation[];
+}
+
+const CONTEXT_PRIORITY_WEIGHT: Record<PromptSectionPriority, number> = {
+  required: 0,
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
+/**
+ * AF-1.2: распределяет бюджет между частями контекста. Обязательные части
+ * получают свои токены первыми; остаток делится по весам приоритета с
+ * перераспределением излишков частей, упёршихся в свой размер. Если
+ * обязательные части сами превышают бюджет — `overBudget: true`, а их
+ * выделение не урезается (давление на вызывающего, а не тихая потеря).
+ */
+export function allocateContextBudget(
+  totalBudgetTokens: number,
+  parts: readonly ContextBudgetPart[],
+): ContextBudgetPlan {
+  const totalBudget = Math.max(0, Math.trunc(Number.isFinite(totalBudgetTokens) ? totalBudgetTokens : 0));
+  const normalized = parts.map((part) => ({
+    id: String(part.id ?? ""),
+    estimatedTokens: Math.max(0, Math.trunc(Number.isFinite(part.estimatedTokens) ? part.estimatedTokens : 0)),
+    priority: part.priority,
+    required: part.required === true || part.priority === "required",
+  }));
+  const requiredTokens = normalized
+    .filter((part) => part.required)
+    .reduce((sum, part) => sum + part.estimatedTokens, 0);
+  const allocations = new Map<string, number>();
+  for (const part of normalized) {
+    if (part.required) allocations.set(part.id, part.estimatedTokens);
+  }
+  let remaining = Math.max(0, totalBudget - requiredTokens);
+  const flexible = normalized.filter((part) => !part.required);
+  // Итеративное распределение: часть не получает больше своего размера,
+  // высвобожденный остаток уходит следующим кругом.
+  for (let round = 0; round <= flexible.length && remaining > 0; round++) {
+    const open = flexible.filter((part) => (allocations.get(part.id) ?? 0) < part.estimatedTokens);
+    if (open.length === 0) break;
+    const totalWeight = open.reduce((sum, part) => sum + CONTEXT_PRIORITY_WEIGHT[part.priority], 0);
+    if (totalWeight <= 0) break;
+    let spentThisRound = 0;
+    for (const part of open) {
+      const share = Math.floor((remaining * CONTEXT_PRIORITY_WEIGHT[part.priority]) / totalWeight);
+      const room = part.estimatedTokens - (allocations.get(part.id) ?? 0);
+      const give = Math.min(room, Math.max(0, share));
+      if (give > 0) {
+        allocations.set(part.id, (allocations.get(part.id) ?? 0) + give);
+        spentThisRound += give;
+      }
+    }
+    remaining -= spentThisRound;
+    if (spentThisRound === 0) {
+      // Округление вниз не дало ходов при remaining > 0: по одному токену
+      // старшим по приоритету открытым частям.
+      let progressed = false;
+      for (const part of open) {
+        if (remaining <= 0) break;
+        if ((allocations.get(part.id) ?? 0) < part.estimatedTokens) {
+          allocations.set(part.id, (allocations.get(part.id) ?? 0) + 1);
+          remaining--;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+  }
+  const allocationRows: ContextBudgetAllocation[] = normalized.map((part) => {
+    const allocatedTokens = part.required
+      ? part.estimatedTokens
+      : Math.min(part.estimatedTokens, allocations.get(part.id) ?? 0);
+    return {
+      id: part.id,
+      allocatedTokens,
+      estimatedTokens: part.estimatedTokens,
+      required: part.required,
+      truncated: allocatedTokens < part.estimatedTokens,
+    };
+  });
+  const allocatedTokens = allocationRows.reduce((sum, row) => sum + row.allocatedTokens, 0);
+  return {
+    totalBudgetTokens: totalBudget,
+    allocatedTokens,
+    unallocatedTokens: Math.max(0, totalBudget - allocatedTokens),
+    requiredTokens,
+    overBudget: requiredTokens > totalBudget,
+    allocations: allocationRows,
+  };
+}
+
+function contextTermFrequencies(text: string): Map<string, number> {
+  const freq = new Map<string, number>();
+  for (const term of text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []) {
+    if (term.length < 2) continue;
+    freq.set(term, (freq.get(term) ?? 0) + 1);
+  }
+  return freq;
+}
+
+function scoreContextUnit(unit: string, inverseDocFreq: Map<string, number>): number {
+  const terms = unit.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
+  if (terms.length === 0) return 0;
+  let score = 0;
+  for (const term of terms) {
+    if (term.length < 2) continue;
+    score += inverseDocFreq.get(term) ?? 1;
+  }
+  return score / Math.sqrt(terms.length);
+}
+
+export interface TruncateContextOptions {
+  estimate?: (text: string) => number;
+  /** Размер окна головы/хвоста в долях бюджета (по умолчанию 0.15). */
+  edgeShare?: number;
+}
+
+/**
+ * AF-1.2: TF-IDF-подобное extractive-сжатие текста под бюджет токенов.
+ * Единицы (строки/предложения) ранжируются по редкости терминов внутри
+ * текста с бонусом головы/хвоста; порядок исходного текста сохраняется.
+ * Вызывающая сторона получает ровно ≤ maxTokens по тому же estimate,
+ * которым пользуется prompt-budget.
+ */
+export function truncateContext(text: string, maxTokens: number, options: TruncateContextOptions = {}): string {
+  const estimate = options.estimate ?? estimatePromptTokens;
+  const budget = Math.max(0, Math.trunc(Number.isFinite(maxTokens) ? maxTokens : 0));
+  const source = String(text ?? "");
+  if (budget <= 0) return "";
+  if (estimate(source) <= budget) return source;
+  const units = source
+    .split(/(?<=[.!?…])\s+|\n+/)
+    .map((unit) => unit.trim())
+    .filter((unit) => unit.length > 0);
+  if (units.length === 0) return "";
+  const docFreq = new Map<string, number>();
+  const unitTerms = units.map((unit) => new Set(contextTermFrequencies(unit).keys()));
+  for (const terms of unitTerms) {
+    for (const term of terms) docFreq.set(term, (docFreq.get(term) ?? 0) + 1);
+  }
+  const inverseDocFreq = new Map<string, number>();
+  for (const [term, df] of docFreq) inverseDocFreq.set(term, Math.log(1 + units.length / df));
+  const edgeShare = Math.min(0.5, Math.max(0, options.edgeShare ?? 0.15));
+  const ranked = units
+    .map((unit, index) => {
+      const edgeBonus =
+        index < Math.ceil(units.length * edgeShare) || index >= units.length - Math.ceil(units.length * edgeShare)
+          ? 1.5
+          : 1;
+      return { index, unit, score: scoreContextUnit(unit, inverseDocFreq) * edgeBonus };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+  const keptIndexes = new Set<number>();
+  let used = 0;
+  for (const candidate of ranked) {
+    const tokens = estimate(candidate.unit) + (keptIndexes.size > 0 ? 1 : 0);
+    if (used + tokens > budget) continue;
+    keptIndexes.add(candidate.index);
+    used += tokens;
+  }
+  if (keptIndexes.size === 0) {
+    // Даже самая «дешёвая» единица не влезает целиком: грубая нарезка по
+    // бюджету через тот же estimate (по символам, с запасом на разделитель).
+    let prefix = "";
+    for (const ch of source) {
+      if (estimate(prefix + ch) > budget) break;
+      prefix += ch;
+    }
+    return prefix.trim();
+  }
+  return units.filter((_unit, index) => keptIndexes.has(index)).join("\n");
+}
+
+/** AF-1.2: extractive-суммаризация контекста (без вызова локальной модели). */
+export function summarizeContext(text: string, maxTokens: number, options: TruncateContextOptions = {}): string {
+  return truncateContext(text, maxTokens, options);
+}
+
+export type ContextBudgetAlertLevel = "ok" | "warning" | "overflow";
+
+export interface ContextBudgetAlert {
+  level: ContextBudgetAlertLevel;
+  promptTokens: number;
+  contextBudgetTokens: number;
+  usageRatio: number;
+  message: string;
+}
+
+/**
+ * AF-1.2: алерт при превышении заданного бюджета контекста задачи
+ * (`task.context_budget_tokens` на уровне вызывающего кода). Предупреждение
+ * — от 90% бюджета, overflow — выше бюджета; окно выбора — вызывающий код.
+ */
+export function evaluateContextBudgetAlert(
+  promptTokens: number,
+  contextBudgetTokens: number,
+  warningAtRatio = 0.9,
+): ContextBudgetAlert {
+  const tokens = Math.max(0, Math.trunc(Number.isFinite(promptTokens) ? promptTokens : 0));
+  const budget = Math.max(0, Math.trunc(Number.isFinite(contextBudgetTokens) ? contextBudgetTokens : 0));
+  const ratio = budget === 0 ? (tokens > 0 ? Number.POSITIVE_INFINITY : 0) : tokens / budget;
+  if (budget > 0 && tokens > budget) {
+    return {
+      level: "overflow",
+      promptTokens: tokens,
+      contextBudgetTokens: budget,
+      usageRatio: ratio,
+      message: `QW-6/AF-1.2: ctx_overflow — промпт ~${tokens} токенов при бюджете контекста ${budget}`,
+    };
+  }
+  if (budget > 0 && ratio >= warningAtRatio) {
+    return {
+      level: "warning",
+      promptTokens: tokens,
+      contextBudgetTokens: budget,
+      usageRatio: ratio,
+      message: `QW-6/AF-1.2: промпт ~${tokens} токенов — ${Math.round(ratio * 100)}% бюджета контекста ${budget}`,
+    };
+  }
+  return {
+    level: "ok",
+    promptTokens: tokens,
+    contextBudgetTokens: budget,
+    usageRatio: budget === 0 ? 0 : ratio,
+    message: "QW-6/AF-1.2: расход контекста в бюджете",
+  };
+}
+
+export interface ContextRetentionPolicy {
+  ttlMs: number;
+  maxEntries: number;
+}
+
+/** AF-1.2: политика retention контекстных частей (по умолчанию как кэш). */
+export function normalizeContextRetentionPolicy(value: unknown): ContextRetentionPolicy {
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const ttlRaw = Number(raw.ttlMs ?? raw.ttlSeconds ?? raw.retentionMs);
+  const ttlMs =
+    Number.isFinite(ttlRaw) && ttlRaw > 0
+      ? Math.trunc(
+          raw.ttlSeconds !== undefined && raw.ttlMs === undefined && raw.retentionMs === undefined
+            ? ttlRaw * 1000
+            : ttlRaw,
+        )
+      : 10 * 60 * 1000;
+  const maxRaw = Number(raw.maxEntries);
+  return {
+    ttlMs: Math.min(Math.max(ttlMs, 1000), 24 * 60 * 60 * 1000),
+    maxEntries: Number.isFinite(maxRaw) && maxRaw > 0 ? Math.min(Math.trunc(maxRaw), 10_000) : 64,
+  };
+}

@@ -202,3 +202,53 @@ export function contextCacheHistoryFields(prepared: PreparedContext): ContextCac
     contextCacheHitRate: contextCacheHitRate(),
   };
 }
+
+/* ------------------------------------------------------------------------- *
+ * QW-6 (AF-1.2): явный retention по частям контекста поверх того же кэша.
+ * Часть хранится с собственным TTL (`ttlSeconds`), а не глобальным.
+ * ------------------------------------------------------------------------- */
+
+export interface ContextPart {
+  id: string;
+  text: string;
+  kind?: string;
+}
+
+/**
+ * AF-1.2: `cacheContextPart(part, ttl_seconds)` — кладёт одну часть
+ * контекста в кэш со своим сроком жизни. Повторный вызов с тем же
+ * содержимым даёт hit, пока не истёк TTL именно этой части.
+ */
+export function cacheContextPart(
+  part: ContextPart,
+  ttlSeconds: number,
+  options: ContextCacheOptions = {},
+): PreparedContext {
+  const ttlMs =
+    Number.isFinite(ttlSeconds) && ttlSeconds >= 0 ? Math.trunc(ttlSeconds * 1000) : DEFAULT_CONTEXT_CACHE_TTL_MS;
+  return getPreparedContext(
+    {
+      kind: `part:${part.kind ?? "context"}`,
+      task: part.id,
+      payload: { partId: part.id, text: part.text },
+    },
+    { ...options, ttlMs },
+  );
+}
+
+/** AF-1.2: удаляет протухшие части кэша по политике retention; возвращает число удалённых. */
+export function pruneExpiredContextParts(
+  now: number = Date.now(),
+  ttlMs: number = DEFAULT_CONTEXT_CACHE_TTL_MS,
+): number {
+  const at = Number.isFinite(now) ? now : Date.now();
+  const limit = Number.isFinite(ttlMs) && ttlMs >= 0 ? ttlMs : DEFAULT_CONTEXT_CACHE_TTL_MS;
+  let removed = 0;
+  for (const [key, entry] of cache) {
+    if (at - entry.builtAt > limit) {
+      cache.delete(key);
+      removed++;
+    }
+  }
+  return removed;
+}

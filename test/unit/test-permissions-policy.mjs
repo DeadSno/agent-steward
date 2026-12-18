@@ -20,6 +20,13 @@ import {
   normalizeWriteScopePolicy,
   checkWriteScope,
   WRITE_SCOPE_REASONS,
+  matchGlob,
+  checkFilePathPermission,
+  checkEnvPermission,
+  auditPermissionCheck,
+  getPermissionCheckAnalytics,
+  resetPermissionCheckAnalytics,
+  isSensitiveEnvName,
 } from "../../dist/core/permissions.js";
 import {
   detectCompetingWriteClaims,
@@ -689,6 +696,48 @@ const allowedRun = await audit.runWriteScopeGuarded(
 check(
   "SC-1.2: execute-path выполняет запись внутри scope",
   allowedRun.ok === true && allowedRun.status === "ok" && writeCalls === 1 && allowedRun.value === insidePath,
+);
+
+check(
+  "QW-6/SE-1.2: matchGlob — ** пересекает сегменты, * и ? внутри сегмента",
+  matchGlob("src/**", "src/a/b/c.ts") === true &&
+    matchGlob("src/*.ts", "src/a.ts") === true &&
+    matchGlob("src/*.ts", "src/deep/a.ts") === false &&
+    matchGlob("?.ts", "a.ts") === true &&
+    matchGlob("?.ts", "ab.ts") === false &&
+    matchGlob("**/*.ts", "x/y/a.ts") === true,
+);
+check(
+  "QW-6/SE-1.2: checkFilePathPermission deny сильнее allow, пустой allow разрешает",
+  checkFilePathPermission({ path: "src/secret.key", allow: ["src/**"], deny: ["**/*.key"] }).allowed === false &&
+    checkFilePathPermission({ path: "src/secret.key", allow: ["src/**"], deny: ["**/*.key"] }).reason ===
+      "glob-deny" &&
+    checkFilePathPermission({ path: "src/ok.ts", allow: ["src/**"] }).allowed === true &&
+    checkFilePathPermission({ path: "src/ok.ts" }).allowed === true &&
+    checkFilePathPermission({ path: "" }).reason === "invalid-path",
+);
+check(
+  "QW-6/SE-1.2: checkEnvPermission deny сильнее allow, sensitive помечается",
+  checkEnvPermission({ name: "MY_API_KEY", allowPatterns: ["MY_*"], denyNames: ["MY_API_KEY"] }).allowed === false &&
+    checkEnvPermission({ name: "MY_API_KEY", allowPatterns: ["MY_*"] }).sensitive === true &&
+    checkEnvPermission({ name: "PLAIN_VAR", allowNames: ["PLAIN_VAR"] }).allowed === true &&
+    checkEnvPermission({ name: "OTHER_VAR", allowNames: ["PLAIN_VAR"] }).allowed === false &&
+    checkEnvPermission({ name: "BAD=NAME" }).reason === "invalid-name" &&
+    isSensitiveEnvName("db_password") === true &&
+    isSensitiveEnvName("HOME") === false,
+);
+resetPermissionCheckAnalytics();
+auditPermissionCheck(checkEnvPermission({ name: "MY_API_KEY", denyNames: ["MY_API_KEY"] }));
+auditPermissionCheck(checkFilePathPermission({ path: "src/ok.ts", allow: ["src/**"] }));
+const permAnalytics = getPermissionCheckAnalytics();
+check(
+  "QW-6/SE-1.2: аналитика проверок прав",
+  permAnalytics.total === 2 &&
+    permAnalytics.allowed === 1 &&
+    permAnalytics.denied === 1 &&
+    permAnalytics.sensitiveDenied === 1 &&
+    permAnalytics.byReason["glob-deny"] === 1 &&
+    permAnalytics.byKind.env.denied === 1,
 );
 
 console.log(`\nPermissions policy: все ${passed} проверок пройдены.`);

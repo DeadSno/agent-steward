@@ -36,6 +36,15 @@ const {
   resolveSecretFromBackend,
   normalizeSecretBackend,
   SECRETS_AUDIT_FILE,
+  injectSecretAtRuntime,
+  getInjectedSecret,
+  revokeInjectedSecret,
+  listInjectedSecrets,
+  resolveEphemeralSecretRefs,
+  resetEphemeralSecrets,
+  getSecretAgeInfo,
+  recordSecretUsage,
+  detectSecretUsageAnomalies,
 } = secrets;
 
 const results = [];
@@ -493,6 +502,58 @@ try {
 check("SE-1.3: cloud backend честно бросает ошибку, а не fallback", cloudThrew);
 check("SE-1.3: normalizeSecretBackend отклоняет неизвестное в auto", normalizeSecretBackend("bogus") === "auto");
 delete process.env.AGENT_STEWARD_SECRET_ENV_ONLY;
+
+// --- QW-6/SE-1.3: ephemeral injection, TTL, rotation age, usage anomaly ------
+resetEphemeralSecrets();
+setSecret(SECRET_NAME, SECRET_VALUE);
+const ephNow = Date.now();
+const handle = injectSecretAtRuntime(SECRET_NAME, "task-eph", { ttlMs: 60_000, now: ephNow });
+check(
+  "QW-6/SE-1.3: injectSecretAtRuntime возвращает handle без значения",
+  handle.name === SECRET_NAME && handle.taskId === "task-eph" && handle.expiresAt === ephNow + 60_000 && !("value" in handle),
+);
+check(
+  "QW-6/SE-1.3: getInjectedSecret отдаёт значение внутри TTL и только своей задаче",
+  getInjectedSecret(SECRET_NAME, "task-eph", ephNow + 1000) === SECRET_VALUE &&
+    getInjectedSecret(SECRET_NAME, "other-task", ephNow + 1000) === undefined,
+);
+check(
+  "QW-6/SE-1.3: listInjectedSecrets только имена активных",
+  listInjectedSecrets("task-eph", ephNow + 1000).includes(SECRET_NAME),
+);
+const refs = resolveEphemeralSecretRefs(
+  { TOKEN: `\${secret:${SECRET_NAME}}`, MISSING: "${secret:not_injected_secret}" },
+  "task-eph",
+  ephNow + 1000,
+);
+check(
+  "QW-6/SE-1.3: resolveEphemeralSecretRefs резолвит только injected, недостающие в missing",
+  refs.env.TOKEN === SECRET_VALUE && refs.missing.includes("not_injected_secret"),
+);
+check(
+  "QW-6/SE-1.3: TTL истекает и убирает секрет из списка",
+  getInjectedSecret(SECRET_NAME, "task-eph", ephNow + 61_000) === undefined &&
+    !listInjectedSecrets("task-eph", ephNow + 61_000).includes(SECRET_NAME),
+);
+injectSecretAtRuntime(SECRET_NAME, "task-eph", { ttlMs: 60_000, now: ephNow });
+check(
+  "QW-6/SE-1.3: revokeInjectedSecret убирает доступ",
+  revokeInjectedSecret(SECRET_NAME, "task-eph") >= 1 &&
+    getInjectedSecret(SECRET_NAME, "task-eph", ephNow + 1000) === undefined,
+);
+const ageInfo = getSecretAgeInfo(SECRET_NAME, { now: Date.now() });
+const missingAge = getSecretAgeInfo("missing_secret_name", { now: Date.now() });
+check(
+  "QW-6/SE-1.3: getSecretAgeInfo — возраст существующего и null у отсутствующего",
+  ageInfo.updatedAt !== null && ageInfo.ageMs !== null && ageInfo.ageMs >= 0 && missingAge.updatedAt === null && missingAge.ageMs === null,
+);
+for (let i = 0; i < 5; i++) recordSecretUsage(SECRET_NAME);
+const anomalies = detectSecretUsageAnomalies({ maxUses: 3, windowMs: 60 * 60 * 1000 });
+check(
+  "QW-6/SE-1.3: detectSecretUsageAnomalies видит всплеск использований",
+  anomalies.some((item) => item.name === SECRET_NAME && item.uses >= 5),
+);
+resetEphemeralSecrets();
 
 // --- 10. Итог ----------------------------------------------------------------
 const failures = results.filter((item) => !item.ok);

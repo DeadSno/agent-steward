@@ -24,13 +24,19 @@ const MAX_INSPECTION_DEPTH = 8;
 
 /** Действия, которые может совершать роль над артефактом. */
 export type CrewAction =
-  "artifact.produce" | "artifact.review" | "gate.verdict" | "effect_intent.record" | "effect_intent.apply";
+  | "artifact.produce"
+  | "artifact.review"
+  | "gate.verdict"
+  | "effect_intent.record"
+  | "effect_intent.apply"
+  | "plan.decompose";
 
 /**
  * Матрица способностей. Гейт и эффекты намеренно не выдаются ни одной
  * роли: они доступны только оркестратору.
  */
 export const ROLE_CAPABILITIES: Readonly<Record<AgentRole, readonly CrewAction[]>> = Object.freeze({
+  planner: Object.freeze(["plan.decompose"] as const),
   worker: Object.freeze(["artifact.produce"] as const),
   reviewer: Object.freeze(["artifact.review"] as const),
 });

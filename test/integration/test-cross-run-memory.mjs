@@ -42,6 +42,10 @@ const {
   serializeMemoryEntry,
   unsafeMemoryValueReason,
   verifyMemoryInjectionSafety,
+  searchSimilarRuns,
+  searchSimilarMemories,
+  summarizeRunHistory,
+  injectRelevantMemories,
 } = cm;
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -506,6 +510,49 @@ check("ST-59.2: память уменьшает бюджет артефакто�
     withMemory.artifact.budgetTokens < without.artifact.budgetTokens,
     `${withMemory.artifact.budgetTokens} < ${without.artifact.budgetTokens}`,
   );
+});
+
+check("QW-6/AF-1.3: searchSimilarRuns ранжирует релевантный прогон первым", () => {
+  const runs = [
+    { id: "r-unrelated", text: "deploy friday evening checklist server restart" },
+    { id: "r-relevant", text: "build tests green after refactor", summary: "build green" },
+  ];
+  const matches = searchSimilarRuns("build tests green", runs, { topK: 2 });
+  assert.equal(matches[0].entry.id, "r-relevant");
+  assert.ok(matches[0].score > 0, `score=${matches[0].score}`);
+  assert.ok(matches[0].matchedTerms.includes("build"));
+});
+
+check("QW-6/AF-1.3: searchSimilarMemories + summarizeRunHistory + injectRelevantMemories", () => {
+  const relevant = buildMemoryEntry({
+    ...baseInput,
+    key: "build.green",
+    value: "build and tests green after refactor",
+    gatePassed: true,
+  });
+  const unrelated = buildMemoryEntry({
+    ...baseInput,
+    key: "deploy.notes",
+    value: "deploy friday evening checklist",
+    createdAt: at(1),
+  });
+  const found = searchSimilarMemories("build tests green", [unrelated, relevant], { topK: 2 });
+  assert.equal(found[0].entry.key, "build.green");
+  assert.ok(found[0].score > 0);
+  const filtered = searchSimilarMemories("build tests green", [unrelated, relevant], { minScore: 0.99 });
+  assert.equal(filtered.length, 0);
+  const summary = summarizeRunHistory([relevant, unrelated], { now: START, maxLatest: 1 });
+  assert.equal(summary.total, 2);
+  assert.equal(summary.gatePassed, 1);
+  assert.equal(summary.byScope["tp-audit"], 2);
+  assert.equal(summary.latest.length, 1);
+  assert.match(summary.text, /gatePassed: 1/);
+  const injected = injectRelevantMemories("build tests green", [relevant, unrelated], {
+    now: START,
+    relevanceThreshold: 0.05,
+  });
+  assert.equal(injected.entries.length, 1);
+  assert.equal(injected.entries[0].key, "build.green");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

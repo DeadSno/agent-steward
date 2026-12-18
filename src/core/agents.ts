@@ -124,7 +124,7 @@ export function buildContextArtifact(runSteps: readonly ContextStep[] | null | u
  * M-2.1: чередование ролей worker → reviewer.
  * ------------------------------------------------------------------------- */
 
-export type AgentRole = "worker" | "reviewer";
+export type AgentRole = "planner" | "worker" | "reviewer";
 
 /** Шаг, для которого выбирается роль. Явная `role` — запрос, а не приказ. */
 export interface RoleStep {
@@ -139,7 +139,8 @@ export interface RoleStep {
  * предыдущего `worker` понижается до `worker` (запрет одиночного ревью).
  */
 export function assignRole(step: RoleStep | string | null | undefined, previousRole?: string | null): AgentRole {
-  const prev: AgentRole | null = previousRole === "worker" || previousRole === "reviewer" ? previousRole : null;
+  const prev: AgentRole | null =
+    previousRole === "planner" || previousRole === "worker" || previousRole === "reviewer" ? previousRole : null;
   let requested = "";
   if (typeof step === "string") {
     requested = step.trim().toLowerCase();
@@ -147,9 +148,60 @@ export function assignRole(step: RoleStep | string | null | undefined, previousR
     requested = step.role.trim().toLowerCase();
   }
 
+  // QW-6/AF-1.4: planner — только фаза декомпозиции в начале. Запрос planner
+  // посреди исполнения понижается до обычной чередующейся пары.
+  if (requested === "planner" && prev === null) return "planner";
   if (requested === "reviewer" && prev === "worker") return "reviewer";
   if (requested === "worker") return "worker";
   return prev === "worker" ? "reviewer" : "worker";
+}
+
+/** Относительная стоимость роли в условных единицах (оценка, не замер). */
+export const ROLE_COST_WEIGHTS: Record<AgentRole, number> = Object.freeze({
+  planner: 0.5,
+  worker: 3,
+  reviewer: 1,
+});
+
+export interface RoleDelegation {
+  role: AgentRole;
+  missionStep?: string;
+  costUnits: number;
+}
+
+/**
+ * AF-1.4: `delegateToRole` — назначает роль шагу миссии с учётом предыдущей
+ * роли (см. assignRole) и возвращает оценку стоимости в условных единицах.
+ * Заявленная в исходном списке экономия ~40% здесь НЕ утверждается: это
+ * вход для замера, а не результат замера.
+ */
+export function delegateToRole(
+  step: RoleStep | string | null | undefined,
+  previousRole?: string | null,
+  options: { weights?: Partial<Record<AgentRole, number>> } = {},
+): RoleDelegation {
+  const role = assignRole(step, previousRole);
+  const weight = options.weights?.[role] ?? ROLE_COST_WEIGHTS[role];
+  return {
+    role,
+    missionStep: step && typeof step === "object" ? step.stepName : undefined,
+    costUnits: Number.isFinite(weight) && weight > 0 ? weight : 0,
+  };
+}
+
+/** AF-1.4: суммарная оценка стоимости цепочки ролей в условных единицах. */
+export function calculateRoleCost(
+  steps: readonly (RoleStep | string)[],
+  options: { weights?: Partial<Record<AgentRole, number>> } = {},
+): number {
+  let previous: AgentRole | null = null;
+  let total = 0;
+  for (const step of steps) {
+    const delegation = delegateToRole(step, previous, options);
+    total += delegation.costUnits;
+    previous = delegation.role;
+  }
+  return Math.round(total * 10_000) / 10_000;
 }
 
 /* ------------------------------------------------------------------------- *

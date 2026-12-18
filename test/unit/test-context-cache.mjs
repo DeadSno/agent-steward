@@ -140,4 +140,26 @@ check("history-поля содержат hit/hash/hitRate", () => {
   assert.equal(fields.contextCacheHitRate, 0);
 });
 
+check("QW-6/AF-1.2: cacheContextPart — hit внутри per-part TTL и miss после него", () => {
+  cache.resetContextCache();
+  const part = { id: "part-1", text: "hello context", kind: "notes" };
+  const first = cache.cacheContextPart(part, 5, { now: 1000 });
+  const second = cache.cacheContextPart(part, 5, { now: 3000 });
+  const expired = cache.cacheContextPart(part, 5, { now: 7001 });
+  assert.equal(first.hit, false);
+  assert.equal(second.hit, true);
+  assert.equal(second.contentHash, first.contentHash);
+  assert.equal(expired.hit, false);
+});
+
+check("QW-6/AF-1.2: pruneExpiredContextParts удаляет протухшие части", () => {
+  cache.resetContextCache();
+  cache.cacheContextPart({ id: "old", text: "stale", kind: "notes" }, 5, { now: 1000 });
+  cache.cacheContextPart({ id: "fresh", text: "live", kind: "notes" }, 5000, { now: 4000 });
+  const removed = cache.pruneExpiredContextParts(7000, 5000);
+  assert.ok(removed >= 1, `removed=${removed}`);
+  const fresh = cache.cacheContextPart({ id: "fresh", text: "live", kind: "notes" }, 5000, { now: 7001 });
+  assert.equal(fresh.hit, true);
+});
+
 console.log(`\n${passed} checks passed`);

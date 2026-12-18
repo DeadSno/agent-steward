@@ -756,6 +756,7 @@ Hooks、Quality Gates 和包装器脚本不属于本模型：它们以用户的�
 - OpenCode 会从当前目录向上合并到文件系统根目录的 `opencode.json(c)`。项目级 `opencode.jsonc` 仍可添加或削弱**已允许**的规则（最后匹配的规则胜出，合并时更近的目录胜出）。系统配置（`/etc/opencode`、`%ProgramData%\opencode`）覆盖项目配置；外部管理的（控制台/系统）策略层不在本插件范围内。
 - 嵌套代理调用（子代理）使用其**自身**的权限，而不是父任务的子集。拒绝 `subagent` 的任务会阻止启动子代理（`tool.use subagent:*` 作用于该进程中的任何代理会话），但已启动的子代理不会受父任务其余允许集的限制——子代理权限不与父规则求交。
 - Hooks、Quality Gates、包装器脚本和执行器进程命令以宿主机用户权限在工具策略之外运行；包装器不拦截被拒绝的工具调用。**受管系统级 `policies`** 的安装仍属于外部 OpenCode/控制台职责；插件仅通过 `OPENCODE_CONFIG_CONTENT` 提供硬拒绝 `policies`。
+- QW-6 辅助函数保持诚实边界：上下文预算/摘要为确定性启发式（不调用 Tier-0 模型）；相似运行/记忆搜索为进程内 TF-IDF cosine（无 sqlite-vec/嵌入）；文件/环境 glob 检查（`checkFilePathPermission`、`checkEnvPermission`）deny 优先并在进程内记录分析；`executeInSandbox` 组装加固的 Docker argv，并在 `network=none` 下存在 `allowedDomains` 时抛出错误（egress 代理由外部提供），真实容器 smoke 仍需运行中的 Docker daemon；`injectSecretAtRuntime` 的临时值仅保留在进程内存并带 TTL，不落盘；`vault`/`aws`/`gcp` 密钥后端仍诚实拒绝；调试器 REPL、dev-env/hot-reload 与发布自动化不在本次范围内。
 
 ## 扩展点
 

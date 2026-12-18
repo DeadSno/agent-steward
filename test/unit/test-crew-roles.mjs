@@ -57,6 +57,7 @@ check("ST-41.1: формат, версия и методика зафиксир�
 });
 
 check("ST-41.1: роли ограничены работой с артефактом", () => {
+  assert.deepEqual([...ROLE_CAPABILITIES.planner], ["plan.decompose"]);
   assert.deepEqual([...ROLE_CAPABILITIES.worker], ["artifact.produce"]);
   assert.deepEqual([...ROLE_CAPABILITIES.reviewer], ["artifact.review"]);
   for (const role of ["worker", "reviewer"]) {

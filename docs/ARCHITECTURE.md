@@ -1190,6 +1190,15 @@ feed the same task-scoped policy; the Docker runner can optionally be hardened w
   of denied tool calls. **Managed system-level `policies`** installation remains an
   external OpenCode/console concern; the plugin ships hard-deny `policies` only through
   `OPENCODE_CONFIG_CONTENT`.
+- QW-6 helpers keep honest boundaries: context budgeting/summarization is deterministic
+  heuristics (no Tier-0 model call); similar-run/memory search is in-process TF-IDF
+  cosine (no sqlite-vec/embeddings); file/env glob checks (`checkFilePathPermission`,
+  `checkEnvPermission`) deny-wins and log analytics in-process; `executeInSandbox`
+  builds hardened Docker argv and throws for `allowedDomains` under `network=none`
+  (egress proxy is external), while a real container smoke still needs a running Docker
+  daemon; ephemeral `injectSecretAtRuntime` values stay in process memory with TTL and
+  never hit disk; `vault`/`aws`/`gcp` secret backends still fail honestly; debugger REPL,
+  dev-env/hot-reload and release automation remain outside this pass.
 
 ## Extension points
 

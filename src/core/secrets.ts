@@ -421,7 +421,7 @@ function decryptValue(name: string, entry: StoredSecret, key: Buffer): string {
   return Buffer.concat([decipher.update(Buffer.from(entry.data, "base64")), decipher.final()]).toString("utf8");
 }
 
-export type SecretAuditAction = "set" | "rotate" | "delete";
+export type SecretAuditAction = "set" | "rotate" | "delete" | "use";
 
 export interface SecretAuditEntry {
   at: string;
@@ -454,7 +454,7 @@ export function readSecretAudit(limit = 100): SecretAuditEntry[] {
         isRecord(entry) &&
         typeof entry.at === "string" &&
         typeof entry.name === "string" &&
-        (entry.action === "set" || entry.action === "rotate" || entry.action === "delete")
+        (entry.action === "set" || entry.action === "rotate" || entry.action === "delete" || entry.action === "use")
       ) {
         result.push({ at: entry.at, action: entry.action, name: entry.name });
       }
@@ -633,6 +633,229 @@ export function resolveSecretRefs(
     for (const name of result.missing) missing.add(name);
   }
   return { env: resolved, missing: [...missing] };
+}
+
+/* ------------------------------------------------------------------------- *
+ * QW-6 (SE-1.3.1–1.3.4): TTL/grace-возраст секрета, аудит использований с
+ * детектом аномалий и эфемерная runtime-инъекция на время задачи.
+ * Значение живёт только в памяти процесса до отзыва/истечения TTL и
+ * НИКОГДА не пишется в secrets.json: в журнал попадают только имена.
+ * ------------------------------------------------------------------------- */
+
+export interface SecretAgeInfo {
+  name: string;
+  updatedAt: string | null;
+  ageMs: number | null;
+  dueForRotation: boolean;
+  inGracePeriod: boolean;
+}
+
+export interface SecretRotationPolicyOptions {
+  maxAgeMs?: number;
+  graceMs?: number;
+  now?: number;
+}
+
+/** SE-1.3: возраст секрета по `updatedAt`; ротацияdue после maxAge + grace. */
+export function getSecretAgeInfo(name: string, options: SecretRotationPolicyOptions = {}): SecretAgeInfo {
+  const secretName = validateSecretName(name);
+  const file = readFileSafe();
+  const entry = file.secrets[secretName];
+  if (!entry) return { name: secretName, updatedAt: null, ageMs: null, dueForRotation: false, inGracePeriod: false };
+  const now = typeof options.now === "number" && Number.isFinite(options.now) ? options.now : Date.now();
+  const updatedMs = Date.parse(entry.updatedAt);
+  const ageMs = Number.isFinite(updatedMs) ? Math.max(0, now - updatedMs) : null;
+  const maxAgeMs =
+    typeof options.maxAgeMs === "number" && Number.isFinite(options.maxAgeMs) && options.maxAgeMs > 0
+      ? options.maxAgeMs
+      : 90 * 24 * 60 * 60 * 1000;
+  const graceMs =
+    typeof options.graceMs === "number" && Number.isFinite(options.graceMs) && options.graceMs >= 0
+      ? options.graceMs
+      : 7 * 24 * 60 * 60 * 1000;
+  const dueForRotation = ageMs !== null && ageMs > maxAgeMs;
+  return {
+    name: secretName,
+    updatedAt: entry.updatedAt,
+    ageMs,
+    dueForRotation,
+    inGracePeriod: ageMs !== null && ageMs > maxAgeMs && ageMs <= maxAgeMs + graceMs,
+  };
+}
+
+/** SE-1.3: фиксирует одно использование секрета (только имя, без значения). */
+export function recordSecretUsage(name: string): void {
+  appendSecretAudit("use", validateSecretName(name));
+}
+
+export interface SecretUsageAnomaly {
+  name: string;
+  uses: number;
+  windowMs: number;
+}
+
+/** SE-1.3: аномалия = > maxUses использований одного секрета в окне. */
+export function detectSecretUsageAnomalies(
+  options: { windowMs?: number; maxUses?: number; now?: number; limit?: number } = {},
+): SecretUsageAnomaly[] {
+  const windowMs =
+    typeof options.windowMs === "number" && Number.isFinite(options.windowMs) && options.windowMs > 0
+      ? options.windowMs
+      : 60 * 60 * 1000;
+  const maxUses =
+    typeof options.maxUses === "number" && Number.isFinite(options.maxUses) && options.maxUses >= 1
+      ? Math.trunc(options.maxUses)
+      : 100;
+  const now = typeof options.now === "number" && Number.isFinite(options.now) ? options.now : Date.now();
+  const counts = new Map<string, number>();
+  for (const entry of readSecretAudit(10_000)) {
+    if (entry.action !== "use") continue;
+    const at = Date.parse(entry.at);
+    if (Number.isFinite(at) && now - at <= windowMs && now - at >= 0) {
+      counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .filter(([, uses]) => uses > maxUses)
+    .map(([name, uses]) => ({ name, uses, windowMs }))
+    .sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name))
+    .slice(
+      0,
+      typeof options.limit === "number" && Number.isFinite(options.limit) && options.limit > 0
+        ? Math.trunc(options.limit)
+        : 20,
+    );
+}
+
+export interface EphemeralSecretHandle {
+  name: string;
+  taskId: string;
+  expiresAt: number;
+  /** Имя env-переменной, в которую задача может подставить значение через getInjectedSecret. */
+  envVar: string;
+}
+
+interface EphemeralSecretEntry {
+  value: string;
+  expiresAt: number;
+}
+
+const ephemeralSecrets = new Map<string, EphemeralSecretEntry>();
+
+function ephemeralKey(name: string, taskId: string): string {
+  return `${taskId}\0${name}`;
+}
+
+function pruneEphemeralSecrets(now: number): number {
+  let removed = 0;
+  for (const [key, entry] of ephemeralSecrets) {
+    if (entry.expiresAt <= now) {
+      ephemeralSecrets.delete(key);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+/**
+ * SE-1.3.4: `injectSecretAtRuntime(secretId, taskId)` — эфемерная инъекция:
+ * значение читается из локального хранилища в память процесса под
+ * (taskId, secretId) с TTL (по умолчанию 15 минут) и не сохраняется на диск.
+ * Хэндл значения НЕ несёт; вызывающий получает его через getInjectedSecret.
+ */
+export function injectSecretAtRuntime(
+  secretId: string,
+  taskId: string,
+  options: { ttlMs?: number; now?: number; allowedNames?: readonly string[] } = {},
+): EphemeralSecretHandle {
+  const name = validateSecretName(secretId);
+  const task = String(taskId ?? "").trim();
+  if (!task) throw new Error("injectSecretAtRuntime: taskId обязателен");
+  const value = getSecret(name);
+  if (value === undefined) throw new Error(`injectSecretAtRuntime: секрет ${name} не найден в локальном хранилище`);
+  const now = typeof options.now === "number" && Number.isFinite(options.now) ? options.now : Date.now();
+  pruneEphemeralSecrets(now);
+  const ttlMs =
+    typeof options.ttlMs === "number" && Number.isFinite(options.ttlMs) && options.ttlMs > 0
+      ? Math.trunc(options.ttlMs)
+      : 15 * 60 * 1000;
+  const expiresAt = now + ttlMs;
+  ephemeralSecrets.set(ephemeralKey(name, task), { value, expiresAt });
+  return {
+    name,
+    taskId: task,
+    expiresAt,
+    envVar: `AGENT_STEWARD_SECRET_${name.replace(/[.-]/g, "_").toUpperCase()}`,
+  };
+}
+
+/** SE-1.3.4: значение эфемерной инъекции; undefined после отзыва/TTL. */
+export function getInjectedSecret(secretId: string, taskId: string, now: number = Date.now()): string | undefined {
+  const name = validateSecretName(secretId);
+  const key = ephemeralKey(name, String(taskId ?? "").trim());
+  const entry = ephemeralSecrets.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= now) {
+    ephemeralSecrets.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+/** SE-1.3.4: отзыв одной эфемерной инъекции (или всех при пустом secretId). */
+export function revokeInjectedSecret(secretId: string, taskId: string): number {
+  const task = String(taskId ?? "").trim();
+  if (!task) return 0;
+  if (!secretId) {
+    let removed = 0;
+    for (const key of ephemeralSecrets.keys()) {
+      if (key.startsWith(`${task}\0`)) {
+        ephemeralSecrets.delete(key);
+        removed++;
+      }
+    }
+    return removed;
+  }
+  const name = validateSecretName(secretId);
+  return ephemeralSecrets.delete(ephemeralKey(name, task)) ? 1 : 0;
+}
+
+/** SE-1.3.4: имена эфемерно инжектнутых секретов задачи (без значений). */
+export function listInjectedSecrets(taskId: string, now: number = Date.now()): string[] {
+  pruneEphemeralSecrets(Number.isFinite(now) ? now : Date.now());
+  const task = String(taskId ?? "").trim();
+  if (!task) return [];
+  const names: string[] = [];
+  for (const key of ephemeralSecrets.keys()) {
+    const [keyTask, name] = key.split("\0");
+    if (keyTask === task && name) names.push(name);
+  }
+  return names.sort();
+}
+
+/** SE-1.3.4: подставляет `${secret:NAME}` только из эфемерных инъекций задачи. */
+export function resolveEphemeralSecretRefs(
+  env: Record<string, string>,
+  taskId: string,
+  now: number = Date.now(),
+): { env: Record<string, string>; missing: string[] } {
+  const missing = new Set<string>();
+  const resolved: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env ?? {})) {
+    resolved[key] = String(value ?? "").replace(SECRET_REF_RE, (_match, name: string) => {
+      const secret = getInjectedSecret(name, taskId, now);
+      if (secret === undefined) {
+        missing.add(name);
+        return _match;
+      }
+      return secret;
+    });
+  }
+  return { env: resolved, missing: [...missing] };
+}
+
+export function resetEphemeralSecrets(): void {
+  ephemeralSecrets.clear();
 }
 
 /** Все расшифрованные значения (для редактирования текста). Кэш на 5 секунд. */

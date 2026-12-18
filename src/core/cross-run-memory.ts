@@ -509,3 +509,220 @@ export function verifyMemoryInjectionSafety(entries: readonly CrossRunMemoryEntr
   }
   return { kind: "memory-safety", safe: rejected.length === 0, rejected };
 }
+
+/* ------------------------------------------------------------------------- *
+ * QW-6 (AF-1.3): поиск похожих прогонов TF-IDF cosine по существующим
+ * записям истории/памяти. sqlite-vec в плагине нет и не добавляется
+ * (локальный SQLite, «скучные технологии»): вектор — разреженный TF-IDF
+ * в памяти процесса, без новой зависимости и без схемы v23.
+ * ------------------------------------------------------------------------- */
+
+export interface SimilarRunLike {
+  id?: string;
+  text?: string;
+  title?: string;
+  summary?: string;
+  status?: string;
+  [key: string]: unknown;
+}
+
+export interface SimilarRunMatch<T = SimilarRunLike> {
+  entry: T;
+  score: number;
+  matchedTerms: string[];
+}
+
+export interface SearchSimilarOptions {
+  topK?: number;
+  minScore?: number;
+}
+
+function memoryTerms(text: string): string[] {
+  return (text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).filter((term) => term.length >= 2);
+}
+
+function tfidfVectors(docs: readonly string[]): { vectors: Map<string, number>[]; idf: Map<string, number> } {
+  const tokenized = docs.map((doc) => memoryTerms(doc));
+  const docFreq = new Map<string, number>();
+  for (const terms of tokenized) {
+    for (const term of new Set(terms)) docFreq.set(term, (docFreq.get(term) ?? 0) + 1);
+  }
+  const idf = new Map<string, number>();
+  for (const [term, df] of docFreq) idf.set(term, Math.log(1 + tokenized.length / Math.max(1, df)));
+  const vectors = tokenized.map((terms) => {
+    const vec = new Map<string, number>();
+    for (const term of terms) vec.set(term, (vec.get(term) ?? 0) + (idf.get(term) ?? 1));
+    return vec;
+  });
+  return { vectors, idf };
+}
+
+function cosineTfidf(a: Map<string, number>, b: Map<string, number>): number {
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (const value of a.values()) normA += value * value;
+  for (const value of b.values()) normB += value * value;
+  if (normA === 0 || normB === 0) return 0;
+  const [small, large] = a.size < b.size ? [a, b] : [b, a];
+  for (const [term, value] of small) dot += value * (large.get(term) ?? 0);
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+function searchableRunText(entry: SimilarRunLike): string {
+  const parts = [entry.id, entry.title, entry.text, entry.summary, entry.status];
+  for (const value of Object.values(entry)) {
+    if (typeof value === "string") parts.push(value);
+  }
+  return [...new Set(parts.filter((part): part is string => typeof part === "string" && part.length > 0))].join(" ");
+}
+
+/**
+ * AF-1.3: `searchSimilarRuns(query, runs)` — top-K похожих прогонов по
+ * TF-IDF cosine (порядок: score убывает, затем id возрастает).
+ */
+export function searchSimilarRuns<T extends SimilarRunLike>(
+  query: string,
+  runs: readonly T[],
+  options: SearchSimilarOptions = {},
+): SimilarRunMatch<T>[] {
+  const topK =
+    typeof options.topK === "number" && Number.isFinite(options.topK) && options.topK > 0
+      ? Math.trunc(options.topK)
+      : 5;
+  const minScore = typeof options.minScore === "number" && Number.isFinite(options.minScore) ? options.minScore : 0;
+  const docs = runs.map((run) => searchableRunText(run));
+  const { vectors, idf } = tfidfVectors([query, ...docs]);
+  const queryVec = vectors[0] ?? new Map<string, number>();
+  const matchedTermsFor = (vec: Map<string, number>): string[] =>
+    [...queryVec.keys()].filter((term) => vec.has(term)).sort();
+  void idf;
+  return runs
+    .map((entry, index) => ({
+      entry,
+      score: Math.round(cosineTfidf(queryVec, vectors[index + 1] ?? new Map()) * 10_000) / 10_000,
+      matchedTerms: matchedTermsFor(vectors[index + 1] ?? new Map()),
+    }))
+    .filter((match) => match.score > minScore)
+    .sort((a, b) => b.score - a.score || String(a.entry.id ?? "").localeCompare(String(b.entry.id ?? "")))
+    .slice(0, topK);
+}
+
+/** AF-1.3: тот же поиск по записям cross-run памяти (scope/key/value/kind). */
+export function searchSimilarMemories(
+  query: string,
+  entries: readonly CrossRunMemoryEntry[],
+  options: SearchSimilarOptions = {},
+): SimilarRunMatch<CrossRunMemoryEntry>[] {
+  const runs: SimilarRunLike[] = entries.map((entry) => ({
+    id: `${entry.scope}/${entry.key}`,
+    text: `${entry.scope} ${entry.key} ${entry.memoryKind} ${entry.value}`,
+  }));
+  const matches = searchSimilarRuns(query, runs, options);
+  const byId = new Map(entries.map((entry) => [`${entry.scope}/${entry.key}`, entry]));
+  const result: SimilarRunMatch<CrossRunMemoryEntry>[] = [];
+  for (const match of matches) {
+    const entry = byId.get(String(match.entry.id ?? ""));
+    if (entry) result.push({ entry, score: match.score, matchedTerms: match.matchedTerms });
+  }
+  return result;
+}
+
+export interface RunHistorySummary {
+  kind: "run-history-summary";
+  total: number;
+  gatePassed: number;
+  byScope: Record<string, number>;
+  byKind: Record<string, number>;
+  latest: MemoryContextEntry[];
+  text: string;
+}
+
+/** AF-1.3: детерминированная сводка истории памяти (консолидация без модели). */
+export function summarizeRunHistory(
+  entries: readonly CrossRunMemoryEntry[],
+  options: MemoryOptions & { maxLatest?: number } = {},
+): RunHistorySummary {
+  const now = options.now ?? new Date().toISOString();
+  const valid: CrossRunMemoryEntry[] = [];
+  for (const entry of entries) {
+    try {
+      valid.push(parseMemoryEntry(entry));
+    } catch {
+      // Невалидные записи в сводку не попадают и не роняют её.
+    }
+  }
+  const byScope: Record<string, number> = {};
+  const byKind: Record<string, number> = {};
+  let gatePassed = 0;
+  for (const entry of valid) {
+    byScope[entry.scope] = (byScope[entry.scope] ?? 0) + 1;
+    byKind[entry.memoryKind] = (byKind[entry.memoryKind] ?? 0) + 1;
+    if (entry.gatePassed) gatePassed++;
+  }
+  const maxLatest =
+    typeof options.maxLatest === "number" && Number.isFinite(options.maxLatest) && options.maxLatest > 0
+      ? Math.trunc(options.maxLatest)
+      : 5;
+  const latest = [...valid]
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || a.key.localeCompare(b.key))
+    .slice(0, maxLatest)
+    .map((entry) => ({
+      scope: entry.scope,
+      key: entry.key,
+      memoryKind: entry.memoryKind,
+      value: entry.value,
+      weight: memoryWeight(entry, now, options),
+      updatedAt: entry.updatedAt,
+    }));
+  const lines = [
+    `Записей: ${valid.length} (gatePassed: ${gatePassed})`,
+    `Scope: ${
+      Object.entries(byScope)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(", ") || "—"
+    }`,
+    `Kinds: ${
+      Object.entries(byKind)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(", ") || "—"
+    }`,
+    ...latest.map((entry) => `- ${entry.scope}/${entry.key}: ${entry.value}`),
+  ];
+  return {
+    kind: "run-history-summary",
+    total: valid.length,
+    gatePassed,
+    byScope,
+    byKind,
+    latest,
+    text: lines.join("\n"),
+  };
+}
+
+export interface InjectRelevantMemoriesOptions extends SearchSimilarOptions {
+  /** Порог релевантности TF-IDF cosine; записи ниже не инжектятся. */
+  relevanceThreshold?: number;
+  memory?: MemoryOptions;
+}
+
+/**
+ * AF-1.3: `injectRelevantMemories` — отбирает памяти с cosine ≥ порога
+ * релевантности и компилирует их существующим безопасным путём
+ * (`compileMemoryContext`): TTL/затухание/проверка значений не обходятся.
+ */
+export function injectRelevantMemories(
+  query: string,
+  entries: readonly CrossRunMemoryEntry[],
+  options: InjectRelevantMemoriesOptions = {},
+): MemoryContext {
+  const threshold =
+    typeof options.relevanceThreshold === "number" && Number.isFinite(options.relevanceThreshold)
+      ? options.relevanceThreshold
+      : 0.05;
+  const matches = searchSimilarMemories(query, entries, { topK: options.topK, minScore: threshold });
+  return compileMemoryContext(
+    matches.map((match) => match.entry),
+    options.memory ?? {},
+  );
+}

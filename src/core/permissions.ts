@@ -851,3 +851,219 @@ export function formatPolicyLog(effective: EffectivePermissions): string {
   const legacyShell = effective.legacyShell ? ", legacyShell=true" : "";
   return `policy=${effective.policy}${legacyShell}, denied=${denied.length > 0 ? denied.join(",") : "none"}`;
 }
+
+/* ------------------------------------------------------------------------- *
+ * QW-6 (SE-1.2): glob-проверки путей и окружения поверх существующих
+ * egress/write-scope политик. Deny всегда сильнее allow; аналитика
+ * проверок ведётся in-process и может писаться вызывающим в аудит.
+ * ------------------------------------------------------------------------- */
+
+/** Glob `*` (внутри сегмента), `**` (через сегменты), `?` (один символ). */
+export function matchGlob(pattern: string, value: string): boolean {
+  const pat = String(pattern ?? "").replace(/\\/g, "/");
+  const val = String(value ?? "").replace(/\\/g, "/");
+  let regex = "^";
+  for (let i = 0; i < pat.length; i++) {
+    const ch = pat[i];
+    if (ch === "*") {
+      if (pat[i + 1] === "*") {
+        regex += ".*";
+        i++;
+        if (pat[i + 1] === "/") i++;
+      } else {
+        regex += "[^/]*";
+      }
+    } else if (ch === "?") {
+      regex += "[^/]";
+    } else {
+      regex += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  regex += "$";
+  return new RegExp(regex).test(val);
+}
+
+export const FILE_PERMISSION_REASONS = ["glob-allow", "glob-deny", "no-match", "invalid-path"] as const;
+export type FilePermissionReason = (typeof FILE_PERMISSION_REASONS)[number];
+
+export interface FilePermissionDecision {
+  allowed: boolean;
+  reason: FilePermissionReason;
+  path: string;
+  matchedPattern: string | null;
+}
+
+export interface FilePermissionInput {
+  path: unknown;
+  allow?: readonly string[];
+  deny?: readonly string[];
+  baseDir?: string;
+}
+
+function normalizePermissionPath(value: unknown, baseDir?: string): string | null {
+  if (typeof value !== "string" || !value.trim() || value.includes("\0")) return null;
+  const raw = value.trim().replace(/\\/g, "/");
+  const resolved = baseDir ? resolve(baseDir, raw).replace(/\\/g, "/") : raw.replace(/^\.\//, "");
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+/**
+ * SE-1.2: `checkFilePathPermission` — glob `*`/`**`/`?` по нормализованному
+ * пути. Сначала deny-список, затем allow; пустой allow = только deny решает
+ * (совместимость с write-scope defaults вызывающего кода).
+ */
+export function checkFilePathPermission(input: FilePermissionInput): FilePermissionDecision {
+  const path = normalizePermissionPath(input.path, input.baseDir);
+  if (path === null) {
+    return { allowed: false, reason: "invalid-path", path: "", matchedPattern: null };
+  }
+  const normalizePattern = (pattern: unknown): string => {
+    const raw = String(pattern ?? "")
+      .trim()
+      .replace(/\\/g, "/");
+    const resolved =
+      input.baseDir && !/[*?]/.test(raw) && !isAbsolute(raw) ? resolve(input.baseDir, raw).replace(/\\/g, "/") : raw;
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  };
+  for (const pattern of input.deny ?? []) {
+    if (matchGlob(normalizePattern(pattern), path)) {
+      return { allowed: false, reason: "glob-deny", path, matchedPattern: String(pattern) };
+    }
+  }
+  const allow = input.allow ?? [];
+  for (const pattern of allow) {
+    if (matchGlob(normalizePattern(pattern), path)) {
+      return { allowed: true, reason: "glob-allow", path, matchedPattern: String(pattern) };
+    }
+  }
+  return { allowed: allow.length === 0, reason: "no-match", path, matchedPattern: null };
+}
+
+export const ENV_PERMISSION_REASONS = ["glob-allow", "glob-deny", "no-match", "invalid-name"] as const;
+export type EnvPermissionReason = (typeof ENV_PERMISSION_REASONS)[number];
+
+export interface EnvPermissionDecision {
+  allowed: boolean;
+  reason: EnvPermissionReason;
+  name: string;
+  matchedPattern: string | null;
+  sensitive: boolean;
+}
+
+export interface EnvPermissionInput {
+  name: unknown;
+  allowNames?: readonly string[];
+  denyNames?: readonly string[];
+  allowPatterns?: readonly string[];
+  denyPatterns?: readonly string[];
+}
+
+const SENSITIVE_ENV_RE = /(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL|AUTH)/i;
+
+export function isSensitiveEnvName(name: string): boolean {
+  return SENSITIVE_ENV_RE.test(String(name ?? ""));
+}
+
+/**
+ * SE-1.2: `checkEnvPermission` по имени переменной. Deny (имена или
+ * паттерны) сильнее allow; если allow задан и имя не совпало — deny.
+ * Чувствительность имени возвращается для аудита, но сама по себе не решает.
+ */
+export function checkEnvPermission(input: EnvPermissionInput): EnvPermissionDecision {
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  if (!name || name.includes("=") || name.includes("\0")) {
+    return { allowed: false, reason: "invalid-name", name, matchedPattern: null, sensitive: false };
+  }
+  const sensitive = isSensitiveEnvName(name);
+  const denyNames = new Set((input.denyNames ?? []).map((item) => String(item).toUpperCase()));
+  if (denyNames.has(name.toUpperCase())) {
+    return { allowed: false, reason: "glob-deny", name, matchedPattern: name, sensitive };
+  }
+  for (const pattern of input.denyPatterns ?? []) {
+    if (matchGlob(String(pattern), name)) {
+      return { allowed: false, reason: "glob-deny", name, matchedPattern: String(pattern), sensitive };
+    }
+  }
+  const allowNames = new Set((input.allowNames ?? []).map((item) => String(item).toUpperCase()));
+  const allowPatterns = input.allowPatterns ?? [];
+  const hasAllow = allowNames.size > 0 || allowPatterns.length > 0;
+  if (allowNames.has(name.toUpperCase())) {
+    return { allowed: true, reason: "glob-allow", name, matchedPattern: name, sensitive };
+  }
+  for (const pattern of allowPatterns) {
+    if (matchGlob(String(pattern), name)) {
+      return { allowed: true, reason: "glob-allow", name, matchedPattern: String(pattern), sensitive };
+    }
+  }
+  return { allowed: !hasAllow, reason: "no-match", name, matchedPattern: null, sensitive };
+}
+
+export interface PermissionCheckAuditEntry {
+  at: string;
+  kind: "file" | "env";
+  allowed: boolean;
+  reason: string;
+  target: string;
+  sensitive?: boolean;
+}
+
+const permissionCheckLog: PermissionCheckAuditEntry[] = [];
+const MAX_PERMISSION_CHECK_LOG = 1000;
+
+/** SE-1.2: `auditPermissionCheck` — in-process журнал + опциональный внешний sink (напр. audit-log плагина). */
+export function auditPermissionCheck(
+  decision: FilePermissionDecision | EnvPermissionDecision,
+  sink?: (entry: PermissionCheckAuditEntry) => void,
+): PermissionCheckAuditEntry {
+  const isFile = "path" in decision;
+  const entry: PermissionCheckAuditEntry = {
+    at: new Date().toISOString(),
+    kind: isFile ? "file" : "env",
+    allowed: decision.allowed,
+    reason: decision.reason,
+    target: isFile ? decision.path : decision.name,
+    sensitive: !isFile ? decision.sensitive : undefined,
+  };
+  permissionCheckLog.push(entry);
+  while (permissionCheckLog.length > MAX_PERMISSION_CHECK_LOG) permissionCheckLog.shift();
+  sink?.(entry);
+  return entry;
+}
+
+export interface PermissionCheckAnalytics {
+  total: number;
+  allowed: number;
+  denied: number;
+  sensitiveDenied: number;
+  byReason: Record<string, number>;
+  byKind: Record<string, { total: number; allowed: number; denied: number }>;
+}
+
+/** SE-1.2: аналитика использований проверок прав за процесс. */
+export function getPermissionCheckAnalytics(): PermissionCheckAnalytics {
+  const byReason: Record<string, number> = {};
+  const byKind: PermissionCheckAnalytics["byKind"] = {};
+  let allowed = 0;
+  let sensitiveDenied = 0;
+  for (const entry of permissionCheckLog) {
+    if (entry.allowed) allowed++;
+    else if (entry.sensitive) sensitiveDenied++;
+    byReason[entry.reason] = (byReason[entry.reason] ?? 0) + 1;
+    const kind = (byKind[entry.kind] ??= { total: 0, allowed: 0, denied: 0 });
+    kind.total++;
+    if (entry.allowed) kind.allowed++;
+    else kind.denied++;
+  }
+  return {
+    total: permissionCheckLog.length,
+    allowed,
+    denied: permissionCheckLog.length - allowed,
+    sensitiveDenied,
+    byReason,
+    byKind,
+  };
+}
+
+export function resetPermissionCheckAnalytics(): void {
+  permissionCheckLog.length = 0;
+}

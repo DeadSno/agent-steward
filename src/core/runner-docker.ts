@@ -25,9 +25,21 @@ export interface DockerSandboxOptions {
   memory?: string;
   /** Лимит CPU, например `0.5`. */
   cpus?: number;
+  /**
+   * QW-6/SE-1.1: хосты, которым gate-команда вправе ходить в сеть. При
+   * `network: "none"` непустой список — ошибка (нужен прокси, а не тихий
+   * ignore): allowlist доменов честно несовместим с полной изоляцией.
+   */
+  allowedDomains?: string[];
+  /** QW-6/SE-1.1: каталоги хоста, монтируемые в контейнер как writable. */
+  writablePaths?: string[];
+  /** QW-6/SE-1.1: каталоги хоста, монтируемые read-only поверх writable. */
+  readOnlyPaths?: string[];
 }
 
-export const DEFAULT_DOCKER_SANDBOX: Required<DockerSandboxOptions> = {
+export const DEFAULT_DOCKER_SANDBOX: Required<
+  Omit<DockerSandboxOptions, "allowedDomains" | "writablePaths" | "readOnlyPaths">
+> = {
   network: "none",
   readOnly: true,
   capDropAll: true,
@@ -80,6 +92,30 @@ export function normalizeDockerSandbox(value: unknown): DockerSandboxOptions | u
     }
     result.cpus = cpus;
   }
+  const stringList = (value: unknown, field: string): string[] | undefined => {
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
+      throw new Error(`Docker sandbox: ${field} должен быть массивом непустых строк`);
+    }
+    return [...new Set(value.map((item) => String(item).trim()))];
+  };
+  const allowedDomains = stringList(raw.allowedDomains, "allowedDomains");
+  if (allowedDomains !== undefined) {
+    for (const domain of allowedDomains) {
+      if (
+        !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$/i.test(domain) ||
+        domain.includes("://") ||
+        domain.includes("/")
+      ) {
+        throw new Error(`Docker sandbox: allowedDomains: невалидный хост «${domain}»`);
+      }
+    }
+    result.allowedDomains = allowedDomains;
+  }
+  const writablePaths = stringList(raw.writablePaths, "writablePaths");
+  if (writablePaths !== undefined) result.writablePaths = writablePaths;
+  const readOnlyPaths = stringList(raw.readOnlyPaths, "readOnlyPaths");
+  if (readOnlyPaths !== undefined) result.readOnlyPaths = readOnlyPaths;
   return result;
 }
 
@@ -154,4 +190,65 @@ export function createDockerRunner(options: DockerRunnerOptions): Runner {
     },
   };
   return runner;
+}
+
+/* ------------------------------------------------------------------------- *
+ * QW-6 (SE-1.1): `executeInSandbox` — выполнение quality-gate команды в
+ * Docker-песочнице поверх runner-инвокера. Реальный контейнер требует
+ * Docker daemon; здесь проверяется детерминированная сборка команды и
+ * честная ошибка при несовместимых опциях, без запуска при resolve.
+ * ------------------------------------------------------------------------- */
+
+export interface SandboxGateLaunch {
+  command: string;
+  args?: string[];
+  workdir?: string;
+  env?: Record<string, string | undefined>;
+  envFile?: string;
+}
+
+export interface ExecuteInSandboxOptions {
+  image: string;
+  sandbox?: DockerSandboxOptions;
+  deps?: RunnerDeps;
+  invoke?: CommandInvoke;
+}
+
+/** SE-1.1: volumes из sandbox-путей: writable — rw, readOnlyPaths с `:ro`. */
+export function buildSandboxVolumes(value?: DockerSandboxOptions | null): string[] {
+  if (!value) return [];
+  const volumes: string[] = [];
+  for (const path of value.writablePaths ?? []) volumes.push(`${path}:${path}`);
+  for (const path of value.readOnlyPaths ?? []) volumes.push(`${path}:${path}:ro`);
+  return volumes;
+}
+
+/**
+ * SE-1.1: исполняет quality-gate команду в песочнице. Непустой
+ * `allowedDomains` при `network: "none"` — явная ошибка: доменный allowlist
+ * требует прокси/фильтра, а не молчаливого включения сети.
+ */
+export async function executeInSandbox(
+  launch: SandboxGateLaunch,
+  options: ExecuteInSandboxOptions,
+): Promise<RunnerResult> {
+  const sandbox = normalizeDockerSandbox(options.sandbox) ?? options.sandbox;
+  if (sandbox?.allowedDomains && sandbox.allowedDomains.length > 0) {
+    throw new Error(
+      "Docker sandbox: allowedDomains несовместим с network=none — нужен явный egress-proxy; сеть не включается молча",
+    );
+  }
+  const runner = createDockerRunner({ image: options.image, sandbox, deps: options.deps });
+  const volumes = buildSandboxVolumes(sandbox);
+  return runner.execute(
+    {
+      command: launch.command,
+      args: launch.args ?? [],
+      workdir: launch.workdir,
+      env: launch.env,
+      envFile: launch.envFile,
+      volumes: [...(volumes ?? [])],
+    },
+    options.invoke ?? spawnInvoke,
+  );
 }

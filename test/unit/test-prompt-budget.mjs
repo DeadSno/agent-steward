@@ -11,6 +11,11 @@ const {
   promptBudgetFromProfile,
   promptBudgetHistoryFields,
   formatPromptBudgetResult,
+  allocateContextBudget,
+  truncateContext,
+  summarizeContext,
+  evaluateContextBudgetAlert,
+  normalizeContextRetentionPolicy,
 } = await import("../../dist/core/prompt-budget.js");
 
 const { findBuiltinModelProfile, resolveModelProfile } = await import("../../dist/core/model-profile.js");
@@ -186,6 +191,48 @@ check("интеграция с профилем: mimo получает сжат�
   assert.ok(result.compactedSections.length > 0);
   assert.match(result.prompt, /## SCOPE/);
   assert.match(result.prompt, /## GATE/);
+});
+
+// QW-6/AF-1.2: распределение бюджета, TF-IDF-сжатие и алерт.
+check("QW-6: allocateContextBudget отдаёт обязательные первыми и делит остаток по приоритету", () => {
+  const plan = allocateContextBudget(100, [
+    { id: "scope", estimatedTokens: 40, priority: "required" },
+    { id: "tools", estimatedTokens: 100, priority: "high" },
+    { id: "history", estimatedTokens: 100, priority: "low" },
+  ]);
+  assert.equal(plan.overBudget, false);
+  assert.equal(plan.allocations.find((a) => a.id === "scope").allocatedTokens, 40);
+  const tools = plan.allocations.find((a) => a.id === "tools").allocatedTokens;
+  const history = plan.allocations.find((a) => a.id === "history").allocatedTokens;
+  assert.ok(tools > history, `high ${tools} > low ${history}`);
+  assert.ok(plan.allocations.reduce((s, a) => s + a.allocatedTokens, 0) <= 100);
+});
+
+check("QW-6: allocateContextBudget честно помечает overBudget, не урезая обязательное", () => {
+  const plan = allocateContextBudget(10, [{ id: "scope", estimatedTokens: 50, priority: "required" }]);
+  assert.equal(plan.overBudget, true);
+  assert.equal(plan.allocations[0].allocatedTokens, 50);
+});
+
+check("QW-6: truncateContext укладывается в бюджет и сохраняет порядок", () => {
+  const text = Array.from({ length: 40 }, (_v, i) => `Предложение номер ${i} про тесты и гейты качества.`).join(" ");
+  const cut = truncateContext(text, 30);
+  assert.ok(cut.length > 0);
+  assert.ok(cut.length < text.length);
+  const indexes = cut.split("\n").map((line) => Number(/номер (\d+)/.exec(line)?.[1] ?? -1));
+  assert.ok(indexes.every((v, i) => i === 0 || v > indexes[i - 1]), "порядок сохранён");
+  assert.equal(summarizeContext(text, 30), cut);
+});
+
+check("QW-6: evaluateContextBudgetAlert различает ok/warning/overflow", () => {
+  assert.equal(evaluateContextBudgetAlert(10, 100).level, "ok");
+  assert.equal(evaluateContextBudgetAlert(95, 100).level, "warning");
+  assert.equal(evaluateContextBudgetAlert(150, 100).level, "overflow");
+});
+
+check("QW-6: normalizeContextRetentionPolicy применяет дефолты и секунды", () => {
+  assert.deepEqual(normalizeContextRetentionPolicy({ ttlSeconds: 30, maxEntries: 5 }), { ttlMs: 30000, maxEntries: 5 });
+  assert.equal(normalizeContextRetentionPolicy(null).ttlMs, 600000);
 });
 
 console.log(`\n${passed} checks passed`);

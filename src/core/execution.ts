@@ -1429,6 +1429,78 @@ export function createCommitAttributionGate(options: CommitAttributionGateOption
 }
 
 /* ------------------------------------------------------------------------- *
+ * QW-6 (AU-1.2): chaos-хелперы намеренно падающего qualityGate. Мок-гейт
+ * детерминированно возвращает fail-вердикт для chaos-программы; верификация
+ * сверяет durable-состояние после kill/resume, а метрика recovery считается
+ * по фазам программы (цель > 0.95 — сигнал, а не обещание по одной пробе).
+ * ------------------------------------------------------------------------- */
+
+export interface MockQualityGateFailureOptions {
+  reason?: string;
+  exitCode?: number;
+}
+
+/** AU-1.2: гейт, который всегда честно падает с заданной причиной. */
+export function createMockQualityGateFailure(options: MockQualityGateFailureOptions = {}): Gate {
+  const reason = options.reason?.trim() || "AU-1.2: намеренно падающий qualityGate (chaos-сценарий)";
+  return async () => ({ ok: false, reason, verdict: "fail" });
+}
+
+/** Совместимое имя из матрицы доменов 1–9. */
+export const mockQualityGateFailure = createMockQualityGateFailure;
+
+export interface ChaosPhaseResult {
+  id: string;
+  ok: boolean;
+  recovered?: boolean;
+}
+
+export interface ChaosRecoveryVerdict {
+  ok: boolean;
+  recoveryRate: number;
+  totalPhases: number;
+  passedPhases: number;
+  recoveredPhases: number;
+  reasons: string[];
+}
+
+/**
+ * AU-1.2: `chaos_recovery_rate` — доля фаз, завершившихся с восстановлением.
+ * Фаза считается восстановившейся, если прошла (`ok`) — включая честный
+ * fail gate-сценария, где тест сам подтверждает корректное состояние.
+ */
+export function computeChaosRecoveryRate(phases: readonly ChaosPhaseResult[]): number {
+  if (phases.length === 0) return 0;
+  const recovered = phases.filter((phase) => phase.ok || phase.recovered === true).length;
+  return Math.round((recovered / phases.length) * 10_000) / 10_000;
+}
+
+/** AU-1.2: верификация восстановления по наблюдаемым флагам состояния. */
+export function verifyChaosRecovery(input: {
+  phases: readonly ChaosPhaseResult[];
+  integrityOk?: boolean;
+  gateFailedHonestly?: boolean;
+  completedStepsReplayed?: number;
+  lingeringLeases?: number;
+}): ChaosRecoveryVerdict {
+  const reasons: string[] = [];
+  if (!input.integrityOk) reasons.push("integrity_check не ok");
+  if (input.gateFailedHonestly !== true) reasons.push("gate после resume не подтвердил честный fail");
+  if ((input.completedStepsReplayed ?? 0) > 0)
+    reasons.push(`завершённых шагов переиграно: ${input.completedStepsReplayed}`);
+  if ((input.lingeringLeases ?? 0) > 0) reasons.push(`висят лизы после recovery: ${input.lingeringLeases}`);
+  const passedPhases = input.phases.filter((phase) => phase.ok).length;
+  return {
+    ok: reasons.length === 0 && input.phases.length > 0,
+    recoveryRate: computeChaosRecoveryRate(input.phases),
+    totalPhases: input.phases.length,
+    passedPhases,
+    recoveredPhases: input.phases.filter((phase) => phase.ok || phase.recovered === true).length,
+    reasons,
+  };
+}
+
+/* ------------------------------------------------------------------------- *
  * PL-59: обязательный worktree-snapshot для задач с qualityGate.
  *
  * Раньше снимок дерева (PL-25) снимался обёрткой «тихо»: если каталог не был
