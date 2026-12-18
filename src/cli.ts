@@ -66,6 +66,7 @@ import {
   summarizeAbRecords,
 } from "./core/ab-local.js";
 import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
+import { listDisputedCapabilityClasses } from "./db/capability-repo.js";
 import { getHistoryForAnalytics } from "./db/history-repo.js";
 import { buildDatasetExport, formatDatasetExportSummary, toDatasetJsonl } from "./core/dataset-export.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
@@ -1159,6 +1160,7 @@ function runReport(args: string[]): number {
   let history: ReturnType<typeof getHistoryForAnalytics> = [];
   let gateOutcomes: ReturnType<typeof listAllGateOutcomes> = [];
   let runs: ReturnType<typeof listRuns> = [];
+  let disputedClasses: string[] = [];
   let opened = false;
   try {
     initDb();
@@ -1167,13 +1169,15 @@ function runReport(args: string[]): number {
     gateOutcomes = listAllGateOutcomes();
     // B-2: runs нужны weekly для оценки saved$ по ledger, а не по урезанной истории.
     runs = listRuns(undefined, 10_000);
+    // HYB-4.1: canary-гейт считает сигналы только по спорным классам (review-полоса).
+    disputedClasses = listDisputedCapabilityClasses();
   } catch (err) {
     console.error(`report weekly: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   } finally {
     if (opened) closeDb();
   }
-  const report = buildWeeklyCompounding({ history, gateOutcomes, runs, weeks });
+  const report = buildWeeklyCompounding({ history, gateOutcomes, runs, weeks, disputedClasses });
   const text = formatWeeklyCompounding(report);
   if (out) {
     const target = path.resolve(out);

@@ -1657,6 +1657,61 @@ check("HYB-1.3: local-only жёстко локально; вне canary-доли
   assert.ok(notApplicable.reasons.some((r) => /не применим/.test(r)));
 });
 
+check("HYB-4.1: canary-гейт автоматически применяется к hybrid-политике без мутации входа", () => {
+  const base = hp.DEFAULT_HYBRID_POLICY;
+  const expanded = hp.applyCanaryGateToPolicy(base, { action: "expand", recommendedShare: 0.1 });
+  assert.notEqual(expanded, base);
+  assert.equal(expanded.exploreShare, 0.1);
+  assert.equal(base.exploreShare, 0.05);
+  assert.equal(expanded.retentionTarget, base.retentionTarget);
+  assert.equal(expanded.costTier, base.costTier);
+  assert.equal(hp.applyCanaryGateToPolicy(base, { action: "hold", recommendedShare: 0.05 }).exploreShare, 0.05);
+  assert.equal(hp.applyCanaryGateToPolicy(base, { action: "rollback", recommendedShare: 0.1 }).exploreShare, 0);
+  assert.throws(() => hp.applyCanaryGateToPolicy(base, { action: "expand", recommendedShare: 1.5 }));
+  assert.throws(() => hp.applyCanaryGateToPolicy(base, { action: "expand", recommendedShare: Number.NaN }));
+
+  const inside = v2.decideHybridRouterV2Enforce({
+    policy: expanded,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+    canarySlot: 0.07,
+  });
+  assert.equal(inside.enforced, true);
+  assert.equal(inside.canaryShare, 0.1);
+  assert.equal(inside.canaryCohort, true);
+  assert.equal(inside.target, "local");
+  const outside = v2.decideHybridRouterV2Enforce({
+    policy: expanded,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+    canarySlot: 0.12,
+  });
+  assert.equal(outside.enforced, false);
+  assert.equal(outside.canaryShare, 0.1);
+  assert.equal(outside.canaryCohort, false);
+});
+
+check("HYB-4.1: явно неспорный класс не идёт в canary/v2 — решение по политике", () => {
+  const decision = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "docs",
+    canarySlot: 0.01,
+    disputedClass: false,
+  });
+  assert.equal(decision.enforced, false);
+  assert.equal(decision.canaryCohort, false);
+  assert.equal(decision.target, "cloud");
+  assert.equal(decision.canaryShare, 0.05);
+  assert.ok(decision.reasons.some((r) => /не спорный/.test(r)));
+});
+
 // --- HYB-1.4: калибровка Router v2, sweep порогов, дрейф признаков ----------
 check("HYB-1.4: bins/ECE на чистых парах (perfect <0.15, degenerate >0.5, пустой null)", () => {
   const perfect = [

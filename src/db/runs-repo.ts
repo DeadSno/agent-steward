@@ -616,6 +616,8 @@ export interface GateOutcomeRecord extends GateOutcomeContent {
   promptSnapshot: string | null;
   /** CR-33: снапшот evidence-текста (источник diff для датасета); вне хэш-цепочки. */
   evidenceSnapshot: string | null;
+  /** HYB-4.1: JSON feature-snapshot происхождения исхода; связан с row_hash через featuresSnapshotHash. */
+  featuresSnapshot: string | null;
 }
 
 export interface RecordGateOutcomeOptions {
@@ -650,6 +652,8 @@ export interface RecordGateOutcomeOptions {
   promptSnapshot?: string | null;
   /** CR-33: снапшот evidence-текста; не входит в хэш-цепочку. */
   evidenceSnapshot?: string | null;
+  /** HYB-4.1: JSON feature-snapshot происхождения; входит в row_hash через featuresSnapshotHash. */
+  featuresSnapshot?: string | null;
 }
 
 export interface GateOutcomeChain {
@@ -669,8 +673,44 @@ export interface GateOutcomeLedger {
  * CA-1.3: хэш строки по фиксированному списку полей в фиксированном порядке.
  * Порядок задаётся литералом ниже, а не порядком ключей во входном объекте —
  * это делает хэш каноническим и детерминированным.
+ *
+ * HYB-4.1: с v21 `featuresSnapshot` связывается с цепочкой через
+ * `featuresSnapshotHash` (sha256 сырого непустого JSON-снимка либо null).
+ * `promptSnapshot`/`evidenceSnapshot` по-прежнему вне хэш-цепочки (CR-33).
  */
-export function gateOutcomeRowHash(content: GateOutcomeContent): string {
+export function gateOutcomeRowHash(content: GateOutcomeContent, featuresSnapshot: string | null = null): string {
+  const normalizedFeatures = typeof featuresSnapshot === "string" && featuresSnapshot.trim() ? featuresSnapshot : null;
+  const featuresSnapshotHash =
+    normalizedFeatures === null ? null : createHash("sha256").update(normalizedFeatures).digest("hex");
+  const canonical = JSON.stringify({
+    outcomeKey: content.outcomeKey,
+    missionId: content.missionId,
+    runId: content.runId,
+    stepId: content.stepId,
+    stepName: content.stepName,
+    taskType: content.taskType,
+    triggerKind: content.triggerKind,
+    executor: content.executor,
+    routeSource: content.routeSource,
+    routeReason: content.routeReason,
+    gateType: content.gateType,
+    verdict: content.verdict,
+    attemptsToPass: content.attemptsToPass,
+    firstPass: content.firstPass,
+    evidencePath: content.evidencePath,
+    gateHash: content.gateHash,
+    policyHash: content.policyHash,
+    promptHash: content.promptHash,
+    modelVersion: content.modelVersion,
+    createdAt: content.createdAt,
+    prevHash: content.prevHash,
+    featuresSnapshotHash,
+  });
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
+/** Прежний канонический хэш (до v21) — только для legacy-строк с features_snapshot IS NULL. */
+function legacyGateOutcomeRowHash(content: GateOutcomeContent): string {
   const canonical = JSON.stringify({
     outcomeKey: content.outcomeKey,
     missionId: content.missionId,
@@ -735,6 +775,8 @@ function gateOutcomeRowToRecord(row: SqliteRow): GateOutcomeRecord {
     // CR-33: отсутствующие в старых БД колонки читаются как null.
     promptSnapshot: nullableText(row.prompt_snapshot),
     evidenceSnapshot: nullableText(row.evidence_snapshot),
+    // HYB-4.1: feature-snapshot отсутствует у старых строк → null.
+    featuresSnapshot: nullableText(row.features_snapshot),
   };
 }
 
@@ -743,8 +785,8 @@ const INSERT_GATE_OUTCOME_SQL = `INSERT INTO gate_outcomes (
   executor, route_source, route_reason, gate_type, verdict, attempts_to_pass,
   first_pass, evidence_path, gate_hash, policy_hash, prompt_hash, model_version,
   prev_hash, row_hash, created_at, tokens, cost_usd, gate_duration_ms,
-  prompt_snapshot, evidence_snapshot
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  prompt_snapshot, evidence_snapshot, features_snapshot
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
  * Пишет один вердикт гейта в ledger. Идемпотентно по outcome_key; цепочка
@@ -781,7 +823,6 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
       createdAt: options.createdAt ?? nowIso(),
       prevHash,
     };
-    const rowHash = gateOutcomeRowHash(content);
     // ST-60.1: экономика пишется в те же колонки, но не участвует в row_hash.
     const tokens =
       typeof options.tokens === "number" && Number.isFinite(options.tokens)
@@ -792,11 +833,15 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
       typeof options.gateDurationMs === "number" && Number.isFinite(options.gateDurationMs)
         ? Math.max(0, Math.floor(options.gateDurationMs))
         : null;
-    // CR-33: снапшоты — вне хэш-цепочки (как tokens); пустая строка = отсутствие.
+    // CR-33: prompt/evidence снапшоты — вне хэш-цепочки (как tokens); пустая строка = отсутствие.
+    // HYB-4.1: featuresSnapshot входит в row_hash через featuresSnapshotHash.
     const promptSnapshot =
       typeof options.promptSnapshot === "string" && options.promptSnapshot.trim() ? options.promptSnapshot : null;
     const evidenceSnapshot =
       typeof options.evidenceSnapshot === "string" && options.evidenceSnapshot.trim() ? options.evidenceSnapshot : null;
+    const featuresSnapshot =
+      typeof options.featuresSnapshot === "string" && options.featuresSnapshot.trim() ? options.featuresSnapshot : null;
+    const rowHash = gateOutcomeRowHash(content, featuresSnapshot);
     const result = getDb()
       .prepare(INSERT_GATE_OUTCOME_SQL)
       .run(
@@ -827,6 +872,7 @@ export function recordGateOutcome(options: RecordGateOutcomeOptions): GateOutcom
         gateDurationMs,
         promptSnapshot,
         evidenceSnapshot,
+        featuresSnapshot,
       );
     const inserted = queryRow("SELECT * FROM gate_outcomes WHERE id = ?", result.lastInsertRowid);
     if (!inserted) throw new Error("Запись gate_outcomes не найдена сразу после вставки");
@@ -867,7 +913,8 @@ export function verifyGateOutcomeChain(rows?: GateOutcomeRecord[]): GateOutcomeC
         reason: `prev_hash разорван на записи ${i}: ожидался ${expectedPrev}, найден ${record.prevHash}`,
       };
     }
-    if (gateOutcomeRowHash(record) !== record.rowHash) {
+    const legacyHash = record.featuresSnapshot === null ? legacyGateOutcomeRowHash(record) : null;
+    if (gateOutcomeRowHash(record, record.featuresSnapshot) !== record.rowHash && legacyHash !== record.rowHash) {
       return {
         ok: false,
         length: records.length,

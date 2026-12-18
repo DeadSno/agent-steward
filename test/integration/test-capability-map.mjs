@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sched-capability-"));
@@ -611,7 +612,7 @@ assert(
 );
 closeDb();
 
-// 19b. CR-33: снапшоты prompt/evidence — аддитивные колонки v20, round-trip через ledger.
+// 19b. CR-33/HYB-4.1: снапшоты prompt/evidence/features — аддитивные колонки v21, round-trip через ledger.
 const snapshotDbPath = path.join(tempRoot, "cr33-snapshots.db");
 initDb(snapshotDbPath);
 const snapshotColumns = getDb()
@@ -620,29 +621,132 @@ const snapshotColumns = getDb()
   .map((column) => column.name);
 assert(snapshotColumns.includes("prompt_snapshot"), "CR-33: колонка prompt_snapshot есть");
 assert(snapshotColumns.includes("evidence_snapshot"), "CR-33: колонка evidence_snapshot есть");
+assert(snapshotColumns.includes("features_snapshot"), "HYB-4.1: колонка features_snapshot есть");
+const featureSnapshot = JSON.stringify({
+  schemaVersion: "1",
+  capturedAt: new Date(Date.UTC(2026, 0, 2, 0, 0, 4)).toISOString(),
+  taskType: "patch",
+  gatePresent: true,
+  gateType: "npm test",
+  providerId: "ollama",
+  modelId: "qwen3:4b",
+  routedToCloud: false,
+});
 const snapshotRow = recordGateOutcome({
   outcomeKey: "cr33-snapshot-1",
   verdict: "pass",
   promptSnapshot: "prompt-text-123",
   evidenceSnapshot: "diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b",
+  featuresSnapshot: featureSnapshot,
   createdAt: new Date(Date.UTC(2026, 0, 2, 0, 0, 4)).toISOString(),
 });
 assert(snapshotRow.promptSnapshot === "prompt-text-123", "CR-33: prompt_snapshot round-trip");
 assert(snapshotRow.evidenceSnapshot?.includes("diff --git"), "CR-33: evidence_snapshot round-trip");
+assert(snapshotRow.featuresSnapshot === featureSnapshot, "HYB-4.1: features_snapshot round-trip");
 const noSnapshotRow = recordGateOutcome({
   outcomeKey: "cr33-snapshot-legacy",
   verdict: "pass",
   createdAt: new Date(Date.UTC(2026, 0, 2, 0, 0, 5)).toISOString(),
 });
 assert(
-  noSnapshotRow.promptSnapshot === null && noSnapshotRow.evidenceSnapshot === null,
+  noSnapshotRow.promptSnapshot === null &&
+    noSnapshotRow.evidenceSnapshot === null &&
+    noSnapshotRow.featuresSnapshot === null,
   "CR-33: без снапшотов — null, не пустая строка",
 );
 assert(verifyGateOutcomeChain().ok, "CR-33: цепочка валидна со снапшот-колонками");
+
+// HYB-4.1: features_snapshot tamper-evident — подмена/удаление ломает row_hash.
+getDb()
+  .prepare("UPDATE gate_outcomes SET features_snapshot = ? WHERE outcome_key = ?")
+  .run("forged", "cr33-snapshot-1");
+assert(
+  !verifyGateOutcomeChain().ok,
+  "HYB-4.1: подмена features_snapshot ломает hash-цепочку",
+);
+getDb()
+  .prepare("UPDATE gate_outcomes SET features_snapshot = ? WHERE outcome_key = ?")
+  .run(featureSnapshot, "cr33-snapshot-1");
+assert(verifyGateOutcomeChain().ok, "HYB-4.1: восстановленный features_snapshot возвращает цепочку");
+getDb()
+  .prepare("UPDATE gate_outcomes SET features_snapshot = NULL WHERE outcome_key = ?")
+  .run("cr33-snapshot-1");
+assert(!verifyGateOutcomeChain().ok, "HYB-4.1: удаление features_snapshot ломает hash-цепочку");
+getDb()
+  .prepare("UPDATE gate_outcomes SET features_snapshot = ? WHERE outcome_key = ?")
+  .run(featureSnapshot, "cr33-snapshot-1");
+getDb()
+  .prepare("UPDATE gate_outcomes SET features_snapshot = ? WHERE outcome_key = ?")
+  .run("forged", "cr33-snapshot-legacy");
+assert(
+  !verifyGateOutcomeChain().ok,
+  "HYB-4.1: добавление features_snapshot в строку без него ломает hash-цепочку",
+);
+getDb()
+  .prepare("UPDATE gate_outcomes SET features_snapshot = NULL WHERE outcome_key = ?")
+  .run("cr33-snapshot-legacy");
+assert(verifyGateOutcomeChain().ok, "HYB-4.1: цепочка снова валидна после восстановления NULL");
+
+// Совместимость: legacy-строка до v21 (features_snapshot IS NULL) с прежним row_hash валидна;
+// та же legacy-строка с подменённым features_snapshot — уже нет.
+const legacyCanonical = JSON.stringify({
+  outcomeKey: noSnapshotRow.outcomeKey,
+  missionId: noSnapshotRow.missionId,
+  runId: noSnapshotRow.runId,
+  stepId: noSnapshotRow.stepId,
+  stepName: noSnapshotRow.stepName,
+  taskType: noSnapshotRow.taskType,
+  triggerKind: noSnapshotRow.triggerKind,
+  executor: noSnapshotRow.executor,
+  routeSource: noSnapshotRow.routeSource,
+  routeReason: noSnapshotRow.routeReason,
+  gateType: noSnapshotRow.gateType,
+  verdict: noSnapshotRow.verdict,
+  attemptsToPass: noSnapshotRow.attemptsToPass,
+  firstPass: noSnapshotRow.firstPass,
+  evidencePath: noSnapshotRow.evidencePath,
+  gateHash: noSnapshotRow.gateHash,
+  policyHash: noSnapshotRow.policyHash,
+  promptHash: noSnapshotRow.promptHash,
+  modelVersion: noSnapshotRow.modelVersion,
+  createdAt: noSnapshotRow.createdAt,
+  prevHash: "0".repeat(64),
+});
+const legacyRecord = {
+  ...noSnapshotRow,
+  prevHash: "0".repeat(64),
+  rowHash: createHash("sha256").update(legacyCanonical).digest("hex"),
+  featuresSnapshot: null,
+};
+assert(verifyGateOutcomeChain([legacyRecord]).ok, "HYB-4.1: legacy-строка с features_snapshot=NULL валидна");
+assert(
+  !verifyGateOutcomeChain([{ ...legacyRecord, featuresSnapshot: "forged" }]).ok,
+  "HYB-4.1: legacy-строка с подставленным features_snapshot невалидна",
+);
+
 getDb()
   .prepare("UPDATE gate_outcomes SET prompt_snapshot = ? WHERE outcome_key = ?")
   .run("forged", "cr33-snapshot-1");
-assert(verifyGateOutcomeChain().ok, "CR-33: снапшот — аннотация вне row_hash (как tokens)");
+assert(verifyGateOutcomeChain().ok, "CR-33: prompt-снапшот остаётся аннотацией вне row_hash");
+
+// HYB-4.1: спорные классы — те, что capability-роутер относит к полосе review.
+for (let index = 0; index < 3; index += 1) {
+  capability.recordCapabilityOutcome({
+    taskType: "disputed_probe",
+    passed: index < 2,
+    firstPass: index < 2,
+  });
+  capability.recordCapabilityOutcome({
+    taskType: "strong_probe",
+    passed: true,
+    firstPass: true,
+  });
+}
+const disputedClasses = capability.listDisputedCapabilityClasses();
+assert(
+  disputedClasses.includes("disputed_probe") && !disputedClasses.includes("strong_probe"),
+  "HYB-4.1: listDisputedCapabilityClasses выделяет review-полосу capability map",
+);
 closeDb();
 
 // 20. ST-44.3: победитель турнира попадает в capability map только после гейта.

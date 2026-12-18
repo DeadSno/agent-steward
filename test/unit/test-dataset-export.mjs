@@ -223,4 +223,72 @@ check("CR-33: снапшот без promptHash — unverified, не missing", ()
   assert.equal(result.samples[0].promptStatus, "unverified");
 });
 
+const FEATURES = {
+  schemaVersion: "1",
+  capturedAt: "2026-12-18T00:00:00.000Z",
+  taskType: "patch",
+  repoHash: "abc123",
+  gatePresent: true,
+  gateType: "diff",
+  sensitivity: "R1",
+  routedToCloud: false,
+  providerId: "ollama",
+  modelId: "qwen3:4b",
+};
+
+check("HYB-4.1: feature-snapshot происхождения проверяется и попадает в сэмпл", () => {
+  const result = mod.buildDatasetExport({
+    gateOutcomes: [makeRow({ featuresSnapshot: JSON.stringify(FEATURES) })],
+    tasks,
+    options: { readEvidence },
+  });
+  const sample = result.samples[0];
+  assert.equal(sample.featuresStatus, "verified");
+  assert.equal(sample.features?.taskType, "patch");
+  assert.equal(sample.features?.providerId, "ollama");
+  assert.equal(sample.features?.modelId, "qwen3:4b");
+  assert.equal(sample.features?.routedToCloud, false);
+  assert.match(sample.featuresHash ?? "", /^[0-9a-f]{64}$/);
+  assert.match(mod.formatDatasetExportSummary(result), /features: 1\/1/);
+});
+
+check("HYB-4.1: битый или чужой feature-snapshot → invalid, отсутствие → missing", () => {
+  const result = mod.buildDatasetExport({
+    gateOutcomes: [
+      makeRow({ outcomeKey: "broken", featuresSnapshot: "{not json" }),
+      makeRow({ outcomeKey: "foreign", featuresSnapshot: JSON.stringify({ schemaVersion: "999", capturedAt: "x" }) }),
+      makeRow({ outcomeKey: "absent" }),
+    ],
+    tasks,
+    options: { readEvidence },
+  });
+  assert.equal(result.samples.length, 3);
+  const broken = result.samples.find((sample) => sample.featuresStatus === "invalid");
+  assert.ok(broken);
+  assert.equal(broken.features, null);
+  assert.equal(broken.featuresHash, null);
+  const missing = result.samples.find((sample) => sample.featuresStatus === "missing");
+  assert.ok(missing);
+  assert.equal(missing.features, null);
+  const invalidCount = result.samples.filter((sample) => sample.featuresStatus === "invalid").length;
+  assert.equal(invalidCount, 2);
+});
+
+check("HYB-4.1: flake/infra_fail не становятся success-сэмплами", () => {
+  const result = mod.buildDatasetExport({
+    gateOutcomes: [
+      makeRow({ outcomeKey: "ok", verdict: "pass", featuresSnapshot: JSON.stringify(FEATURES) }),
+      makeRow({ outcomeKey: "flake", verdict: "flake", firstPass: 1, featuresSnapshot: JSON.stringify(FEATURES) }),
+      makeRow({ outcomeKey: "infra", verdict: "infra_fail", firstPass: 1 }),
+    ],
+    tasks,
+    options: { readEvidence },
+  });
+  assert.equal(result.rowsConsidered, 3);
+  assert.equal(result.gatePassed, 1);
+  assert.equal(result.exported, 1);
+  assert.equal(result.samples[0].gate.verdict, "pass");
+  assert.equal(result.samples[0].featuresStatus, "verified");
+});
+
 console.log(`\n${passed} checks passed`);

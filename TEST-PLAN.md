@@ -47,7 +47,7 @@ npm test               # 179 файлов test-*.mjs (167 npm-скриптов),
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
-- Текущая схема БД: `SCHEMA_VERSION = 20` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` (ST-129.7), шаг 16 → 17 пересобирает `capability_map` replay-ем из иммутабельного ledger (ST-135, WAVE-3b), шаг 17 → 18 добавляет карту привязки overlay host-автоматизаций `steward_automations_overlay` (ST-134.2, WAVE-3c), шаг 18 → 19 добавляет cooldown-леджер провайдеров `provider_cooldown_ledger` (HYB-3.6), шаг 19 → 20 добавляет аддитивные колонки происхождения `gate_outcomes.prompt_snapshot`/`evidence_snapshot` вне hash-цепочки (CR-33)).
+- Текущая схема БД: `SCHEMA_VERSION = 21` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` (ST-129.7), шаг 16 → 17 пересобирает `capability_map` replay-ем из иммутабельного ledger (ST-135, WAVE-3b), шаг 17 → 18 добавляет карту привязки overlay host-автоматизаций `steward_automations_overlay` (ST-134.2, WAVE-3c), шаг 18 → 19 добавляет cooldown-леджер провайдеров `provider_cooldown_ledger` (HYB-3.6), шаг 19 → 20 добавляет аддитивные колонки происхождения `gate_outcomes.prompt_snapshot`/`evidence_snapshot` вне hash-цепочки (CR-33), шаг 20 → 21 добавляет `gate_outcomes.features_snapshot` — feature-snapshot происхождения исхода, tamper-evident через `featuresSnapshotHash` в `row_hash` (legacy-строки с NULL проверяются прежним row_hash; prompt/evidence остаются вне цепочки), плюс явные спорные классы canary (`isDisputedCapabilityClass`/`listDisputedCapabilityClasses`) и `applyCanaryGateToPolicy` (HYB-4.1)).
 - Пользовательский контур: веб-дашборд (`src/server.ts`) и RPC; панель GUI и TUI удалены в CUT-1, сборки Vite больше нет.
 - MCP: 34 инструмента доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
@@ -65,7 +65,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | Файлов test-*.mjs | 179 | test/unit, test/integration |
 | npm-скриптов test* | 167 | package.json |
 | Покрытие в §5 | 179 | TEST-PLAN §5 |
-| SCHEMA_VERSION | 20 | src/db/schema.ts |
+| SCHEMA_VERSION | 21 | src/db/schema.ts |
 <!-- counters:end -->
 
 ### 0.4 Эталонная задача для ручных проверок

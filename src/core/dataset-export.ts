@@ -12,6 +12,7 @@
 import { createHash } from "node:crypto";
 import { maskAcceptanceSecrets } from "./self-analysis.js";
 import { redactSecretsInText } from "./secrets.js";
+import { normalizeHybridFeatureSnapshot, type HybridFeatureSnapshot } from "./hybrid-features.js";
 
 export const DATASET_EXPORT_FORMAT = "agent-steward.dataset-sample";
 export const DATASET_EXPORT_VERSION = "1.0";
@@ -35,6 +36,8 @@ export interface DatasetGateRow {
   promptSnapshot?: string | null;
   /** CR-33: снапшот evidence-текста из ledger (источник diff без файла). */
   evidenceSnapshot?: string | null;
+  /** HYB-4.1: JSON feature-snapshot происхождения исхода из ledger. */
+  featuresSnapshot?: string | null;
   modelVersion: string | null;
   executor: string | null;
   runId: string | null;
@@ -70,6 +73,7 @@ export interface DatasetExportInput {
 
 export type DatasetPromptStatus = "verified" | "unverified" | "missing";
 export type DatasetDiffStatus = "included" | "missing";
+export type DatasetFeaturesStatus = "verified" | "missing" | "invalid";
 
 /** Один обучающий сэмпл. */
 export interface DatasetSample {
@@ -97,6 +101,11 @@ export interface DatasetSample {
   diff: string | null;
   diffStatus: DatasetDiffStatus;
   evidencePath: string | null;
+  /** HYB-4.1: нормализованный feature-snapshot; null при missing/invalid. */
+  features: HybridFeatureSnapshot | null;
+  featuresStatus: DatasetFeaturesStatus;
+  /** SHA-256 каноничного нормализованного snapshot (проверяемость происхождения). */
+  featuresHash: string | null;
   truncated: boolean;
 }
 
@@ -254,6 +263,27 @@ function readEvidenceSafe(path: string | null, reader: ((path: string) => string
   }
 }
 
+/**
+ * HYB-4.1: feature-snapshot из ledger проверяется толерантным нормализатором;
+ * битый JSON или чужая schemaVersion → invalid (честный null, не выдумка).
+ */
+function featuresFromSnapshot(raw: string | null | undefined): {
+  features: HybridFeatureSnapshot | null;
+  status: DatasetFeaturesStatus;
+  hash: string | null;
+} {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { features: null, status: "missing", hash: null };
+  }
+  try {
+    const parsed = normalizeHybridFeatureSnapshot(JSON.parse(raw));
+    if (!parsed) return { features: null, status: "invalid", hash: null };
+    return { features: parsed, status: "verified", hash: sha256(JSON.stringify(parsed)) };
+  } catch {
+    return { features: null, status: "invalid", hash: null };
+  }
+}
+
 /** Собирает детерминированный набор JSONL-сэмплов из gate-passed строк. */
 export function buildDatasetExport(input: DatasetExportInput): DatasetExportResult {
   const options = input.options ?? {};
@@ -298,6 +328,7 @@ export function buildDatasetExport(input: DatasetExportInput): DatasetExportResu
       continue;
     }
     const sampleId = `ds-${sha256(`${row.outcomeKey}|${row.promptHash ?? ""}|${row.gateHash ?? ""}`).slice(0, 12)}`;
+    const features = featuresFromSnapshot(row.featuresSnapshot);
     samples.push({
       kind: "dataset-sample",
       format: DATASET_EXPORT_FORMAT,
@@ -323,6 +354,9 @@ export function buildDatasetExport(input: DatasetExportInput): DatasetExportResu
       diff,
       diffStatus: diff ? "included" : "missing",
       evidencePath: maskAcceptanceSecrets(row.evidencePath),
+      features: features.features,
+      featuresStatus: features.status,
+      featuresHash: features.hash,
       truncated: extracted.truncated,
     });
   }
@@ -352,9 +386,10 @@ export function toDatasetJsonl(samples: readonly DatasetSample[]): string {
 export function formatDatasetExportSummary(result: DatasetExportResult): string {
   const withPrompt = result.samples.filter((sample) => sample.prompt).length;
   const withDiff = result.samples.filter((sample) => sample.diff).length;
+  const withFeatures = result.samples.filter((sample) => sample.featuresStatus === "verified").length;
   const lines = [
     `ST-121.3: экспортировано ${result.exported} сэмпл(ов) из ${result.gatePassed} gate-passed строк за ${result.days} дн.`,
-    `промпт: ${withPrompt}/${result.exported}, diff: ${withDiff}/${result.exported}`,
+    `промпт: ${withPrompt}/${result.exported}, diff: ${withDiff}/${result.exported}, features: ${withFeatures}/${result.exported}`,
   ];
   if (result.skippedMissingPrompt > 0 || result.skippedMissingDiff > 0) {
     lines.push(`пропущено strict: без промпта ${result.skippedMissingPrompt}, без diff ${result.skippedMissingDiff}`);

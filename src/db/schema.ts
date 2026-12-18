@@ -57,12 +57,16 @@ CREATE TABLE IF NOT EXISTS gate_outcomes (
   cost_usd REAL,
   -- ST-129.7: длительность quality gate. Аннотация вне hash-цепочки.
   gate_duration_ms INTEGER,
-  -- CR-33: снапшоты происхождения для dataset export (HYB-4.1). Как и
-  -- effect_*/tokens, НЕ входят в GateOutcomeContent/hash-цепочку; экспортёр
-  -- верифицирует prompt_snapshot по prompt_hash из цепочки, поэтому подмена
-  -- снапшота обнаруживается при экспорте, а не молча принимается.
+  -- CR-33: снапшоты происхождения для dataset export (HYB-4.1). prompt/evidence
+  -- не входят в GateOutcomeContent/hash-цепочку; экспортёр верифицирует
+  -- prompt_snapshot по prompt_hash из цепочки, поэтому подмена снапшота
+  -- обнаруживается при экспорте, а не молча принимается.
   prompt_snapshot TEXT,
-  evidence_snapshot TEXT
+  evidence_snapshot TEXT,
+  -- HYB-4.1: feature-snapshot происхождения исхода (канал/признаки роутинга).
+  -- С v21 входит в row_hash через featuresSnapshotHash; экспортёр валидирует
+  -- его как HybridFeatureSnapshot.
+  features_snapshot TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_gate_outcomes_run ON gate_outcomes(run_id, created_at);
@@ -363,7 +367,7 @@ interface SchemaDb {
  * миграций. Увеличивайте при добавлении новой ступени в {@link MIGRATIONS}
  * и добавляйте соответствующую запись в массив.
  */
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /** Возвращает сохранённую версию схемы (0 у legacy-БД без user_version). */
 export function getSchemaVersion(db: SchemaDb): number {
@@ -929,6 +933,19 @@ const MIGRATIONS: { to: number; migrate: (db: SchemaDb) => void }[] = [
       }
       if (!columns.includes("evidence_snapshot")) {
         db.exec("ALTER TABLE gate_outcomes ADD COLUMN evidence_snapshot TEXT");
+      }
+    },
+  },
+  {
+    // Ступень 21 — HYB-4.1: feature-snapshot происхождения исхода в
+    // gate_outcomes (для dataset export). Колонка аддитивная; с v21-кода
+    // её хэш входит в row_hash (featuresSnapshotHash), а legacy-строки с NULL
+    // проверяются прежним каноническим хэшем.
+    to: 21,
+    migrate(db) {
+      const columns = tableColumns(db, "gate_outcomes");
+      if (!columns.includes("features_snapshot")) {
+        db.exec("ALTER TABLE gate_outcomes ADD COLUMN features_snapshot TEXT");
       }
     },
   },

@@ -94,6 +94,8 @@ import {
   type HybridPriorAttemptSummaryInput,
 } from "./hybrid-bundle.js";
 import { classifyEscalationReason } from "./hybrid-bench.js";
+import { buildHybridFeatureSnapshot, type HybridFeatureInput, type HybridFeatureSnapshot } from "./hybrid-features.js";
+import { classifyExecutionPlace } from "./analytics.js";
 import { hybridDegradationEnabled, resolveHybridStepPreset } from "./hybrid-presets.js";
 import {
   classifyDegradationTrigger,
@@ -514,6 +516,8 @@ export interface WriteGateOutcomeOptions {
   /** ST-60.1: экономика шага; не входит в hash-цепочку ledger-а. */
   tokens?: number | null;
   costUsd?: number | null;
+  /** HYB-4.1: явные признаки для feature-snapshot (поверх выведенных из контекста). */
+  features?: HybridFeatureInput;
 }
 
 /**
@@ -556,6 +560,69 @@ function readEvidenceSnapshot(evidencePath: string | null | undefined): string |
   }
 }
 
+/**
+ * HYB-4.1: feature-snapshot происхождения исхода. Известные из RunContext
+ * признаки заполняются, неизвестные честно остаются null (не подставляем
+ * догадки). Снимок не входит в hash-цепочку, но фиксирует признаки роутинга
+ * на момент вердикта гейта.
+ */
+function featureSnapshotForOutcome(context: RunContext, options: WriteGateOutcomeOptions): HybridFeatureSnapshot {
+  const metadata = context.metadata ?? {};
+  const gateValue = options.gate ?? metadata.qualityGate;
+  const metadataGateType =
+    typeof metadata.qualityGate === "string" && metadata.qualityGate.trim() ? metadata.qualityGate.trim() : null;
+  const gateType = options.gateType?.trim() || metadataGateType || null;
+  const gatePresent =
+    typeof gateValue === "string" ? gateValue.trim().length > 0 : gateValue !== undefined && gateValue !== null;
+  const model = context.profile.model?.trim() || null;
+  let providerId: string | null = null;
+  let modelId: string | null = model;
+  if (model) {
+    const slash = model.indexOf("/");
+    if (slash > 0) {
+      providerId = model.slice(0, slash);
+      modelId = model.slice(slash + 1);
+    }
+  }
+  const executor = options.executor?.trim() || null;
+  const routeReason = options.routeReason ?? "";
+  let routedToCloud: boolean | null = null;
+  if (/escalated-to:cloud/i.test(routeReason)) {
+    routedToCloud = true;
+  } else if (/escalated-to:local/i.test(routeReason)) {
+    routedToCloud = false;
+  } else if (executor || model) {
+    routedToCloud =
+      classifyExecutionPlace({
+        taskName: context.taskName,
+        status: "success",
+        startedAt: context.metadata?.startedAt as string,
+        model: model ?? undefined,
+        executor,
+      } as never) === "cloud";
+  }
+  const localOnly = typeof metadata.localOnly === "boolean" ? metadata.localOnly : null;
+  return buildHybridFeatureSnapshot(
+    {
+      taskType: options.taskType ?? context.taskType ?? null,
+      repoIdentity: context.cwd,
+      gatePresent,
+      gateType,
+      sensitivity: context.riskClass,
+      localOnly,
+      harnessId: executor,
+      providerId,
+      modelId,
+      // Egress-политика отсутствует = fail-open (ограничений нет); при
+      // заданном allowlist проверка хоста на этом слое неизвестна → null.
+      egressAllowed: context.compiledPolicy.egress === null ? true : null,
+      routedToCloud,
+      ...(options.features ?? {}),
+    },
+    new Date(),
+  );
+}
+
 export function writeGateOutcome(options: WriteGateOutcomeOptions): GateOutcomeRecord {
   const hashes = contextGateHashes(options.context, options.gate);
   const attempt = Math.max(1, Math.floor(options.attempt ?? 1));
@@ -585,6 +652,8 @@ export function writeGateOutcome(options: WriteGateOutcomeOptions): GateOutcomeR
     // execution-шагов и registered-рекордера.
     promptSnapshot: promptSnapshotFor(options.context.prompt),
     evidenceSnapshot: readEvidenceSnapshot(options.evidencePath ?? null),
+    // HYB-4.1: происхождение исхода — feature-snapshot на момент вердикта.
+    featuresSnapshot: JSON.stringify(featureSnapshotForOutcome(options.context, options)),
   });
 }
 

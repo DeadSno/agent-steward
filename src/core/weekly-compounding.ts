@@ -13,11 +13,20 @@ import { classifyExecutionPlace } from "./analytics.js";
 import { computeSavings, SAVINGS_METHODOLOGY_URL, type SavingsRecord, type VerificationCheck } from "./savings.js";
 import { buildLedgerConsistency, ledgerSavingsRecords, type LedgerConsistencyReport } from "./savings-ledger.js";
 import { WEEKLY_EVAL_FIRST_PASS_FLOOR, acceptanceRate, isObjectiveGateOutcome } from "./self-analysis.js";
+import { applyCanaryGateToPolicy, HYBRID_TIER_EXPLORE_SHARE, type HybridPolicy } from "./hybrid-policy.js";
+import { normalizeTaskType } from "./router/rules.js";
+
+export { applyCanaryGateToPolicy };
 
 export const WEEKLY_COMPOUNDING_FORMAT = "agent-steward.report.weekly-compounding";
 export const WEEKLY_COMPOUNDING_VERSION = "1.0";
 export const WEEKLY_COMPOUNDING_DEFAULT_WEEKS = 8;
 export const WEEKLY_COMPOUNDING_MAX_WEEKS = 52;
+/** HYB-4.1: базовая canary-доля = balanced tier 5%; расширение — до quality 10%. */
+export const WEEKLY_CANARY_BASELINE_SHARE = HYBRID_TIER_EXPLORE_SHARE.balanced;
+export const WEEKLY_CANARY_EXPANDED_SHARE = HYBRID_TIER_EXPLORE_SHARE.quality;
+export const WEEKLY_CANARY_MIN_WEEKS = 2;
+export const WEEKLY_CANARY_MIN_SIGNALS = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Строка истории, нужная отчёту. */
@@ -76,6 +85,15 @@ export interface WeeklyCompoundingInput {
   verificationCostPerCheckUsd?: number;
   /** WAVE-2f п.4a: размер кэша верификаций (дефолт savings — 256). */
   verificationCacheMaxEntries?: number;
+  /**
+   * HYB-4.1: явный список спорных классов (полоса review capability map).
+   * Если передан, canary-гейт считает сигналы только по этим классам
+   * (пустой список → сигналов нет, hold). Без поля — прежний fallback по всем
+   * классам для обратной совместимости.
+   */
+  disputedClasses?: readonly string[];
+  /** HYB-4.1: политика для автоматической проводки canary-гейта в отчёт. */
+  policy?: HybridPolicy | null;
 }
 
 /** Одна неделя временного ряда. */
@@ -91,6 +109,9 @@ export interface WeeklyCompoundingPoint {
   /** first_pass_rate только по объективным гейтам с явным признаком; null если нет данных. */
   firstPassRate: number | null;
   firstPassSignals: number;
+  /** HYB-4.1: first_pass_rate только по спорным классам (полоса review). */
+  disputedFirstPassRate: number | null;
+  disputedFirstPassSignals: number;
   objectiveGates: number;
   escalations: number;
   escalationRate: number | null;
@@ -116,6 +137,51 @@ export interface WeeklyCompoundingDelta {
   localSuccessRateDelta: number | null;
   firstPassRateDelta: number | null;
   savedUsdDelta: number | null;
+}
+
+/** HYB-4.1: вердикт weekly-гейта расширения explore-canary. */
+export type WeeklyCanaryAction = "expand" | "hold" | "rollback";
+
+export interface WeeklyCanaryGateDecision {
+  action: WeeklyCanaryAction;
+  /** Текущая доля canary (balanced tier), доля спорных маршрутов. */
+  baselineShare: number;
+  /** Рекомендуемая доля: expand → expandedShare, rollback → 0, hold → baseline. */
+  recommendedShare: number;
+  expandedShare: number;
+  floor: number;
+  minWeeks: number;
+  minSignals: number;
+  weeksWithData: number;
+  firstPassSignals: number;
+  latestWeek: string | null;
+  latestFirstPassRate: number | null;
+  trend: "up" | "down" | "flat" | "insufficient-data";
+  /** HYB-4.1: гейт ограничен явным списком спорных классов. */
+  disputedOnly: boolean;
+  /** HYB-4.1: нормализованный отсортированный список спорных классов. */
+  disputedClasses: string[];
+  reasons: string[];
+}
+
+/** Точка, достаточная canary-гейту (полные точки отчёта и легаси-фикстуры). */
+export interface WeeklyCanaryPoint {
+  week: string;
+  firstPassRate: number | null;
+  firstPassSignals: number;
+  disputedFirstPassRate?: number | null;
+  disputedFirstPassSignals?: number;
+}
+
+export interface WeeklyCanaryGateOptions {
+  baselineShare?: number;
+  expandedShare?: number;
+  floor?: number;
+  minWeeks?: number;
+  minSignals?: number;
+  /** HYB-4.1: считать только спорные классы (disputedFirstPass* поля точек). */
+  disputedOnly?: boolean;
+  disputedClasses?: readonly string[];
 }
 
 export interface WeeklyCompoundingReport {
@@ -158,6 +224,10 @@ export interface WeeklyCompoundingReport {
     firstPassRate: "up" | "down" | "flat" | "insufficient-data";
     savedUsd: "up" | "down" | "flat" | "insufficient-data";
   };
+  /** HYB-4.1: weekly first-pass trend как гейт расширения canary. */
+  canaryGate: WeeklyCanaryGateDecision;
+  /** HYB-4.1: политика с применённым canary-гейтом (если input.policy задана). */
+  canaryPolicy?: HybridPolicy;
   warnings: string[];
 }
 
@@ -197,6 +267,105 @@ function slope(pairs: number[]): "up" | "down" | "flat" | "insufficient-data" {
   return "flat";
 }
 
+function clampShare(value: unknown, fallback: number): number {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(1, Math.max(0, number));
+}
+
+/**
+ * HYB-4.1: weekly-тренд first-pass как гейт расширения canary.
+ *
+ * Работает только по точкам, где first_pass_rate посчитан по объективным
+ * гейтам с явным firstPass (flake/infra не входят в сигналы — см.
+ * isObjectiveGateOutcome). Недостаток недель/сигналов → hold; последняя
+ * неделя ниже пола → rollback (доля 0); стабильный/растущий тренд выше пола →
+ * expand до quality-tier 10%. Null не трактуется как провал.
+ */
+export function evaluateWeeklyCanaryGate(
+  points: readonly WeeklyCanaryPoint[],
+  options: WeeklyCanaryGateOptions = {},
+): WeeklyCanaryGateDecision {
+  const baselineShare = clampShare(options.baselineShare, WEEKLY_CANARY_BASELINE_SHARE);
+  const expandedShare = Math.max(baselineShare, clampShare(options.expandedShare, WEEKLY_CANARY_EXPANDED_SHARE));
+  const floor = clampShare(options.floor, WEEKLY_EVAL_FIRST_PASS_FLOOR);
+  const minWeeks = Math.max(1, Math.floor(Number(options.minWeeks ?? WEEKLY_CANARY_MIN_WEEKS) || 0));
+  const minSignals = Math.max(1, Math.floor(Number(options.minSignals ?? WEEKLY_CANARY_MIN_SIGNALS) || 0));
+  const disputedOnly = options.disputedOnly === true;
+  const disputedClasses = [
+    ...new Set(
+      (options.disputedClasses ?? [])
+        .map((value) => normalizeTaskType(String(value)))
+        .filter((value) => value.length > 0),
+    ),
+  ].sort();
+  const usable: { week: string; rate: number; signals: number }[] = [];
+  for (const point of points) {
+    // Полные точки отчёта всегда несут disputed*-поля; синтетические
+    // легаси-точки без них падают обратно на общие firstPass* (совместимость).
+    const rate = point.disputedFirstPassRate !== undefined ? point.disputedFirstPassRate : point.firstPassRate;
+    const signals =
+      point.disputedFirstPassSignals !== undefined ? point.disputedFirstPassSignals : point.firstPassSignals;
+    if (rate !== null && rate !== undefined && Number.isFinite(rate) && signals > 0) {
+      usable.push({ week: point.week, rate, signals });
+    }
+  }
+  const latest = usable.length > 0 ? usable[usable.length - 1] : null;
+  const latestFirstPassRate = latest?.rate ?? null;
+  const trend = slope(usable.map((entry) => entry.rate));
+  const firstPassSignals = usable.reduce((sum, entry) => sum + entry.signals, 0);
+  const reasons: string[] = [];
+  if (disputedOnly) {
+    reasons.push(
+      disputedClasses.length > 0
+        ? `учитываются только спорные классы: ${disputedClasses.join(", ")}`
+        : "список спорных классов пуст — сигналов для canary нет",
+    );
+  }
+  let action: WeeklyCanaryAction = "hold";
+  let recommendedShare = baselineShare;
+
+  if (!latest || latestFirstPassRate === null || firstPassSignals === 0) {
+    reasons.push("недостаточно данных: нет недель с first_pass_rate по объективным гейтам");
+  } else if (latestFirstPassRate < floor) {
+    action = "rollback";
+    recommendedShare = 0;
+    reasons.push(
+      `последняя неделя ${latest.week}: first_pass_rate ${latestFirstPassRate} ниже пола ${floor} — canary сворачивается`,
+    );
+  } else if (usable.length < minWeeks) {
+    reasons.push(`недель с данными ${usable.length} < ${minWeeks} — расширение отложено`);
+  } else if (firstPassSignals < minSignals) {
+    reasons.push(`сигналов firstPass ${firstPassSignals} < ${minSignals} — расширение отложено`);
+  } else if (trend === "down") {
+    reasons.push("тренд first_pass_rate снижается — расширение отложено");
+  } else {
+    action = "expand";
+    recommendedShare = expandedShare;
+    reasons.push(
+      `first_pass_rate ${latestFirstPassRate} >= пола ${floor}, тренд ${trend}, сигналов ${firstPassSignals} — canary расширяется`,
+    );
+  }
+
+  return {
+    action,
+    baselineShare,
+    recommendedShare,
+    expandedShare,
+    floor,
+    minWeeks,
+    minSignals,
+    weeksWithData: usable.length,
+    firstPassSignals,
+    latestWeek: latest?.week ?? null,
+    latestFirstPassRate,
+    trend,
+    disputedOnly,
+    disputedClasses,
+    reasons,
+  };
+}
+
 /** Собирает недельные ряды из истории и ledger-а. */
 export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCompoundingReport {
   const now = input.now ?? new Date();
@@ -204,6 +373,11 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
     WEEKLY_COMPOUNDING_MAX_WEEKS,
     Math.max(1, Math.floor(input.weeks ?? WEEKLY_COMPOUNDING_DEFAULT_WEEKS)),
   );
+  const disputedProvided = input.disputedClasses !== undefined;
+  const disputedSet = new Set(
+    (input.disputedClasses ?? []).map((value) => normalizeTaskType(String(value))).filter((value) => value.length > 0),
+  );
+  const disputedClasses = [...disputedSet].sort();
   const currentMonday = isoWeekInfo(now).monday;
   const firstMonday = currentMonday - (weeks - 1) * 7 * DAY_MS;
   const end = currentMonday + 7 * DAY_MS;
@@ -221,6 +395,8 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       localSuccessRate: null,
       firstPassRate: null,
       firstPassSignals: 0,
+      disputedFirstPassRate: null,
+      disputedFirstPassSignals: 0,
       objectiveGates: 0,
       escalations: 0,
       escalationRate: null,
@@ -333,9 +509,16 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       (row) => typeof row.firstPass === "number" || typeof row.firstPass === "boolean",
     );
     const firstPass = withSignal.filter((row) => Number(row.firstPass) === 1).length;
+    const disputedWithSignal = disputedProvided
+      ? withSignal.filter((row) => disputedSet.has(normalizeTaskType(String(row.taskType ?? ""))))
+      : withSignal;
+    const disputedFirstPass = disputedWithSignal.filter((row) => Number(row.firstPass) === 1).length;
     point.objectiveGates = objective.length;
     point.firstPassSignals = withSignal.length;
     point.firstPassRate = withSignal.length > 0 ? acceptanceRate(firstPass, withSignal.length) : null;
+    point.disputedFirstPassSignals = disputedWithSignal.length;
+    point.disputedFirstPassRate =
+      disputedWithSignal.length > 0 ? acceptanceRate(disputedFirstPass, disputedWithSignal.length) : null;
     point.escalations = gates.filter(isEscalation).length;
     point.escalationRate = gates.length > 0 ? round(point.escalations / gates.length, 4) : null;
   }
@@ -409,6 +592,14 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
     runs: runsByWeek.reduce((sum, rows) => sum + rows.length, 0),
     gateOutcomes: gatesByWeek.reduce((sum, rows) => sum + rows.length, 0),
   };
+  const firstPassTrend = slope(
+    buckets.map((point) => point.firstPassRate).filter((value): value is number => value !== null),
+  );
+  const canaryGate = evaluateWeeklyCanaryGate(buckets, {
+    disputedOnly: disputedProvided,
+    disputedClasses,
+  });
+  const canaryPolicy = input.policy ? applyCanaryGateToPolicy(input.policy, canaryGate) : undefined;
 
   return {
     kind: "weekly-compounding",
@@ -433,11 +624,11 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
       localSuccessRate: slope(
         buckets.map((point) => point.localSuccessRate).filter((value): value is number => value !== null),
       ),
-      firstPassRate: slope(
-        buckets.map((point) => point.firstPassRate).filter((value): value is number => value !== null),
-      ),
+      firstPassRate: firstPassTrend,
       savedUsd: slope(buckets.map((point) => point.savedUsd)),
     },
+    canaryGate,
+    ...(canaryPolicy ? { canaryPolicy } : {}),
     warnings,
   };
 }
@@ -469,6 +660,21 @@ export function formatWeeklyCompounding(report: WeeklyCompoundingReport): string
       `verification $${report.totals.verificationCostUsd.toFixed(4)} (cache hits ${report.totals.verificationCacheHits}, ` +
       `misses ${report.totals.verificationCacheMisses}, unique ${report.totals.verificationCacheUnique}); ` +
       `тренд success ${report.trend.localSuccessRate}, first_pass ${report.trend.firstPassRate}, экономия ${report.trend.savedUsd}.`,
+    `Canary gate (HYB-4.1): ${report.canaryGate.action}, доля ${Math.round(report.canaryGate.recommendedShare * 100)}% ` +
+      `(база ${Math.round(report.canaryGate.baselineShare * 100)}%, расширение ${Math.round(report.canaryGate.expandedShare * 100)}%); ` +
+      `first_pass ${report.canaryGate.latestFirstPassRate ?? "—"} (пол ${report.canaryGate.floor}), ` +
+      `недель ${report.canaryGate.weeksWithData}, сигналов ${report.canaryGate.firstPassSignals}, тренд ${report.canaryGate.trend}; ` +
+      `спорные классы: ${
+        report.canaryGate.disputedOnly
+          ? report.canaryGate.disputedClasses.length > 0
+            ? report.canaryGate.disputedClasses.join(", ")
+            : "список пуст"
+          : "все классы (fallback)"
+      }.`,
+    ...(report.canaryPolicy
+      ? [`Canary policy (HYB-4.1): exploreShare ${Math.round(report.canaryPolicy.exploreShare * 100)}% (после гейта).`]
+      : []),
+    `Canary причины: ${report.canaryGate.reasons.join("; ")}`,
     `Методика: ${report.methodologyUrl}`,
   );
   for (const warning of report.warnings) lines.push(`⚠ ${warning}`);

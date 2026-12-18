@@ -216,7 +216,7 @@ profile gets the first free port from 3783 upward when it is created, recorded i
 dashboard response carries `x-plugin-profile`, so a second profile neither reuses
 another profile's server nor treats it as a zombie.
 
-`SCHEMA_VERSION` is currently **20**; migrations are additive and idempotent,
+`SCHEMA_VERSION` is currently **21**; migrations are additive and idempotent,
 applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 `idx_history_task_lower` / `idx_history_status_lower` for `getHistory()` filters.
 
@@ -243,10 +243,10 @@ applied through `PRAGMA user_version` on open. Step 11 adds functional indexes
 
 - AD-1.2: the external surface is versioned as
   `agent-steward.external-contract@1.0` (pipeline YAML v1 + SQLite `scheduler.db`
-  schema 20, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
+  schema 21, `SCHEMA_VERSION` in `src/db/schema.ts`). MCP, API, pipeline and native-scheduler entries all resolve to the
   same `RunContext -> buildExecutionPlan -> executeExecutionPlan` path; no second
   engine is introduced. A golden fixture pins the descriptor hash
-  (`1e05a35afdc1feff`) and `test-external-contract.mjs` checks plan parity for
+  (`4a04cb26e15ce097`) and `test-external-contract.mjs` checks plan parity for
   every entry. See `test-external-contract-golden.json` and `test/integration/test-external-contract.mjs`.
 
 - Startup recovery (`recoverInterrupted*`) checks owner liveness before
@@ -664,7 +664,7 @@ Per-run `tokenBudget` is implemented (`evaluateTaskTokenBudgetGate`) on tool/RPC
 and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JSON export
 (`buildGrafanaDashboard`, E-4.2) are implemented and exposed through metrics. The
 `tokenEfficiencyScore` KPI (E-3.1) is computed and reported, but automatic enforcement of
-that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=20`)
+that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=21`)
 stores `tokens`/`cost_usd` both in `history` and in economic columns of `gate_outcomes`
 (ST-60.1).
 
@@ -772,7 +772,7 @@ the whole plugin directory (database, logs, locks, wrappers, prompts) with
 
 Schema evolution is additive: `applySchema` runs `CREATE TABLE IF NOT EXISTS` on every
 connection and adds missing columns after `PRAGMA table_info`, so upgrading the plugin
-never requires a manual migration. `SCHEMA_VERSION` (currently `20`) is stored in
+never requires a manual migration. `SCHEMA_VERSION` (currently `21`) is stored in
 `PRAGMA user_version`; incremental steps live in `MIGRATIONS`.
 
 ### Durable run state (Sprint 36.1)
@@ -1186,7 +1186,7 @@ after the agent with the user's privileges and are not filtered by tool policy.
 |---|---|---|
 | Миссия | цель + scope + gate-спека + safety + бюджет | `runs` metadata (AB-8); шаблон `missions` — план 38 |
 | Задача | миссия-шаблон + триггер | `tasks` (есть) |
-| Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 20) |
+| Запуск | durable-исполнение: шаги, попытки, вердикты | `runs` / `run_steps` (есть, SCHEMA_VERSION 21) |
 | Исход гейта | вердикт + provenance + экономика | `gate_outcomes` реализовано (ARCH-1.2/1.3, ST-60.1: `tokens`/`cost_usd`) |
 
 ### Путь исполнения (целевой)

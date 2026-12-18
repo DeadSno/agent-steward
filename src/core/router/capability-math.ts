@@ -318,6 +318,26 @@ export function normalizeThresholds(thresholds: CapabilityRouteThresholds = {}):
   return { localSuccess, cloudFailure, minRuns };
 }
 
+/**
+ * HYB-4.1: каноническое определение «спорного» класса задачи — это ровно
+ * полоса `review` в `decideLearningRoute`: данных достаточно (`runsTotal >=
+ * minRuns`), но `effectiveSuccessRate` строго между порогами cloudFailure и
+ * localSuccess. Нет данных / мало выборок → не спорный (это `explore`), выше
+ * localSuccess → уже local, ниже/равно cloudFailure → облако. Чистая функция.
+ */
+export function isDisputedCapabilityClass(
+  record: Pick<CapabilityLearningRecord, "effectiveSuccessRate" | "runsTotal"> | null | undefined,
+  thresholds: CapabilityRouteThresholds = {},
+): boolean {
+  const resolved = normalizeThresholds(thresholds);
+  if (!record || record.runsTotal < resolved.minRuns) return false;
+  return (
+    Number.isFinite(record.effectiveSuccessRate) &&
+    record.effectiveSuccessRate > resolved.cloudFailure &&
+    record.effectiveSuccessRate < resolved.localSuccess
+  );
+}
+
 /* ------------------------------------------------------------------------- *
  * EV-2.3: capped explore budget + детерминированный bandit local/cloud
  * ------------------------------------------------------------------------- */

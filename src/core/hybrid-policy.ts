@@ -387,3 +387,27 @@ export function meetsRetentionTarget(policy: HybridPolicy, observedRetention: nu
   const gap = retentionGapVsPolicy(policy, observedRetention);
   return gap === null ? null : gap >= 0;
 }
+
+/**
+ * HYB-4.1: автоматическая проводка weekly canary-гейта в hybrid-политику.
+ *
+ * Чистая функция: возвращает НОВУЮ валидную политику с `exploreShare`,
+ * привязанным к решению гейта (`expand`/`hold` → recommendedShare,
+ * `rollback` → 0). Исходный объект не мутируется; остальные поля сохраняются.
+ * Некорректная доля или политика отклоняются ошибкой (fail closed), а не
+ * молча подменяются дефолтом.
+ */
+export function applyCanaryGateToPolicy(
+  policy: HybridPolicy,
+  gate: { action: "expand" | "hold" | "rollback"; recommendedShare: number },
+): HybridPolicy {
+  const share = gate.action === "rollback" ? 0 : gate.recommendedShare;
+  if (!isFiniteNumber(share) || share < 0 || share > 1) {
+    throw new Error("HYB-4.1: canary gate recommendedShare должен быть конечным числом в [0, 1].");
+  }
+  const validated = validateHybridPolicy({ ...policy, exploreShare: share });
+  if (!validated.ok || !validated.policy) {
+    throw new Error(`HYB-4.1: не удалось применить canary gate к политике: ${validated.errors.join("; ")}`);
+  }
+  return validated.policy;
+}

@@ -443,6 +443,12 @@ export interface HybridRouterV2EnforceInput {
   endpointHost?: string | null;
   observedRetention?: number | null;
   canarySlot?: number | null;
+  /**
+   * HYB-4.1: явная классификация класса как спорного (полоса capability
+   * `review`). `false` — canary/v2 не применяется, решение по политике;
+   * `undefined`/`null` сохраняет прежнее поведение для совместимости.
+   */
+  disputedClass?: boolean | null;
 }
 
 export interface HybridRouterV2EnforceDecision {
@@ -491,6 +497,19 @@ export function decideHybridRouterV2Enforce(input: HybridRouterV2EnforceInput): 
       approvalRequired: policyEval.approvalRequired,
       reasons: [
         `enforce выключен: гейт закрыт (shadow=${gate.shadowVerdict}, killGatePassed=${gate.killGatePassed}) — нужен shadow-win HYB-1.2 и пройденный kill-гейт HYB-0.2`,
+        ...policyEval.reasons,
+      ],
+    };
+  }
+  if (input.disputedClass === false) {
+    return {
+      ...base,
+      enforced: false,
+      target: policyEval.target,
+      canaryShare: policy.exploreShare,
+      approvalRequired: policyEval.approvalRequired,
+      reasons: [
+        `класс ${input.taskClass} не спорный (вне полосы review capability map) — canary/v2 не применяется, решение по политике`,
         ...policyEval.reasons,
       ],
     };

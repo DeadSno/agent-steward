@@ -1653,6 +1653,17 @@ check(
   "PL-91: ledger пишет trigger_kind=webhook, а не manual",
   webhookOutcome.triggerKind === "webhook" && webhookOutcome.verdict === "pass",
 );
+{
+  // HYB-4.1: происхождение исхода — feature-snapshot на момент вердикта.
+  const parsedFeatures = JSON.parse(String(webhookOutcome.featuresSnapshot ?? "null"));
+  check(
+    "HYB-4.1: writeGateOutcome пишет валидный feature-snapshot вне hash-цепочки",
+    parsedFeatures?.schemaVersion === "1" &&
+      typeof parsedFeatures?.capturedAt === "string" &&
+      parsedFeatures.gatePresent === true &&
+      parsedFeatures.repoHash !== null,
+  );
+}
 
 // --- PL-102: эскалация включена в реальном mission-пути --------------------
 check(

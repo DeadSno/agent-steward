@@ -5,6 +5,8 @@
 import assert from "node:assert/strict";
 
 const mod = await import("../../dist/core/weekly-compounding.js");
+const hp = await import("../../dist/core/hybrid-policy.js");
+const capabilityMath = await import("../../dist/core/router/capability-math.js");
 
 let passed = 0;
 function check(name, fn) {
@@ -201,6 +203,212 @@ check("WAVE-2f п.4a: verificationCost и cache-hits в точке и итога
   assert.equal(report.totals.verificationCacheHits, 1);
   assert.match(JSON.stringify(report), /verificationCostUsd/);
   assert.match(mod.formatWeeklyCompounding(report), /verification \$0\.0040/);
+});
+
+check("HYB-4.1: canary gate расширяется при стабильном first_pass выше пола", () => {
+  const gate = mod.evaluateWeeklyCanaryGate([
+    { week: "2026-W01", firstPassRate: 0.8, firstPassSignals: 4 },
+    { week: "2026-W02", firstPassRate: 0.9, firstPassSignals: 3 },
+  ]);
+  assert.equal(gate.action, "expand");
+  assert.equal(gate.baselineShare, 0.05);
+  assert.equal(gate.recommendedShare, 0.1);
+  assert.equal(gate.weeksWithData, 2);
+  assert.equal(gate.firstPassSignals, 7);
+  assert.equal(gate.trend, "up");
+  assert.ok(gate.reasons.length > 0);
+});
+
+check("HYB-4.1: canary gate держит 5% без данных и при падении тренда", () => {
+  const empty = mod.evaluateWeeklyCanaryGate([]);
+  assert.equal(empty.action, "hold");
+  assert.equal(empty.recommendedShare, 0.05);
+  assert.equal(empty.latestFirstPassRate, null);
+  assert.equal(empty.trend, "insufficient-data");
+
+  const declining = mod.evaluateWeeklyCanaryGate([
+    { week: "2026-W01", firstPassRate: 0.9, firstPassSignals: 5 },
+    { week: "2026-W02", firstPassRate: 0.6, firstPassSignals: 5 },
+  ]);
+  assert.equal(declining.action, "hold");
+  assert.equal(declining.trend, "down");
+
+  const tooFew = mod.evaluateWeeklyCanaryGate([
+    { week: "2026-W01", firstPassRate: 0.9, firstPassSignals: 2 },
+    { week: "2026-W02", firstPassRate: 0.9, firstPassSignals: 2 },
+  ]);
+  assert.equal(tooFew.action, "hold");
+  assert.equal(tooFew.firstPassSignals, 4);
+});
+
+check("HYB-4.1: canary gate откатывается при first_pass ниже пола", () => {
+  const gate = mod.evaluateWeeklyCanaryGate([
+    { week: "2026-W01", firstPassRate: 0.5, firstPassSignals: 4 },
+    { week: "2026-W02", firstPassRate: 0.1, firstPassSignals: 4 },
+  ]);
+  assert.equal(gate.action, "rollback");
+  assert.equal(gate.recommendedShare, 0);
+  assert.equal(gate.latestWeek, "2026-W02");
+  assert.ok(gate.reasons.some((reason) => reason.includes("ниже пола")));
+});
+
+check("HYB-4.1: flake/infra не попадают в сигналы weekly canary gate", () => {
+  const report = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: [
+      gateRow({ outcomeKey: "flake", verdict: "flake", firstPass: 1 }),
+      gateRow({ outcomeKey: "infra", verdict: "infra_fail", firstPass: 1 }),
+    ],
+    weeks: 3,
+  });
+  assert.equal(report.canaryGate.action, "hold");
+  assert.equal(report.canaryGate.weeksWithData, 0);
+  assert.equal(report.canaryGate.firstPassSignals, 0);
+  const text = mod.formatWeeklyCompounding(report);
+  assert.match(text, /Canary gate \(HYB-4\.1\): hold/);
+  assert.match(text, /Canary причины:/);
+});
+
+check("HYB-4.1: canary gate присутствует в отчёте и расширяется по недельным данным", () => {
+  const report = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: [
+      gateRow({ outcomeKey: "w1-1", createdAt: OLD, firstPass: 1 }),
+      gateRow({ outcomeKey: "w1-2", createdAt: OLD, firstPass: 1 }),
+      gateRow({ outcomeKey: "w1-3", createdAt: OLD, firstPass: 1 }),
+      gateRow({ outcomeKey: "w2-1", createdAt: MIDDLE, firstPass: 1 }),
+      gateRow({ outcomeKey: "w2-2", createdAt: MIDDLE, firstPass: 1 }),
+      gateRow({ outcomeKey: "w2-3", createdAt: MIDDLE, firstPass: 1 }),
+      gateRow({ outcomeKey: "w3-1", createdAt: RECENT, firstPass: 1 }),
+      gateRow({ outcomeKey: "w3-2", createdAt: RECENT, firstPass: 1 }),
+      gateRow({ outcomeKey: "w3-3", createdAt: RECENT, firstPass: 1 }),
+    ],
+    weeks: 3,
+  });
+  assert.equal(report.canaryGate.action, "expand");
+  assert.equal(report.canaryGate.firstPassSignals, 9);
+  assert.equal(report.canaryGate.disputedOnly, false);
+  assert.match(JSON.stringify(report), /"canaryGate"/);
+});
+
+check("HYB-4.1: canary gate считает сигналы только по явным спорным классам", () => {
+  const outcomes = [
+    gateRow({ outcomeKey: "p1", createdAt: OLD, taskType: "patch", firstPass: 1 }),
+    gateRow({ outcomeKey: "p2", createdAt: OLD, taskType: "patch", firstPass: 1 }),
+    gateRow({ outcomeKey: "p3", createdAt: OLD, taskType: "patch", firstPass: 1 }),
+    gateRow({ outcomeKey: "d1", createdAt: MIDDLE, taskType: "docs", firstPass: 1 }),
+    gateRow({ outcomeKey: "d2", createdAt: MIDDLE, taskType: "docs", firstPass: 1 }),
+    gateRow({ outcomeKey: "d3", createdAt: MIDDLE, taskType: "docs", firstPass: 1 }),
+    gateRow({ outcomeKey: "p4", createdAt: RECENT, taskType: "patch", firstPass: 1 }),
+    gateRow({ outcomeKey: "p5", createdAt: RECENT, taskType: "patch", firstPass: 1 }),
+    gateRow({ outcomeKey: "p6", createdAt: RECENT, taskType: "patch", firstPass: 1 }),
+  ];
+  const report = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: outcomes,
+    weeks: 3,
+    disputedClasses: [" Patch "],
+  });
+  assert.equal(report.canaryGate.disputedOnly, true);
+  assert.deepEqual(report.canaryGate.disputedClasses, ["patch"]);
+  assert.equal(report.points[0].disputedFirstPassSignals, 3);
+  assert.equal(report.points[1].disputedFirstPassSignals, 0);
+  assert.equal(report.points[1].disputedFirstPassRate, null);
+  assert.equal(report.points[2].disputedFirstPassSignals, 3);
+  // Общие сигналы остаются 9, а гейт видит только 6 спорных (недели 1 и 3).
+  assert.equal(report.totals.firstPassSignals, 9);
+  assert.equal(report.canaryGate.firstPassSignals, 6);
+  assert.equal(report.canaryGate.weeksWithData, 2);
+  assert.equal(report.canaryGate.action, "expand");
+  assert.ok(report.canaryGate.reasons.some((reason) => reason.includes("спорные классы: patch")));
+  assert.match(mod.formatWeeklyCompounding(report), /спорные классы: patch/);
+
+  const none = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: outcomes,
+    weeks: 3,
+    disputedClasses: [],
+  });
+  assert.equal(none.canaryGate.disputedOnly, true);
+  assert.deepEqual(none.canaryGate.disputedClasses, []);
+  assert.equal(none.canaryGate.action, "hold");
+  assert.equal(none.canaryGate.firstPassSignals, 0);
+  assert.equal(none.canaryGate.weeksWithData, 0);
+  assert.ok(none.canaryGate.reasons.some((reason) => reason.includes("список спорных классов пуст")));
+  assert.match(mod.formatWeeklyCompounding(none), /спорные классы: список пуст/);
+});
+
+check("HYB-4.1: canary-гейт автоматически применяется к переданной hybrid-политике", () => {
+  const outcomes = [
+    gateRow({ outcomeKey: "e1", createdAt: OLD, firstPass: 1 }),
+    gateRow({ outcomeKey: "e2", createdAt: OLD, firstPass: 1 }),
+    gateRow({ outcomeKey: "e3", createdAt: OLD, firstPass: 1 }),
+    gateRow({ outcomeKey: "e4", createdAt: MIDDLE, firstPass: 1 }),
+    gateRow({ outcomeKey: "e5", createdAt: MIDDLE, firstPass: 1 }),
+    gateRow({ outcomeKey: "e6", createdAt: MIDDLE, firstPass: 1 }),
+    gateRow({ outcomeKey: "e7", createdAt: RECENT, firstPass: 1 }),
+    gateRow({ outcomeKey: "e8", createdAt: RECENT, firstPass: 1 }),
+    gateRow({ outcomeKey: "e9", createdAt: RECENT, firstPass: 1 }),
+  ];
+  const expanded = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: outcomes,
+    weeks: 3,
+    policy: hp.DEFAULT_HYBRID_POLICY,
+  });
+  assert.equal(expanded.canaryGate.action, "expand");
+  assert.equal(expanded.canaryPolicy.exploreShare, 0.1);
+  assert.equal(expanded.canaryPolicy.retentionTarget, hp.DEFAULT_HYBRID_POLICY.retentionTarget);
+  assert.equal(hp.DEFAULT_HYBRID_POLICY.exploreShare, 0.05);
+  assert.match(mod.formatWeeklyCompounding(expanded), /Canary policy \(HYB-4\.1\): exploreShare 10%/);
+
+  const held = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: [],
+    weeks: 3,
+    policy: hp.DEFAULT_HYBRID_POLICY,
+  });
+  assert.equal(held.canaryGate.action, "hold");
+  assert.equal(held.canaryPolicy.exploreShare, 0.05);
+
+  const rolledBack = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: [
+      gateRow({ outcomeKey: "r1", createdAt: OLD, firstPass: 1 }),
+      gateRow({ outcomeKey: "r2", createdAt: OLD, firstPass: 1 }),
+      gateRow({ outcomeKey: "r3", createdAt: OLD, firstPass: 1 }),
+      gateRow({ outcomeKey: "r4", createdAt: RECENT, firstPass: 0 }),
+      gateRow({ outcomeKey: "r5", createdAt: RECENT, firstPass: 0 }),
+    ],
+    weeks: 3,
+    policy: hp.DEFAULT_HYBRID_POLICY,
+  });
+  assert.equal(rolledBack.canaryGate.action, "rollback");
+  assert.equal(rolledBack.canaryPolicy.exploreShare, 0);
+  assert.match(mod.formatWeeklyCompounding(rolledBack), /Canary policy \(HYB-4\.1\): exploreShare 0%/);
+});
+
+check("HYB-4.1: isDisputedCapabilityClass — ровно полоса review capability map", () => {
+  assert.equal(capabilityMath.isDisputedCapabilityClass(null), false);
+  assert.equal(capabilityMath.isDisputedCapabilityClass({ effectiveSuccessRate: 0.5, runsTotal: 2 }), false);
+  assert.equal(capabilityMath.isDisputedCapabilityClass({ effectiveSuccessRate: 0.85, runsTotal: 3 }), false);
+  assert.equal(capabilityMath.isDisputedCapabilityClass({ effectiveSuccessRate: 0.3, runsTotal: 3 }), false);
+  assert.equal(capabilityMath.isDisputedCapabilityClass({ effectiveSuccessRate: 0.31, runsTotal: 3 }), true);
+  assert.equal(capabilityMath.isDisputedCapabilityClass({ effectiveSuccessRate: 0.84, runsTotal: 3 }), true);
+  assert.equal(
+    capabilityMath.isDisputedCapabilityClass(
+      { effectiveSuccessRate: 0.5, runsTotal: 3 },
+      { localSuccess: 0.7, cloudFailure: 0.2, minRuns: 3 },
+    ),
+    true,
+  );
+  assert.equal(
+    capabilityMath.isDisputedCapabilityClass(
+      { effectiveSuccessRate: 0.75, runsTotal: 3 },
+      { localSuccess: 0.7, cloudFailure: 0.2, minRuns: 3 },
+    ),
+    false,
+  );
 });
 
 console.log(`\n${passed} checks passed`);

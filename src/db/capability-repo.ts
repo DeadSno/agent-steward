@@ -9,6 +9,7 @@ import {
   effectiveReliability,
   emptyExploreUsage,
   foldCapabilityOutcomes,
+  isDisputedCapabilityClass,
   type CapabilityTarget,
   type ExploreUsage,
 } from "../core/router/capability-math.js";
@@ -71,6 +72,7 @@ export {
   decayedSuccessRate,
   decideCapabilityFallback,
   effectiveReliability,
+  isDisputedCapabilityClass,
   type CapabilityFallbackDecision,
   type CapabilityFallbackInput,
 } from "../core/router/capability-math.js";
@@ -230,6 +232,24 @@ export function listCapabilities(limit = 100): CapabilityRecord[] {
     .prepare("SELECT * FROM capability_map ORDER BY success_rate DESC, runs_total DESC, task_type ASC LIMIT ?")
     .all(capped) as Record<string, unknown>[];
   return rows.map(rowToRecord);
+}
+
+/**
+ * HYB-4.1: явный список спорных классов из capability map (полоса `review`
+ * между порогами). Нет данных или выборок меньше minRuns → не спорный.
+ * Возвращает нормализованные имена по алфавиту (без дублей).
+ */
+export function listDisputedCapabilityClasses(thresholds: CapabilityThresholds = {}): string[] {
+  const rows = getDb().prepare("SELECT * FROM capability_map ORDER BY task_type ASC").all() as Record<
+    string,
+    unknown
+  >[];
+  const disputed = new Set<string>();
+  for (const row of rows) {
+    const record = rowToRecord(row);
+    if (isDisputedCapabilityClass(record, thresholds)) disputed.add(record.taskType);
+  }
+  return [...disputed].sort();
 }
 
 /**
