@@ -8,6 +8,12 @@ import type { TaskGuards } from "../guard.js";
 import type { SessionMode } from "../session.js";
 import { createGateSnapshot } from "../gate-integrity.js";
 import {
+  artifactLedgerPath,
+  artifactSpecPath,
+  normalizeArtifactExpectations,
+  type ArtifactExpectation,
+} from "../artifact-freshness.js";
+import {
   buildOpencodeConfig as buildPermissionsConfig,
   formatPolicyLog,
   resolvePermissions,
@@ -44,6 +50,11 @@ export interface BashWrapperOptions {
   recorderFile?: string;
   /** Проверочная команда Quality Gate. */
   qualityGate?: string;
+  /**
+   * ST-ART-1: декларативные ожидания артефактов. При непустом списке обёртка
+   * после гейта проверяет штамп run ID, свежесть и период каждого файла.
+   */
+  artifacts?: readonly ArtifactExpectation[];
   /** LLM-модель для `opencode run --model` (если не задана — модель по умолчанию). */
   model?: string;
   /** Спринт 24: режим сессии — "new" | "reuse" | "last". */
@@ -146,6 +157,7 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     logFile,
     recorderFile,
     qualityGate,
+    artifacts,
     model,
     beforeScript,
     afterScript,
@@ -192,6 +204,20 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
       gateTimeoutSeconds: safeGateTimeout,
     });
     gateIntegrity = recorderFile ? path.join(path.dirname(recorderFile), "gate-integrity.js") : "";
+  }
+
+  // ST-ART-1: declarative-спецификация артефактов и ledger пишутся в PLUGIN_DIR,
+  // вне write-scope агента (как snapshot гейта).
+  let artifactSpecFile = "";
+  let artifactLedgerFile = "";
+  let artifactFreshness = "";
+  if (artifacts && artifacts.length > 0) {
+    const specs = normalizeArtifactExpectations(artifacts);
+    artifactSpecFile = artifactSpecPath(sanitizedName || taskName);
+    artifactLedgerFile = artifactLedgerPath(sanitizedName || taskName);
+    artifactFreshness = recorderFile ? path.join(path.dirname(recorderFile), "artifact-freshness-cli.js") : "";
+    fsSync.mkdirSync(path.dirname(artifactSpecFile), { recursive: true });
+    fsSync.writeFileSync(artifactSpecFile, `${JSON.stringify(specs, null, 2)}\n`, "utf8");
   }
 
   const effectivePermissions = resolvePermissions({
@@ -246,6 +272,10 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     `GATE_INTEGRITY=${shellQuote(gateIntegrity)}`,
     // ST-121.5: post-run проверка write-scope по git diff (рядом с gate-integrity).
     'WRITE_SCOPE_MASKS="${GATE_INTEGRITY%/*}/write-scope-masks.js"',
+    // ST-ART-1: спецификация артефактов и ledger живут в PLUGIN_DIR.
+    `ARTIFACT_SPEC=${shellQuote(artifactSpecFile)}`,
+    `ARTIFACT_LEDGER=${shellQuote(artifactLedgerFile)}`,
+    `ARTIFACT_FRESHNESS=${shellQuote(artifactFreshness)}`,
     `GATE_ALLOW_PATHS=${shellQuote(gateAllowPaths ?? "")}`,
     `GATE_SELF_EDIT_FILES=${shellQuote(selfEditFiles ?? "")}`,
     `GATE_SELF_EDIT_EXPLICIT=${shellQuote(selfEditFilesExplicit ? "1" : "")}`,
@@ -592,6 +622,9 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     'if [ -n "$RECORDER_FILE" ] && command -v node >/dev/null 2>&1; then',
     '  RUN_ID="$(node "$RECORDER_FILE" --start "$TASK_NAME" "$STARTED_AT" 2>> "$LOG_FILE" | tail -n 1)"',
     "fi",
+    // ST-ART-1: ID и метка начала доступны агенту и внешнему quality gate.
+    'export AGENT_STEWARD_RUN_ID="${RUN_ID:-}"',
+    'export AGENT_STEWARD_RUN_STARTED_AT="$STARTED_AT"',
     "",
     // PL-7.2: отдельный вызов хука с разделением stdout/stderr и structured логом.
     "hook_output() {",
@@ -1069,6 +1102,19 @@ export function buildBashWrapperScript(options: BashWrapperOptions): string {
     '          [ -n "$WS_REASON" ] || WS_REASON="suspicious-pass: файлы вне write-scope без маски"',
     '          if [ -n "$ERROR_MESSAGE" ]; then ERROR_MESSAGE="$WS_REASON; $ERROR_MESSAGE"; else ERROR_MESSAGE="$WS_REASON"; fi',
     '          log "[scheduler] ST-121.5: suspicious-pass — гейт прошёл, но diff вышел за write-scope; дифф в карантине."',
+    "        fi",
+    "      fi",
+    // ST-ART-1: артефакт должен принадлежать этому запуску, а не остаться от вчерашнего.
+    '      if [ -f "$ARTIFACT_SPEC" ] && [ -f "$ARTIFACT_FRESHNESS" ]; then',
+    '        AF_OUT="$(node "$ARTIFACT_FRESHNESS" verify --spec "$ARTIFACT_SPEC" --run-id "${RUN_ID:-}" --started-at "$STARTED_AT" --cwd "$WORKDIR" --ledger "$ARTIFACT_LEDGER" 2>&1)"',
+    "        AF_CODE=$?",
+    '        printf \'%s\\n\' "$AF_OUT" >> "$LOG_FILE"',
+    '        if [ "$AF_CODE" -eq 3 ]; then',
+    "          SUSPICIOUS_PASS=1",
+    "          AF_REASON=\"$(printf '%s\\n' \"$AF_OUT\" | grep -m1 'artifact-freshness:' | sed 's/^.*artifact-freshness: *//')\"",
+    '          [ -n "$AF_REASON" ] || AF_REASON="suspicious-pass: артефакт не принадлежит запуску"',
+    '          if [ -n "$ERROR_MESSAGE" ]; then ERROR_MESSAGE="$AF_REASON; $ERROR_MESSAGE"; else ERROR_MESSAGE="$AF_REASON"; fi',
+    '          log "[scheduler] ST-ART-1: suspicious-pass — артефакт устарел или не имеет штампа текущего запуска."',
     "        fi",
     "      fi",
     "    fi",

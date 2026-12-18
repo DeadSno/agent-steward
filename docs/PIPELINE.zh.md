@@ -6,6 +6,7 @@ Translations: [English](PIPELINE.md) · [Русский](PIPELINE.ru.md) · [中
 
 - [文件格式](#文件格式)
 - [步骤与依赖](#步骤与依赖)
+- [产物新鲜度校验](#产物新鲜度校验)
 - [触发器](#触发器)
 - [默认值](#默认值)
 - [矩阵扇出](#矩阵扇出)
@@ -66,6 +67,7 @@ steps:
 | `trigger` | enum | `cron`（默认）、`once`、`dag`、`file`、`git`、`mcp-event`。 |
 | `runAt` | string | 用于 `trigger: once` 的 ISO-8601 开始时间。 |
 | `qualityGate` | string | 决定运行是否成功的命令。 |
+| `artifacts` | object[] | 可选的产物期望，在 gate 之后校验（参见 [产物新鲜度校验](#产物新鲜度校验)）。 |
 | `beforeScript` / `afterScript` | string | 代理运行前后的钩子。 |
 | `model` | string | `提供商/模型`（可选 `提供商/模型#变体`）。 |
 | `priority` | integer | 0–10，数值越高优先级越高。 |
@@ -97,6 +99,25 @@ steps:
 ```
 
 `dag` 步骤仅作为依赖任务存储（`triggerType: "file"`，空日程），就像矩阵父任务一样：由 DAG 引擎启动，而非操作系统调度器。它们必须有非空的 `needs`；否则永远不会运行。
+
+### 产物新鲜度校验
+
+只检查 `test -f report.md` 的 gate 可能让昨天的文件通过。声明 `artifacts` 后，包装器会在用户 gate **之后**验证报告属于本次运行：
+
+```yaml
+steps:
+  - id: report
+    schedule: "0 8 * * *"
+    prompt: 写入 reports/daily.json，包含 runId、period 和结果；runId 取自 AGENT_STEWARD_RUN_ID。
+    qualityGate: test -f reports/daily.json
+    artifacts:
+      - path: reports/daily.json
+        format: json
+        stampField: runId
+        periodField: period
+```
+
+包装器向代理和 gate 都导出 `AGENT_STEWARD_RUN_ID` 与 `AGENT_STEWARD_RUN_STARTED_AT`。校验器（`src/core/artifact-freshness.ts`，CLI 为 `src/core/artifact-freshness-cli.ts`）检查文件存在、mtime 不早于运行开始、印记等于当前 runId，以及（若配置）周期匹配。`artifact-ledger/` 中的 SHA-256 账本还会阻止逐字节复制上次运行的产物；合法报告可能完全相同可设 `allowUnchangedHash: true`。退出码 3 = 可疑通过（partial/隔离），退出码 2 = fail closed。未声明字段时行为不变。
 
 ## 触发器
 

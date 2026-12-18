@@ -335,7 +335,7 @@ src/
 ```bash
 npm install
 npm run build        # tsc
-npm test             # 166 сюит, 600+ проверок
+npm test             # 167 сюит, 600+ проверок
 npm run test:en      # те же сюиты с английской локалью
 ```
 

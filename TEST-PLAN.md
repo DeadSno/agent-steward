@@ -43,7 +43,7 @@
 ```powershell
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
-npm test               # 178 файлов test-*.mjs (166 npm-скриптов), полный регресс
+npm test               # 179 файлов test-*.mjs (167 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -52,7 +52,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 - MCP: 34 инструмента доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`).
-- Актуальная ветка плана: `dev` (34 инструмента, 166 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (34 инструмента, 167 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
@@ -62,9 +62,9 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 34 | Приложение B |
 | RPC-методов | 63 | Приложение A |
 | HTTP-эндпоинтов | 19 | Приложение C |
-| Файлов test-*.mjs | 178 | test/unit, test/integration |
-| npm-скриптов test* | 166 | package.json |
-| Покрытие в §5 | 178 | TEST-PLAN §5 |
+| Файлов test-*.mjs | 179 | test/unit, test/integration |
+| npm-скриптов test* | 167 | package.json |
+| Покрытие в §5 | 179 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 20 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -527,7 +527,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 Экспорты | `package.json.exports` | Точки входа `.` , `./rpc`, `./core`, `./router`, `./mcp`, `./dsh` валидны (экспортов дашборде/TUI нет — CUT-1) |
 | S16.1.3 | 🧪 Пакет | `npm pack --dry-run` | Тарбол содержит `dist/`, нет `dist/**/*.test.*` |
-| S16.1.4 | 🧪 Тесты | `npm test` | 178 файлов `test-*.mjs` (166 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 179 файлов `test-*.mjs` (167 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, дашборд открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -745,6 +745,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-dataset-export.mjs` | D03 (ST-121.3: JSONL из gate-passed, проверка promptHash, diff из evidence, strict, фильтры) |
 | `test/unit/test-weekly-compounding.mjs` | D08 (ST-121.4: ISO-недели, local success rate, firstPassRate QVER-33-3, эскалации, экономия, тренды) |
 | `test/unit/test-write-scope-masks.mjs` | D03 (ST-121.5: write-scope маски, post-run git diff, suspicious-pass, карантин) |
+| `test/unit/test-artifact-freshness.mjs` | D03 (ST-ART-1: штамп runId и периода, свежесть mtime, hash-леджер, CLI exit 0/3/2) |
 | `test/unit/test-local-vram.mjs` | D03 (ST-129.3: VRAM-арбитр, single-flight очередь, keep_alive и unload) |
 | `test/unit/test-tool-call-guard.mjs` | D03 (ST-129.4: валидация tool-call, пресеты классов, write-scope mask, repair-промпт) |
 | `test/unit/test-prompt-argv.mjs` | D03 (промпт после `--`, лимит argv) |

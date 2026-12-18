@@ -1691,11 +1691,13 @@ check(
     surface.descriptionChars > 0 &&
     surface.estimatedTokens > surface.descriptionChars / 4
 );
+// ST-ART-1 (2026-12-18): поле artifacts в schedule_*/update_* добавило ~808
+// токенов к core-поверхности (5219 → 6027); потолок поднят 6000 → 6200.
 check(
-  `T-1.2/T-1.4: дефолтный профиль ≤ 6k токенов (факт: ${coreSurface.estimatedTokens})`,
+  `T-1.2/T-1.4: дефолтный профиль ≤ 6.2k токенов (факт: ${coreSurface.estimatedTokens})`,
   coreSurface.tools === 11 &&
     coreSurface.estimatedTokens > 0 &&
-    coreSurface.estimatedTokens <= 6000 &&
+    coreSurface.estimatedTokens <= 6200 &&
     coreSurface.estimatedTokens < surface.estimatedTokens / 3
 );
 

@@ -295,6 +295,14 @@ Hook stdout and stderr are written to `logs/<task>.log` on **both** success and 
 Hook output is diagnostic only — it never becomes part of the agent's answer used by
 the content gate.
 
+A file-existence gate alone can pass on yesterday's report. The optional `artifacts`
+field declares expected files (path, format, `stampField`, optional `periodField` and
+`allowUnchangedHash`): after the gate, the wrapper checks that the file is fresh, stamped
+with the current `AGENT_STEWARD_RUN_ID` (exported to both the agent and the gate), and not
+a byte-identical copy of the previous run. Exit 3 is recorded as a suspicious pass
+(partial/quarantine), exit 2 fails closed; without the field behavior is unchanged.
+See [Pipeline as code](PIPELINE.md#artifact-freshness-gate).
+
 ### Retries
 
 `retryCount` and `retryDelay` (seconds) retry a failed run. Retry state is persisted,
