@@ -6,6 +6,7 @@ Translations: [English](PIPELINE.md) · [Русский](PIPELINE.ru.md) · [中
 
 - [Dosya biçimi](#file-format)
 - [Adımlar ve bağımlılıklar](#steps-and-dependencies)
+- [Artifact tazeliği kontrolü](#artifact-tazeligi-kontrolu)
 - [Tetikleyiciler](#triggers)
 - [Varsayılanlar](#defaults)
 - [Matris fan-out](#matrix-fan-out)
@@ -67,6 +68,7 @@ pipeline adlarını ve adım kimliklerini makul ölçüde kısa tutun.
 | `trigger` | enum | `cron` (varsayılan), `once`, `dag`, `file`, `git`, `mcp-event`. |
 | `runAt` | string | `trigger: once` için ISO-8601 başlangıç zamanı. |
 | `qualityGate` | string | Çalıştırmanın başarılı olup olmadığını belirleyen komut. |
+| `artifacts` | object[] | Gate'ten sonra doğrulanan isteğe bağlı çıktı beklentileri (bkz. [Artifact tazeliği kontrolü](#artifact-tazeligi-kontrolu)). |
 | `beforeScript` / `afterScript` | string | Ajant çalıştırmasının etrafındaki hook'lar. |
 | `model` | string | `provider/model` (isteğe bağlı olarak `provider/model#variant`). |
 | `priority` | integer | 0–10, yüksek olanlar önce çalışır. |
@@ -100,6 +102,25 @@ steps:
 `dag` adımları, matrix ebeveynleri gibi yalnızca bağımlılık görevleri olarak saklanır (`triggerType: "file"` ve boş bir
 schedule ile): DAG motoru bunları başlatır, OS planlayıcısı değil.
 `needs` alanları boş olamaz; aksi hâlde hiç çalışmazlardı.
+
+### Artifact tazeliği kontrolü
+
+`test -f report.md` gibi bir gate dünün dosyasında da geçebilir. `artifacts` bildirirseniz sarmalayıcı, kullanıcı gate'inden **sonra** raporun bu çalıştırmaya ait olduğunu doğrular:
+
+```yaml
+steps:
+  - id: report
+    schedule: "0 8 * * *"
+    prompt: reports/daily.json dosyasına runId, period ve sonucu yaz; runId'yi AGENT_STEWARD_RUN_ID'den al.
+    qualityGate: test -f reports/daily.json
+    artifacts:
+      - path: reports/daily.json
+        format: json
+        stampField: runId
+        periodField: period
+```
+
+Sarmalayıcı `AGENT_STEWARD_RUN_ID` ve `AGENT_STEWARD_RUN_STARTED_AT` değerlerini hem ajana hem gate'e aktarır. Doğrulayıcı (`src/core/artifact-freshness.ts`, CLI: `src/core/artifact-freshness-cli.ts`) dosyanın varlığını, mtime'ın çalıştırma başlangıcından eski olmadığını, damganın mevcut runId ile eşleştiğini ve (belirtilirse) dönemi kontrol eder. `artifact-ledger/` içindeki SHA-256 defteri önceki çalıştırmanın dosyasının birebir kopyasını da engeller; meşru raporlar aynı olabiliyorsa `allowUnchangedHash: true` kullanın. Çıkış kodu 3 şüpheli geçiş (partial/karantin), 2 fail closed anlamına gelir. Alan yoksa davranış değişmez.
 
 ## Tetikleyiciler
 

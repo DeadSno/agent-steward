@@ -124,6 +124,17 @@ export interface TaskDefinition {
    * файл отчёта делегирования из транскрипта сессии.
    */
   filesCreate?: string[];
+  /**
+   * ST-ART-1: артефакты, которые должны быть созданы/обновлены в этом запуске.
+   * Обёртка проверяет их после quality gate; без поля поведение прежнее.
+   */
+  artifacts?: {
+    path: string;
+    format?: "json" | "text";
+    stampField?: string;
+    periodField?: string;
+    allowUnchangedHash?: boolean;
+  }[];
   /** Команда перед запуском (pre-flight). Ненулевой код отменяет задачу. */
   beforeScript?: string;
   /** Команда после запуска (post-flight). Выполняется даже при ошибке задачи. */

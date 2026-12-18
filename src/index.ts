@@ -249,6 +249,7 @@ import {
 import type { FileWatchManager } from "./core/file-watcher.js";
 import type { GitTriggerManager } from "./core/git-trigger.js";
 import type { McpEventTrigger, MatrixConfig, MatrixWorkspaceOverride, TaskDefinition } from "./task-transfer.js";
+import type { ArtifactExpectation } from "./core/artifact-freshness.js";
 import { loadTemplates, saveTemplate, deleteTemplate } from "./templates.js";
 import type { TaskTemplate } from "./templates.js";
 import {
@@ -535,6 +536,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     delaySeconds,
     prompt,
     filesCreate,
+    artifacts,
     timeoutSeconds,
     model,
     autoSelectModel,
@@ -732,6 +734,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
       answerExpect,
       mergeBack === true ? true : undefined, // ST-143.8: opt-in merge-back ветки worktree
       taskClass, // TI-1: явный класс задачи
+      artifacts,
     );
   } catch (err) {
     return {
@@ -973,6 +976,7 @@ async function cancelMatrixRun(
         clone.answerExpect,
         clone.mergeBack === true ? true : undefined, // ST-143.8: клон наследует mergeBack
         clone.taskClass, // TI-1: клон наследует явный класс
+        clone.artifacts ?? definition.artifacts, // ST-ART-1: клон наследует проверку артефакта
       );
     } catch (err) {
       warnings.push(
@@ -1705,6 +1709,9 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
   const autoSelectModel = input.autoSelectModel ?? previous.autoSelectModel === true;
   // TI-1: явный класс: передан — нормализуем (невалидный = сброс к выводу), нет — наследуем.
   const nextTaskClass = input.taskClass === undefined ? previous.taskClass : normalizeLocalTaskClass(input.taskClass);
+  // ST-ART-1: пустой массив явно снимает проверку; undefined наследует определение.
+  const nextArtifacts: ArtifactExpectation[] | undefined =
+    input.artifacts === undefined ? previous.artifacts : input.artifacts;
   let nextModel = clearableString(input.model, previous.model);
   // Ранее автоподобранную модель пересчитываем под новый промпт, но только
   // если пользователь не задал model явно в этом обновлении (B-2.2).
@@ -1835,6 +1842,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
       clearableList(input.answerExpect, previous.answerExpect),
       (input.mergeBack ?? previous.mergeBack) === true ? true : undefined, // ST-143.8
       nextTaskClass, // TI-1
+      nextArtifacts, // ST-ART-1
     );
 
     // Матрица отключена при обновлении — убираем клонов и агрегатор.
@@ -3422,6 +3430,11 @@ const transferTasksExecute = wrapExecute<TransferArgs>(async (args) => {
         undefined,
         def.harness,
         def.runner,
+        undefined,
+        def.answerExpect,
+        def.mergeBack === true ? true : undefined,
+        def.taskClass,
+        def.artifacts, // ST-ART-1: импорт через transfer_tasks сохраняет проверку артефакта
       );
       await saveTaskDefinition(def);
       imported.push(def.name);
@@ -5258,6 +5271,7 @@ const v2Plugin = Plugin.define({
           prompt: string;
           retryCount?: number;
           retryDelay?: number;
+          artifacts?: ArtifactExpectation[];
           qualityGate?: string;
           nextTaskOnSuccess?: string;
           nextTaskOnError?: string;
@@ -6581,6 +6595,17 @@ const v2Plugin = Plugin.define({
                 def.guards,
                 // QA-P0.1 (E-2.1): импорт через RPC сохраняет tokenBudget.
                 def.tokenBudget,
+                undefined,
+                def.filesCreate,
+                undefined,
+                undefined,
+                def.harness,
+                def.runner,
+                undefined,
+                def.answerExpect,
+                def.mergeBack === true ? true : undefined,
+                def.taskClass,
+                def.artifacts, // ST-ART-1: импорт через RPC сохраняет проверку артефакта
               );
               await saveTaskDefinition(def);
               imported.push(def.name);
@@ -6944,6 +6969,8 @@ export async function schedulerCreateTask(
   mergeBack?: boolean,
   /** TI-1: явный класс задачи (сохраняется в definition); в конце позиционного списка по той же причине. */
   taskClass?: LocalTaskClass,
+  /** ST-ART-1: артефакты с проверкой принадлежности запуску (в конце списка). */
+  artifacts?: readonly ArtifactExpectation[],
 ): Promise<void> {
   // Спринт 27.5 (hotfix 1.5.1): проверяем имя до создания wrapper/prompt и записи
   // в БД. Недопустимые символы отклоняются с понятным сообщением, а не ошибкой
@@ -7507,6 +7534,7 @@ export async function schedulerCreateTask(
         selfEditFilesFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
         true,
         normalizedMergeBack,
+        artifacts,
       );
     } else {
       wrapperPath = await writeBashWrapper({
@@ -7542,6 +7570,7 @@ export async function schedulerCreateTask(
         // ST-114.6: точный манифест вместо широкого allow-префикса из PL-150.
         selfEditFiles: selfEditFilesFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
         selfEditFilesExplicit: true,
+        artifacts,
         ...(effectiveTriggerType === "once" && scheduler.platform === "darwin"
           ? { oneShotCleanupCommand: buildLaunchdOneShotCleanup(sanitized, getProfileName()) }
           : {}),
@@ -7653,6 +7682,7 @@ export async function schedulerCreateTask(
     // CR-31: ожидание артефактов должно переживать создание задачи — рекордеру
     // нужен artifactExpected для классификации и восстановления отчёта.
     ...(Array.isArray(filesCreate) && filesCreate.length > 0 ? { filesCreate: [...filesCreate] } : {}),
+    ...(artifacts && artifacts.length > 0 ? { artifacts: artifacts.map((item) => ({ ...item })) } : {}),
     nextTaskOnSuccess,
     nextTaskOnError,
     triggerType: effectiveTriggerType,
@@ -7785,6 +7815,11 @@ export async function schedulerCreateTask(
         undefined,
         clone.harness ?? harness,
         clone.runner ?? runner,
+        undefined,
+        clone.answerExpect,
+        clone.mergeBack === true ? true : undefined,
+        clone.taskClass,
+        clone.artifacts, // ST-ART-1: синк матрицы сохраняет проверку артефакта
       );
     };
 
@@ -8008,6 +8043,7 @@ async function recreateTaskFromDefinition(definition: TaskDefinition): Promise<v
     definition.answerExpect,
     definition.mergeBack === true ? true : undefined,
     definition.taskClass, // TI-1: откат не теряет явный класс
+    definition.artifacts, // ST-ART-1: откат не теряет проверку артефакта
   );
 }
 

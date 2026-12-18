@@ -5,6 +5,17 @@ import { validateModelReference } from "../core/task-name.js";
 import { t } from "../i18n.js";
 import { HARNESS_VALUES } from "../invokers/agent-invoker.js";
 import { FEEDBACK_LIMITS } from "../core/feedback.js";
+/** ST-ART-1: декларативное ожидание артефакта, привязанное к запуску. */
+export const artifactExpectationsSchema = z.array(
+  z.object({
+    path: z.string().min(1),
+    format: z.enum(["json", "text"]).optional(),
+    stampField: z.string().min(1).optional(),
+    periodField: z.string().min(1).optional(),
+    allowUnchangedHash: z.boolean().optional(),
+  }),
+);
+
 /** Per-workspace overrides for matrix clones (Sprint 17). */
 export const matrixOverrideSchema = z.object({
   prompt: z.string().optional(),
@@ -255,6 +266,13 @@ export const scheduleTaskSchema = z
       .describe(
         "Files the task will create during the run (e.g. src/core/environment.ts, locales/tr.json). These SCOPE paths skip the pre-flight existence check; omit to require all SCOPE paths to exist.",
       ),
+    /**
+     * ST-ART-1: декларативные ожидания артефактов. После quality gate обёртка
+     * проверяет, что файл создан в этом запуске и содержит его run ID.
+     */
+    artifacts: artifactExpectationsSchema
+      .optional()
+      .describe("Artifacts to verify after qualityGate: fresh files stamped with this run ID."),
     timeoutSeconds: z.number().int().positive().optional().describe("Run timeout in seconds (default 3600)."),
     model: z
       .string()
@@ -568,6 +586,8 @@ export const runTaskNowSchema = z.object({
 export const updateTaskSchema = z
   .object({
     name: z.string().describe("Name of the task to update."),
+    /** ST-ART-1: пустой массив явно снимает проверку артефактов. */
+    artifacts: artifactExpectationsSchema.optional(),
     schedule: z.string().optional().describe("New cron expression. Keeps the current value when omitted."),
     runAt: z
       .string()

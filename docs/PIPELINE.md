@@ -8,6 +8,7 @@ turns every step into a task, and applies it idempotently.
 
 - [File format](#file-format)
 - [Steps and dependencies](#steps-and-dependencies)
+- [Artifact freshness gate](#artifact-freshness-gate)
 - [Triggers](#triggers)
 - [Defaults](#defaults)
 - [Matrix fan-out](#matrix-fan-out)
@@ -69,6 +70,7 @@ and step ids reasonably short.
 | `trigger` | enum | `cron` (default), `once`, `dag`, `file`, `git`, `mcp-event`. |
 | `runAt` | string | ISO-8601 start time for `trigger: once`. |
 | `qualityGate` | string | Command that decides whether the run is successful. |
+| `artifacts` | object[] | Optional artifact expectations verified after the gate (see [Artifact freshness gate](#artifact-freshness-gate)). |
 | `beforeScript` / `afterScript` | string | Hooks around the agent run. |
 | `model` | string | `provider/model` (optionally `provider/model#variant`). |
 | `priority` | integer | 0–10, higher runs first. |
@@ -104,6 +106,25 @@ steps:
 `dag` steps are stored as dependency-only tasks (`triggerType: "file"` with an empty
 schedule), just like matrix parents: the DAG engine starts them, not the OS scheduler.
 They must have a non-empty `needs`; otherwise they would never run.
+
+### Artifact freshness gate
+
+A `qualityGate` that only checks `test -f report.md` can pass on yesterday's file. Declare `artifacts` on a step (or task) and the wrapper verifies the report belongs to the current run **after** the user gate:
+
+```yaml
+steps:
+  - id: report
+    schedule: "0 8 * * *"
+    prompt: Write reports/daily.json with runId, period and the result. Stamp the run id from AGENT_STEWARD_RUN_ID into the file.
+    qualityGate: node -e "process.exit(require('fs').existsSync('reports/daily.json') ? 0 : 1)"
+    artifacts:
+      - path: reports/daily.json
+        format: json
+        stampField: runId
+        periodField: period
+```
+
+The wrapper exports `AGENT_STEWARD_RUN_ID` and `AGENT_STEWARD_RUN_STARTED_AT` to both the agent and the gate. The verifier (`src/core/artifact-freshness.ts`, CLI in `src/core/artifact-freshness-cli.ts`) checks that the file exists, its mtime is not older than the run start, the stamp equals the current run ID, and — when configured — that the period matches. A SHA-256 ledger in `artifact-ledger/` also blocks a byte-identical copy of the previous run's file; set `allowUnchangedHash: true` if a legitimate report may be identical. Exit 3 is treated as a suspicious pass (partial run/quarantine), exit 2 fails closed. Without the field the behavior is unchanged.
 
 ## Triggers
 

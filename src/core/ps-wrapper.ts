@@ -7,6 +7,12 @@ import type { TaskGuards } from "./guard.js";
 import { inspectPromptSafety } from "./guard.js";
 import { createGateSnapshot } from "./gate-integrity.js";
 import {
+  artifactLedgerPath,
+  artifactSpecPath,
+  normalizeArtifactExpectations,
+  type ArtifactExpectation,
+} from "./artifact-freshness.js";
+import {
   MAX_DELEGATION_FINDINGS,
   STRUCTURED_OUTPUT_CONTRACT,
   parseDelegationReport,
@@ -121,7 +127,11 @@ export const WRAPPER_SCRIPT = `param(
     [string]$HarnessCommandB64 = "",
     [string]$HarnessArgsB64 = "",
     # ST-63.6: ожидаемые подстроки в ответе агента (base64 JSON-массив).
-    [string]$AnswerExpectB64 = ""
+    [string]$AnswerExpectB64 = "",
+    # ST-ART-1: декларативные ожидания артефактов и их ledger.
+    [string]$ArtifactSpecFile = "",
+    [string]$ArtifactLedgerFile = "",
+    [string]$ArtifactFreshnessFile = ""
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -328,6 +338,8 @@ $writeScopeMasksFile = ""
 if ($gateIntegrityFile) {
     $writeScopeMasksFile = Join-Path (Split-Path $gateIntegrityFile -Parent) "write-scope-masks.js"
 }
+# ST-ART-1: проверка принадлежности артефакта текущему запуску.
+$artifactFreshnessFile = if ($ArtifactFreshnessFile) { $ArtifactFreshnessFile } elseif ($gateIntegrityFile) { Join-Path (Split-Path $gateIntegrityFile -Parent) "artifact-freshness-cli.js" } else { "" }
 $worktreeSnapshotFile = ""
 # ST-119.1: baseline гейт-файлов (тесты/конфиги линтера) и флаг подмены.
 $gateFilesSnapshotFile = ""
@@ -533,6 +545,9 @@ if ($RecorderFile) {
         }
     } catch {}
 }
+# ST-ART-1: ID и метка начала доступны агенту и внешнему quality gate.
+$env:AGENT_STEWARD_RUN_ID = $script:runId
+$env:AGENT_STEWARD_RUN_STARTED_AT = $startedAtIso
 
 # ST-79.2: код подготовки между --start и основным try (хуки, worktree,
 # разбор конфигурации, вызовы помощников) не был покрыт ни одним finally.
@@ -2918,6 +2933,31 @@ try {
                         Write-Log "[agent-steward] ST-121.5: suspicious-pass — гейт прошёл, но diff вышел за write-scope; дифф в карантине."
                     }
                 }
+                # ST-ART-1: отчёт должен принадлежать этому запуску, а не вчерашнему.
+                if ($ArtifactSpecFile -and (Test-Path -LiteralPath $ArtifactSpecFile) -and $artifactFreshnessFile) {
+                    $afOut = & node $artifactFreshnessFile verify --spec "$ArtifactSpecFile" --run-id "$script:runId" --started-at "$startedAtIso" --cwd "$Workdir" --ledger "$ArtifactLedgerFile" 2>&1
+                    $afCode = $LASTEXITCODE
+                    foreach ($line in $afOut) { Write-Log "[agent-steward] $line" }
+                    if ($afCode -eq 3) {
+                        $script:suspiciousPass = $true
+                        $afReason = ""
+                        foreach ($line in $afOut) {
+                            $lineText = "$line"
+                            $markerIndex = $lineText.IndexOf("artifact-freshness:")
+                            if ($markerIndex -ge 0) {
+                                $afReason = $lineText.Substring($markerIndex + "artifact-freshness:".Length).Trim()
+                                break
+                            }
+                        }
+                        if (-not $afReason) { $afReason = "suspicious-pass: артефакт не принадлежит запуску" }
+                        if ($script:errorMessage) {
+                            $script:errorMessage = "$afReason; $($script:errorMessage)"
+                        } else {
+                            $script:errorMessage = $afReason
+                        }
+                        Write-Log "[agent-steward] ST-ART-1: suspicious-pass — артефакт устарел или не имеет штампа текущего запуска."
+                    }
+                }
             }
         }
     }
@@ -3551,6 +3591,8 @@ export async function writeWrapperCmd(
   selfEditFilesExplicit?: boolean,
   /** ST-143.8: opt-in merge-back ветки worktree в базовую после успешного запуска (EXIT_CODE=0). */
   mergeBack?: boolean,
+  /** ST-ART-1: декларативные ожидания артефактов с проверкой run ID. */
+  artifacts?: readonly ArtifactExpectation[],
 ): Promise<string> {
   await fs.mkdir(WRAPPER_DIR, { recursive: true });
   const cmdPath = path.join(WRAPPER_DIR, `run-${sanitizedName}.cmd`);
@@ -3582,6 +3624,16 @@ export async function writeWrapperCmd(
       ? Math.max(0, Math.floor(gateTimeoutSeconds))
       : 300;
   psArgs.push(`-GateTimeoutSeconds ${safeGateTimeout}`);
+
+  // ST-ART-1: спецификация артефактов и ledger — в PLUGIN_DIR, вне write-scope.
+  if (artifacts && artifacts.length > 0) {
+    const specs = normalizeArtifactExpectations(artifacts);
+    const specFile = artifactSpecPath(sanitizedName);
+    const ledgerFile = artifactLedgerPath(sanitizedName);
+    await fs.mkdir(path.dirname(specFile), { recursive: true });
+    await fs.writeFile(specFile, `${JSON.stringify(specs, null, 2)}\n`, "utf8");
+    psArgs.push(`-ArtifactSpecFile "${specFile}"`, `-ArtifactLedgerFile "${ledgerFile}"`);
+  }
 
   // B2: ретраи сознательно не передаются в обёртку — единственный владелец
   // повторов это recorder (retryCount/retryDelay), иначе на Windows получается

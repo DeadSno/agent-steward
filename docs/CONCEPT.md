@@ -128,6 +128,9 @@ One-sentence goal: **the developer hands AI agents their routine — cheaply, pr
   hash of gate inputs and policy are recorded at startup and verified before the verdict.
   Flake/infra outcomes do not train the map. Shadow/canary — for routes and adapters,
   not for artifact acceptance.
+- **Artifact freshness**: an objective gate must prove the report belongs to *this* run —
+  stamp (run id) and period in the artifact, freshness of the file, and a hash ledger that
+  blocks yesterday's byte-identical copy. A green exit code without that proof is not success.
 - **Deferred external effects**: before the gate the agent declares intents
   (`effect_intents`), rather than performing irreversible actions. Application — only
   after pass; on failure — discard or compensation.
