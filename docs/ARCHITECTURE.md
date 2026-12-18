@@ -666,7 +666,10 @@ and OS-scheduler paths. Cost forecasting (`forecastSpend`, E-4.1) and Grafana JS
 `tokenEfficiencyScore` KPI (E-3.1) is computed and reported, but automatic enforcement of
 that score as a run gate remains a design item. The ledger schema (`SCHEMA_VERSION=21`)
 stores `tokens`/`cost_usd` both in `history` and in economic columns of `gate_outcomes`
-(ST-60.1).
+(ST-60.1). The `gate_outcomes` hash chain (HYB-4.1/HYB-4.2) binds
+`features_snapshot` via `featuresSnapshotHash`; legacy pre-v21 row hashes verify only as a
+chain prefix. It proves integrity against partial edits, not authenticity against an actor
+with DB write access (whole-chain recompute) — authenticity needs an external anchor.
 
 ## Chains, retries and DAG
 

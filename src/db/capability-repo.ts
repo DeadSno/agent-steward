@@ -253,6 +253,38 @@ export function listDisputedCapabilityClasses(thresholds: CapabilityThresholds =
 }
 
 /**
+ * HYB-4.2: автоматический disputed-class для runtime — читает capability map
+ * и применяет каноническое определение `isDisputedCapabilityClass`.
+ * Нет данных / мало выборок (холодный класс) → false, а не «спорный».
+ */
+export function isDisputedTaskClass(taskType: string, thresholds: CapabilityThresholds = {}): boolean {
+  const record = getCapability(taskType);
+  return record !== null && isDisputedCapabilityClass(record, thresholds);
+}
+
+/** Алиас для runtime-вызывающих: разрешить disputed-class задачи по capability map. */
+export const resolveDisputedClassForTask = isDisputedTaskClass;
+
+/**
+ * HYB-4.2: холодные классы — записей меньше minRuns (по умолчанию
+ * MIN_RUNS_FOR_DECISION). Явное правило: холодные классы исключаются из
+ * canary-скоупа, а не трактуются как спорные по умолчанию.
+ */
+export function listColdCapabilityClasses(thresholds: CapabilityThresholds = {}): string[] {
+  const minRuns = thresholds.minRuns ?? MIN_RUNS_FOR_DECISION;
+  const rows = getDb().prepare("SELECT * FROM capability_map ORDER BY task_type ASC").all() as Record<
+    string,
+    unknown
+  >[];
+  const cold = new Set<string>();
+  for (const row of rows) {
+    const record = rowToRecord(row);
+    if (record.runsTotal < minRuns) cold.add(record.taskType);
+  }
+  return [...cold].sort();
+}
+
+/**
  * Записывает исход гейта и обновляет статистику скользящим средним.
  *
  * Возвращает актуальную запись карты — её же удобно логировать вместе с

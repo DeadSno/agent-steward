@@ -1570,6 +1570,7 @@ check("HYB-1.3: открытый гейт + ожидаемая стоимост�
     prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
     cloudMeanCostUsd: 0.05,
     taskClass: "patch",
+    canarySlot: 0,
   });
   assert.equal(decision.enforced, true);
   assert.equal(decision.gateOpen, true);
@@ -1586,6 +1587,7 @@ check("HYB-1.3: ожидаемая стоимость выше облачной 
     prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.09 },
     cloudMeanCostUsd: 0.05,
     taskClass: "patch",
+    canarySlot: 0,
   });
   assert.equal(pricier.target, "cloud");
   assert.equal(pricier.enforced, true);
@@ -1595,6 +1597,7 @@ check("HYB-1.3: ожидаемая стоимость выше облачной 
     prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: null },
     cloudMeanCostUsd: 0.05,
     taskClass: "patch",
+    canarySlot: 0,
   });
   assert.equal(unknown.target, "cloud");
   assert.ok(unknown.reasons.some((r) => /неизвестна/.test(r)));
@@ -1710,6 +1713,57 @@ check("HYB-4.1: явно неспорный класс не идёт в canary/v
   assert.equal(decision.target, "cloud");
   assert.equal(decision.canaryShare, 0.05);
   assert.ok(decision.reasons.some((r) => /не спорный/.test(r)));
+});
+
+check("HYB-4.2: авто-disputed из capability; отсутствие слота не включает canary на весь трафик", () => {
+  // Явный boolean выигрывает у capability.
+  assert.equal(v2.resolveDisputedClass({ disputedClass: false, capability: { effectiveSuccessRate: 0.5, runsTotal: 10 } }), false);
+  assert.equal(v2.resolveDisputedClass({ disputedClass: true, capability: null }), true);
+  // Авто: review-полоса — спорный; null/холодный/сильный — нет.
+  assert.equal(v2.resolveDisputedClass({ capability: { effectiveSuccessRate: 0.5, runsTotal: 10 } }), true);
+  assert.equal(v2.resolveDisputedClass({ capability: null }), false);
+  assert.equal(v2.resolveDisputedClass({ capability: { effectiveSuccessRate: 0.5, runsTotal: 2 } }), false);
+  assert.equal(v2.resolveDisputedClass({ capability: { effectiveSuccessRate: 0.95, runsTotal: 10 } }), false);
+  // Совместимость: без capability и без флага прежнее поведение.
+  assert.equal(v2.resolveDisputedClass({}), true);
+
+  const autoDisputed = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+    canarySlot: 0,
+    capability: { effectiveSuccessRate: 0.5, runsTotal: 10 },
+  });
+  assert.equal(autoDisputed.enforced, true);
+  assert.equal(autoDisputed.canaryCohort, true);
+
+  const cold = v2.decideHybridRouterV2Enforce({
+    policy: hp.DEFAULT_HYBRID_POLICY,
+    gate: { shadowVerdict: "win", killGatePassed: true },
+    prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+    cloudMeanCostUsd: 0.05,
+    taskClass: "patch",
+    canarySlot: 0,
+    capability: { effectiveSuccessRate: 0.5, runsTotal: 1 },
+  });
+  assert.equal(cold.enforced, false);
+  assert.ok(cold.reasons.some((r) => /не спорный/.test(r)));
+
+  for (const missing of [undefined, null, Number.NaN, -0.1, 1.5]) {
+    const noSlot = v2.decideHybridRouterV2Enforce({
+      policy: hp.DEFAULT_HYBRID_POLICY,
+      gate: { shadowVerdict: "win", killGatePassed: true },
+      prediction: { applies: true, pLocalFirstPass: 0.8, expectedFullCostUsd: 0.002 },
+      cloudMeanCostUsd: 0.05,
+      taskClass: "patch",
+      canarySlot: missing,
+    });
+    assert.equal(noSlot.enforced, false, `slot=${missing}`);
+    assert.equal(noSlot.canaryCohort, false);
+    assert.equal(noSlot.canaryShare, 0.05);
+  }
 });
 
 // --- HYB-1.4: калибровка Router v2, sweep порогов, дрейф признаков ----------

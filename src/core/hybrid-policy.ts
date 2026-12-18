@@ -16,6 +16,7 @@
  */
 
 import { validateReferencePriceBook, type ReferencePriceEntry } from "./hybrid-usage.js";
+import { deleteSetting, getSetting, setSetting } from "../db/settings-repo.js";
 
 export type HybridCostTier = "economy" | "balanced" | "quality";
 
@@ -410,4 +411,40 @@ export function applyCanaryGateToPolicy(
     throw new Error(`HYB-4.1: не удалось применить canary gate к политике: ${validated.errors.join("; ")}`);
   }
   return validated.policy;
+}
+
+/** Ключ persisted hybrid-политики в таблице `settings`. */
+export const HYBRID_POLICY_SETTING_KEY = "hybrid.policy";
+
+/**
+ * HYB-4.2: сохраняет валидированную политику в SQLite settings.
+ * Невалидный ввод — ошибка (fail closed), а не запись «как есть».
+ */
+export function saveHybridPolicy(input: unknown): HybridPolicy {
+  const validated = validateHybridPolicy(input);
+  if (!validated.ok || !validated.policy) {
+    throw new Error(`hybrid policy: ${validated.errors.join("; ")}`);
+  }
+  setSetting(HYBRID_POLICY_SETTING_KEY, validated.policy);
+  return validated.policy;
+}
+
+/**
+ * HYB-4.2: загружает persisted политику; null, если не задана.
+ * Повреждённая/невалидная запись — ошибка (fail closed), а не молчаливый дефолт:
+ * молчаливая замена маскировала бы ручную правку БД.
+ */
+export function loadHybridPolicy(): HybridPolicy | null {
+  const raw = getSetting<unknown>(HYBRID_POLICY_SETTING_KEY, null);
+  if (raw === null || raw === undefined) return null;
+  const validated = validateHybridPolicy(raw);
+  if (!validated.ok || !validated.policy) {
+    throw new Error(`hybrid policy: сохранённая политика невалидна: ${validated.errors.join("; ")}`);
+  }
+  return validated.policy;
+}
+
+/** HYB-4.2: удаляет persisted политику (следующий weekly пересчитается от дефолта). */
+export function clearHybridPolicy(): void {
+  deleteSetting(HYBRID_POLICY_SETTING_KEY);
 }

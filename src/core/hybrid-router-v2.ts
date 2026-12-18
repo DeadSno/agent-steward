@@ -16,6 +16,7 @@
 import type { HybridFeatureSnapshot } from "./hybrid-features.js";
 import { buildHybridBenchReport, type HybridAttemptRecord } from "./hybrid-bench.js";
 import { evaluateHybridPolicy, type HybridPolicy } from "./hybrid-policy.js";
+import { isDisputedCapabilityClass, type CapabilityRouteThresholds } from "./router/capability-math.js";
 
 export const HYBRID_ROUTER_V2_SCHEMA_VERSION = "1";
 export const HYBRID_ROUTER_V2_FORMAT = "agent-steward.report.hybrid-router-v2-shadow";
@@ -446,9 +447,36 @@ export interface HybridRouterV2EnforceInput {
   /**
    * HYB-4.1: явная классификация класса как спорного (полоса capability
    * `review`). `false` — canary/v2 не применяется, решение по политике;
-   * `undefined`/`null` сохраняет прежнее поведение для совместимости.
+   * `undefined`/`null` сохраняет прежнее поведение для совместимости,
+   * если не задан `capability`.
    */
   disputedClass?: boolean | null;
+  /**
+   * HYB-4.2: снимок capability map по классу. Если `disputedClass` не задан
+   * явно, а `capability` передан (включая null = нет данных), спорность
+   * вычисляется автоматически каноническим `isDisputedCapabilityClass`:
+   * null/холодный класс (< minRuns) — не спорный. Явный boolean всегда важнее.
+   */
+  capability?: { effectiveSuccessRate: number; runsTotal: number } | null;
+  /** Пороги для автоматического disputed-вычисления из `capability`. */
+  capabilityThresholds?: CapabilityRouteThresholds;
+}
+
+/**
+ * HYB-4.2: чистая авто-резолв спорности. Явный `disputedClass` выигрывает;
+ * иначе при переданном `capability` (даже null) — каноническое правило;
+ * иначе прежнее поведение совместимости (true — считать спорным).
+ */
+export function resolveDisputedClass(input: {
+  disputedClass?: boolean | null;
+  capability?: { effectiveSuccessRate: number; runsTotal: number } | null;
+  capabilityThresholds?: CapabilityRouteThresholds;
+}): boolean {
+  if (typeof input.disputedClass === "boolean") return input.disputedClass;
+  if (input.capability !== undefined) {
+    return isDisputedCapabilityClass(input.capability, input.capabilityThresholds ?? {});
+  }
+  return true;
 }
 
 export interface HybridRouterV2EnforceDecision {
@@ -501,7 +529,8 @@ export function decideHybridRouterV2Enforce(input: HybridRouterV2EnforceInput): 
       ],
     };
   }
-  if (input.disputedClass === false) {
+  const disputedClass = resolveDisputedClass(input);
+  if (!disputedClass) {
     return {
       ...base,
       enforced: false,
@@ -550,8 +579,13 @@ export function decideHybridRouterV2Enforce(input: HybridRouterV2EnforceInput): 
     };
   }
   const canaryShare = policy.exploreShare;
+  // HYB-4.2: безопасный дефолт слота. Отсутствующий/null/неконечный/вне [0,1)
+  // слот НЕ означает «весь трафик в canary»: только явный слот внутри
+  // canary-доли включает v2-enforce, всё остальное — решение по политике.
   const slot = input.canarySlot ?? null;
-  if (slot !== null && slot >= canaryShare) {
+  const slotInsideCanary =
+    typeof slot === "number" && Number.isFinite(slot) && slot >= 0 && slot < 1 && slot < canaryShare;
+  if (!slotInsideCanary) {
     return {
       ...base,
       enforced: false,
@@ -559,7 +593,9 @@ export function decideHybridRouterV2Enforce(input: HybridRouterV2EnforceInput): 
       canaryShare,
       approvalRequired: policyEval.approvalRequired,
       reasons: [
-        `вне canary-доли политики (${slot} >= ${canaryShare}) — решение по политике без v2`,
+        slot === null || slot === undefined || (typeof slot === "number" && !Number.isFinite(slot))
+          ? `canary-слот не задан — v2 не применяется ко всему трафику (безопасный дефолт: решение по политике, canary-доля ${canaryShare})`
+          : `вне canary-доли политики (${slot} >= ${canaryShare} или слот вне [0,1)) — решение по политике без v2`,
         ...policyEval.reasons,
       ],
     };

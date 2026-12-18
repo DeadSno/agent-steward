@@ -411,4 +411,69 @@ check("HYB-4.1: isDisputedCapabilityClass — ровно полоса review cap
   );
 });
 
+check("HYB-4.2: disputed-сегменты по executor×harness, холодные классы вне canary", () => {
+  const harnessSnap = (harnessId) => JSON.stringify({ harnessId, taskType: "patch" });
+  const outcomes = [
+    gateRow({ outcomeKey: "s1", createdAt: RECENT, taskType: "patch", executor: "local", firstPass: 1, featuresSnapshot: harnessSnap("opencode") }),
+    gateRow({ outcomeKey: "s2", createdAt: RECENT, taskType: "patch", executor: "local", firstPass: 1, featuresSnapshot: harnessSnap("opencode") }),
+    gateRow({
+      outcomeKey: "s3", createdAt: RECENT, taskType: "patch", executor: "cloud", verdict: "fail", firstPass: 0,
+      featuresSnapshot: harnessSnap("claude-code"),
+    }),
+    gateRow({ outcomeKey: "s4", createdAt: RECENT, taskType: "docs", executor: "local", firstPass: 1 }),
+    gateRow({ outcomeKey: "s5", createdAt: RECENT, taskType: "patch", executor: "registered-recorder", firstPass: 1, featuresSnapshot: "{битый json" }),
+  ];
+  const report = mod.buildWeeklyCompounding({
+    history: [],
+    gateOutcomes: outcomes,
+    weeks: 3,
+    disputedClasses: ["patch", "docs"],
+    coldClasses: ["docs"],
+  });
+  assert.deepEqual(report.canaryGate.disputedClasses, ["patch"]);
+  assert.deepEqual(report.canaryGate.coldClasses, ["docs"]);
+  assert.ok(report.canaryGate.reasons.some((r) => r.includes("холодные классы")));
+  const keys = report.disputedSegments.map((s) => `${s.taskType}/${s.executor}/${s.harness ?? "—"}`);
+  assert.deepEqual(keys, ["patch/cloud/claude-code", "patch/local/opencode", "patch/registered-recorder/—"]);
+  const local = report.disputedSegments.find((s) => s.harness === "opencode");
+  assert.equal(local.signals, 2);
+  assert.equal(local.firstPassRate, 1);
+  assert.equal(mod.gateOutcomeHarness({ featuresSnapshot: "{битый" }), null);
+  assert.equal(mod.gateOutcomeHarness({ featuresSnapshot: harnessSnap(" codex ") }), "codex");
+  assert.match(mod.formatWeeklyCompounding(report), /Disputed сегменты/);
+  assert.match(mod.formatWeeklyCompounding(report), /patch\/local\/opencode: 2\/2/);
+});
+
+check("HYB-4.2: Wilson LB95 и окно гейта отсекают слабые/старые данные", () => {
+  assert.equal(mod.wilsonLowerBound(5, 0), null);
+  assert.equal(mod.wilsonLowerBound(0, 10), 0);
+  assert.ok(mod.wilsonLowerBound(9, 9) > 0.5);
+  assert.ok(mod.wilsonLowerBound(6, 10) < mod.wilsonLowerBound(9, 10));
+
+  // Старая неделя вне окна не даёт сигналов: окно 2 нед. — hold, все 3 нед. — expand.
+  const points = [
+    { week: "2026-W01", firstPassRate: 0.9, firstPassSignals: 5 },
+    { week: "2026-W02", firstPassRate: 0.9, firstPassSignals: 2 },
+    { week: "2026-W03", firstPassRate: 0.9, firstPassSignals: 2 },
+  ];
+  const windowed = mod.evaluateWeeklyCanaryGate(points, { windowWeeks: 2 });
+  assert.equal(windowed.action, "hold");
+  assert.equal(windowed.windowSignals, 4);
+  assert.equal(windowed.firstPassSignals, 4);
+  const full = mod.evaluateWeeklyCanaryGate(points);
+  assert.equal(full.action, "expand");
+  assert.equal(full.windowWeeks, 4);
+  assert.equal(full.windowSignals, 9);
+  assert.ok(full.lowerBound95 > full.floor);
+
+  // 30% при 6 сигналах: выше пола точка, но Wilson LB95 ниже пола — hold, не expand.
+  const weak = mod.evaluateWeeklyCanaryGate([
+    { week: "2026-W01", firstPassRate: 0.3, firstPassSignals: 3 },
+    { week: "2026-W02", firstPassRate: 0.3, firstPassSignals: 3 },
+  ]);
+  assert.equal(weak.action, "hold");
+  assert.ok(weak.lowerBound95 !== null && weak.lowerBound95 <= weak.floor);
+  assert.ok(weak.reasons.some((r) => r.includes("статистически незначимо")));
+});
+
 console.log(`\n${passed} checks passed`);

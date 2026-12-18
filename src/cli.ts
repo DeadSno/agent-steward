@@ -66,7 +66,15 @@ import {
   summarizeAbRecords,
 } from "./core/ab-local.js";
 import { listAllGateOutcomes, listRuns } from "./db/runs-repo.js";
-import { listDisputedCapabilityClasses } from "./db/capability-repo.js";
+import { listColdCapabilityClasses, listDisputedCapabilityClasses } from "./db/capability-repo.js";
+import {
+  clearHybridPolicy,
+  loadHybridPolicy,
+  saveHybridPolicy,
+  validateHybridPolicy,
+  DEFAULT_HYBRID_POLICY,
+  type HybridPolicy,
+} from "./core/hybrid-policy.js";
 import { getHistoryForAnalytics } from "./db/history-repo.js";
 import { buildDatasetExport, formatDatasetExportSummary, toDatasetJsonl } from "./core/dataset-export.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
@@ -92,7 +100,10 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward local-model doctor [--model <model>] [--load] [--json]
   agent-steward ab report --input <jsonl> [--doc <md>] [--json]
   agent-steward dataset export [--out <jsonl>] [--days <n>] [--task <name>] [--model <model>] [--limit <n>] [--strict] [--json]
-  agent-steward report weekly [--weeks <n>] [--out <md>] [--json]
+  agent-steward report weekly [--weeks <n>] [--out <md>] [--policy <file.json>] [--json]
+  agent-steward hybrid-policy show [--json]
+  agent-steward hybrid-policy set --input <policy.json> [--json]
+  agent-steward hybrid-policy clear [--json]
   agent-steward github-issue <owner/repo#123|URL> [--task-name <name>] [--cwd <dir>]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward --version|-v|version [--json]
@@ -1133,6 +1144,64 @@ function runDataset(args: string[]): number {
   return 0;
 }
 
+/** HYB-4.2: persisted hybrid-политика (show/set/clear) в SQLite settings. */
+function runHybridPolicy(args: string[]): number {
+  const command = args[0];
+  const rest = args.slice(1);
+  if (command === "--help" || command === "-h" || command === "help" || command === undefined) {
+    console.log(USAGE);
+    return command === undefined ? 2 : 0;
+  }
+  if (command !== "show" && command !== "set" && command !== "clear") {
+    console.error(`hybrid-policy: неизвестная подкоманда «${command}».`);
+    console.error(USAGE);
+    return 2;
+  }
+  const json = rest.includes("--json");
+  let opened = false;
+  try {
+    initDb();
+    opened = true;
+    if (command === "show") {
+      const policy = loadHybridPolicy();
+      if (json) console.log(JSON.stringify({ policy, source: policy ? "persisted" : "none" }, null, 2));
+      else if (policy) console.log(JSON.stringify(policy, null, 2));
+      else console.log("hybrid-политика не задана (persisted отсутствует; weekly использует дефолт).");
+      return 0;
+    }
+    if (command === "clear") {
+      clearHybridPolicy();
+      if (json) console.log(JSON.stringify({ cleared: true }));
+      else console.log("hybrid-политика очищена.");
+      return 0;
+    }
+    // set
+    const input = flagValue(rest, "--input");
+    if (!input) {
+      console.error("hybrid-policy set: нужен --input <policy.json>.");
+      return 2;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(path.resolve(input), "utf8"));
+    } catch (err) {
+      console.error(
+        `hybrid-policy set: не удалось прочитать ${input}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return 1;
+    }
+    const saved = saveHybridPolicy(raw);
+    if (json) console.log(JSON.stringify({ policy: saved }, null, 2));
+    else console.log(JSON.stringify(saved, null, 2));
+    return 0;
+  } catch (err) {
+    console.error(`hybrid-policy ${command}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    if (opened) closeDb();
+  }
+}
+
 /** ST-121.4: еженедельный отчёт о компаундинге локальной модели. */
 function runReport(args: string[]): number {
   const command = args[0];
@@ -1157,10 +1226,31 @@ function runReport(args: string[]): number {
     return 2;
   }
   const out = flagValue(rest, "--out");
+  // HYB-4.2: явная политика из файла важнее persisted и дефолта.
+  const policyFile = flagValue(rest, "--policy") ?? flagValue(rest, "--policy-file");
+  let explicitPolicy: HybridPolicy | null = null;
+  if (policyFile) {
+    try {
+      const raw: unknown = JSON.parse(readFileSync(path.resolve(policyFile), "utf8"));
+      const validated = validateHybridPolicy(raw);
+      if (!validated.ok || !validated.policy) {
+        console.error(`report weekly: невалидная hybrid-политика в ${policyFile}: ${validated.errors.join("; ")}`);
+        return 1;
+      }
+      explicitPolicy = validated.policy;
+    } catch (err) {
+      console.error(
+        `report weekly: не удалось прочитать политику ${policyFile}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return 1;
+    }
+  }
   let history: ReturnType<typeof getHistoryForAnalytics> = [];
   let gateOutcomes: ReturnType<typeof listAllGateOutcomes> = [];
   let runs: ReturnType<typeof listRuns> = [];
   let disputedClasses: string[] = [];
+  let coldClasses: string[] = [];
+  let policy: HybridPolicy = DEFAULT_HYBRID_POLICY;
   let opened = false;
   try {
     initDb();
@@ -1171,13 +1261,17 @@ function runReport(args: string[]): number {
     runs = listRuns(undefined, 10_000);
     // HYB-4.1: canary-гейт считает сигналы только по спорным классам (review-полоса).
     disputedClasses = listDisputedCapabilityClasses();
+    // HYB-4.2: холодные классы явно вне canary-скоупа.
+    coldClasses = listColdCapabilityClasses();
+    // HYB-4.2: persisted политика, если нет явной --policy.
+    policy = explicitPolicy ?? loadHybridPolicy() ?? DEFAULT_HYBRID_POLICY;
   } catch (err) {
     console.error(`report weekly: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   } finally {
     if (opened) closeDb();
   }
-  const report = buildWeeklyCompounding({ history, gateOutcomes, runs, weeks, disputedClasses });
+  const report = buildWeeklyCompounding({ history, gateOutcomes, runs, weeks, disputedClasses, coldClasses, policy });
   const text = formatWeeklyCompounding(report);
   if (out) {
     const target = path.resolve(out);
@@ -1322,6 +1416,9 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "report") {
     return runReport([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "hybrid-policy") {
+    return runHybridPolicy([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group === "github-issue") {
     if (command === "--help" || command === "-h" || command === "help") {

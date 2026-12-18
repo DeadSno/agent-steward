@@ -899,9 +899,19 @@ export function listAllGateOutcomes(): GateOutcomeRecord[] {
  * row_hash предыдущей, а row_hash — хэшу содержимого строки. Вторая проверка
  * ловит подмену полей (evidence_path и др.), в том числе в ПОСЛЕДНЕЙ записи,
  * у которой нет следующей строки для сверки prev_hash.
+ *
+ * HYB-4.2 граница: это целостность (integrity), не подлинность
+ * (authenticity). Кто имеет write-доступ к БД, может пересчитать всю цепочку
+ * целиком; защита от такого актора требует внешнего якоря (backup/signing),
+ * а не хэш-цепочки самой по себе.
  */
 export function verifyGateOutcomeChain(rows?: GateOutcomeRecord[]): GateOutcomeChain {
   const records = rows ?? listAllGateOutcomes();
+  // HYB-4.2: legacy-хеш (до v21) допустим только как ПРЕФИКС цепочки.
+  // Как только встретилась строка новой схемы, legacy-приём закрыт: иначе
+  // владелец БД мог бы «понизить» последнюю строку до features_snapshot=NULL
+  // + legacy row_hash, и цепочка всё равно верифицировалась бы.
+  let newSchemeSeen = false;
   for (let i = 0; i < records.length; i += 1) {
     const record = records[i];
     const expectedPrev = i === 0 ? GATE_OUTCOME_GENESIS_HASH : records[i - 1].rowHash;
@@ -913,8 +923,13 @@ export function verifyGateOutcomeChain(rows?: GateOutcomeRecord[]): GateOutcomeC
         reason: `prev_hash разорван на записи ${i}: ожидался ${expectedPrev}, найден ${record.prevHash}`,
       };
     }
-    const legacyHash = record.featuresSnapshot === null ? legacyGateOutcomeRowHash(record) : null;
-    if (gateOutcomeRowHash(record, record.featuresSnapshot) !== record.rowHash && legacyHash !== record.rowHash) {
+    const newHash = gateOutcomeRowHash(record, record.featuresSnapshot);
+    if (newHash === record.rowHash) {
+      newSchemeSeen = true;
+      continue;
+    }
+    const legacyHash = record.featuresSnapshot === null && !newSchemeSeen ? legacyGateOutcomeRowHash(record) : null;
+    if (legacyHash === null || legacyHash !== record.rowHash) {
       return {
         ok: false,
         length: records.length,

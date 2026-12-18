@@ -747,6 +747,96 @@ assert(
   disputedClasses.includes("disputed_probe") && !disputedClasses.includes("strong_probe"),
   "HYB-4.1: listDisputedCapabilityClasses выделяет review-полосу capability map",
 );
+
+// HYB-4.2: авто-disputed и холодные классы из capability map.
+capability.recordCapabilityOutcome({ taskType: "cold_probe", passed: true, firstPass: true });
+assert(capability.isDisputedTaskClass("disputed_probe"), "HYB-4.2: isDisputedTaskClass — review-полоса");
+assert(!capability.isDisputedTaskClass("strong_probe"), "HYB-4.2: isDisputedTaskClass — сильный класс не спорный");
+assert(!capability.isDisputedTaskClass("cold_probe"), "HYB-4.2: isDisputedTaskClass — холодный класс не спорный");
+assert(!capability.isDisputedTaskClass("never_seen_probe"), "HYB-4.2: isDisputedTaskClass — нет данных → false");
+const coldClasses = capability.listColdCapabilityClasses();
+assert(
+  coldClasses.includes("cold_probe") && !coldClasses.includes("disputed_probe"),
+  "HYB-4.2: listColdCapabilityClasses — только классы с малым числом прогонов",
+);
+
+// HYB-4.2: legacy row_hash допустим только как префикс цепочки; «понижение»
+// хвоста после новой схемы (features_snapshot=NULL + legacy hash) ломает цепь.
+{
+  const runsRepo = await import("../../dist/db/runs-repo.js");
+  const genesis = "0".repeat(64);
+  const baseContent = { ...noSnapshotRow, featuresSnapshot: featureSnapshot };
+  const firstRow = {
+    ...baseContent,
+    prevHash: genesis,
+    rowHash: runsRepo.gateOutcomeRowHash({ ...baseContent, prevHash: genesis }, featureSnapshot),
+    featuresSnapshot: featureSnapshot,
+  };
+  const downgraded = {
+    ...baseContent,
+    outcomeKey: "downgraded-tail",
+    prevHash: firstRow.rowHash,
+    featuresSnapshot: null,
+  };
+  const legacyKeys = [
+    "outcomeKey", "missionId", "runId", "stepId", "stepName", "taskType", "triggerKind", "executor",
+    "routeSource", "routeReason", "gateType", "verdict", "attemptsToPass", "firstPass", "evidencePath",
+    "gateHash", "policyHash", "promptHash", "modelVersion", "createdAt", "prevHash",
+  ];
+  const legacyCanonical = JSON.stringify(Object.fromEntries(legacyKeys.map((key) => [key, downgraded[key]])));
+  const downgradedRow = {
+    ...downgraded,
+    rowHash: createHash("sha256").update(legacyCanonical).digest("hex"),
+  };
+  assert(verifyGateOutcomeChain([firstRow]).ok, "HYB-4.2: новая схема верифицируется");
+  assert(
+    !verifyGateOutcomeChain([firstRow, downgradedRow]).ok,
+    "HYB-4.2: downgrade хвоста до legacy после новой схемы ломает цепочку",
+  );
+}
+
+// HYB-4.2: persisted hybrid-политика + CLI (show/set/clear, weekly --policy/persisted).
+{
+  const hpersist = await import("../../dist/core/hybrid-policy.js");
+  const settings = await import("../../dist/db/settings-repo.js");
+  const saved = hpersist.saveHybridPolicy({ retentionTarget: 0.9, costTier: "quality" });
+  assert(saved.retentionTarget === 0.9 && saved.exploreShare === 0.1, "HYB-4.2: saveHybridPolicy нормализует");
+  assert(hpersist.loadHybridPolicy()?.retentionTarget === 0.9, "HYB-4.2: loadHybridPolicy читает persisted");
+  assertThrows(() => hpersist.saveHybridPolicy({ retentionTarget: 2 }), "HYB-4.2: saveHybridPolicy отклоняет невалидную");
+  settings.setSetting(hpersist.HYBRID_POLICY_SETTING_KEY, { retentionTarget: 5 });
+  assertThrows(() => hpersist.loadHybridPolicy(), "HYB-4.2: битая persisted политика — fail closed");
+  hpersist.clearHybridPolicy();
+  assert(hpersist.loadHybridPolicy() === null, "HYB-4.2: clearHybridPolicy удаляет persisted");
+
+  const { spawnSync } = await import("node:child_process");
+  const policyPath = path.join(tempRoot, "hybrid-policy.json");
+  fs.writeFileSync(policyPath, JSON.stringify({ retentionTarget: 0.9, costTier: "quality" }), "utf8");
+  const cliEnv = { ...process.env, OPENCODE_SCHEDULER_DB: snapshotDbPath, APPDATA: tempRoot };
+  const runCli = (args) => spawnSync("node", ["dist/cli.js", ...args], { encoding: "utf8", env: cliEnv });
+  closeDb();
+  try {
+    const setOut = runCli(["hybrid-policy", "set", "--input", policyPath, "--json"]);
+    assert(setOut.status === 0 && setOut.stdout.includes('"retentionTarget": 0.9'), "HYB-4.2: CLI hybrid-policy set");
+    const showOut = runCli(["hybrid-policy", "show", "--json"]);
+    assert(showOut.status === 0 && showOut.stdout.includes('"persisted"'), "HYB-4.2: CLI hybrid-policy show");
+    const weeklyOut = runCli(["report", "weekly", "--weeks", "3", "--json"]);
+    const weekly = JSON.parse(weeklyOut.stdout);
+    assert(weeklyOut.status === 0, "HYB-4.2: CLI report weekly exit 0");
+    assert(
+      weekly.canaryPolicy?.retentionTarget === 0.9,
+      "HYB-4.2: weekly применяет persisted политику (canaryPolicy)",
+    );
+    assert(Array.isArray(weekly.canaryGate.coldClasses), "HYB-4.2: weekly отдаёт coldClasses");
+    const weeklyExplicit = runCli(["report", "weekly", "--weeks", "3", "--policy", policyPath, "--json"]);
+    assert(JSON.parse(weeklyExplicit.stdout).canaryPolicy?.retentionTarget === 0.9, "HYB-4.2: weekly --policy файл");
+    const clearOut = runCli(["hybrid-policy", "clear", "--json"]);
+    assert(clearOut.status === 0, "HYB-4.2: CLI hybrid-policy clear");
+    const showAfter = runCli(["hybrid-policy", "show", "--json"]);
+    assert(showAfter.stdout.includes('"none"'), "HYB-4.2: после clear persisted отсутствует");
+  } finally {
+    initDb(snapshotDbPath);
+  }
+}
 closeDb();
 
 // 20. ST-44.3: победитель турнира попадает в capability map только после гейта.
