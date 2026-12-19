@@ -440,5 +440,5 @@ for (const locale of ["ru", "en", "zh"]) {
 }
 
 closeDb();
-fs.rmSync(tempRoot, { recursive: true, force: true });
+fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 console.log("Пауза и resume в GUI: проверки завершены");

@@ -156,6 +156,17 @@ function runSuite(suite, index) {
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let settled = false;
+    let forceTimer = null;
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (forceTimer) clearTimeout(forceTimer);
+      cleanup();
+      finish(result);
+      resolve(result);
+    };
 
     child.stdout.on("data", (chunk) => {
       stdout += chunk.toString();
@@ -164,15 +175,44 @@ function runSuite(suite, index) {
       stderr += chunk.toString();
     });
 
+    const killTree = () => {
+      // Windows: SIGKILL бьёт только прямой процесс; внуки (серверы/вотчеры сюиты)
+      // удерживают stdout-pipe, и close не наступает. taskkill /T валит всё дерево.
+      if (process.platform === "win32" && child.pid) {
+        spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      } else {
+        child.kill("SIGKILL");
+      }
+    };
+
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      killTree();
+      // Grace-период: если close так и не наступил (pipe держит уцелевший внук),
+      // принудительно закрываем сюиту, чтобы пул не встал до таймаута джоба CI.
+      forceTimer = setTimeout(() => {
+        try {
+          child.stdout.destroy();
+          child.stderr.destroy();
+        } catch {
+          // streams may already be closed
+        }
+        settle({
+          suite,
+          index,
+          ok: false,
+          code: null,
+          durationMs: Date.now() - suiteStartedAt,
+          stdout,
+          stderr: `${stderr}\nТаймаут ${options.timeoutMs} мс: процесс не завершился после kill (grace 30s), сюита закрыта принудительно`,
+          timedOut: true,
+        });
+      }, 30_000);
+      forceTimer.unref?.();
     }, options.timeoutMs);
 
     child.on("error", (error) => {
-      clearTimeout(timer);
-      cleanup();
-      const result = {
+      settle({
         suite,
         index,
         ok: false,
@@ -181,15 +221,11 @@ function runSuite(suite, index) {
         stdout,
         stderr: `${stderr}\n${error instanceof Error ? error.message : String(error)}`,
         timedOut,
-      };
-      finish(result);
-      resolve(result);
+      });
     });
 
     child.on("close", (code) => {
-      clearTimeout(timer);
-      cleanup();
-      const result = {
+      settle({
         suite,
         index,
         ok: code === 0 && !timedOut,
@@ -198,9 +234,7 @@ function runSuite(suite, index) {
         stdout,
         stderr,
         timedOut,
-      };
-      finish(result);
-      resolve(result);
+      });
     });
   });
 }
