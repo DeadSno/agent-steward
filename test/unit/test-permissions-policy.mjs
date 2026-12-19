@@ -27,6 +27,9 @@ import {
   getPermissionCheckAnalytics,
   resetPermissionCheckAnalytics,
   isSensitiveEnvName,
+  normalizePort,
+  checkPortPermission,
+  checkProtocolPermission,
 } from "../../dist/core/permissions.js";
 import {
   detectCompetingWriteClaims,
@@ -738,6 +741,28 @@ check(
     permAnalytics.sensitiveDenied === 1 &&
     permAnalytics.byReason["glob-deny"] === 1 &&
     permAnalytics.byKind.env.denied === 1,
+);
+
+check(
+  "QW-6/SE-1.2: normalizePort и checkPortPermission — диапазоны и deny-приоритет",
+  normalizePort("443") === 443 &&
+    normalizePort(0) === null &&
+    normalizePort(70000) === null &&
+    normalizePort("bad") === null &&
+    checkPortPermission({ port: 443, deny: ["1-1024"], allow: ["443"] }).allowed === false &&
+    checkPortPermission({ port: 443, allow: ["1-1024"] }).allowed === true &&
+    checkPortPermission({ port: 8080, allow: ["1-1024"] }).allowed === false &&
+    checkPortPermission({ port: 8080 }).allowed === true &&
+    checkPortPermission({ port: "x" }).reason === "invalid-port",
+);
+check(
+  "QW-6/SE-1.2: checkProtocolPermission — нормализация, deny-приоритет и wildcard",
+  checkProtocolPermission({ protocol: "HTTPS", deny: ["https"], allow: ["*"] }).allowed === false &&
+    checkProtocolPermission({ protocol: "HTTPS", allow: ["https"] }).allowed === true &&
+    checkProtocolPermission({ protocol: "wss", allow: ["ws*"] }).allowed === true &&
+    checkProtocolPermission({ protocol: "ftp", allow: ["http", "https"] }).allowed === false &&
+    checkProtocolPermission({ protocol: "ftp" }).allowed === true &&
+    checkProtocolPermission({ protocol: "bad proto" }).reason === "invalid-protocol",
 );
 
 console.log(`\nPermissions policy: все ${passed} проверок пройдены.`);

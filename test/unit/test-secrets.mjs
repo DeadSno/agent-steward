@@ -45,6 +45,7 @@ const {
   getSecretAgeInfo,
   recordSecretUsage,
   detectSecretUsageAnomalies,
+  resolveSecretFromBackendAsync,
 } = secrets;
 
 const results = [];
@@ -554,6 +555,79 @@ check(
   anomalies.some((item) => item.name === SECRET_NAME && item.uses >= 5),
 );
 resetEphemeralSecrets();
+
+// --- QW-6/SE-1.3: асинхронные внешние backend-клиенты (только fake fetch) -----
+const backendFetch = (handler) => async (url, init) => handler(String(url), init ?? {});
+const jsonResponse = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => JSON.stringify(body),
+});
+let vaultCall = null;
+const vaultValue = await resolveSecretFromBackendAsync("db_pass", "vault", {
+  vaultAddr: "https://vault.example",
+  vaultToken: "vtoken",
+  fetchImpl: backendFetch((url, init) => {
+    vaultCall = { url, headers: init.headers };
+    return jsonResponse(200, { data: { data: { db_pass: "vault-secret" } } });
+  }),
+});
+check(
+  "QW-6/SE-1.3: Vault KV v2 resolver читает data.data[name] с токеном",
+  vaultValue === "vault-secret" &&
+    vaultCall.url === "https://vault.example/v1/secret/data/agent-steward/db_pass" &&
+    vaultCall.headers["X-Vault-Token"] === "vtoken",
+);
+const vaultMissing = await resolveSecretFromBackendAsync("missing_secret", "vault", {
+  vaultAddr: "https://vault.example",
+  vaultToken: "vtoken",
+  fetchImpl: backendFetch(() => jsonResponse(404, {})),
+});
+check("QW-6/SE-1.3: Vault 404 даёт undefined", vaultMissing === undefined);
+let gcpCall = null;
+const gcpValue = await resolveSecretFromBackendAsync("api_key", "gcp", {
+  gcpProject: "proj-1",
+  gcpAccessToken: "gtoken",
+  fetchImpl: backendFetch((url, init) => {
+    gcpCall = { url, headers: init.headers };
+    return jsonResponse(200, { payload: { data: Buffer.from("gcp-secret").toString("base64") } });
+  }),
+});
+check(
+  "QW-6/SE-1.3: GCP Secret Manager resolver декодирует base64 payload",
+  gcpValue === "gcp-secret" &&
+    gcpCall.url ===
+      "https://secretmanager.googleapis.com/v1/projects/proj-1/secrets/api_key/versions/latest:access" &&
+    gcpCall.headers.Authorization === "Bearer gtoken",
+);
+let awsCall = null;
+const awsValue = await resolveSecretFromBackendAsync("aws_secret", "aws", {
+  awsRegion: "eu-west-1",
+  awsAccessKeyId: "AKID",
+  awsSecretAccessKey: "SECRET",
+  awsEndpoint: "https://secrets.example",
+  fetchImpl: backendFetch((url, init) => {
+    awsCall = { url, headers: init.headers, body: init.body, method: init.method };
+    return jsonResponse(200, { SecretString: "aws-secret" });
+  }),
+});
+check(
+  "QW-6/SE-1.3: AWS Secrets Manager resolver подписывает SigV4 и читает SecretString",
+  awsValue === "aws-secret" &&
+    awsCall.url === "https://secrets.example/" &&
+    awsCall.method === "POST" &&
+    String(awsCall.headers.authorization).startsWith("AWS4-HMAC-SHA256 Credential=AKID/") &&
+    JSON.parse(String(awsCall.body)).SecretId === "aws_secret" &&
+    JSON.parse(String(awsCall.body)).__target === undefined &&
+    String(awsCall.headers["x-amz-target"]).startsWith("secretsmanager."),
+);
+const awsMissing = await resolveSecretFromBackendAsync("missing_aws", "aws", {
+  awsRegion: "eu-west-1",
+  awsAccessKeyId: "AKID",
+  awsSecretAccessKey: "SECRET",
+  fetchImpl: backendFetch(() => jsonResponse(404, { __type: "ResourceNotFoundException" })),
+});
+check("QW-6/SE-1.3: AWS ResourceNotFoundException даёт undefined", awsMissing === undefined);
 
 // --- 10. Итог ----------------------------------------------------------------
 const failures = results.filter((item) => !item.ok);

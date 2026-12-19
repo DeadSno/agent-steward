@@ -192,6 +192,8 @@ const {
   handleTelegramApprovalTextCommand,
   handleTelegramUpdate,
   sendTelegramMessage,
+  createTelegramPollingTransport,
+  verifyTelegramWebhookSecret,
 } = await import("../../dist/core/telegram.js");
 const { formatApprovalMessage } = await import("../../dist/notifications.js");
 const { requestApproval, getApproval, expireApprovals, listPendingApprovals } = await import("../../dist/core/audit.js");
@@ -5094,6 +5096,10 @@ try {
     checkEnvironmentCompatibility,
     isRunArtifactPath,
     registerRunArtifacts,
+    setupDevEnvironment,
+    generateFixtures,
+    enableChaosMode,
+    startHotReload,
   } = envMod;
 
   // A-2.1: ровно три профиля с собственными переменными.
@@ -5263,6 +5269,69 @@ try {
       runRecord.metadata.environment.task === "dev" &&
       runRecord.metadata.environment.run === "dev" &&
       runRecord.metadata.environment.verdict === true
+  );
+
+  const devSetup = setupDevEnvironment({ fixtures: 3, seed: 7 });
+  check(
+    "DX-1.3: setupDevEnvironment даёт профиль, фикстуры, chaos и hot-reload",
+    devSetup.environment === "dev" &&
+      devSetup.hotReload === true &&
+      devSetup.fixtures.length === 3 &&
+      devSetup.chaos.config.chaos.failure_rate === 0 &&
+      devSetup.variables.APP_ENV === "dev"
+  );
+  const fixturesA = generateFixtures({ count: 4, seed: 42 });
+  const fixturesB = generateFixtures({ count: 4, seed: 42 });
+  const fixturesC = generateFixtures({ count: 4, seed: 43 });
+  check(
+    "DX-1.3: generateFixtures детерминированы по seed",
+    JSON.stringify(fixturesA) === JSON.stringify(fixturesB) &&
+      JSON.stringify(fixturesA) !== JSON.stringify(fixturesC) &&
+      fixturesA[0].id === "fixture-1"
+  );
+  const chaos = enableChaosMode({ failureRate: 0.5, seed: 9 });
+  let badRate = false;
+  try {
+    enableChaosMode({ failureRate: 1.5 });
+  } catch {
+    badRate = true;
+  }
+  check(
+    "DX-1.3: enableChaosMode валидирует failure_rate и детерминирован",
+    chaos.enabled === true &&
+      chaos.config.chaos.failure_rate === 0.5 &&
+      chaos.shouldFail("step-1") === chaos.shouldFail("step-1") &&
+      badRate
+  );
+  let snapshot = { version: 0 };
+  const changes = [];
+  let intervalCb = null;
+  const hot = startHotReload({
+    snapshot: () => snapshot,
+    initialState: { version: 0 },
+    intervalMs: 10,
+    timers: {
+      setInterval: (fn) => {
+        intervalCb = fn;
+        return 1;
+      },
+      clearInterval: () => {},
+    },
+    onChange: (next, previous) => {
+      changes.push([previous.version, next.version]);
+    },
+  });
+  hot.start();
+  snapshot = { version: 2 };
+  intervalCb();
+  hot.stop();
+  check(
+    "DX-1.3: startHotReload сохраняет состояние и вызывает onChange при изменении",
+    hot.state.version === 2 &&
+      changes.length === 1 &&
+      changes[0][0] === 0 &&
+      changes[0][1] === 2 &&
+      hot.running === false
   );
 } catch (err) {
   console.log("[diag] A-2/A-3 section THREW:", err instanceof Error ? err.stack : String(err));
@@ -5931,6 +6000,86 @@ try {
   check(
     "QW-3: handleTelegramApprovalTextCommand проверяет чат до решения",
     standalone.ok === false && /Нет прав/i.test(standalone.text),
+  );
+
+  const pollingBodies = [];
+  const pollingResponses = [
+    {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          ok: true,
+          result: [
+            {
+              update_id: 10,
+              message: { message_id: 1, chat: { id: 42 }, from: { id: 777 }, text: `/approve ${approveId}` },
+            },
+          ],
+        }),
+    },
+    {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          ok: true,
+          result: [
+            { update_id: 10, message: { message_id: 1, chat: { id: 42 }, text: "/pause nope" } },
+            { update_id: 11, message: { message_id: 2, chat: { id: 42 }, from: { id: 777 }, text: `/diff ${approveId}` } },
+          ],
+        }),
+    },
+  ];
+  const pollingTransport = createTelegramPollingTransport({
+    token: "123456:ABCDEF",
+    settings: qw3Settings,
+    apiBase: "https://telegram.example",
+    timeoutSeconds: 0,
+    fetchImpl: async (url, init) => {
+      pollingBodies.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) });
+      return pollingResponses.shift();
+    },
+    deps: {
+      resolveRequestId: (prefix) => (prefix && approveId.startsWith(prefix) ? approveId : null),
+      decideApproval: async () => ({ success: true, restart: "skipped" }),
+      getApproval: () => ({
+        requestId: approveId,
+        taskName: "qw3-poll",
+        riskClass: "R3",
+        status: "pending",
+        requestedAt: new Date().toISOString(),
+        decidedAt: null,
+        decidedBy: null,
+        reason: null,
+        diff: "diff --stat",
+      }),
+    },
+  });
+  const firstPoll = await pollingTransport.pollOnce();
+  const secondPoll = await pollingTransport.pollOnce();
+  check(
+    "QW-3: polling-транспорт вызывает getUpdates и маршрутизирует update",
+    firstPoll.length === 1 &&
+      firstPoll[0].command === "approve" &&
+      firstPoll[0].ok === true &&
+      pollingBodies[0].url.includes("/bot123456:ABCDEF/getUpdates") &&
+      pollingBodies[0].body.allowed_updates.join(",") === "message,callback_query" &&
+      pollingBodies[0].body.offset === undefined,
+  );
+  check(
+    "QW-3: polling двигает offset и пропускает уже обработанные update",
+    pollingTransport.offset === 12 &&
+      secondPoll.length === 1 &&
+      secondPoll[0].command === "diff" &&
+      pollingBodies[1].body.offset === 11,
+  );
+  check(
+    "QW-3: webhook-секрет проверяется только при точном совпадении",
+    verifyTelegramWebhookSecret("secret-1", "secret-1") === true &&
+      verifyTelegramWebhookSecret("secret-2", "secret-1") === false &&
+      verifyTelegramWebhookSecret(undefined, "secret-1") === false &&
+      verifyTelegramWebhookSecret("secret-1", "") === false,
   );
 } catch (err) {
   console.log("[diag] QW-3 section THREW:", err instanceof Error ? err.stack : String(err));
@@ -7420,6 +7569,63 @@ try {
   );
 } catch (error) {
   check("QW-6: sandbox/chaos секция не выбросила исключение", false, String(error));
+}
+
+try {
+  const debug = await import("../../dist/shared/debug.js");
+  const trace = debug.generateDebugTrace(
+    [
+      { name: "plan", durationMs: 10 },
+      { name: "execute", durationMs: 30 },
+    ],
+    { tier: "local", tierReason: "context fits" },
+  );
+  check(
+    "QW-6/DX-1.1: generateDebugTrace считает тайминги, долю и медленную фазу",
+    trace.totalMs === 40 &&
+      trace.phases.length === 2 &&
+      trace.slowestPhase === "execute" &&
+      trace.phases[1].share === 0.75 &&
+      trace.tierExplanation.includes("local"),
+    JSON.stringify(trace),
+  );
+  const stepped = debug.debugStep("execute", { at: 3, breakpoints: ["execute"] });
+  check(
+    "QW-6/DX-1.1: debugStep останавливается на breakpoint",
+    stepped.step === "execute" && stepped.at === 3 && stepped.paused === true && stepped.matchedBreakpoint === "execute",
+    JSON.stringify(stepped),
+  );
+  const replayA = debug.replayRun(["a", "b"], 42);
+  const replayB = debug.replayRun(["a", "b"], 42);
+  const replayOther = debug.replayRun(["a", "c"], 42);
+  const replayDiff = debug.diffReplays(replayA, replayOther);
+  check(
+    "QW-6/DX-1.1: replayRun детерминирован, diff находит изменения",
+    replayA.hash === replayB.hash &&
+      replayA.records.length === 2 &&
+      replayA.records[0].seed === 42 &&
+      replayDiff.length === 1 &&
+      replayDiff[0].index === 1,
+    JSON.stringify({ hashes: [replayA.hash, replayB.hash], replayDiff }),
+  );
+  const io = [];
+  const session = debug.startInteractiveDebugger({
+    steps: ["a", "b", "c"],
+    initialState: { count: 1 },
+    input: ["break b", "run", "step", "set count 5", "inspect count", "quit"],
+    output: (line) => io.push(line),
+  });
+  check(
+    "QW-6/DX-1.1: startInteractiveDebugger выполняет step/set/break/run и выходит по quit",
+    session.exit === "quit" &&
+      session.state.count === 5 &&
+      session.state.lastStep === "b" &&
+      session.executedSteps.length === 2 &&
+      io.join("\n").includes("count"),
+    JSON.stringify({ exit: session.exit, state: session.state, steps: session.executedSteps }),
+  );
+} catch (error) {
+  check("QW-6/DX-1.1: debugger-секция не выбросила исключение", false, String(error));
 }
 
 const failed = results.filter((r) => !r.ok);

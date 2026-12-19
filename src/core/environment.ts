@@ -249,3 +249,215 @@ export function registerRunArtifacts(entries: ArtifactEntries): RunArtifactRecor
   }
   return records;
 }
+
+/* ------------------------------------------------------------------------- *
+ * QW-6 (DX-1.3): dev-окружение, детерминированные фикстуры, chaos-режим и
+ * hot-reload. Модуль остаётся чистым: никаких реальных файлов/сети/процессов,
+ * таймеры и снимки передаются вызывающим явно.
+ * ------------------------------------------------------------------------- */
+
+export interface DevEnvironmentSetupOptions {
+  environment?: EnvironmentName;
+  fixtures?: number;
+  seed?: number;
+  chaosFailureRate?: number;
+}
+
+export interface DevFixture {
+  id: string;
+  name: string;
+  index: number;
+  payload: { seed: number; index: number; hash: string };
+}
+
+export interface HotReloadHandle<T> {
+  readonly running: boolean;
+  readonly ticks: number;
+  readonly reloads: number;
+  readonly state: T;
+  start(): void;
+  stop(): void;
+  tick(): T;
+}
+
+/** DX-1.3: `setupDevEnvironment` собирает профиль dev, фикстуры и chaos-настройки. */
+export function setupDevEnvironment(options: DevEnvironmentSetupOptions = {}): {
+  environment: EnvironmentName;
+  variables: Record<string, string>;
+  fixtures: DevFixture[];
+  chaos: ChaosModeHandle;
+  hotReload: boolean;
+} {
+  const environment = options.environment ?? DEFAULT_ENVIRONMENT;
+  const fixtures = generateFixtures({ count: options.fixtures, seed: options.seed });
+  return {
+    environment,
+    variables: environmentVariables(environment),
+    fixtures,
+    chaos: enableChaosMode({ failureRate: options.chaosFailureRate, seed: options.seed }),
+    hotReload: environment === "dev",
+  };
+}
+
+/** DX-1.3: детерминированные фикстуры (mulberry32, без случайности/времени). */
+export function generateFixtures(options: { count?: number; seed?: number } = {}): DevFixture[] {
+  const seed = typeof options.seed === "number" && Number.isFinite(options.seed) ? Math.trunc(options.seed) : 1;
+  const count =
+    typeof options.count === "number" && Number.isFinite(options.count)
+      ? Math.max(0, Math.min(10_000, Math.trunc(options.count)))
+      : 5;
+  let state = seed >>> 0 || 1;
+  const next = (): number => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const fixtures: DevFixture[] = [];
+  for (let index = 0; index < count; index++) {
+    const token = Math.floor(next() * 0x1_0000_0000)
+      .toString(16)
+      .padStart(8, "0");
+    const hash = createHash("sha256").update(`${seed}:${index}:${token}`).digest("hex").slice(0, 12);
+    fixtures.push({ id: `fixture-${index + 1}`, name: `Fixture ${index + 1}`, index, payload: { seed, index, hash } });
+  }
+  return fixtures;
+}
+
+export interface ChaosModeHandle {
+  enabled: boolean;
+  failureRate: number;
+  seed: number;
+  config: { chaos: { failure_rate: number; seed: number } };
+  shouldFail(stepKey: string | number): boolean;
+}
+
+/** DX-1.3: `enableChaosMode` с валидируемым `chaos.failure_rate` (0..1) и детерминированной пробой. */
+export function enableChaosMode(options: { failureRate?: number; seed?: number } = {}): ChaosModeHandle {
+  const failureRate = options.failureRate ?? 0;
+  if (typeof failureRate !== "number" || !Number.isFinite(failureRate) || failureRate < 0 || failureRate > 1) {
+    throw new Error("enableChaosMode: failureRate должен быть числом в диапазоне 0..1");
+  }
+  const seed = typeof options.seed === "number" && Number.isFinite(options.seed) ? Math.trunc(options.seed) : 0;
+  return {
+    enabled: failureRate > 0,
+    failureRate,
+    seed,
+    config: { chaos: { failure_rate: failureRate, seed } },
+    shouldFail(stepKey) {
+      if (failureRate <= 0) return false;
+      const digest = createHash("sha256")
+        .update(`${seed}:${String(stepKey)}`)
+        .digest();
+      const sample = digest.readUInt32BE(0) / 0x1_0000_0000;
+      return sample < failureRate;
+    },
+  };
+}
+
+export interface HotReloadOptions<T> {
+  snapshot: () => T;
+  onChange?: (next: T, previous: T) => T | void;
+  initialState?: T;
+  intervalMs?: number;
+  /** Явный синхронный источник снимка вместо snapshot. */
+  poll?: () => T;
+  /** Максимум тиков для детерминированных тестов (0 = без лимита). */
+  maxTicks?: number;
+  /** Инъекция таймеров для тестов/встраивания. */
+  timers?: {
+    setInterval: (fn: () => void, ms: number) => unknown;
+    clearInterval: (handle: unknown) => void;
+  };
+  onError?: (error: Error) => void;
+}
+
+/**
+ * DX-1.3: `startHotReload` — опрос снимка, вызов `onChange` только при
+ * изменении и сохранение состояния (initialState/предыдущее значение) между
+ * перезагрузками. Реальный `setInterval` используется только в `start()`;
+ * `tick()` доступен для детерминированной проверки.
+ */
+export function startHotReload<T>(options: HotReloadOptions<T>): HotReloadHandle<T> {
+  if (typeof options.snapshot !== "function") throw new Error("startHotReload: snapshot обязателен");
+  const source = options.poll ?? options.snapshot;
+  const intervalMs =
+    typeof options.intervalMs === "number" && Number.isFinite(options.intervalMs)
+      ? Math.max(1, Math.trunc(options.intervalMs))
+      : 500;
+  const maxTicks =
+    typeof options.maxTicks === "number" && Number.isFinite(options.maxTicks)
+      ? Math.max(0, Math.trunc(options.maxTicks))
+      : 0;
+  const timers = options.timers ?? {
+    setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
+    clearInterval: (handle: unknown) => clearInterval(handle as ReturnType<typeof setInterval>),
+  };
+  let current = options.initialState as T;
+  let hasCurrent = options.initialState !== undefined;
+  let running = false;
+  let timer: unknown = null;
+  let ticks = 0;
+  let reloads = 0;
+
+  const tick = (): T => {
+    ticks++;
+    let next: T;
+    try {
+      next = source();
+    } catch (error: unknown) {
+      options.onError?.(error instanceof Error ? error : new Error(String(error)));
+      return current;
+    }
+    const changed = !hasCurrent || JSON.stringify(next) !== JSON.stringify(current);
+    if (changed) {
+      const applied = options.onChange ? options.onChange(next, current) : undefined;
+      current = applied === undefined ? next : applied;
+      hasCurrent = true;
+      reloads++;
+    }
+    if (maxTicks > 0 && ticks >= maxTicks) stop();
+    return current;
+  };
+
+  const schedule = (): void => {
+    if (!running) return;
+    timer = timers.setInterval(() => tick(), intervalMs);
+    if (timer && typeof (timer as { unref?: () => void }).unref === "function") {
+      (timer as { unref?: () => void }).unref?.();
+    }
+  };
+
+  const stop = (): void => {
+    if (!running) return;
+    running = false;
+    if (timer !== null) {
+      timers.clearInterval(timer);
+      timer = null;
+    }
+  };
+
+  return {
+    get running() {
+      return running;
+    },
+    get ticks() {
+      return ticks;
+    },
+    get reloads() {
+      return reloads;
+    },
+    get state() {
+      return current;
+    },
+    start() {
+      if (running) return;
+      running = true;
+      tick();
+      schedule();
+    },
+    stop,
+    tick,
+  };
+}

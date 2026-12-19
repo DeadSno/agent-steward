@@ -16,6 +16,7 @@ const {
   summarizeContext,
   evaluateContextBudgetAlert,
   normalizeContextRetentionPolicy,
+  summarizeContextWithLocalModel,
 } = await import("../../dist/core/prompt-budget.js");
 
 const { findBuiltinModelProfile, resolveModelProfile } = await import("../../dist/core/model-profile.js");
@@ -233,6 +234,52 @@ check("QW-6: evaluateContextBudgetAlert различает ok/warning/overflow",
 check("QW-6: normalizeContextRetentionPolicy применяет дефолты и секунды", () => {
   assert.deepEqual(normalizeContextRetentionPolicy({ ttlSeconds: 30, maxEntries: 5 }), { ttlMs: 30000, maxEntries: 5 });
   assert.equal(normalizeContextRetentionPolicy(null).ttlMs, 600000);
+});
+
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`OK   ${name}`);
+  } catch (error) {
+    console.error(`FAIL ${name}`);
+    throw error;
+  }
+}
+
+await checkAsync("QW-6: summarizeContextWithLocalModel использует инъектированный транспорт", async () => {
+  let seen = null;
+  const result = await summarizeContextWithLocalModel("длинный контекст про сборку и тесты", {
+    maxTokens: 20,
+    model: "local/test-model",
+    invoke: async (request) => {
+      seen = request;
+      return "кратко";
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.usedFallback, false);
+  assert.equal(result.text, "кратко");
+  assert.equal(seen.model, "local/test-model");
+  assert.ok(seen.prompt.includes("сборку"));
+});
+
+await checkAsync("QW-6: summarizeContextWithLocalModel при ошибке даёт детерминированный fallback", async () => {
+  const input = "контекст ".repeat(20);
+  const result = await summarizeContextWithLocalModel(input, {
+    maxTokens: 10,
+    model: "local/test-model",
+    invoke: async () => {
+      throw new Error("ollama недоступна");
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.usedFallback, true);
+  assert.equal(result.text, summarizeContext(input, 10));
+  assert.match(result.error, /ollama недоступна/);
+  const noModel = await summarizeContextWithLocalModel(input, { maxTokens: 10 });
+  assert.equal(noModel.usedFallback, true);
+  assert.match(noModel.error, /model обязателен/);
 });
 
 console.log(`\n${passed} checks passed`);

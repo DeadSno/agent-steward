@@ -592,3 +592,68 @@ export function normalizeContextRetentionPolicy(value: unknown): ContextRetentio
     maxEntries: Number.isFinite(maxRaw) && maxRaw > 0 ? Math.min(Math.trunc(maxRaw), 10_000) : 64,
   };
 }
+
+export interface LocalModelSummaryRequest {
+  model: string;
+  prompt: string;
+  maxTokens: number;
+  timeoutMs: number;
+}
+
+export interface LocalModelSummarizeOptions {
+  maxTokens: number;
+  model?: string;
+  prompt?: string;
+  timeoutMs?: number;
+  /** Транспорт вызова локальной модели; задаётся вызывающим кодом явно. */
+  invoke?: (request: LocalModelSummaryRequest) => Promise<string>;
+}
+
+export interface LocalModelSummaryResult {
+  ok: boolean;
+  text: string;
+  usedFallback: boolean;
+  model: string;
+  error?: string;
+}
+
+/**
+ * QW-6/AF-1.2: Tier-0 суммаризация локальной моделью как контракт с явным
+ * инъектируемым транспортом. Никаких сетевых вызовов/захардкоженных имён
+ * моделей: без model/invoke или при ошибке/пустом ответе детерминированный
+ * fallback `summarizeContext` сохраняет бюджет и не роняет ход.
+ */
+export async function summarizeContextWithLocalModel(
+  text: string,
+  options: LocalModelSummarizeOptions,
+): Promise<LocalModelSummaryResult> {
+  const input = typeof text === "string" ? text : String(text ?? "");
+  const maxTokens = Number.isFinite(options?.maxTokens) && options.maxTokens > 0 ? Math.trunc(options.maxTokens) : 128;
+  const model = typeof options?.model === "string" ? options.model.trim() : "";
+  const fallback = (error: string): LocalModelSummaryResult => ({
+    ok: false,
+    text: summarizeContext(input, maxTokens),
+    usedFallback: true,
+    model,
+    error,
+  });
+  if (!model) return fallback("summarizeContextWithLocalModel: model обязателен");
+  if (typeof options.invoke !== "function") return fallback("summarizeContextWithLocalModel: invoke обязателен");
+  if (!input.trim()) return { ok: true, text: "", usedFallback: false, model };
+  try {
+    const timeoutMs =
+      typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+        ? Math.trunc(options.timeoutMs)
+        : 30_000;
+    const prompt =
+      (typeof options.prompt === "string" && options.prompt.trim()) ||
+      `Сократи контекст до ~${maxTokens} токенов, сохранив факты, вердикты и пути:\n\n${input}`;
+    const response = await options.invoke({ model, prompt, maxTokens, timeoutMs });
+    const summarized = typeof response === "string" ? response.trim() : "";
+    if (!summarized) return fallback("summarizeContextWithLocalModel: пустой ответ модели");
+    const bounded = estimatePromptTokens(summarized) > maxTokens ? truncateContext(summarized, maxTokens) : summarized;
+    return { ok: true, text: bounded, usedFallback: false, model };
+  } catch (error: unknown) {
+    return fallback(`summarizeContextWithLocalModel: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}

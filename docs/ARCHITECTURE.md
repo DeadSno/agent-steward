@@ -1191,14 +1191,30 @@ feed the same task-scoped policy; the Docker runner can optionally be hardened w
   external OpenCode/console concern; the plugin ships hard-deny `policies` only through
   `OPENCODE_CONFIG_CONTENT`.
 - QW-6 helpers keep honest boundaries: context budgeting/summarization is deterministic
-  heuristics (no Tier-0 model call); similar-run/memory search is in-process TF-IDF
+  heuristics by default, and the Tier-0 local-model seam `summarizeContextWithLocalModel`
+  requires a caller-injected `invoke` and falls back deterministically; similar-run/memory search is in-process TF-IDF
   cosine (no sqlite-vec/embeddings); file/env glob checks (`checkFilePathPermission`,
   `checkEnvPermission`) deny-wins and log analytics in-process; `executeInSandbox`
   builds hardened Docker argv and throws for `allowedDomains` under `network=none`
   (egress proxy is external), while a real container smoke still needs a running Docker
   daemon; ephemeral `injectSecretAtRuntime` values stay in process memory with TTL and
-  never hit disk; `vault`/`aws`/`gcp` secret backends still fail honestly; debugger REPL,
-  dev-env/hot-reload and release automation remain outside this pass.
+  never hit disk; `resolveSecretFromBackendAsync` implements Vault KV v2, GCP Secret
+  Manager and AWS Secrets Manager (SigV4) over caller-injected `fetch`/env, while sync
+  `resolveSecretFromBackend` still fails honestly for cloud backends; port/protocol
+  checks (`checkPortPermission`, `checkProtocolPermission`) complete SE-1.2; DX-1.1 adds
+  `generateDebugTrace`/`debugStep`/`replayRun`/`diffReplays`/`startInteractiveDebugger`,
+  DX-1.3 adds `setupDevEnvironment`/`generateFixtures`/`enableChaosMode`/`startHotReload`,
+  and AU-1.1 adds `prepRelease`/`generatePostDraft`/`submitToListing`/
+  `checkDNSAndIndexing`; live DNS/search-console/listing calls require injected callbacks
+  and owner actions stay manual.
+- QW-3 transport and checkpoints: `createTelegramPollingTransport` wraps
+  `getUpdates` through caller-injected `fetch`/settings, advances `offset` before
+  handlers and only polls after an explicit `start()`; `verifyTelegramWebhookSecret`
+  compares secrets constant-time. A public webhook HTTP route and live Telegram polling
+  still require an external server/token. `git-checkpoint` helpers (`createCheckpoint`,
+  `listCheckpoints`, `autoCheckpoint`, `resetToCheckpoint`, `cleanupOldCheckpoints`) are
+  in `worktree.ts`; `autoCheckpoint` skips linked worktrees by default, and scheduler
+  cron wiring for automatic checkpoints is not connected yet.
 
 ## Extension points
 

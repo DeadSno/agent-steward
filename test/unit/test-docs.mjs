@@ -2602,6 +2602,50 @@ check(
     /open_issues_count`? \| 2/.test(concept1043),
 );
 
+const siteRelease = await import("../../scripts/build-site.mjs");
+{
+  const prep = siteRelease.prepRelease({
+    version: "0.1.4",
+    date: "2026-12-18",
+    readText: () => "## [0.1.4] — QW-6",
+  });
+  check(
+    "QW-6/AU-1.1: prepRelease проверяет semver и CHANGELOG, остаётся manual",
+    prep.ready === true && prep.tag === "v0.1.4" && prep.manual === true && prep.owner === "maintainer",
+  );
+  const post = siteRelease.generatePostDraft({
+    version: "0.1.4",
+    date: "2026-12-18",
+    highlights: ["Telegram polling", "QW-6 helpers"],
+  });
+  check(
+    "QW-6/AU-1.1: generatePostDraft детерминированно готовит черновики",
+    post.manual === true && post.platforms.join(",") === "x,telegram,linkedin" && post.drafts.x.includes("0.1.4"),
+  );
+  const manualSubmit = await siteRelease.submitToListing({ listing: "awesome-mcp-servers" });
+  const sentSubmit = await siteRelease.submitToListing({
+    listing: "awesome-mcp-servers",
+    transport: async ({ listing }) => ({ ok: listing === "awesome-mcp-servers" }),
+  });
+  check(
+    "QW-6/AU-1.1: submitToListing без транспорта — manual, с транспортом — отправка",
+    manualSubmit.submitted === false && manualSubmit.manual === true && manualSubmit.owner === "maintainer" &&
+      sentSubmit.submitted === true && sentSubmit.manual === false,
+  );
+  const checked = await siteRelease.checkDNSAndIndexing({
+    domain: "https://example.com/",
+    dnsLookup: async () => ["93.184.216.34"],
+    searchConsole: async () => ({ ok: true }),
+    indexNow: async () => ({ ok: true }),
+  });
+  const skipped = await siteRelease.checkDNSAndIndexing({ domain: "example.com" });
+  check(
+    "QW-6/AU-1.1: checkDNSAndIndexing принимает инъекции и честно пропускает без них",
+    checked.ok === true && checked.alerts.length === 0 && checked.skipped === 0 && checked.manual === false &&
+      skipped.ok === true && skipped.skipped === 3 && skipped.manual === true,
+  );
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDocs: ${results.length - failed.length}/${results.length} проверок пройдено.`);
 process.exit(failed.length > 0 ? 1 : 0);

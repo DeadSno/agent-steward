@@ -1077,7 +1077,7 @@ export function recordApprovalEscalation(
   note: string | null = null,
 ): boolean {
   const current = getApproval(requestId);
-  if (!current || current.status !== "pending") return false;
+  if (current?.status !== "pending") return false;
   recordAudit({
     action: APPROVAL_ESCALATED_ACTION,
     targetType: "approval",

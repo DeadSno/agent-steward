@@ -918,9 +918,7 @@ export function checkFilePathPermission(input: FilePermissionInput): FilePermiss
     return { allowed: false, reason: "invalid-path", path: "", matchedPattern: null };
   }
   const normalizePattern = (pattern: unknown): string => {
-    const raw = String(pattern ?? "")
-      .trim()
-      .replace(/\\/g, "/");
+    const raw = (typeof pattern === "string" ? pattern : "").trim().replace(/\\/g, "/");
     const resolved =
       input.baseDir && !/[*?]/.test(raw) && !isAbsolute(raw) ? resolve(input.baseDir, raw).replace(/\\/g, "/") : raw;
     return process.platform === "win32" ? resolved.toLowerCase() : resolved;
@@ -1000,7 +998,7 @@ export function checkEnvPermission(input: EnvPermissionInput): EnvPermissionDeci
 
 export interface PermissionCheckAuditEntry {
   at: string;
-  kind: "file" | "env";
+  kind: "file" | "env" | "port" | "protocol";
   allowed: boolean;
   reason: string;
   target: string;
@@ -1012,17 +1010,33 @@ const MAX_PERMISSION_CHECK_LOG = 1000;
 
 /** SE-1.2: `auditPermissionCheck` — in-process журнал + опциональный внешний sink (напр. audit-log плагина). */
 export function auditPermissionCheck(
-  decision: FilePermissionDecision | EnvPermissionDecision,
+  decision: FilePermissionDecision | EnvPermissionDecision | PortPermissionDecision | ProtocolPermissionDecision,
   sink?: (entry: PermissionCheckAuditEntry) => void,
 ): PermissionCheckAuditEntry {
-  const isFile = "path" in decision;
+  let kind: PermissionCheckAuditEntry["kind"] = "env";
+  let target = "";
+  let sensitive: boolean | undefined;
+  if ("path" in decision) {
+    kind = "file";
+    target = decision.path;
+  } else if ("port" in decision) {
+    kind = "port";
+    target = decision.port === null ? "" : String(decision.port);
+  } else if ("protocol" in decision) {
+    kind = "protocol";
+    target = decision.protocol;
+  } else {
+    kind = "env";
+    target = decision.name;
+    sensitive = decision.sensitive;
+  }
   const entry: PermissionCheckAuditEntry = {
     at: new Date().toISOString(),
-    kind: isFile ? "file" : "env",
+    kind,
     allowed: decision.allowed,
     reason: decision.reason,
-    target: isFile ? decision.path : decision.name,
-    sensitive: !isFile ? decision.sensitive : undefined,
+    target,
+    sensitive,
   };
   permissionCheckLog.push(entry);
   while (permissionCheckLog.length > MAX_PERMISSION_CHECK_LOG) permissionCheckLog.shift();
@@ -1066,4 +1080,109 @@ export function getPermissionCheckAnalytics(): PermissionCheckAnalytics {
 
 export function resetPermissionCheckAnalytics(): void {
   permissionCheckLog.length = 0;
+}
+
+/* ------------------------------------------------------------------------- *
+ * QW-6 (SE-1.2): проверки сетевых портов и протоколов. Deny сильнее allow;
+ * диапазоны портов задаются строкой `8000-8100` или числом.
+ * ------------------------------------------------------------------------- */
+
+export const PORT_PERMISSION_REASONS = ["allow-port", "deny-port", "no-match", "invalid-port"] as const;
+export type PortPermissionReason = (typeof PORT_PERMISSION_REASONS)[number];
+
+export interface PortPermissionDecision {
+  allowed: boolean;
+  reason: PortPermissionReason;
+  port: number | null;
+  matchedRule: string | null;
+}
+
+export interface PortPermissionInput {
+  port: unknown;
+  allow?: readonly (number | string)[];
+  deny?: readonly (number | string)[];
+}
+
+export const PROTOCOL_PERMISSION_REASONS = ["allow-protocol", "deny-protocol", "no-match", "invalid-protocol"] as const;
+export type ProtocolPermissionReason = (typeof PROTOCOL_PERMISSION_REASONS)[number];
+
+export interface ProtocolPermissionDecision {
+  allowed: boolean;
+  reason: ProtocolPermissionReason;
+  protocol: string;
+  matchedRule: string | null;
+}
+
+export interface ProtocolPermissionInput {
+  protocol: unknown;
+  allow?: readonly string[];
+  deny?: readonly string[];
+}
+
+export function normalizePort(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value >= 1 && value <= 65535 ? value : null;
+  }
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!/^\d{1,5}$/.test(trimmed)) return null;
+  const port = Number(trimmed);
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null;
+}
+
+function portRuleMatches(rule: number | string, port: number): { matched: boolean; rule: string } | null {
+  if (typeof rule === "number") {
+    if (!Number.isInteger(rule) || rule < 1 || rule > 65535) return null;
+    return { matched: rule === port, rule: String(rule) };
+  }
+  if (typeof rule !== "string") return null;
+  const text = rule.trim();
+  if (!text) return null;
+  if (text === "*") return { matched: true, rule: "*" };
+  const range = /^(\d{1,5})\s*-\s*(\d{1,5})$/.exec(text);
+  if (range) {
+    const from = normalizePort(range[1]);
+    const to = normalizePort(range[2]);
+    if (from === null || to === null || from > to) return null;
+    return { matched: port >= from && port <= to, rule: text };
+  }
+  const single = normalizePort(text);
+  if (single === null) return null;
+  return { matched: single === port, rule: text };
+}
+
+/** SE-1.2: allow/deny портов (число, строка, диапазон или `*`); deny первым. */
+export function checkPortPermission(input: PortPermissionInput): PortPermissionDecision {
+  const port = normalizePort(input.port);
+  if (port === null) return { allowed: false, reason: "invalid-port", port: null, matchedRule: null };
+  for (const rule of input.deny ?? []) {
+    const result = portRuleMatches(rule, port);
+    if (result?.matched) return { allowed: false, reason: "deny-port", port, matchedRule: result.rule };
+  }
+  const allow = input.allow ?? [];
+  for (const rule of allow) {
+    const result = portRuleMatches(rule, port);
+    if (result?.matched) return { allowed: true, reason: "allow-port", port, matchedRule: result.rule };
+  }
+  return { allowed: allow.length === 0, reason: "no-match", port, matchedRule: null };
+}
+
+/** SE-1.2: allow/deny протоколов (нижний регистр); deny первым. */
+export function checkProtocolPermission(input: ProtocolPermissionInput): ProtocolPermissionDecision {
+  const protocol = typeof input.protocol === "string" ? input.protocol.trim().toLowerCase() : "";
+  if (!protocol || !/^[a-z][a-z0-9+.-]*$/.test(protocol)) {
+    return { allowed: false, reason: "invalid-protocol", protocol, matchedRule: null };
+  }
+  const matches = (pattern: string): boolean => {
+    const rule = pattern.trim().toLowerCase();
+    return rule === "*" || rule === protocol || matchGlob(rule, protocol);
+  };
+  for (const rule of input.deny ?? []) {
+    if (matches(rule)) return { allowed: false, reason: "deny-protocol", protocol, matchedRule: String(rule) };
+  }
+  const allow = input.allow ?? [];
+  for (const rule of allow) {
+    if (matches(rule)) return { allowed: true, reason: "allow-protocol", protocol, matchedRule: String(rule) };
+  }
+  return { allowed: allow.length === 0, reason: "no-match", protocol, matchedRule: null };
 }

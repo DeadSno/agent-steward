@@ -961,3 +961,210 @@ export function detectCompetingWriteClaims(claims: readonly WriteClaimInput[]): 
   }
   return null;
 }
+
+/* ------------------------------------------------------------------------- *
+ * QW-3 (RF-1.3): git-checkpoint для запусков без выделенного worktree.
+ * Снимок делается через `git stash create` (не меняет рабочее дерево и
+ * индекс), затем фиксируется в стеке stash с маркером `[steward-checkpoint]`.
+ * Реальные операции идут только через git helper; без репозитория/изменений
+ * возвращается структурированный отказ, исключений наружу нет.
+ * ------------------------------------------------------------------------- */
+
+export const CHECKPOINT_MARKER = "[steward-checkpoint]";
+
+export interface CheckpointInfo {
+  /** SHA stash-коммита (снимок отслеживаемых изменений). */
+  id: string;
+  /** Селектор в стеке stash на момент листинга, например `stash@{0}`. */
+  stashRef: string;
+  /** Сообщение с маркером. */
+  message: string;
+  /** ISO-время снимка. */
+  createdAt: string;
+  /** Unix-время снимка (секунды), для сортировки/очистки. */
+  unix: number;
+}
+
+export type CreateCheckpointResult =
+  | { ok: true; checkpoint: CheckpointInfo }
+  | { ok: false; error: string; reason: "not-a-git-repo" | "clean" | "git-failed" | "disabled" | "linked-worktree" };
+
+export interface CheckpointOptions {
+  repoDir: string;
+  label?: string;
+  taskName?: string;
+  runId?: string;
+}
+
+function normalizeCheckpointLabel(options: CheckpointOptions): string {
+  const parts = [options.taskName, options.runId, options.label]
+    .map((part) => (typeof part === "string" ? part.trim().replace(/[\r\n\t]+/g, " ") : ""))
+    .filter(Boolean);
+  return (parts.join(" ").trim() || "manual").slice(0, 200);
+}
+
+export function parseCheckpointList(stdout: string): CheckpointInfo[] {
+  const result: CheckpointInfo[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = line.split("\t");
+    if (parts.length < 4) continue;
+    const stashRef = parts[0].trim();
+    const id = parts[1].trim();
+    const unix = Number(parts[2]);
+    const message = parts.slice(3).join("\t").trim();
+    if (!id || !message.includes(CHECKPOINT_MARKER)) continue;
+    result.push({
+      id,
+      stashRef,
+      message,
+      createdAt: Number.isFinite(unix) ? new Date(unix * 1000).toISOString() : new Date(0).toISOString(),
+      unix: Number.isFinite(unix) ? unix : 0,
+    });
+  }
+  return result;
+}
+
+/** QW-3: список checkpoint-снимков стека stash (новые первыми). */
+export async function listCheckpoints(repoDir: string): Promise<CheckpointInfo[]> {
+  const root = await isGitRepository(repoDir);
+  if (!root) return [];
+  const listed = await git(root, ["stash", "list", "--format=%gd%x09%H%x09%ct%x09%gs"]);
+  if (!listed.ok) return [];
+  return parseCheckpointList(listed.stdout);
+}
+
+/**
+ * QW-3: создаёт снимок незакоммиченных изменений без изменения рабочего
+ * дерева. Чистое дерево → `{ok:false, reason:"clean"}`.
+ */
+export async function createCheckpoint(options: CheckpointOptions): Promise<CreateCheckpointResult> {
+  const root = await isGitRepository(options?.repoDir);
+  if (!root) return { ok: false, reason: "not-a-git-repo", error: "Каталог не является git-репозиторием" };
+  const label = normalizeCheckpointLabel(options);
+  const message = `${CHECKPOINT_MARKER} ${label}`;
+  const created = await git(root, [
+    "-c",
+    "user.name=agent-steward",
+    "-c",
+    "user.email=steward@localhost",
+    "stash",
+    "create",
+    message,
+  ]);
+  if (!created.ok) return { ok: false, reason: "git-failed", error: created.stderr || "git stash create failed" };
+  const sha = created.stdout.split(/\r?\n/)[0]?.trim() ?? "";
+  if (!sha) return { ok: false, reason: "clean", error: "Нет отслеживаемых изменений для checkpoint" };
+  const stored = await git(root, ["stash", "store", "-m", message, sha]);
+  if (!stored.ok) return { ok: false, reason: "git-failed", error: stored.stderr || "git stash store failed" };
+  const checkpoints = await listCheckpoints(root);
+  const checkpoint =
+    checkpoints.find((item) => item.id === sha) ??
+    ({
+      id: sha,
+      stashRef: "stash@{0}",
+      message,
+      createdAt: new Date().toISOString(),
+      unix: Math.floor(Date.now() / 1000),
+    } satisfies CheckpointInfo);
+  return { ok: true, checkpoint };
+}
+
+async function isLinkedWorktree(root: string): Promise<boolean> {
+  const result = await git(root, ["rev-parse", "--git-dir", "--git-common-dir"]);
+  if (!result.ok) return false;
+  const lines = result.stdout.split(/\r?\n/).map((line) => line.trim());
+  if (lines.length < 2) return false;
+  const normalize = (value: string): string => {
+    const resolved = path.resolve(root, value);
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  };
+  return normalize(lines[0]) !== normalize(lines[1]);
+}
+
+/**
+ * QW-3: авто-checkpoint для запуска без worktree. По умолчанию пропускает
+ * связанные worktree (у них своя ветка) и выключенный режим.
+ */
+export async function autoCheckpoint(
+  options: CheckpointOptions & { enabled?: boolean; skipLinkedWorktree?: boolean },
+): Promise<CreateCheckpointResult> {
+  if (options?.enabled === false) {
+    return { ok: false, reason: "disabled", error: "Авто-checkpoint выключен" };
+  }
+  const root = await isGitRepository(options?.repoDir);
+  if (!root) return { ok: false, reason: "not-a-git-repo", error: "Каталог не является git-репозиторием" };
+  if (options.skipLinkedWorktree !== false && (await isLinkedWorktree(root))) {
+    return { ok: false, reason: "linked-worktree", error: "Запуск выполняется в отдельном worktree" };
+  }
+  return createCheckpoint(options);
+}
+
+export interface ResetCheckpointResult {
+  ok: boolean;
+  checkpointId?: string;
+  error?: string;
+}
+
+/** QW-3: откатывает отслеживаемые изменения к checkpoint и применяет снимок. */
+export async function resetToCheckpoint(repoDir: string, checkpointId: string): Promise<ResetCheckpointResult> {
+  const root = await isGitRepository(repoDir);
+  if (!root) return { ok: false, error: "Каталог не является git-репозиторием" };
+  const id = typeof checkpointId === "string" ? checkpointId.trim() : "";
+  if (!id) return { ok: false, error: "checkpointId обязателен" };
+  const valid = /^(stash@\{\d+\}|[0-9a-f]{7,64})$/i.test(id);
+  if (!valid) return { ok: false, error: "Некорректный checkpointId" };
+  const reset = await git(root, ["reset", "--hard", "HEAD"]);
+  if (!reset.ok) return { ok: false, checkpointId: id, error: reset.stderr || "git reset failed" };
+  const applied = await git(root, ["stash", "apply", "--index", id]);
+  if (!applied.ok) return { ok: false, checkpointId: id, error: applied.stderr || "git stash apply failed" };
+  return { ok: true, checkpointId: id };
+}
+
+export interface CleanupCheckpointsOptions {
+  repoDir: string;
+  keep?: number;
+  maxAgeMs?: number;
+  now?: number;
+}
+
+export interface CleanupCheckpointsResult {
+  ok: boolean;
+  removed: string[];
+  kept: number;
+  error?: string;
+}
+
+/**
+ * QW-3: удаляет старые checkpoint-снимки, сохраняя `keep` новейших и не
+ * трогая снимки моложе `maxAgeMs`. Не-checkpoint записи stash не удаляются.
+ */
+export async function cleanupOldCheckpoints(options: CleanupCheckpointsOptions): Promise<CleanupCheckpointsResult> {
+  const root = await isGitRepository(options?.repoDir);
+  if (!root) return { ok: false, removed: [], kept: 0, error: "Каталог не является git-репозиторием" };
+  const keep =
+    typeof options.keep === "number" && Number.isInteger(options.keep) && options.keep >= 0 ? options.keep : 10;
+  const now = typeof options.now === "number" && Number.isFinite(options.now) ? options.now : Date.now();
+  const maxAgeMs =
+    typeof options.maxAgeMs === "number" && Number.isFinite(options.maxAgeMs) && options.maxAgeMs > 0
+      ? options.maxAgeMs
+      : null;
+  const all = await listCheckpoints(root);
+  const sorted = [...all].sort((a, b) => b.unix - a.unix || a.id.localeCompare(b.id));
+  const keepIds = new Set<string>();
+  sorted.forEach((item, index) => {
+    const tooOld = maxAgeMs !== null && now - item.unix * 1000 > maxAgeMs;
+    if (index < keep || (maxAgeMs !== null && !tooOld)) keepIds.add(item.id);
+  });
+  const toDrop = all
+    .filter((item) => !keepIds.has(item.id))
+    .map((item) => ({ item, index: Number(/^stash@\{(\d+)\}$/.exec(item.stashRef)?.[1] ?? Number.NaN) }))
+    .filter((entry) => Number.isInteger(entry.index))
+    .sort((a, b) => b.index - a.index);
+  const removed: string[] = [];
+  for (const { item, index } of toDrop) {
+    const dropped = await git(root, ["stash", "drop", `stash@{${index}}`]);
+    if (dropped.ok) removed.push(item.id);
+  }
+  return { ok: true, removed, kept: all.length - removed.length };
+}

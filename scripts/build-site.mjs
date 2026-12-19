@@ -969,6 +969,148 @@ export function buildSite({
   };
 }
 
+/* ------------------------------------------------------------------------- *
+ * QW-6 (AU-1.1): релизная автоматизация — честные pure/injectable хелперы.
+ * Публикации, git-теги и внешние API не вызываются без явной зависимости;
+ * owner=maintainer остаётся за человеком.
+ * ------------------------------------------------------------------------- */
+
+export function prepRelease(options = {}) {
+  const version = String(options.version ?? "").trim();
+  const tag = version ? `v${version.replace(/^v/i, "")}` : "";
+  const semverOk = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version.replace(/^v/i, ""));
+  const date = options.date ?? new Date().toISOString().slice(0, 10);
+  let changelogOk = false;
+  let changelog = "";
+  try {
+    changelog =
+      typeof options.readText === "function"
+        ? String(options.readText("CHANGELOG.md") ?? "")
+        : fs.readFileSync(path.join(process.cwd(), "CHANGELOG.md"), "utf8");
+    changelogOk = Boolean(version) && changelog.includes(version.replace(/^v/i, ""));
+  } catch {
+    changelogOk = false;
+  }
+  const checks = [
+    { id: "semver", ok: semverOk, detail: semverOk ? version : "нужен semver X.Y.Z" },
+    { id: "changelog", ok: changelogOk, detail: changelogOk ? "запись версии найдена" : "версия не найдена в CHANGELOG.md" },
+  ];
+  return {
+    version,
+    tag,
+    date,
+    ready: checks.every((check) => check.ok),
+    checks,
+    nextSteps: [
+      `git tag ${tag || "vX.Y.Z"}`,
+      "git push origin " + (tag || "vX.Y.Z"),
+      "release.yml публикует npm + MCP Registry (OIDC/provenance); локальный npm publish не запускается",
+    ],
+    manual: true,
+    owner: "maintainer",
+  };
+}
+
+export function generatePostDraft(options = {}) {
+  const version = String(options.version ?? "").trim() || "0.0.0";
+  const date = options.date ?? new Date().toISOString().slice(0, 10);
+  const highlights = (Array.isArray(options.highlights) ? options.highlights : [])
+    .map((item) => String(item ?? "").trim())
+    .filter(Boolean);
+  const lines = highlights.length ? highlights.map((item) => `- ${item}`) : ["- см. CHANGELOG.md"];
+  const body = `agent-steward ${version} (${date})\n\n${lines.join("\n")}\n\nЛокальный планировщик / оркестратор для OpenCode: cron, DAG, quality gates, дашборд, MCP.`;
+  const platforms = Array.isArray(options.platforms) && options.platforms.length
+    ? options.platforms.map((item) => String(item))
+    : ["x", "telegram", "linkedin"];
+  return {
+    version,
+    date,
+    body,
+    platforms,
+    drafts: Object.fromEntries(
+      platforms.map((platform) => [
+        platform,
+        platform === "x" ? `${version}: ${highlights[0] ?? "релиз"} ${date}`.slice(0, 280) : body,
+      ]),
+    ),
+    manual: true,
+    owner: "maintainer",
+  };
+}
+
+export async function submitToListing(options = {}) {
+  const listing = String(options.listing ?? "").trim();
+  const channel = String(options.channel ?? "manual").trim();
+  const owner = "maintainer";
+  if (!listing) {
+    return { submitted: false, manual: true, owner, channel, reason: "listing не указан" };
+  }
+  if (typeof options.transport !== "function") {
+    return {
+      submitted: false,
+      manual: true,
+      owner,
+      channel,
+      listing,
+      reason: "внешний транспорт не передан: отправка остаётся ручной (owner=maintainer)",
+    };
+  }
+  const response = await options.transport({ listing, channel, payload: options.payload ?? null });
+  return { submitted: response?.ok === true, manual: false, owner, channel, listing, response };
+}
+
+export async function checkDNSAndIndexing(options = {}) {
+  const domain = String(options.domain ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const alerts = [];
+  const checks = [];
+  const record = (id, ok, skipped, detail) => {
+    checks.push({ id, ok, skipped, detail });
+    if (!skipped && !ok) alerts.push(`${id}: ${detail}`);
+  };
+  if (!domain) {
+    record("domain", false, false, "домен не указан");
+  }
+  const dnsLookup = options.dnsLookup ?? options.resolveDns;
+  if (typeof dnsLookup === "function" && domain) {
+    try {
+      const result = await dnsLookup(domain);
+      const addresses = Array.isArray(result) ? result : result?.addresses ?? [];
+      record("dns", addresses.length > 0, false, addresses.length ? `адресов: ${addresses.length}` : "DNS не вернул адресов");
+    } catch (error) {
+      record("dns", false, false, error instanceof Error ? error.message : String(error));
+    }
+  } else {
+    record("dns", false, true, "dnsLookup не передан");
+  }
+  const gsc = options.searchConsole ?? options.gsc;
+  if (typeof gsc === "function" && domain) {
+    try {
+      const result = await gsc({ domain, url: options.url ?? `https://${domain}/` });
+      const ok = result === true || result?.ok === true;
+      record("gsc", ok, false, ok ? "Search Console подтверждён" : result?.detail ?? "Search Console не подтверждён");
+    } catch (error) {
+      record("gsc", false, false, error instanceof Error ? error.message : String(error));
+    }
+  } else {
+    record("gsc", false, true, "searchConsole не передан: проверка вручную");
+  }
+  const indexNow = options.indexNow ?? options.requestIndexing;
+  if (typeof indexNow === "function" && domain) {
+    try {
+      const result = await indexNow({ domain, url: options.url ?? `https://${domain}/`, key: options.indexNowKey ?? null });
+      const ok = result === true || result?.ok === true;
+      record("indexnow", ok, false, ok ? "IndexNow принят" : result?.detail ?? "IndexNow не подтверждён");
+    } catch (error) {
+      record("indexnow", false, false, error instanceof Error ? error.message : String(error));
+    }
+  } else {
+    record("indexnow", false, true, "indexNow не передан: отправка вручную");
+  }
+  const failed = checks.filter((check) => !check.skipped && !check.ok).length;
+  const skipped = checks.filter((check) => check.skipped).length;
+  return { domain, ok: failed === 0, checks, alerts, skipped, manual: skipped > 0, owner: "maintainer" };
+}
+
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === url.fileURLToPath(import.meta.url);
 if (invokedDirectly) {
   const model = buildSite({

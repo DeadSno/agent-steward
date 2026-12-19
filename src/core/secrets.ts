@@ -570,6 +570,220 @@ export function resolveSecretFromBackend(name: string, backend: SecretBackend = 
   return undefined;
 }
 
+export interface SecretBackendResolveOptions {
+  /** Инъекция сети для тестов; по умолчанию глобальный fetch. */
+  fetchImpl?: typeof fetch;
+  /** Окружение; по умолчанию process.env. */
+  env?: Record<string, string | undefined>;
+  /** Vault KV v2: адрес, токен, mount и путь. */
+  vaultAddr?: string;
+  vaultToken?: string;
+  vaultMount?: string;
+  vaultPath?: string;
+  /** GCP Secret Manager: проект и OAuth access token. */
+  gcpProject?: string;
+  gcpAccessToken?: string;
+  /** AWS Secrets Manager: регион, ключи, опциональный session token и endpoint. */
+  awsRegion?: string;
+  awsAccessKeyId?: string;
+  awsSecretAccessKey?: string;
+  awsSessionToken?: string;
+  awsEndpoint?: string;
+}
+
+function backendEnv(options: SecretBackendResolveOptions, key: string): string {
+  const env = options.env ?? process.env;
+  const value = env[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function hmacSha256(key: Buffer | string, value: string): Buffer {
+  return crypto.createHmac("sha256", key).update(value, "utf8").digest();
+}
+
+async function resolveVaultSecret(
+  name: string,
+  options: SecretBackendResolveOptions,
+  fetchImpl: typeof fetch,
+): Promise<string | undefined> {
+  const addr = (options.vaultAddr ?? backendEnv(options, "VAULT_ADDR") ?? "").trim().replace(/\/+$/, "");
+  const token = (options.vaultToken ?? backendEnv(options, "VAULT_TOKEN") ?? "").trim();
+  if (!addr || !token) {
+    throw new Error("Vault backend: задайте vaultAddr/VAULT_ADDR и vaultToken/VAULT_TOKEN");
+  }
+  const mount = (options.vaultMount || backendEnv(options, "AGENT_STEWARD_VAULT_MOUNT") || "secret").trim();
+  const basePath = (options.vaultPath || backendEnv(options, "AGENT_STEWARD_VAULT_PATH") || "agent-steward")
+    .trim()
+    .replace(/^\/+|\/+$/g, "");
+  const url = `${addr}/v1/${encodeURIComponent(mount)}/data/${basePath ? `${basePath}/` : ""}${encodeURIComponent(name)}`;
+  const response = await fetchImpl(url, {
+    method: "GET",
+    headers: { "X-Vault-Token": token, Accept: "application/json" },
+  });
+  if (response.status === 404) return undefined;
+  const raw = await response.text().catch(() => "");
+  let parsed: unknown = null;
+  try {
+    parsed = raw ? JSON.parse(raw) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) {
+    throw new Error(`Vault backend: HTTP ${response.status} для секрета ${name}`);
+  }
+  const data =
+    parsed && typeof parsed === "object" && "data" in parsed ? (parsed as { data?: unknown }).data : undefined;
+  const inner = data && typeof data === "object" && "data" in data ? (data as { data?: unknown }).data : data;
+  const value = inner && typeof inner === "object" ? (inner as Record<string, unknown>)[name] : undefined;
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error(`Vault backend: значение секрета ${name} не строка`);
+  return value;
+}
+
+async function resolveGcpSecret(
+  name: string,
+  options: SecretBackendResolveOptions,
+  fetchImpl: typeof fetch,
+): Promise<string | undefined> {
+  const project = (options.gcpProject ?? backendEnv(options, "AGENT_STEWARD_GCP_PROJECT") ?? "").trim();
+  const token = (options.gcpAccessToken ?? backendEnv(options, "AGENT_STEWARD_GCP_ACCESS_TOKEN") ?? "").trim();
+  if (!project || !token) {
+    throw new Error(
+      "GCP backend: задайте gcpProject/AGENT_STEWARD_GCP_PROJECT и gcpAccessToken/AGENT_STEWARD_GCP_ACCESS_TOKEN",
+    );
+  }
+  const url =
+    "https://secretmanager.googleapis.com/v1/projects/" +
+    `${encodeURIComponent(project)}/secrets/${encodeURIComponent(name)}/versions/latest:access`;
+  const response = await fetchImpl(url, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+  });
+  if (response.status === 404) return undefined;
+  const raw = await response.text().catch(() => "");
+  let parsed: unknown = null;
+  try {
+    parsed = raw ? JSON.parse(raw) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) throw new Error(`GCP backend: HTTP ${response.status} для секрета ${name}`);
+  const payload =
+    parsed && typeof parsed === "object" && "payload" in parsed ? (parsed as { payload?: unknown }).payload : undefined;
+  const encoded =
+    payload && typeof payload === "object" && "data" in payload ? (payload as { data?: unknown }).data : undefined;
+  if (typeof encoded !== "string") return undefined;
+  return Buffer.from(encoded, "base64").toString("utf8");
+}
+
+async function resolveAwsSecret(
+  name: string,
+  options: SecretBackendResolveOptions,
+  fetchImpl: typeof fetch,
+): Promise<string | undefined> {
+  const region = (
+    options.awsRegion ??
+    backendEnv(options, "AWS_REGION") ??
+    backendEnv(options, "AWS_DEFAULT_REGION") ??
+    ""
+  ).trim();
+  const accessKeyId = (options.awsAccessKeyId ?? backendEnv(options, "AWS_ACCESS_KEY_ID") ?? "").trim();
+  const secretAccessKey = (options.awsSecretAccessKey ?? backendEnv(options, "AWS_SECRET_ACCESS_KEY") ?? "").trim();
+  const sessionToken = (options.awsSessionToken ?? backendEnv(options, "AWS_SESSION_TOKEN") ?? "").trim();
+  if (!region || !accessKeyId || !secretAccessKey) {
+    throw new Error(
+      "AWS backend: задайте awsRegion/AWS_REGION, awsAccessKeyId/AWS_ACCESS_KEY_ID и awsSecretAccessKey/AWS_SECRET_ACCESS_KEY",
+    );
+  }
+  const endpoint = (options.awsEndpoint ?? `https://secretsmanager.${region}.amazonaws.com`).replace(/\/+$/, "");
+  const target = "secretsmanager.GetSecretValue";
+  const body = JSON.stringify({ SecretId: name });
+  const parsedUrl = new URL(endpoint);
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const headers: Record<string, string> = {
+    "content-type": "application/x-amz-json-1.1",
+    host: parsedUrl.host,
+    "x-amz-date": amzDate,
+    "x-amz-target": target,
+  };
+  if (sessionToken) headers["x-amz-security-token"] = sessionToken;
+  const signedHeaderNames = Object.keys(headers).sort();
+  const canonicalHeaders = signedHeaderNames.map((key) => `${key}:${headers[key]}\n`).join("");
+  const signedHeaders = signedHeaderNames.join(";");
+  const canonicalRequest = [
+    "POST",
+    parsedUrl.pathname || "/",
+    "",
+    canonicalHeaders,
+    signedHeaders,
+    sha256Hex(body),
+  ].join("\n");
+  const scope = `${dateStamp}/${region}/secretsmanager/aws4_request`;
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\n");
+  const signingKey = hmacSha256(
+    hmacSha256(hmacSha256(hmacSha256(`AWS4${secretAccessKey}`, dateStamp), region), "secretsmanager"),
+    "aws4_request",
+  );
+  const signature = crypto.createHmac("sha256", signingKey).update(stringToSign, "utf8").digest("hex");
+  headers.authorization = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  const response = await fetchImpl(parsedUrl.toString(), {
+    method: "POST",
+    headers,
+    body,
+  });
+  const raw = await response.text().catch(() => "");
+  let parsed: unknown = null;
+  try {
+    parsed = raw ? JSON.parse(raw) : null;
+  } catch {
+    parsed = null;
+  }
+  if (
+    response.status === 404 ||
+    (parsed && typeof parsed === "object" && (parsed as { __type?: string }).__type?.includes("ResourceNotFound"))
+  ) {
+    return undefined;
+  }
+  if (!response.ok) throw new Error(`AWS backend: HTTP ${response.status} для секрета ${name}`);
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const record = parsed as { SecretString?: unknown; SecretBinary?: unknown };
+  if (typeof record.SecretString === "string") return record.SecretString;
+  if (typeof record.SecretBinary === "string") return Buffer.from(record.SecretBinary, "base64").toString("utf8");
+  return undefined;
+}
+
+/**
+ * SE-1.3: асинхронное чтение секрета из внешнего backend с явной
+ * конфигурацией и инъекцией fetch. Sync-вариант выше остаётся для local/env
+ * и честно отказывает для облака; этот вариант реализует протоколы
+ * Vault KV v2, GCP Secret Manager и AWS Secrets Manager (SigV4).
+ */
+export async function resolveSecretFromBackendAsync(
+  name: string,
+  backend: SecretBackend = "auto",
+  options: SecretBackendResolveOptions = {},
+): Promise<string | undefined> {
+  const secretName = validateSecretName(name);
+  if (backend === "auto" || backend === "local" || backend === "env") {
+    try {
+      return resolveSecretFromBackend(secretName, backend);
+    } catch {
+      return undefined;
+    }
+  }
+  const fetchImpl = options.fetchImpl ?? fetch;
+  if (backend === "vault") return resolveVaultSecret(secretName, options, fetchImpl);
+  if (backend === "gcp") return resolveGcpSecret(secretName, options, fetchImpl);
+  if (backend === "aws") return resolveAwsSecret(secretName, options, fetchImpl);
+  return undefined;
+}
+
 function previewOf(value: string): string {
   const text = String(value ?? "");
   if (!text) return "••••";

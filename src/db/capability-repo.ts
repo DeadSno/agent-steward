@@ -1062,8 +1062,8 @@ export function listExecutorPerformance(limit = 500): ExecutorPerformanceRow[] {
     )
     .all(max) as Record<string, unknown>[];
   return rows.map((row) => {
-    const taskType = normalizeTaskType(String(row.task_type ?? ""));
-    const executor = String(row.executor ?? "").trim();
+    const taskType = normalizeTaskType(typeof row.task_type === "string" ? row.task_type : "");
+    const executor = (typeof row.executor === "string" ? row.executor : "").trim();
     const rawModel = typeof row.model_version === "string" ? row.model_version.trim() : "";
     const signals = Number(row.signals) || 0;
     const passed = Number(row.passed) || 0;

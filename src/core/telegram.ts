@@ -1256,7 +1256,7 @@ export async function handleTelegramUpdate(
   if (!telegramCommandsEnabled(settings)) {
     return fail("message", null, "Telegram-команды отключены: включите notifications.telegram.enabled в настройках.");
   }
-  if (!message.text || !message.text.trim()) {
+  if (!message.text?.trim()) {
     return fail("message", null, "Сообщение без текста команды проигнорировано.");
   }
   const parsed = parseTelegramCommand(message.text);
@@ -1305,5 +1305,197 @@ export async function handleTelegramUpdate(
     requestId: null,
     decision: null,
     status: result.status,
+  };
+}
+
+/* ------------------------------------------------------------------------- *
+ * QW-3: явный polling-транспорт Telegram (getUpdates) и проверка webhook-
+ * секрета. Транспорт не стартует сам и не читает настройки из окружения:
+ * вызывающий код явно передаёт токен/настройки/зависимости. Сеть — только
+ * через переданный fetch (в тестах подменяется, реальных вызовов нет).
+ * ------------------------------------------------------------------------- */
+
+export interface TelegramPollingOptions {
+  token: string;
+  settings: TelegramApprovalSettings | null | undefined;
+  apiBase?: string;
+  /** Long-polling timeout в секундах (0..50). */
+  timeoutSeconds?: number;
+  /** Максимум update за один запрос (1..100). */
+  limit?: number;
+  /** Пауза между пустыми/ошибочными опросами, мс. */
+  intervalMs?: number;
+  /** Таймаут HTTP-запроса, мс. */
+  fetchTimeoutMs?: number;
+  deps?: TelegramUpdateOverrides;
+  fetchImpl?: typeof fetch;
+  onUpdate?: (update: unknown, result: TelegramUpdateResult) => void;
+  onError?: (error: Error) => void;
+  signal?: AbortSignal;
+}
+
+export interface TelegramPollingTransport {
+  readonly offset: number;
+  readonly running: boolean;
+  pollOnce(): Promise<TelegramUpdateResult[]>;
+  start(): void;
+  stop(): void;
+}
+
+/** Постоянное сравнение webhook-секрета без утечки длины/префикса. */
+export function verifyTelegramWebhookSecret(
+  headerValue: string | string[] | undefined,
+  expectedSecret: string | null | undefined,
+): boolean {
+  const actual = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  const expected = typeof expectedSecret === "string" ? expectedSecret : "";
+  if (!expected || typeof actual !== "string" || !actual) return false;
+  const a = Buffer.from(actual);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * QW-3: polling-транспорт поверх `handleTelegramUpdate`. `getUpdates`
+ * вызывается с `offset`, `limit`, `timeout` и `allowed_updates`; offset
+ * сдвигается сразу после получения пачки (сбой обработчика не зацикливает
+ * одно и то же обновление). Реальный запуск требует токен и явный `start()`.
+ */
+export function createTelegramPollingTransport(options: TelegramPollingOptions): TelegramPollingTransport {
+  const token = validateTelegramToken(options.token);
+  const apiBase = resolveApiBase(options.apiBase);
+  const deps = options.deps ?? {};
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutSeconds = Math.max(0, Math.min(50, Math.trunc(options.timeoutSeconds ?? 25)));
+  const limit = Math.max(1, Math.min(100, Math.trunc(options.limit ?? 100)));
+  const intervalMs = Math.max(0, Math.trunc(options.intervalMs ?? 1000));
+  const fetchTimeoutMs = Math.max(1_000, Math.trunc(options.fetchTimeoutMs ?? (timeoutSeconds + 10) * 1000));
+  const url = `${apiBase}/bot${token}/getUpdates`;
+  let offset = 0;
+  let running = false;
+  let activeController: AbortController | null = null;
+
+  const pollOnce = async (): Promise<TelegramUpdateResult[]> => {
+    const controller = new AbortController();
+    activeController = controller;
+    const timer = setTimeout(() => controller.abort(), fetchTimeoutMs);
+    const onExternalAbort = (): void => controller.abort();
+    options.signal?.addEventListener("abort", onExternalAbort, { once: true });
+    try {
+      const body: Record<string, unknown> = {
+        limit,
+        timeout: timeoutSeconds,
+        allowed_updates: ["message", "callback_query"],
+      };
+      if (offset > 0) body.offset = offset;
+      const response = await fetchImpl(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      const raw = await response.text().catch(() => "");
+      let parsed: unknown = null;
+      try {
+        parsed = raw ? JSON.parse(raw) : null;
+      } catch {
+        parsed = null;
+      }
+      if (!response.ok || !isRecord(parsed) || parsed.ok !== true || !Array.isArray(parsed.result)) {
+        const description =
+          (isRecord(parsed) && typeof parsed.description === "string" && parsed.description) ||
+          raw.slice(0, 200) ||
+          `HTTP ${response.status}`;
+        throw new Error(`Telegram getUpdates: ${sanitizeErrorText(description, token)}`);
+      }
+      const updates = parsed.result.filter(
+        (item): item is Record<string, unknown> =>
+          isRecord(item) && typeof item.update_id === "number" && Number.isFinite(item.update_id),
+      );
+      const previousOffset = offset;
+      let maxSeen = offset - 1;
+      for (const update of updates) {
+        const id = update.update_id as number;
+        if (id < previousOffset) continue;
+        if (id > maxSeen) maxSeen = id;
+      }
+      if (maxSeen >= previousOffset) offset = maxSeen + 1;
+      const results: TelegramUpdateResult[] = [];
+      for (const update of updates) {
+        const id = update.update_id as number;
+        if (id < previousOffset) continue;
+        const result = await handleTelegramUpdate(update, options.settings, deps);
+        results.push(result);
+        options.onUpdate?.(update, result);
+      }
+      return results;
+    } catch (error: unknown) {
+      if (controller.signal.aborted && options.signal?.aborted) return [];
+      const err = error instanceof Error ? error : new Error(String(error));
+      if (!(err.message || "").includes("aborted")) {
+        throw new Error(sanitizeErrorText(err.message || "Telegram getUpdates failed", token));
+      }
+      throw new Error(t("notify.error.telegramTimeout", { seconds: Math.max(1, Math.floor(fetchTimeoutMs / 1000)) }));
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", onExternalAbort);
+      if (activeController === controller) activeController = null;
+    }
+  };
+
+  const loop = async (): Promise<void> => {
+    while (running && !options.signal?.aborted) {
+      let hadWork = false;
+      try {
+        const results = await pollOnce();
+        hadWork = results.length > 0;
+      } catch (error: unknown) {
+        if (options.signal?.aborted || !running) break;
+        options.onError?.(error instanceof Error ? error : new Error(String(error)));
+      }
+      if (!running || options.signal?.aborted) break;
+      if (!hadWork) await sleepAbortable(intervalMs, options.signal);
+    }
+  };
+
+  return {
+    get offset() {
+      return offset;
+    },
+    get running() {
+      return running;
+    },
+    pollOnce,
+    start() {
+      if (running) return;
+      if (options.signal?.aborted) return;
+      running = true;
+      void loop().finally(() => {
+        running = false;
+      });
+    },
+    stop() {
+      running = false;
+      activeController?.abort();
+    },
   };
 }

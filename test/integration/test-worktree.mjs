@@ -25,6 +25,13 @@ const {
   linkRuntimeDependencies,
   listRepositoryWorktrees,
   parseWorktreePorcelain,
+  CHECKPOINT_MARKER,
+  createCheckpoint,
+  autoCheckpoint,
+  listCheckpoints,
+  resetToCheckpoint,
+  cleanupOldCheckpoints,
+  parseCheckpointList,
 } = await import("../../dist/core/worktree.js");
 const { parseImportJson } = await import("../../dist/task-transfer.js");
 const {
@@ -966,6 +973,60 @@ let disposable;
     );
     await removeRunWorktree({ path: wt.path, rootDir: mergeRoot });
   }
+}
+
+// QW-3/RF-1.3: git-checkpoint для запусков без worktree.
+{
+  const cpRepo = makeRepo("checkpoint-repo");
+  const cleanAttempt = await createCheckpoint({ repoDir: cpRepo, taskName: "clean" });
+  check(
+    "QW-3: createCheckpoint на чистом дереве возвращает clean",
+    cleanAttempt.ok === false && cleanAttempt.reason === "clean",
+  );
+  fs.writeFileSync(path.join(cpRepo, "README.md"), "# checkpoint change\n", "utf8");
+  const firstCp = await createCheckpoint({ repoDir: cpRepo, taskName: "ночная сборка", runId: "run-42" });
+  check(
+    "QW-3: createCheckpoint создаёт снимок с маркером и не меняет рабочее дерево",
+    firstCp.ok === true &&
+      firstCp.checkpoint.message.includes(CHECKPOINT_MARKER) &&
+      firstCp.checkpoint.message.includes("run-42") &&
+      fs.readFileSync(path.join(cpRepo, "README.md"), "utf8").includes("checkpoint change"),
+  );
+  const listed = await listCheckpoints(cpRepo);
+  check(
+    "QW-3: listCheckpoints видит сохранённый checkpoint",
+    firstCp.ok === true && listed.some((item) => item.id === firstCp.checkpoint.id),
+  );
+  check(
+    "QW-3: parseCheckpointList отбрасывает обычные stash-записи",
+    parseCheckpointList(
+      `stash@{0}\tabc123\t1700000000\tOn main: ${CHECKPOINT_MARKER} test\nstash@{1}\tdef456\t1699999999\tOn main: manual`,
+    ).length === 1,
+  );
+  const disabled = await autoCheckpoint({ repoDir: cpRepo, enabled: false });
+  check("QW-3: autoCheckpoint уважает enabled=false", disabled.ok === false && disabled.reason === "disabled");
+  fs.writeFileSync(path.join(cpRepo, "README.md"), "# after checkpoint\n", "utf8");
+  if (firstCp.ok) {
+    const reset = await resetToCheckpoint(cpRepo, firstCp.checkpoint.id);
+    check(
+      "QW-3: resetToCheckpoint восстанавливает содержимое снимка",
+      reset.ok === true && fs.readFileSync(path.join(cpRepo, "README.md"), "utf8").trim() === "# checkpoint change",
+    );
+  }
+  fs.writeFileSync(path.join(cpRepo, "README.md"), "# second change\n", "utf8");
+  const secondCp = await autoCheckpoint({ repoDir: cpRepo, taskName: "auto", label: "second" });
+  check("QW-3: autoCheckpoint создаёт снимок в основном дереве", secondCp.ok === true);
+  const cleaned = await cleanupOldCheckpoints({ repoDir: cpRepo, keep: 1 });
+  const remaining = await listCheckpoints(cpRepo);
+  check(
+    "QW-3: cleanupOldCheckpoints удаляет старые checkpoint, сохраняя keep",
+    cleaned.ok === true && cleaned.removed.length >= 1 && remaining.length === 1,
+  );
+  const nonRepoCheckpoint = await createCheckpoint({ repoDir: notRepo, taskName: "x" });
+  check(
+    "QW-3: createCheckpoint вне git-репозитория возвращает not-a-git-repo",
+    nonRepoCheckpoint.ok === false && nonRepoCheckpoint.reason === "not-a-git-repo",
+  );
 }
 
 const failed = results.filter((entry) => !entry.ok);
