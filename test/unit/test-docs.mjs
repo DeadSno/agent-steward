@@ -1679,7 +1679,7 @@ check(
   );
   check(
     "MCP-REGISTRY: версии package.json, lock и server.json согласованы",
-    pkg.version === "0.1.4" &&
+    pkg.version === "0.1.5" &&
       lock.version === pkg.version &&
       server.version === pkg.version &&
       Array.isArray(server.packages) &&
@@ -2493,13 +2493,13 @@ check(
     "mission 0/6",
     "0/459",
   ];
-  // 2026-12-15 (docs 0.1.4): целевой релиз витрины сдвинут 0.1.1 → 0.1.4, пин следует за ним.
+  // 2026-12-20 (docs 0.1.5): целевой релиз витрины сдвинут 0.1.4 → 0.1.5, пин следует за ним.
   check(
-    "PROMO-0.1.1: POSTS/LISTINGS без hold-утверждений и под 0.1.4; цитируемые пути существуют",
+    "PROMO-0.1.1: POSTS/LISTINGS без hold-утверждений и под 0.1.5; цитируемые пути существуют",
     !/\bhold\b/i.test(posts) &&
       !/\bhold\b/i.test(listings) &&
-      posts.includes("0.1.4") &&
-      listings.includes("0.1.4") &&
+      posts.includes("0.1.5") &&
+      listings.includes("0.1.5") &&
       ["reports/wave3g-weekly-compounding.json", "reports/wave3g-routing-lift.json", "reports/wave3g-stall-cloud-mission.json", "reports/waves/WAVE-3g-report.md"].every((p) =>
         fs.existsSync(path.join(root, p)),
       ),

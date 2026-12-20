@@ -165,7 +165,7 @@ ad-hoc 运行、执行器失败、workspace 锁、输入校验，以及 mission 
 每个 dashboard 响应都携带 `x-plugin-profile`，因此第二个 profile 既不会
 复用其他 profile 的服务器，也不会将其视为 zombie。
 
-`SCHEMA_VERSION` 当前为 **20**；迁移是增量且幂等的，通过打开时
+`SCHEMA_VERSION` 当前为 **22**；迁移是增量且幂等的，通过打开时
 `PRAGMA user_version` 应用。第 11 步为 `getHistory()` 过滤器添加功能索引
 `idx_history_task_lower` / `idx_history_status_lower`。
 
@@ -190,7 +190,7 @@ ad-hoc 运行、执行器失败、workspace 锁、输入校验，以及 mission 
   budgets 和 approval 永远不会在 host 中重新实现。参见
   `src/core/scheduler/native.ts` 和 `test/integration/test-native-scheduler.mjs`。
 
-- AD-1.2: 外部接口以版本 `agent-steward.external-contract@1.0` 记录（pipeline YAML v1 + SQLite `scheduler.db` 模式 20，`SCHEMA_VERSION` 见 `src/db/schema.ts`）。MCP、API、pipeline 和 native-scheduler 条目均解析到同一条 `RunContext -> buildExecutionPlan -> executeExecutionPlan` 路径；不引入第二个引擎。一个 golden fixture 固定了描述符哈希（`1e05a35afdc1feff`），`test-external-contract.mjs` 检查每个条目的计划一致性。参见 `test-external-contract-golden.json` 和 `test/integration/test-external-contract.mjs`。
+- AD-1.2: 外部接口以版本 `agent-steward.external-contract@1.0` 记录（pipeline YAML v1 + SQLite `scheduler.db` 模式 22，`SCHEMA_VERSION` 见 `src/db/schema.ts`）。MCP、API、pipeline 和 native-scheduler 条目均解析到同一条 `RunContext -> buildExecutionPlan -> executeExecutionPlan` 路径；不引入第二个引擎。一个 golden fixture 固定了描述符哈希（`1e05a35afdc1feff`），`test-external-contract.mjs` 检查每个条目的计划一致性。参见 `test-external-contract-golden.json` 和 `test/integration/test-external-contract.mjs`。
 
 - 启动恢复（`recoverInterrupted*`）在无存活检查的情况下将未完成的行标记为 `error`，因此在实时运行期间插件重启可能会提前结束它。v8 新增了 `owner_pid` / `owner_host` / `owner_started_at`，且 `recoverStaleRunningOnRecorderStart` 会在录制器启动时清理过期行，FAZA-A 增加了后台 reaper（启动时立即扫描，之后每 30 秒一次），也能回收日志缺失的记录；但仍在写日志的崩溃包装器可能使历史记录保持 `running` 直到任务超时（**PL-124**）。
 - 孤儿运行（**PL-138**）现在由后台 reaper 就地回收（`startStaleRunReaper`，30 秒，V2 `setup` 与 V1 `createV1Hooks` 均启动）；`runTaskEntry()` 保留下次启动时的兜底回收。当任务日志在 `AGENT_STEWARD_STALE_RUN_LOG_SEC` 秒（默认 180）内未被修改时，该运行即被视为孤儿；日志缺失时以 `startedAt` 为基准而非跳过记录（FAZA-A）。记录以 `error` 状态关闭，并附带显式重试原因。当实时但空闲的代理保持包装器处于打开状态（**PL-134**）时，Windows 完成监视器会将原因（«агент не отвечает»、空闲窗口以及无日志/CPU 进展）写入标记和 `Write-Log`，同时保持 PL-124 退出兼容性（报告已写入，退出码仍为 0）。
@@ -538,7 +538,7 @@ env/              per-workspace env files (<task>.env), mode 0600 on POSIX
 
 模式演进是增量的：`applySchema` 在每个连接上运行 `CREATE TABLE IF NOT EXISTS`，并在
 `PRAGMA table_info` 之后添加缺失的列，因此升级插件永远不需要手动迁移。`SCHEMA_VERSION`
-（当前为 `19`）存储在 `PRAGMA user_version` 中；增量步骤位于 `MIGRATIONS`。
+（当前为 `22`）存储在 `PRAGMA user_version` 中；增量步骤位于 `MIGRATIONS`。
 
 ### 持久化运行状态（Sprint 36.1）
 
@@ -789,7 +789,7 @@ Hooks、Quality Gates 和包装器脚本不属于本模型：它们以用户的�
 |---|---|---|
 | 任务 | 目标 + scope + gate 规格 + safety + 预算 | `runs` metadata (AB-8)；`missions` 模板 — 计划 38 |
 | 子任务 | 任务模板 + 触发器 | `tasks`（已存在） |
-| 运行 | durable 执行：步骤、尝试、判定 | `runs` / `run_steps`（已存在，SCHEMA_VERSION 20） |
+| 运行 | durable 执行：步骤、尝试、判定 | `runs` / `run_steps`（已存在，SCHEMA_VERSION 22） |
 | 关卡结果 | 判定 + provenance + 经济 | `gate_outcomes` 已实现（ARCH-1.2/1.3，ST-60.1：`tokens`/`cost_usd`） |
 
 ### 执行路径（目标）

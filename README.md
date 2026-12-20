@@ -9,9 +9,9 @@ Translations: [English](README.md) · [Русский](docs/README.ru.md) · [�
 [![npm downloads](https://img.shields.io/npm/dm/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
 [![license](https://img.shields.io/npm/l/agent-steward.svg)](LICENSE)
 [![node](https://img.shields.io/node/v/agent-steward.svg)](package.json)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.4-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-v0.1.5-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=agent-steward)
 
-> Published version: **0.1.4** (npm `latest` and Official MCP Registry `isLatest`, published 15.12.2026 by tag `v0.1.4`). The previous published version is **0.1.3** (13.12.2026). The badge is a static label, not a live registry query; its version is updated by the release checklist.
+> Published version: **0.1.5** (npm `latest` and Official MCP Registry `isLatest`, published 20.12.2026 by tag `v0.1.5`). The previous published version is **0.1.4** (15.12.2026). The badge is a static label, not a live registry query; its version is updated by the release checklist.
 
 **Watch → [Discussions](https://github.com/DeadSno/agent-steward/discussions) → [Issues](https://github.com/DeadSno/agent-steward/issues)** — watch the repo for releases, ask questions in Discussions, and report bugs via Issues.
 
