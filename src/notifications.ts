@@ -674,6 +674,32 @@ export async function notifyInflightBudgetExceeded(decision: InflightBudgetDecis
   return deliverBudgetAlert("budget-inflight", decision.reason, decision.message);
 }
 
+/**
+ * TI-29 (R5): алерт денежного cap облачного расхода (80%/100%).
+ * Дедуп суточный по причинам (weekly/monthly); ошибки доставки не ломают
+ * эскалацию — hold при 100% всё равно срабатывает в execution loop.
+ */
+export async function notifyCloudSpendCap(evaluation: {
+  spentWeekUsd: number;
+  spentMonthUsd: number;
+  weeklyCap: number | null;
+  monthlyCap: number | null;
+  alert80: boolean;
+  alert100: boolean;
+  holdCloud: boolean;
+  reasons: string[];
+}): Promise<boolean> {
+  if (!evaluation.alert80 && !evaluation.alert100) return false;
+  const reason = evaluation.reasons.join(",") || "cloud-spend-cap";
+  const money = (value: number | null): string => (value === null ? "—" : `${value} USD`);
+  const message =
+    `TI-29: облачный расход ${evaluation.holdCloud ? "удержан" : "на подходе к лимиту"}: ` +
+    `неделя ${evaluation.spentWeekUsd}/${money(evaluation.weeklyCap)} USD, ` +
+    `месяц ${evaluation.spentMonthUsd}/${money(evaluation.monthlyCap)} USD ` +
+    `(${evaluation.reasons.join(", ") || "cap"}).`;
+  return deliverBudgetAlert("cloud-spend-cap", reason, message);
+}
+
 /** Общая доставка бюджетного алерта с суточным дедупом. */
 async function deliverBudgetAlert(scope: string, reason: string, message: string): Promise<boolean> {
   try {

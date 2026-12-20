@@ -850,6 +850,52 @@ assert(
         hpersist.isHybridRouterV2EnforceEnabled() === false,
       "FAZA-A: CLI hybrid-policy router-v2 --disable",
     );
+
+    const routingSet = runCli([
+      "hybrid-policy",
+      "routing",
+      "--explore-policy",
+      "thompson",
+      "--max-cost-usd",
+      "0.25",
+      "--deadline-aware",
+      "on",
+      "--abstain",
+      "on",
+      "--beta-ci-width-max",
+      "0.4",
+      "--provider-cache-mark",
+      "cli-mark",
+      "--vram-probe",
+      "off",
+      "--json",
+    ]);
+    const routingCfg = routingSet.status === 0 ? JSON.parse(routingSet.stdout).config : null;
+    assert(
+      routingSet.status === 0 &&
+        routingCfg?.exploreBudget?.policy === "thompson" &&
+        routingCfg?.exploreBudget?.maxCostUsd === 0.25 &&
+        routingCfg?.deadlineAware === true &&
+        routingCfg?.uncertaintyAbstain === true &&
+        routingCfg?.betaCiWidthMax === 0.4 &&
+        routingCfg?.providerCacheMark === "cli-mark" &&
+        routingCfg?.vramProbe === false,
+      "R5: CLI hybrid-policy routing сохраняет persisted-конфиг",
+    );
+    const routingShow = runCli(["hybrid-policy", "routing", "--json"]);
+    assert(
+      routingShow.status === 0 && JSON.parse(routingShow.stdout).config?.deadlineAware === true,
+      "R5: CLI hybrid-policy routing показывает конфиг",
+    );
+    const routingClear = runCli(["hybrid-policy", "routing", "--clear", "--json"]);
+    const routingDefault = routingClear.status === 0 ? JSON.parse(routingClear.stdout).config : null;
+    assert(
+      routingClear.status === 0 &&
+        routingDefault?.deadlineAware === false &&
+        routingDefault?.exploreBudget?.policy === "epsilon-greedy" &&
+        routingDefault?.exploreBudget?.enabled === true,
+      "R5: CLI hybrid-policy routing --clear возвращает дефолты",
+    );
   } finally {
     initDb(snapshotDbPath);
   }

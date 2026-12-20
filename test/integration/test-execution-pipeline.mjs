@@ -2062,6 +2062,165 @@ check(
     st59PlainRun.flywheel === undefined,
 );
 
+// --- R5: persisted routing config + plan wiring (TI-24/26/29/30/31/32) ---
+{
+  const routing = await import("../../dist/core/routing-config.js");
+  const cloudCap = await import("../../dist/core/cloud-spend-cap.js");
+  const defaultCfg = routing.getRoutingConfig();
+  check(
+    "R5: routing-config defaults сохраняют поведение (explore on, deadline/abstain/vram off)",
+    defaultCfg.exploreBudget.enabled === true &&
+      defaultCfg.exploreBudget.policy === "epsilon-greedy" &&
+      defaultCfg.deadlineAware === false &&
+      defaultCfg.uncertaintyAbstain === false &&
+      defaultCfg.vramProbe === false &&
+      defaultCfg.providerCacheMark === null,
+  );
+  const updated = routing.updateRoutingConfig({
+    exploreBudget: { policy: "thompson", maxCostUsd: 0.5 },
+    deadlineAware: true,
+    uncertaintyAbstain: true,
+    betaCiWidthMax: 0.4,
+    providerCacheMark: "cfg-cache-mark",
+    vramProbe: false,
+  });
+  check(
+    "R5: updateRoutingConfig сохраняет partial-обновление",
+    updated.exploreBudget.policy === "thompson" &&
+      updated.exploreBudget.maxCostUsd === 0.5 &&
+      updated.deadlineAware === true &&
+      updated.uncertaintyAbstain === true &&
+      updated.betaCiWidthMax === 0.4 &&
+      updated.providerCacheMark === "cfg-cache-mark" &&
+      routing.getRoutingConfig().deadlineAware === true,
+  );
+  let badCfgRejected = false;
+  try {
+    routing.normalizeRoutingConfig({ betaCiWidthMax: 2 });
+  } catch {
+    badCfgRejected = true;
+  }
+  check("R5: routing-config отклоняет betaCiWidthMax вне (0,1]", badCfgRejected);
+
+  // Класс с 3/3 pass и средним временем 600с: local по capability, но deadline 1с.
+  for (let i = 0; i < 3; i++) {
+    capability.recordCapabilityOutcome({
+      taskType: "deadline_probe",
+      model: "local/probe",
+      passed: true,
+      timeMs: 600000,
+    });
+  }
+  const deadlineCtx = ac1.createAdHocRunContext("deadline probe", {
+    taskName: "r5-deadline",
+    cwd: tempRoot,
+    taskType: "deadline_probe",
+    metadata: { deadlineMs: 1000 },
+  });
+  routing.updateRoutingConfig({ deadlineAware: true, uncertaintyAbstain: false });
+  const deadlinePlan = await ac1.buildExecutionPlan(deadlineCtx);
+  check(
+    "TI-26: persisted deadlineAware переводит local→cloud при deadlineMs<avgTimeMs",
+    deadlinePlan.steps[0].route.target === "cloud" &&
+      deadlinePlan.steps[0].route.reason.startsWith("deadline-aware-cloud-first:") &&
+      deadlinePlan.steps[0].trace?.routerV2?.deadlineAware?.wouldCloudFirst === true,
+    JSON.stringify({
+      target: deadlinePlan.steps[0].route.target,
+      reason: deadlinePlan.steps[0].route.reason,
+      deadline: deadlinePlan.steps[0].trace?.routerV2?.deadlineAware,
+    }),
+  );
+  routing.updateRoutingConfig({ deadlineAware: false, uncertaintyAbstain: true, betaCiWidthMax: 0.5 });
+  const abstainPlan = await ac1.buildExecutionPlan(deadlineCtx);
+  check(
+    "TI-31: persisted uncertaintyAbstain переводит широкий CI 3/3 в review/abstain",
+    abstainPlan.steps[0].route.target === "review" &&
+      abstainPlan.steps[0].route.decision?.abstain === true &&
+      typeof abstainPlan.steps[0].route.decision?.uncertaintyWidth === "number",
+    JSON.stringify({
+      target: abstainPlan.steps[0].route.target,
+      decision: abstainPlan.steps[0].route.decision,
+    }),
+  );
+  routing.updateRoutingConfig({ uncertaintyAbstain: false, deadlineAware: false, providerCacheMark: null });
+  const vramCtx = ac1.createAdHocRunContext("patch probe", {
+    taskName: "r5-vram",
+    cwd: tempRoot,
+    taskType: "patch_probe",
+    metadata: { freeVramMb: 16384, providerCacheMark: "meta-mark" },
+  });
+  const vramPlan = await ac1.buildExecutionPlan(vramCtx);
+  check(
+    "TI-30: freeVramMb из metadata попадает в trace.vramModel (large при >=12GB)",
+    vramPlan.steps[0].trace?.routerV2?.vramModel?.model === "mimo-v2.6:9b" &&
+      vramPlan.steps[0].trace?.routerV2?.vramModel?.applies === true,
+    JSON.stringify(vramPlan.steps[0].trace?.routerV2?.vramModel),
+  );
+
+  // TI-29: прямой cloud-маршрут удерживается cap'ом (по умолчанию caps null).
+  cloudCap.setCloudSpendCapConfig({ weeklyUsdCap: 0, monthlyUsdCap: null });
+  const cloudCtx = ac1.createAdHocRunContext("cloud probe", {
+    taskName: "r5-cloud-cap",
+    cwd: tempRoot,
+    taskType: "jira_update_task",
+  });
+  const cloudPlan = await ac1.buildExecutionPlan(cloudCtx);
+  check(
+    "TI-29: persisted cap удерживает прямой cloud-маршрут в review с трассой",
+    cloudPlan.steps[0].route.target === "review" &&
+      cloudPlan.steps[0].route.reason.startsWith("cloud-spend-cap:") &&
+      cloudPlan.steps[0].trace?.routerV2?.cloudSpendCap?.holdCloud === true &&
+      cloudPlan.steps[0].trace?.routerV2?.cloudSpendCap?.alert100 === true,
+    JSON.stringify({
+      target: cloudPlan.steps[0].route.target,
+      reason: cloudPlan.steps[0].route.reason,
+      cap: cloudPlan.steps[0].trace?.routerV2?.cloudSpendCap,
+    }),
+  );
+  cloudCap.clearCloudSpendCapConfig();
+  routing.clearRoutingConfig();
+  const notifications = await import("../../dist/notifications.js");
+  const notified = await notifications.notifyCloudSpendCap({
+    spentWeekUsd: 12,
+    spentMonthUsd: 12,
+    weeklyCap: 10,
+    monthlyCap: null,
+    alert80: true,
+    alert100: true,
+    holdCloud: true,
+    reasons: ["weekly-cap-reached"],
+  });
+  check("TI-29: notifyCloudSpendCap fail-open без включённых уведомлений", notified === false);
+
+  // TI-24: денежный потолок explore читается из недельной книги.
+  capability.addExploreCostUsage("explore_cost_probe", 0.02);
+  const costCtx = ac1.createAdHocRunContext("cost probe", {
+    taskName: "r5-explore-cost",
+    cwd: tempRoot,
+    taskType: "explore_cost_probe",
+  });
+  const costPlan = await ac1.buildExecutionPlan(costCtx, {
+    exploreBudget: { enabled: true, maxCostUsd: 0.01, policy: "thompson" },
+  });
+  check(
+    "TI-24: maxCostUsd из книги расхода даёт review/explore-cost-cap-exhausted",
+    costPlan.steps[0].route.target === "review" && costPlan.steps[0].route.reason === "explore-cost-cap-exhausted",
+    JSON.stringify({ target: costPlan.steps[0].route.target, reason: costPlan.steps[0].route.reason }),
+  );
+
+  const missionWithDeadline = mission.normalizeMissionSpec({ prompt: "p", deadlineMs: 1500 });
+  let badDeadlineRejected = false;
+  try {
+    mission.normalizeMissionSpec({ prompt: "p", deadlineMs: 0 });
+  } catch {
+    badDeadlineRejected = true;
+  }
+  check(
+    "TI-26: MissionSpec deadlineMs валидируется и сохраняется",
+    missionWithDeadline.deadlineMs === 1500 && badDeadlineRejected,
+  );
+}
+
 // --- B-1: экономия прогона должна попадать в gate_outcomes вместе с вердиктом ---
 const b1Context = ac1.createAdHocRunContext("run gate outcomes", {
   taskName: "b1-economics",

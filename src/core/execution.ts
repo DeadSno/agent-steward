@@ -34,6 +34,7 @@ import {
   capabilityRouterLearn,
   consumeExploreUsage,
   getCapability,
+  getExploreCostUsageUsd,
   getExploreUsage,
   isGateQuarantined,
   recordGateVerdict,
@@ -82,6 +83,8 @@ import {
 } from "./hybrid-router-v2.js";
 import { buildLedgerRouterV2Records } from "./dataset-export.js";
 import { evaluateCloudSpendCap, getCloudSpendCapConfig, sumCloudSpendUsd } from "./cloud-spend-cap.js";
+import { getRoutingConfig } from "./routing-config.js";
+import { preflightVramPressure } from "./local-vram.js";
 import {
   DEFAULT_HYBRID_POLICY,
   isHybridRouterV2EnforceEnabled,
@@ -778,6 +781,9 @@ function exploreBudgetBlockReason(route: StepRoute): string | null {
   const usage = getExploreUsage(route.taskType);
   const limit = Math.max(1, Math.min(budget.maxRuns, budget.windowRuns));
   if (usage.tokens >= budget.maxTokens) return "explore-token-budget-exhausted";
+  if (budget.maxCostUsd !== null && getExploreCostUsageUsd(route.taskType) >= budget.maxCostUsd) {
+    return "explore-cost-cap-exhausted";
+  }
   if (usage.runs >= limit) return "explore-budget-exhausted";
   return null;
 }
@@ -953,15 +959,74 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
     warnings.push(`Гейт "${qualityGate}" в карантине: автоматический роутинг отключён.`);
   }
   const ledgerStats = loadRouterV2LedgerStats();
+  // R5: persisted-конфиг маршрутизации (explore/abstain/deadline/cache/vram);
+  // явные options вызывающего имеют приоритет над сохранённым конфигом.
+  const routingConfig = getRoutingConfig();
+  const effectiveExploreBudget = options.exploreBudget ?? routingConfig.exploreBudget;
+  const effectiveDeadlineAware = options.deadlineAware ?? routingConfig.deadlineAware;
+  const effectiveThresholds: CapabilityThresholds | undefined =
+    options.thresholds !== undefined
+      ? options.thresholds
+      : routingConfig.uncertaintyAbstain
+        ? {
+            uncertaintyAbstain: true,
+            ...(routingConfig.betaCiWidthMax !== null ? { betaCiWidthMax: routingConfig.betaCiWidthMax } : {}),
+          }
+        : undefined;
+  const metadataFreeVram = (() => {
+    const raw = context.metadata?.freeVramMb;
+    return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : null;
+  })();
+  let probedFreeVramMb: number | null = null;
+  if (
+    routingConfig.vramProbe &&
+    metadataFreeVram === null &&
+    planned.steps.some((step) => /patch|build/i.test(step.taskType))
+  ) {
+    try {
+      const pressure = await preflightVramPressure();
+      if (pressure.status !== "unknown") {
+        const freeBytes = Math.max(0, pressure.availableBytes - pressure.totalBytes);
+        probedFreeVramMb = Math.round((freeBytes / 1024 ** 2) * 100) / 100;
+      }
+    } catch {
+      probedFreeVramMb = null;
+    }
+  }
+  const effectiveFreeVramMb = metadataFreeVram ?? probedFreeVramMb;
+  const metadataCacheMark = (() => {
+    const raw = context.metadata?.providerCacheMark;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  })();
+  const effectiveCacheMark =
+    metadataCacheMark ??
+    routingConfig.providerCacheMark ??
+    (process.env.AGENT_STEWARD_PROVIDER_CACHE_MARK?.trim() || null);
+  // TI-29: денежный cap облачного расхода применяется и к прямому cloud-маршруту
+  // (не только к эскалации). По умолчанию caps null — поведение не меняется.
+  const spendCapConfig = getCloudSpendCapConfig();
+  let planCloudCap: ReturnType<typeof evaluateCloudSpendCap> | null = null;
+  if (spendCapConfig.weeklyUsdCap !== null || spendCapConfig.monthlyUsdCap !== null) {
+    try {
+      const spent = sumCloudSpendUsd(listAllGateOutcomes());
+      planCloudCap = evaluateCloudSpendCap({
+        config: spendCapConfig,
+        spentWeekUsd: spent.spentWeekUsd,
+        spentMonthUsd: spent.spentMonthUsd,
+      });
+    } catch {
+      planCloudCap = null;
+    }
+  }
   const steps = planned.steps.map((step, order) => {
-    const baseRoute = routeStep(step.taskType, options.thresholds, {
-      exploreBudget: options.exploreBudget ?? { enabled: true },
+    const baseRoute = routeStep(step.taskType, effectiveThresholds, {
+      exploreBudget: effectiveExploreBudget,
     });
     // TI-26: дедлайн-осведомлённый cloud-first (opt-in). Оценка — по probe
     // снимка, иначе по среднему времени класса из capability-карты.
     let deadlineRoute = baseRoute;
     let deadlineDecision: ReturnType<typeof evaluateDeadlineAwareRouting> | null = null;
-    if (options.deadlineAware === true && !quarantined && baseRoute.target === "local") {
+    if (effectiveDeadlineAware === true && !quarantined && baseRoute.target === "local") {
       const prelimSnapshot = buildHybridFeatureSnapshot(
         {
           taskType: step.taskType,
@@ -980,15 +1045,25 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
         deadlineRoute = { ...cloudRoute, reason: `deadline-aware-cloud-first:${deadlineDecision.reasons.join(",")}` };
       }
     }
+    const cappedRoute: StepRoute =
+      !quarantined && deadlineRoute.target === "cloud" && planCloudCap?.holdCloud === true
+        ? {
+            ...deadlineRoute,
+            target: "review",
+            executor: null,
+            transport: null,
+            reason: `cloud-spend-cap:${planCloudCap.reasons.join(",")}`,
+          }
+        : deadlineRoute;
     const route: StepRoute = quarantined
       ? {
-          ...deadlineRoute,
+          ...cappedRoute,
           target: "review",
           executor: null,
           transport: null,
           reason: `gate-quarantined:${qualityGate}`,
         }
-      : deadlineRoute;
+      : cappedRoute;
     if (route.target === "review" || route.target === "explore") {
       warnings.push(`Шаг "${step.stepName}" (${step.taskType}) не исполняется автоматически: ${route.reason}`);
     }
@@ -1011,10 +1086,24 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
         modelId: slash > 0 && model ? model.slice(slash + 1) : model,
         budgeterContextTokens: compiledContext.estimatedTokens > 0 ? compiledContext.estimatedTokens : null,
         deadlineMs: deadlineMsFromMetadata(context.metadata),
+        freeVramMb: effectiveFreeVramMb,
+        providerCacheMark: effectiveCacheMark,
       },
       new Date(),
     );
     trace.routerV2 = routerV2TraceForStep(step.stepName, route.taskType, snapshot, ledgerStats);
+    if (planCloudCap && deadlineRoute.target === "cloud") {
+      trace.routerV2.cloudSpendCap = {
+        holdCloud: planCloudCap.holdCloud,
+        alert80: planCloudCap.alert80,
+        alert100: planCloudCap.alert100,
+        spentWeekUsd: planCloudCap.spentWeekUsd,
+        spentMonthUsd: planCloudCap.spentMonthUsd,
+        weeklyCap: planCloudCap.weeklyCap,
+        monthlyCap: planCloudCap.monthlyCap,
+        reasons: planCloudCap.reasons,
+      };
+    }
     if (deadlineDecision) {
       trace.routerV2.deadlineAware = {
         applies: deadlineDecision.applies,
@@ -2474,6 +2563,8 @@ async function executeStepWithEscalation(
                 nextExecutorId: nextExecutor.id,
               },
             });
+            // TI-29: уведомляем владельца о 80%/100% (дедуп 24ч, fail-open).
+            void import("../notifications.js").then((mod) => mod.notifyCloudSpendCap(capEvaluation)).catch(() => {});
           }
           if (capEvaluation.holdCloud) {
             throw new Error(

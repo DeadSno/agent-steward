@@ -245,6 +245,8 @@ export interface MissionSpec {
   sessionId?: string;
   /** Таймаут исполнения в секундах (по умолчанию 3600). */
   timeoutSeconds?: number;
+  /** TI-26 (R5): дедлайн миссии в миллисекундах для deadline-aware cloud-first. */
+  deadlineMs?: number;
   /** Quality Gate: команда, ненулевой код которой проваливает миссию. */
   gate?: string;
   /** Таймаут Quality Gate в секундах (по умолчанию 300). */
@@ -421,6 +423,14 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
     }
     tokenBudget = input.tokenBudget;
   }
+  // TI-26 (R5): deadlineMs необязателен; заданный — положительное конечное число мс.
+  let deadlineMs: number | undefined;
+  if (input.deadlineMs !== undefined) {
+    if (typeof input.deadlineMs !== "number" || !Number.isFinite(input.deadlineMs) || input.deadlineMs <= 0) {
+      throw new Error('Поле миссии "deadlineMs" должно быть положительным числом миллисекунд.');
+    }
+    deadlineMs = input.deadlineMs;
+  }
 
   // ST-143.3: boolean нормализатор pipeline не принимает (возвращает null) —
   // `true` раскрываем здесь в дефолтный dashboard-канал.
@@ -443,6 +453,7 @@ export function normalizeMissionSpec(input: MissionSpec): MissionSpec {
     session,
     sessionId: input.sessionId?.trim() || undefined,
     timeoutSeconds: positiveInt(input.timeoutSeconds, "timeoutSeconds", DEFAULT_TIMEOUT_SECONDS),
+    deadlineMs,
     gate: input.gate?.trim() || undefined,
     gateTimeoutSeconds:
       input.gateTimeoutSeconds === undefined
@@ -480,6 +491,7 @@ export function createMissionContext(spec: MissionSpec): RunContext {
       mission: true,
       gate: spec.gate ?? null,
       timeoutSeconds: spec.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
+      deadlineMs: spec.deadlineMs ?? null,
       harness: spec.harness ?? null,
       // ST-139.1: параметры эскалации — в provenance запуска.
       cloudModel: spec.cloudModel ?? null,

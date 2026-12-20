@@ -93,6 +93,7 @@ import {
 } from "./core/dataset-export.js";
 import { evaluateHybridRouterV2Calibration } from "./core/hybrid-router-v2.js";
 import { clearCloudSpendCapConfig, getCloudSpendCapConfig, setCloudSpendCapConfig } from "./core/cloud-spend-cap.js";
+import { clearRoutingConfig, getRoutingConfig, updateRoutingConfig } from "./core/routing-config.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
 import { fetchGithubIssue, parseGithubRef } from "./core/github-sink.js";
 
@@ -122,6 +123,10 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward hybrid-policy clear [--json]
   agent-steward hybrid-policy router-v2 [--enable|--disable] [--json]
   agent-steward hybrid-policy cloud-spend-cap [--weekly <usd>] [--monthly <usd>] [--clear] [--json]
+  agent-steward hybrid-policy routing [--json] [--clear] [--explore on|off] [--explore-policy epsilon-greedy|thompson]
+      [--epsilon <0..1>] [--max-runs <n>] [--window-runs <n>] [--max-tokens <n>] [--near-limit-runs <n>]
+      [--max-cost-usd <usd|none>] [--deadline-aware on|off] [--abstain on|off]
+      [--beta-ci-width-max <0..1|none>] [--provider-cache-mark <mark|none>] [--vram-probe on|off]
   agent-steward secret list [--json]
   agent-steward secret rotate --name <NAME> [--json]
   agent-steward secret audit [--limit <n>] [--json]
@@ -675,6 +680,7 @@ async function runAdHoc(args: string[]): Promise<number> {
     "--cloud-model",
     "--token-budget",
     "--timeout",
+    "--deadline-ms",
     "--policy",
     "--allow-tools",
     "--deny-tools",
@@ -703,7 +709,7 @@ async function runAdHoc(args: string[]): Promise<number> {
   if (!prompt?.trim()) {
     console.error(
       "agent-steward run <prompt> [--cwd <dir>] [--gate <cmd>] [--task-type <type>] " +
-        "[--model <model>] [--cloud-model <model>] [--token-budget <n>] [--timeout <sec>] [--policy hybrid|secure|legacy] " +
+        "[--model <model>] [--cloud-model <model>] [--token-budget <n>] [--timeout <sec>] [--deadline-ms <ms>] [--policy hybrid|secure|legacy] " +
         "[--allow-tools a,b] [--deny-tools a,b] [--session new|reuse|last] " +
         "[--session-id ses_...] [--runner local|docker|ssh] [--runner-image <img>] " +
         "[--runner-host <host>] [--runner-user <user>] [--runner-opt-out] [--runner-sandbox] " +
@@ -725,6 +731,13 @@ async function runAdHoc(args: string[]): Promise<number> {
   const tokenBudget = tokenBudgetRaw === undefined ? undefined : Number(tokenBudgetRaw);
   if (tokenBudget !== undefined && (!Number.isInteger(tokenBudget) || tokenBudget <= 0)) {
     console.error("--token-budget должен быть целым положительным числом.");
+    return 2;
+  }
+  // TI-26 (R5): дедлайн миссии в миллисекундах (deadline-aware cloud-first).
+  const deadlineRaw = flagValue(args, "--deadline-ms");
+  const deadlineMs = deadlineRaw === undefined ? undefined : Number(deadlineRaw);
+  if (deadlineMs !== undefined && (!Number.isFinite(deadlineMs) || deadlineMs <= 0)) {
+    console.error("--deadline-ms должен быть положительным числом миллисекунд.");
     return 2;
   }
   const policyRaw = flagValue(args, "--policy");
@@ -800,6 +813,7 @@ async function runAdHoc(args: string[]): Promise<number> {
     session: sessionRaw as MissionSpec["session"],
     sessionId: flagValue(args, "--session-id"),
     timeoutSeconds,
+    deadlineMs,
     gate: flagValue(args, "--gate"),
     gateTimeoutSeconds: undefined,
     policy: policyRaw as MissionSpec["policy"],
@@ -1214,7 +1228,8 @@ function runHybridPolicy(args: string[]): number {
     command !== "set" &&
     command !== "clear" &&
     command !== "router-v2" &&
-    command !== "cloud-spend-cap"
+    command !== "cloud-spend-cap" &&
+    command !== "routing"
   ) {
     console.error(`hybrid-policy: неизвестная подкоманда «${command}».`);
     console.error(USAGE);
@@ -1251,6 +1266,94 @@ function runHybridPolicy(args: string[]): number {
           weeklyUsdCap: weeklyRaw === undefined ? config.weeklyUsdCap : Number(weeklyRaw),
           monthlyUsdCap: monthlyRaw === undefined ? config.monthlyUsdCap : Number(monthlyRaw),
         });
+      }
+      if (json) console.log(JSON.stringify({ config }, null, 2));
+      else console.log(JSON.stringify(config, null, 2));
+      return 0;
+    }
+    if (command === "routing") {
+      // R5: persisted-конфиг explore/abstain/deadline/cache/vram. Без флагов — показать.
+      const parseBool = (name: string): boolean | undefined => {
+        const raw = flagValue(rest, name);
+        if (raw === undefined) return undefined;
+        if (["on", "true", "1", "enable", "enabled", "yes"].includes(raw.toLowerCase())) return true;
+        if (["off", "false", "0", "disable", "disabled", "no"].includes(raw.toLowerCase())) return false;
+        throw new Error(`${name}: ожидается on или off.`);
+      };
+      const parseNumber = (name: string): number | undefined => {
+        const raw = flagValue(rest, name);
+        if (raw === undefined) return undefined;
+        const n = Number(raw);
+        if (!Number.isFinite(n)) throw new Error(`${name}: ожидается число.`);
+        return n;
+      };
+      const parseNullableNumber = (name: string): number | null | undefined => {
+        const raw = flagValue(rest, name);
+        if (raw === undefined) return undefined;
+        if (["none", "null", "off"].includes(raw.toLowerCase())) return null;
+        const n = Number(raw);
+        if (!Number.isFinite(n)) throw new Error(`${name}: ожидается число или none.`);
+        return n;
+      };
+      let config = getRoutingConfig();
+      if (rest.includes("--clear")) {
+        config = clearRoutingConfig();
+      } else {
+        const exploreEnabled = parseBool("--explore");
+        const explorePolicy = flagValue(rest, "--explore-policy");
+        if (explorePolicy !== undefined && explorePolicy !== "epsilon-greedy" && explorePolicy !== "thompson") {
+          throw new Error("--explore-policy: ожидается epsilon-greedy или thompson.");
+        }
+        const epsilon = parseNumber("--epsilon");
+        const maxRuns = parseNumber("--max-runs");
+        const windowRuns = parseNumber("--window-runs");
+        const maxTokens = parseNumber("--max-tokens");
+        const nearLimitRuns = parseNumber("--near-limit-runs");
+        const maxCostUsd = parseNullableNumber("--max-cost-usd");
+        const deadlineAware = parseBool("--deadline-aware");
+        const abstain = parseBool("--abstain");
+        const betaCiWidthMax = parseNullableNumber("--beta-ci-width-max");
+        const cacheMarkRaw = flagValue(rest, "--provider-cache-mark");
+        const providerCacheMark =
+          cacheMarkRaw === undefined
+            ? undefined
+            : ["none", "null"].includes(cacheMarkRaw.toLowerCase())
+              ? null
+              : cacheMarkRaw;
+        const vramProbe = parseBool("--vram-probe");
+        const hasUpdate =
+          exploreEnabled !== undefined ||
+          explorePolicy !== undefined ||
+          epsilon !== undefined ||
+          maxRuns !== undefined ||
+          windowRuns !== undefined ||
+          maxTokens !== undefined ||
+          nearLimitRuns !== undefined ||
+          maxCostUsd !== undefined ||
+          deadlineAware !== undefined ||
+          abstain !== undefined ||
+          betaCiWidthMax !== undefined ||
+          providerCacheMark !== undefined ||
+          vramProbe !== undefined;
+        if (hasUpdate) {
+          config = updateRoutingConfig({
+            exploreBudget: {
+              ...(exploreEnabled !== undefined ? { enabled: exploreEnabled } : {}),
+              ...(explorePolicy !== undefined ? { policy: explorePolicy } : {}),
+              ...(epsilon !== undefined ? { epsilon } : {}),
+              ...(maxRuns !== undefined ? { maxRuns } : {}),
+              ...(windowRuns !== undefined ? { windowRuns } : {}),
+              ...(maxTokens !== undefined ? { maxTokens } : {}),
+              ...(nearLimitRuns !== undefined ? { nearLimitRuns } : {}),
+              ...(maxCostUsd !== undefined ? { maxCostUsd } : {}),
+            },
+            ...(deadlineAware !== undefined ? { deadlineAware } : {}),
+            ...(abstain !== undefined ? { uncertaintyAbstain: abstain } : {}),
+            ...(betaCiWidthMax !== undefined ? { betaCiWidthMax } : {}),
+            ...(providerCacheMark !== undefined ? { providerCacheMark } : {}),
+            ...(vramProbe !== undefined ? { vramProbe } : {}),
+          });
+        }
       }
       if (json) console.log(JSON.stringify({ config }, null, 2));
       else console.log(JSON.stringify(config, null, 2));
