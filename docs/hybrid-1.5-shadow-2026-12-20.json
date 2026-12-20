@@ -1,0 +1,91 @@
+{
+  "format": "agent-steward.report.hybrid-router-v2-shadow",
+  "version": "1.0",
+  "schemaVersion": "1",
+  "generatedAt": "2026-12-20T15:06:38.608Z",
+  "samples": 24,
+  "applicableSamples": 24,
+  "cloudMeanCostUsd": 0.017472958333333333,
+  "verdict": "win",
+  "applicableClasses": [
+    "build",
+    "docs",
+    "patch",
+    "read-only",
+    "summary",
+    "test-fix",
+    "triage"
+  ],
+  "classes": [
+    {
+      "taskClass": "build",
+      "samples": 3,
+      "baselineBrier": 0.3541666666666667,
+      "predictorBrier": 0.365,
+      "win": false,
+      "applicable": true
+    },
+    {
+      "taskClass": "docs",
+      "samples": 3,
+      "baselineBrier": 0.3541666666666667,
+      "predictorBrier": 0.34833333333333333,
+      "win": true,
+      "applicable": true
+    },
+    {
+      "taskClass": "patch",
+      "samples": 6,
+      "baselineBrier": 0.29251700680272114,
+      "predictorBrier": 0.2902551020408164,
+      "win": true,
+      "applicable": true
+    },
+    {
+      "taskClass": "read-only",
+      "samples": 3,
+      "baselineBrier": 0.0625,
+      "predictorBrier": 0.03999999999999998,
+      "win": true,
+      "applicable": true
+    },
+    {
+      "taskClass": "summary",
+      "samples": 3,
+      "baselineBrier": 0.3541666666666667,
+      "predictorBrier": 0.34833333333333333,
+      "win": true,
+      "applicable": true
+    },
+    {
+      "taskClass": "test-fix",
+      "samples": 3,
+      "baselineBrier": 0.0625,
+      "predictorBrier": 0.03999999999999998,
+      "win": true,
+      "applicable": true
+    },
+    {
+      "taskClass": "triage",
+      "samples": 3,
+      "baselineBrier": 0.3541666666666667,
+      "predictorBrier": 0.34833333333333333,
+      "win": true,
+      "applicable": true
+    }
+  ],
+  "weekly": [
+    {
+      "isoWeek": "2026-W51",
+      "samples": 24,
+      "baselineBrier": 0.2658375850340136,
+      "predictorBrier": 0.25881377551020407
+    }
+  ],
+  "methodology": [
+    "Выборки — каждая локальная попытка (рука always-local; fallback — первая попытка производной руки router для задач без локальной руки); ключ выборки — задача + recordedAt, поэтому повторы корпуса в разных прогонах считаются отдельными выборками, а производные записи выборку не двоят.",
+    "Базлайн L2 — сглаженная first-pass ставка класса (k+1)/(n+2) в leave-one-out; предиктор добавляет документированные сдвиги по признакам снимка HYB-1.1 и применяется только при ≥3 выборках класса.",
+    "Brier сравнивается на применимых выборках (24); знаменатели указаны в каждой строке. Ожидаемая стоимость предиктора не входит в вердикт этого этапа.",
+    "Enforce запрещён до выигрыша над базой в shadow и политики HYB-3.1 (HYB-1.3); kill-гейт HYB-0.2 пройден 20.12.2026 на платных повторах, но enforce требует выигрыша на различных задачах (HYB-1.6) — применимость сужается до классов с доказанным выигрышем."
+  ]
+}

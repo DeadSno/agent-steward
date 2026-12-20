@@ -1,0 +1,245 @@
+{
+  "format": "agent-steward.report.hybrid-router-v2-calibration",
+  "version": "1.0",
+  "schemaVersion": "1",
+  "generatedAt": "2026-12-20T15:06:38.646Z",
+  "sampleCount": 24,
+  "applicableSamples": 24,
+  "cloudMeanCostUsd": 0.017472958333333333,
+  "overall": {
+    "bins": [
+      {
+        "bin": 0,
+        "from": 0,
+        "to": 0.1,
+        "count": 0,
+        "meanPredicted": null,
+        "observedRate": null
+      },
+      {
+        "bin": 1,
+        "from": 0.1,
+        "to": 0.2,
+        "count": 0,
+        "meanPredicted": null,
+        "observedRate": null
+      },
+      {
+        "bin": 2,
+        "from": 0.2,
+        "to": 0.3,
+        "count": 0,
+        "meanPredicted": null,
+        "observedRate": null
+      },
+      {
+        "bin": 3,
+        "from": 0.3,
+        "to": 0.4,
+        "count": 0,
+        "meanPredicted": null,
+        "observedRate": null
+      },
+      {
+        "bin": 4,
+        "from": 0.4,
+        "to": 0.5,
+        "count": 3,
+        "meanPredicted": 0.45,
+        "observedRate": 0.3333333333333333
+      },
+      {
+        "bin": 5,
+        "from": 0.5,
+        "to": 0.6,
+        "count": 0,
+        "meanPredicted": null,
+        "observedRate": null
+      },
+      {
+        "bin": 6,
+        "from": 0.6,
+        "to": 0.7,
+        "count": 15,
+        "meanPredicted": 0.6600000000000001,
+        "observedRate": 0.6666666666666666
+      },
+      {
+        "bin": 7,
+        "from": 0.7,
+        "to": 0.8,
+        "count": 0,
+        "meanPredicted": null,
+        "observedRate": null
+      },
+      {
+        "bin": 8,
+        "from": 0.8,
+        "to": 0.9,
+        "count": 6,
+        "meanPredicted": 0.85,
+        "observedRate": 1
+      },
+      {
+        "bin": 9,
+        "from": 0.9,
+        "to": 1,
+        "count": 0,
+        "meanPredicted": null,
+        "observedRate": null
+      }
+    ],
+    "brier": 0.17411458333333332,
+    "ece": 0.0562499999999999
+  },
+  "classes": [
+    {
+      "taskClass": "build",
+      "samples": 3,
+      "brier": 0.23583333333333337,
+      "ece": 0.1166666666666667,
+      "meanPredicted": 0.45,
+      "observedRate": 0.3333333333333333
+    },
+    {
+      "taskClass": "docs",
+      "samples": 3,
+      "brier": 0.2225,
+      "ece": 0.016666666666666607,
+      "meanPredicted": 0.65,
+      "observedRate": 0.6666666666666666
+    },
+    {
+      "taskClass": "patch",
+      "samples": 6,
+      "brier": 0.22229166666666664,
+      "ece": 0.008333333333333304,
+      "meanPredicted": 0.6749999999999999,
+      "observedRate": 0.6666666666666666
+    },
+    {
+      "taskClass": "read-only",
+      "samples": 3,
+      "brier": 0.022499999999999975,
+      "ece": 0.1499999999999999,
+      "meanPredicted": 0.8500000000000001,
+      "observedRate": 1
+    },
+    {
+      "taskClass": "summary",
+      "samples": 3,
+      "brier": 0.2225,
+      "ece": 0.016666666666666607,
+      "meanPredicted": 0.65,
+      "observedRate": 0.6666666666666666
+    },
+    {
+      "taskClass": "test-fix",
+      "samples": 3,
+      "brier": 0.022499999999999975,
+      "ece": 0.1499999999999999,
+      "meanPredicted": 0.8500000000000001,
+      "observedRate": 1
+    },
+    {
+      "taskClass": "triage",
+      "samples": 3,
+      "brier": 0.2225,
+      "ece": 0.016666666666666607,
+      "meanPredicted": 0.65,
+      "observedRate": 0.6666666666666666
+    }
+  ],
+  "weekly": [
+    {
+      "isoWeek": "2026-W51",
+      "samples": 24,
+      "brier": 0.17411458333333332,
+      "ece": 0.0562499999999999
+    }
+  ],
+  "drift": [],
+  "thresholdSweep": [
+    {
+      "threshold": 0.3,
+      "retentionProxy": 0.625,
+      "expectedCostUsd": 0,
+      "savingVsAlwaysCloud": 1,
+      "unknownCostTasks": 0
+    },
+    {
+      "threshold": 0.4,
+      "retentionProxy": 0.625,
+      "expectedCostUsd": 0,
+      "savingVsAlwaysCloud": 1,
+      "unknownCostTasks": 0
+    },
+    {
+      "threshold": 0.5,
+      "retentionProxy": 0.75,
+      "expectedCostUsd": 0.00030775,
+      "savingVsAlwaysCloud": 0.9823681911282353,
+      "unknownCostTasks": 0
+    },
+    {
+      "threshold": 0.6,
+      "retentionProxy": 0.75,
+      "expectedCostUsd": 0.00030775,
+      "savingVsAlwaysCloud": 0.9823681911282353,
+      "unknownCostTasks": 0
+    },
+    {
+      "threshold": 0.7,
+      "retentionProxy": 1,
+      "expectedCostUsd": 0.014366499999999999,
+      "savingVsAlwaysCloud": 0.17690533824140242,
+      "unknownCostTasks": 0
+    },
+    {
+      "threshold": 0.8,
+      "retentionProxy": 1,
+      "expectedCostUsd": 0.014366499999999999,
+      "savingVsAlwaysCloud": 0.17690533824140242,
+      "unknownCostTasks": 0
+    }
+  ],
+  "exploreSweep": [
+    {
+      "share": 0,
+      "expectedCostUsd": 0.017454249999999998
+    },
+    {
+      "share": 0.02,
+      "expectedCostUsd": 0.017392494999999997
+    },
+    {
+      "share": 0.05,
+      "expectedCostUsd": 0.017299862499999995
+    },
+    {
+      "share": 0.1,
+      "expectedCostUsd": 0.017145475
+    },
+    {
+      "share": 0.2,
+      "expectedCostUsd": 0.0168367
+    }
+  ],
+  "recommendation": {
+    "recommendedThreshold": 0.8,
+    "recommendedExploreShare": 0.05,
+    "confidence": "ok",
+    "caveats": [
+      "Рекомендация информационная: пороги меняет только политика пользователя HYB-3.1 или canary HYB-1.3."
+    ],
+    "applied": false,
+    "requiresPolicy": true
+  },
+  "methodology": [
+    "p — внутривыборочная оценка HYB-1.2 (классовая статистика включает саму выборку); честная LOO-оценка — в shadow-отчёте HYB-1.2.",
+    "Retention в sweep — контрфактическая оценка на тех же задачах: контрфактическая оценка ≠ бухгалтерская цифра.",
+    "Рекомендации не применяются автоматически (applied:false, requiresPolicy:true); пороги меняет только политика HYB-3.1 или canary HYB-1.3.",
+    "Неизвестная стоимость исключается из средних и считается отдельно (unknownCostTasks); $0 вместо unknown не подставляется.",
+    "Дрейф языка — мультилейбл-приближение TVD=0.5·Σ|Δshare| (доли могут суммироваться >1); repoHash — только выборки с хэшем."
+  ]
+}

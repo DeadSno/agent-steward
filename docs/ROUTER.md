@@ -302,7 +302,7 @@ Pure function, no model (`src/core/hybrid-router-v2.ts`): predicts `P(local firs
 
 **Shadow evaluation.** Leave-one-out Brier score vs the same smoothed L2 baseline, per class and in weekly ISO rows. Verdicts: `win` / `no-win` / `insufficient-data`.
 
-**Real data (HYB-0.2 snapshot): insufficient data.** 2 local samples (read-only n=1, triage n=1), no applicable class. Honest narrowing: the candidate classes are read-only/patch/triage; the predictor stays shadow-only until real shadow data accumulates. Artifacts: `docs/hybrid-1.2-shadow-report.{md,json}`; reproduce with `node scripts/hybrid-bench.mjs shadow --input docs/hybrid-0.2-attempts.jsonl --out docs/hybrid-1.2-shadow-report.json`.
+**Real data (HYB-0.2 snapshot): insufficient data.** 2 local samples (read-only n=1, triage n=1), no applicable class. Honest narrowing: the candidate classes are read-only/patch/triage; the predictor stays shadow-only until real shadow data accumulates. Artifacts: `docs/hybrid-1.2-shadow-report.{md,json}`; reproduce with `node scripts/hybrid-bench.mjs shadow --input docs/hybrid-0.2-attempts.jsonl --out docs/hybrid-1.2-shadow-report.json`. **HYB-1.5 rerun (2026-12-20):** after the sampler fix (samples keyed by task+recordedAt), shadow over the 78 paid attempts gives 24 samples, 24 applicable, verdict `win` (Brier 0.2588 vs 0.2658; build class loses) — on repeats of the same 8 tasks, so enforce stays gated on HYB-1.6. Artifacts: `docs/hybrid-1.5-shadow-2026-12-20.{md,json}`, `docs/hybrid-1.5-calibration-2026-12-20.{md,json}`.
 
 ## Escalation bundle v2 (HYB-2.1, 2026-12-12)
 
@@ -393,9 +393,10 @@ Acceptance evidence: fake-invoker contract tests in `test/unit/test-hybrid.mjs` 
 менятся: схема готова к потреблению, как только появится policy-поверхность.
 Применение политики в маршрутизации (enforce) — HYB-1.3; оно по-прежнему
 блокировано гейтом HYB-1.2 (shadow — insufficient-data на старом корпусе;
-kill-gate HYB-0.2 пройден 20.12.2026 на платных повторах, но enforce требует
-обоих условий — перепрогон shadow запланирован как HYB-1.5), поэтому здесь
-политика только описывает и проверяет решение, не включая его.
+kill-gate HYB-0.2 пройден 20.12.2026 на платных повторах; перепрогон shadow
+по 78 платным попыткам выполнен как HYB-1.5 и дал win на повторах тех же
+задач, но enforce требует выигрыша на различных задачах — HYB-1.6), поэтому
+здесь политика только описывает и проверяет решение, не включая его.
 
 ## Pareto weekly report (HYB-3.2, 2026-12-12)
 
@@ -492,13 +493,13 @@ smokes stay honestly pending-auth for both presets until keys exist.
 Decision layers, in order:
 
 1. **Hard policy first.** Local-only classes, egress denial (sensitive class without an allowlisted provider, missing endpoint host, provider not allowlisted), or an exceeded full-cost ceiling force `local` regardless of the gate or the predictor.
-2. **Gate.** Enforce requires a recorded gate `{shadowVerdict: 'win', killGatePassed: true}`. The current record `HYBRID_ROUTER_V2_CURRENT_GATE` is `{shadowVerdict: 'insufficient-data', killGatePassed: true}`: the HYB-0.2 kill-gate component now **passes** (three paid repeats on 2026-12-20, pooled retention 24/24 at 62.6% saving — see the paid-repeats section above), but HYB-1.2 on real data still ends `insufficient-data` (2 samples, classes below the minimum of 3) because that verdict was computed on the old corpus; re-running shadow/calibration (HYB-1.2/HYB-1.4) on the 78 paid attempts of 2026-12-20 is the remaining precondition. With the gate closed every decision is `enforced: false`, `canaryShare: 0`, and routes by policy alone — a passed kill-gate alone does not open enforce.
+2. **Gate.** Enforce requires a recorded gate `{shadowVerdict: 'win', killGatePassed: true}`. The current record `HYBRID_ROUTER_V2_CURRENT_GATE` is `{shadowVerdict: 'insufficient-data', killGatePassed: true}`: the HYB-0.2 kill-gate component now **passes** (three paid repeats on 2026-12-20, pooled retention 24/24 at 62.6% saving — see the paid-repeats section above), but the recorded shadow verdict stays `insufficient-data`: HYB-1.5 (2026-12-20) re-ran shadow/calibration on the 78 paid attempts after the sampler started keying samples by task+recordedAt (corpus repeats count separately) and got a **win** on 24/24 applicable samples (Brier 0.2588 vs L2 baseline 0.2658; `docs/hybrid-1.5-shadow-2026-12-20.*`) — however those samples are repeats of the same 8 tasks with identical feature snapshots, weaker evidence than distinct tasks. The remaining precondition is a shadow-win on distinct tasks/production samples (**HYB-1.6**). With the gate closed every decision is `enforced: false`, `canaryShare: 0`, and routes by policy alone — a passed kill-gate alone does not open enforce.
 3. **Predictor applicability.** Below 3 samples per class the predictor does not apply; the decision falls back to policy without pretending a v2 choice was made.
 4. **Retention rollback.** When observed retention falls below `policy.retentionTarget` (default 0.95) the decision rolls back to `cloud` with `rolledBack: true` and `canaryShare: 0`.
 5. **Canary slot.** Inside the gate the cohort share is `policy.exploreShare` (economy 0.02 / balanced 0.05 / quality 0.1); slots at or above the share fall back to policy.
 6. **Expected full cost under the retention constraint.** The cohort routes `local` only when the expected full cost is known and does not exceed the known cloud mean; unknown cost routes `cloud` — cheapness is never assumed from missing data (unknown ≠ $0, HYB-0.3). `approvalRequired` follows policy and applies to cloud targets only.
 
-Production `route()` in src/router.ts is unchanged; the enforce decision is a pure function for callers, and execution wiring stays off until a shadow win is recorded on fresh (paid-repeat) data — the kill-gate half of the conjunction passed on 2026-12-20. Tests: `node test/unit/test-hybrid.mjs`, covering the closed current gate (insufficient-data/true), win-without-kill-gate, open-gate local/cloud/unknown-cost choices, rollback, local-only precedence, canary slot, and non-applicable classes.
+Production `route()` in src/router.ts is unchanged; the enforce decision is a pure function for callers, and execution wiring stays off until a shadow win is recorded on distinct tasks (HYB-1.6) — the kill-gate half of the conjunction passed on 2026-12-20, and the repeats win (HYB-1.5) does not open it. Tests: `node test/unit/test-hybrid.mjs`, covering the closed current gate (insufficient-data/true), win-without-kill-gate, open-gate local/cloud/unknown-cost choices, rollback, local-only precedence, canary slot, and non-applicable classes.
 
 ## Router v2 calibration and threshold sweep (HYB-1.4, 2026-12-12)
 

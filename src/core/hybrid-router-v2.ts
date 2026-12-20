@@ -111,25 +111,39 @@ function smoothedRate(firstPassCount: number, samples: number): number {
 }
 
 /**
- * Выборки локальных попыток из bench-записей: первая попытка руки
- * always-local на задачу (fallback — первая попытка производной руки router).
- * Производные router-записи HYB-0.2 не двоят выборку.
+ * Выборки локальных попыток из bench-записей: каждая попытка руки always-local
+ * (fallback — первая попытка производной руки router для задач без локальной
+ * руки). Ключ выборки — задача + recordedAt: повторы одного корпуса в разных
+ * прогонах (HYB-1.5, платные повторы 2026-12-20) считаются отдельными
+ * выборками, а производные router-записи выборку не двоят. До HYB-1.5 ключом
+ * был один taskId — повторы схлопывались в одну выборку на задачу.
  */
 export function collectHybridRouterV2Samples(records: readonly HybridAttemptRecord[]): HybridRouterV2Sample[] {
-  const byTask = new Map<string, HybridAttemptRecord>();
-  const sorted = [...records].sort((a, b) => a.attemptIndex - b.attemptIndex);
-  for (const arm of ["always-local", "router"] as const) {
-    for (const record of sorted) {
-      if (record.arm !== arm || byTask.has(record.taskId)) {
-        continue;
-      }
-      if (arm === "router" && record.attemptIndex !== 1) {
-        continue;
-      }
-      byTask.set(record.taskId, record);
+  const bySample = new Map<string, HybridAttemptRecord>();
+  const tasksWithLocalArm = new Set<string>();
+  const sorted = [...records].sort(
+    (a, b) => a.recordedAt.localeCompare(b.recordedAt) || a.attemptIndex - b.attemptIndex,
+  );
+  for (const record of sorted) {
+    if (record.arm !== "always-local") {
+      continue;
+    }
+    const key = `${record.taskId}|${record.recordedAt}`;
+    if (!bySample.has(key)) {
+      bySample.set(key, record);
+    }
+    tasksWithLocalArm.add(record.taskId);
+  }
+  for (const record of sorted) {
+    if (record.arm !== "router" || record.attemptIndex !== 1 || tasksWithLocalArm.has(record.taskId)) {
+      continue;
+    }
+    const key = `${record.taskId}|${record.recordedAt}`;
+    if (!bySample.has(key)) {
+      bySample.set(key, record);
     }
   }
-  return [...byTask.values()].map((record) => ({
+  return [...bySample.values()].map((record) => ({
     taskId: record.taskId,
     taskClass: record.features?.taskType ?? record.taskClass,
     recordedAt: record.recordedAt,
@@ -356,10 +370,10 @@ export function evaluateHybridRouterV2Shadow(
     classes,
     weekly,
     methodology: [
-      "Выборки — первая локальная попытка на задачу (рука always-local, fallback — первая попытка производной руки router); двойного учёта производных записей нет.",
+      "Выборки — каждая локальная попытка (рука always-local; fallback — первая попытка производной руки router для задач без локальной руки); ключ выборки — задача + recordedAt, поэтому повторы корпуса в разных прогонах считаются отдельными выборками, а производные записи выборку не двоят.",
       "Базлайн L2 — сглаженная first-pass ставка класса (k+1)/(n+2) в leave-one-out; предиктор добавляет документированные сдвиги по признакам снимка HYB-1.1 и применяется только при ≥3 выборках класса.",
       `Brier сравнивается на применимых выборках (${applicable.length}); знаменатели указаны в каждой строке. Ожидаемая стоимость предиктора не входит в вердикт этого этапа.`,
-      "Enforce запрещён до выигрыша над базой в shadow и политики HYB-3.1 (HYB-1.3); kill-гейт HYB-0.2 не пройдён — применимость сужается до классов с доказанным выигрышем.",
+      "Enforce запрещён до выигрыша над базой в shadow и политики HYB-3.1 (HYB-1.3); kill-гейт HYB-0.2 пройден 20.12.2026 на платных повторах, но enforce требует выигрыша на различных задачах (HYB-1.6) — применимость сужается до классов с доказанным выигрышем.",
     ],
   };
 }
@@ -415,12 +429,15 @@ export function formatHybridRouterV2Markdown(report: HybridRouterV2ShadowReport)
 // shadow-выигрыша HYB-1.2 (verdict 'win') и пройденного kill-гейта HYB-0.2.
 // Kill-гейт HYB-0.2 пройден 20.12.2026 на трёх платных повторах (pooled
 // retention 24/24, saving 62.6%, per-repeat 46.6–76.5% — criterion 1 в каждом;
-// reports/hybrid-pareto-0.2.json). Shadow-выигрыша на свежих данных ещё нет:
-// HYB-1.2 вердикт 'insufficient-data' посчитан по старому корпусу (2 сэмпла),
-// перепрогон shadow/calibrate по платным JSONL 2026-12-20 ещё предстоит,
-// поэтому гейт в целом закрыт, enforced остаётся false, а решения принимает
-// только политика. Production-роутер (src/router.ts) не тронут: route()
-// остаётся чистым L1–L3.
+// reports/hybrid-pareto-0.2.json). HYB-1.5 (20.12.2026): сэмплер стал считать
+// повторы корпуса отдельными выборками (ключ задача+recordedAt), shadow по
+// 78 платным попыткам дал verdict 'win' (24 применимые выборки,
+// docs/hybrid-1.5-shadow-2026-12-20) — но это повторы тех же 8 задач
+// (одинаковые признаки снимка), а не разные задачи. Такое доказательство
+// слабее production-выборок: гейт ниже сознательно остаётся
+// 'insufficient-data' до shadow-выигрыша на различных задачах (HYB-1.6),
+// enforced остаётся false, а решения принимает только политика.
+// Production-роутер (src/router.ts) не тронут: route() остаётся чистым L1–L3.
 
 export interface HybridRouterV2GateRecord {
   shadowVerdict: "win" | "no-win" | "insufficient-data";
@@ -429,8 +446,9 @@ export interface HybridRouterV2GateRecord {
 
 /**
  * Текущий гейт по реальным результатам: HYB-0.2 kill-gate пройден 20.12.2026
- * (killGatePassed=true), но HYB-1.2 shadow всё ещё 'insufficient-data' на
- * старом корпусе — активация enforce запрещена до shadow-win на свежих данных.
+ * (killGatePassed=true); shadow на платных повторах дал 'win' (HYB-1.5), но
+ * на повторах тех же задач — активация enforce запрещена до shadow-win на
+ * различных задачах/production-выборках (HYB-1.6).
  */
 export const HYBRID_ROUTER_V2_CURRENT_GATE: HybridRouterV2GateRecord = Object.freeze({
   shadowVerdict: "insufficient-data",

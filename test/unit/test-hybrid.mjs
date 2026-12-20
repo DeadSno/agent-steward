@@ -731,6 +731,23 @@ check("HYB-1.2: выборки — первая локальная попытк�
   assert.equal(samples.find((s) => s.taskId === "b").taskClass, "patch", "класс берётся из снимка HYB-1.1");
 });
 
+check("HYB-1.5: повторы задачи в разных прогонах — отдельные выборки (ключ задача+recordedAt)", () => {
+  const records = [
+    v2Record({ taskId: "a", taskClass: "docs", arm: "always-local", recordedAt: "2026-12-20T10:00:00.000Z" }),
+    v2Record({ taskId: "a", taskClass: "docs", arm: "always-local", recordedAt: "2026-12-20T11:00:00.000Z", firstPass: false, gatePassed: false }),
+    v2Record({ taskId: "a", taskClass: "docs", arm: "always-local", recordedAt: "2026-12-20T12:00:00.000Z" }),
+    // router-производная для той же задачи выборку не добавляет
+    v2Record({ taskId: "a", taskClass: "docs", arm: "router", attemptIndex: 1, recordedAt: "2026-12-20T13:00:00.000Z" }),
+    // задача без always-local: fallback на первую router-попытку сохраняется
+    v2Record({ taskId: "b", taskClass: "docs", arm: "router", attemptIndex: 1, recordedAt: "2026-12-20T14:00:00.000Z" }),
+  ];
+  const samples = v2.collectHybridRouterV2Samples(records);
+  assert.equal(samples.length, 4, "3 повтора + 1 fallback, без двоения router-записи");
+  const stats = v2.buildHybridRouterV2ClassStats(samples);
+  assert.equal(stats.get("docs").samples, 4);
+  assert.equal(stats.get("docs").firstPassCount, 3);
+});
+
 check("HYB-1.2: класс с малым числом выборок — предиктор не применяется", () => {
   const samples = v2.collectHybridRouterV2Samples([v2Record({ taskId: "a" })]);
   const stats = v2.buildHybridRouterV2ClassStats(samples);
