@@ -66,7 +66,18 @@ export interface CapabilityRouteThresholds {
   localSuccess?: number;
   cloudFailure?: number;
   minRuns?: number;
+  /**
+   * TI-31 (R5, opt-in, по умолчанию выключено): широкая неопределённость
+   * (Wilson-интервал на успехи/всего шире betaCiWidthMax) переводит точечное
+   * local/cloud-решение в `review` (abstain) вместо угадывания по ставке.
+   */
+  uncertaintyAbstain?: boolean;
+  /** TI-31: максимальная ширина Wilson-интервала для точечного решения (дефолт 0.5). */
+  betaCiWidthMax?: number;
 }
+
+/** TI-31: ширина Wilson-интервала по умолчанию для abstain-правила. */
+export const CAPABILITY_ABSTAIN_DEFAULT_CI_WIDTH = 0.5;
 
 /** Решение маршрутизатора с объяснением и всеми тремя метриками. */
 export interface CapabilityLearningDecision {
@@ -79,6 +90,32 @@ export interface CapabilityLearningDecision {
   firstPassRate: number;
   runsTotal: number;
   source: "static" | "learned";
+  /** TI-31: true только при включённом uncertaintyAbstain и широкой неопределённости. */
+  abstain?: boolean;
+  /** TI-31: фактическая ширина Wilson-интервала (присутствует вместе с abstain). */
+  uncertaintyWidth?: number;
+}
+
+/**
+ * TI-31: Wilson-интервал (z=1.96) для доли успехов k/n. При n=0 — [0, 1]:
+ * неопределённость максимальна, а не нулевая. Чистая функция.
+ */
+export function betaPosteriorInterval(
+  successes: number,
+  total: number,
+): { lower: number; upper: number; width: number } {
+  const n = Math.max(0, Math.floor(Number(total) || 0));
+  const k = Math.min(n, Math.max(0, Math.floor(Number(successes) || 0)));
+  if (n === 0) return { lower: 0, upper: 1, width: 1 };
+  const p = k / n;
+  const z = 1.96;
+  const z2 = z * z;
+  const denom = 1 + z2 / n;
+  const centre = (p + z2 / (2 * n)) / denom;
+  const margin = (z / denom) * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n);
+  const lower = Math.min(1, Math.max(0, centre - margin));
+  const upper = Math.min(1, Math.max(0, centre + margin));
+  return { lower, upper, width: Math.round((upper - lower) * 1e6) / 1e6 };
 }
 
 function requireTaskType(taskType: string): string {
@@ -291,12 +328,23 @@ export function decideLearningRoute(
   if (!record || record.runsTotal < minRuns) {
     return { ...metrics, target: "explore", reason: "no-data" };
   }
-  if (record.effectiveSuccessRate >= localSuccess) {
-    return { ...metrics, target: "local", reason: "local-reliable" };
+  const pointTarget =
+    record.effectiveSuccessRate >= localSuccess
+      ? ("local" as const)
+      : record.effectiveSuccessRate <= cloudFailure
+        ? ("cloud" as const)
+        : ("review" as const);
+  // TI-31 (opt-in): широкая неопределённость → abstain (review) вместо точечного
+  // local/cloud. Без флага поведение байт-в-байт прежнее (abstain-поля отсутствуют).
+  if (thresholds.uncertaintyAbstain === true && pointTarget !== "review") {
+    const widthMax = thresholds.betaCiWidthMax ?? CAPABILITY_ABSTAIN_DEFAULT_CI_WIDTH;
+    const interval = betaPosteriorInterval(record.runsPassed, record.runsTotal);
+    if (interval.width > widthMax) {
+      return { ...metrics, target: "review", reason: "review", abstain: true, uncertaintyWidth: interval.width };
+    }
   }
-  if (record.effectiveSuccessRate <= cloudFailure) {
-    return { ...metrics, target: "cloud", reason: "escalate" };
-  }
+  if (pointTarget === "local") return { ...metrics, target: "local", reason: "local-reliable" };
+  if (pointTarget === "cloud") return { ...metrics, target: "cloud", reason: "escalate" };
   return { ...metrics, target: "review", reason: "review" };
 }
 
@@ -305,6 +353,8 @@ export function normalizeThresholds(thresholds: CapabilityRouteThresholds = {}):
   localSuccess: number;
   cloudFailure: number;
   minRuns: number;
+  uncertaintyAbstain?: boolean;
+  betaCiWidthMax?: number;
 } {
   const localSuccess = requireReliability(thresholds.localSuccess ?? LOCAL_SUCCESS_THRESHOLD, "localSuccess");
   const cloudFailure = requireReliability(thresholds.cloudFailure ?? CLOUD_FAILURE_THRESHOLD, "cloudFailure");
@@ -315,7 +365,21 @@ export function normalizeThresholds(thresholds: CapabilityRouteThresholds = {}):
   if (localSuccess <= cloudFailure) {
     throw new Error("S-2: localSuccess должен быть больше cloudFailure.");
   }
-  return { localSuccess, cloudFailure, minRuns };
+  if (
+    thresholds.betaCiWidthMax !== undefined &&
+    (!Number.isFinite(thresholds.betaCiWidthMax) || thresholds.betaCiWidthMax < 0 || thresholds.betaCiWidthMax > 1)
+  ) {
+    throw new Error("TI-31: betaCiWidthMax должен быть числом от 0 до 1.");
+  }
+  return {
+    localSuccess,
+    cloudFailure,
+    minRuns,
+    ...(thresholds.uncertaintyAbstain !== undefined
+      ? { uncertaintyAbstain: thresholds.uncertaintyAbstain === true }
+      : {}),
+    ...(thresholds.betaCiWidthMax !== undefined ? { betaCiWidthMax: thresholds.betaCiWidthMax } : {}),
+  };
 }
 
 /**
@@ -350,6 +414,16 @@ export interface ExploreBudgetConfig {
   maxTokens?: number;
   epsilon?: number;
   nearLimitRuns?: number;
+  /**
+   * TI-24 (R5): стратегия выбора в explore. Дефолт — прежний ε-greedy;
+   * Thompson тянет из Beta(successes+1, failures+1) карты способности.
+   */
+  policy?: "epsilon-greedy" | "thompson";
+  /**
+   * TI-24: дневной/оконный потолок explore-расхода в USD (задаёт владелец).
+   * null/undefined — денежного потолка нет; при достижении — review.
+   */
+  maxCostUsd?: number | null;
 }
 
 export interface NormalizedExploreBudget {
@@ -359,6 +433,8 @@ export interface NormalizedExploreBudget {
   maxTokens: number;
   epsilon: number;
   nearLimitRuns: number;
+  policy: "epsilon-greedy" | "thompson";
+  maxCostUsd: number | null;
 }
 
 /** Расход explore-бюджета по одному типу задачи в текущем окне. */
@@ -367,6 +443,8 @@ export interface ExploreUsage {
   tokens: number;
   /** ISO-начала окна; пусто, если расхода ещё не было. */
   windowStart: string;
+  /** TI-24: накопленный USD explore-расхода окна (опционально — легаси-вызывающие не задают). */
+  costUsd?: number;
 }
 
 export type ExploreBanditTarget = "local" | "cloud" | "review";
@@ -382,6 +460,12 @@ export interface ExploreBanditDecision {
   cloudReward: number;
   remainingRuns: number;
   nearLimit: boolean;
+  /** TI-24: только при policy=thompson. */
+  policy?: "epsilon-greedy" | "thompson";
+  /** TI-24: сэмпл Beta posterior (нормальная аппроксимация), если применялся Thompson. */
+  thompsonSample?: number;
+  /** TI-24: накопленный USD explore-окна, если задан денежный потолок. */
+  exploreCostUsd?: number;
 }
 
 export const DEFAULT_EXPLORE_BUDGET: Readonly<NormalizedExploreBudget> = Object.freeze({
@@ -391,6 +475,8 @@ export const DEFAULT_EXPLORE_BUDGET: Readonly<NormalizedExploreBudget> = Object.
   maxTokens: 20000,
   epsilon: 0.25,
   nearLimitRuns: 1,
+  policy: "epsilon-greedy",
+  maxCostUsd: null,
 });
 
 function budgetNumber(value: number | undefined, fallback: number, field: string, min: number, max: number): number {
@@ -406,6 +492,16 @@ export function normalizeExploreBudget(config: ExploreBudgetConfig = {}): Normal
   const maxRuns = budgetNumber(config.maxRuns, DEFAULT_EXPLORE_BUDGET.maxRuns, "maxRuns", 1, 10000);
   const windowRuns = budgetNumber(config.windowRuns, DEFAULT_EXPLORE_BUDGET.windowRuns, "windowRuns", 1, 100000);
   const epsilon = budgetNumber(config.epsilon, DEFAULT_EXPLORE_BUDGET.epsilon, "epsilon", 0, 1);
+  if (config.policy !== undefined && config.policy !== "epsilon-greedy" && config.policy !== "thompson") {
+    throw new Error("TI-24: policy explore должен быть epsilon-greedy или thompson.");
+  }
+  let maxCostUsd: number | null = null;
+  if (config.maxCostUsd !== undefined && config.maxCostUsd !== null) {
+    if (!Number.isFinite(config.maxCostUsd) || config.maxCostUsd < 0) {
+      throw new Error("TI-24: maxCostUsd должен быть конечным числом ≥ 0 или null.");
+    }
+    maxCostUsd = config.maxCostUsd;
+  }
   return {
     enabled: config.enabled === true,
     maxRuns: Math.floor(maxRuns),
@@ -419,6 +515,8 @@ export function normalizeExploreBudget(config: ExploreBudgetConfig = {}): Normal
       0,
       Math.floor(maxRuns),
     ),
+    policy: config.policy ?? "epsilon-greedy",
+    maxCostUsd,
   };
 }
 
@@ -494,6 +592,18 @@ export function decideExploreBandit(
   if (tokens >= budget.maxTokens) {
     return { ...base, target: "review", reason: "explore-token-budget-exhausted", exploration: false, nearLimit: true };
   }
+  // TI-24: денежный потолок explore (задаёт владелец; null — выключен).
+  const exploreCostUsd = Math.max(0, Number(usage?.costUsd) || 0);
+  if (budget.maxCostUsd !== null && exploreCostUsd >= budget.maxCostUsd) {
+    return {
+      ...base,
+      target: "review",
+      reason: "explore-cost-cap-exhausted",
+      exploration: false,
+      nearLimit: true,
+      exploreCostUsd,
+    };
+  }
   if (runs >= limit) {
     return { ...base, target: "review", reason: "explore-budget-exhausted", exploration: false, nearLimit: true };
   }
@@ -501,6 +611,30 @@ export function decideExploreBandit(
     return { ...base, target: "local", reason: "explore-budget-near-limit", exploration: false, nearLimit: true };
   }
 
+  if (budget.policy === "thompson") {
+    // TI-24: Beta(successes+1, failures+1) по счётчикам карты; нормальная
+    // аппроксимация + детерминированный Box–Muller (без Math.random).
+    const matched = capability?.taskType === key ? capability : null;
+    const alpha = (matched?.runsPassed ?? 0) + 1;
+    const beta = Math.max(0, (matched?.runsTotal ?? 0) - (matched?.runsPassed ?? 0)) + 1;
+    const mean = alpha / (alpha + beta);
+    const variance = (alpha * beta) / ((alpha + beta) ** 2 * (alpha + beta + 1));
+    const u1 = Math.max(1e-12, exploreUnitInterval(`${key}:${runs}:thompson:1`));
+    const u2 = exploreUnitInterval(`${key}:${runs}:thompson:2`);
+    const gauss = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    const sample = Math.min(1, Math.max(0, mean + gauss * Math.sqrt(Math.max(0, variance))));
+    const target: ExploreBanditTarget = sample >= 1 - localReward ? "local" : "cloud";
+    return {
+      ...base,
+      target,
+      reason: "explore-thompson-sample",
+      exploration: true,
+      nearLimit: false,
+      policy: "thompson",
+      thompsonSample: Math.round(sample * 1e6) / 1e6,
+      ...(budget.maxCostUsd !== null ? { exploreCostUsd } : {}),
+    };
+  }
   const greedyTarget: ExploreBanditTarget = localReward >= cloudReward ? "local" : "cloud";
   const roll = exploreUnitInterval(`${key}:${runs}`);
   if (roll < budget.epsilon) {

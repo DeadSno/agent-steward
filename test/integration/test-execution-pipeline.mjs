@@ -139,9 +139,14 @@ check(
   ),
 );
 check(
-  "FAZA-A: флаг Router v2 по умолчанию выключен — следа нет",
+  "TI-22: флаг Router v2 выключен — след есть в shadow-режиме, маршрут не тронут",
   hybridPolicy.isHybridRouterV2EnforceEnabled() === false &&
-    registeredPlan.steps.every((step) => step.trace?.routerV2 === undefined),
+    registeredPlan.steps.every(
+      (step) =>
+        step.trace?.routerV2?.mode === "shadow" &&
+        step.trace?.routerV2?.enforced === false &&
+        step.trace?.routerV2?.prediction !== undefined,
+    ),
 );
 
 // FAZA-A: при включённом флаге вердикт фиксируется в след, но маршрут не меняется

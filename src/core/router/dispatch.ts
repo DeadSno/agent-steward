@@ -6,7 +6,7 @@
  * декомпозирует, поэтому известный тип задачи обходится в 0 токенов.
  */
 
-import { decideCapabilityRoute, getExploreUsage } from "../../db/capability-repo.js";
+import { decideCapabilityRoute, getExploreCostUsageUsd, getExploreUsage } from "../../db/capability-repo.js";
 import type { CapabilityDecision, CapabilityThresholds } from "../../db/capability-repo.js";
 import {
   decideExploreBandit,
@@ -118,7 +118,10 @@ export function routeStep(
   const decision = decideCapabilityRoute(key, thresholds);
   if (decision.target === "explore" && options.exploreBudget?.enabled === true) {
     const budget = normalizeExploreBudget(options.exploreBudget);
-    const bandit = decideExploreBandit(key, decision.capability, getExploreUsage(key), budget);
+    // TI-24: денежный потолок читает недельную книгу только если задан.
+    const baseUsage = getExploreUsage(key);
+    const usage = budget.maxCostUsd !== null ? { ...baseUsage, costUsd: getExploreCostUsageUsd(key) } : baseUsage;
+    const bandit = decideExploreBandit(key, decision.capability, usage, budget);
     const target: RouteTarget = bandit.target;
     return {
       taskType: key,

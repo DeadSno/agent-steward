@@ -20,6 +20,7 @@ import {
   finishRun,
   finishStep,
   getStep,
+  listAllGateOutcomes,
   recordGateOutcome,
   startRun,
   type GateOutcomeRecord,
@@ -29,6 +30,7 @@ import { runStepStatefullyAsync } from "../db/run-journal.js";
 import { verifyExampleReuse } from "../db/run-context.js";
 import type { CompiledContext, CompileContextOptions } from "../db/run-context.js";
 import {
+  addExploreCostUsage,
   capabilityRouterLearn,
   consumeExploreUsage,
   getCapability,
@@ -67,7 +69,19 @@ import {
   type RoutingDecisionTrace,
   type StepRoute,
 } from "./router/dispatch.js";
-import { decideHybridRouterV2Enforce, HYBRID_ROUTER_V2_CURRENT_GATE } from "./hybrid-router-v2.js";
+import {
+  buildHybridRouterV2ClassStats,
+  collectHybridRouterV2Samples,
+  decideHybridRouterV2Enforce,
+  evaluateCacheAwareRouting,
+  evaluateDeadlineAwareRouting,
+  HYBRID_ROUTER_V2_CURRENT_GATE,
+  predictHybridRouterV2,
+  selectLocalModelByVram,
+  type HybridRouterV2ClassStats,
+} from "./hybrid-router-v2.js";
+import { buildLedgerRouterV2Records } from "./dataset-export.js";
+import { evaluateCloudSpendCap, getCloudSpendCapConfig, sumCloudSpendUsd } from "./cloud-spend-cap.js";
 import {
   DEFAULT_HYBRID_POLICY,
   isHybridRouterV2EnforceEnabled,
@@ -746,6 +760,12 @@ export interface BuildPlanOptions {
    * `{ enabled: false }` сохраняет Legacy-поведение `explore` без исполнителя.
    */
   exploreBudget?: ExploreBudgetConfig;
+  /**
+   * TI-26: дедлайн-осведомлённый cloud-first. По умолчанию выключен;
+   * включённый — локальный маршрут с ожидаемой длительностью выше
+   * `deadlineMs` задачи сразу идёт в cloud (след причины — в trace).
+   */
+  deadlineAware?: boolean;
 }
 
 /**
@@ -791,34 +811,101 @@ function planStepsForContext(
 }
 
 /**
- * FAZA-A: опциональный вызов Router v2 за включённым флагом. Гейт enforce
- * закрыт (kill-gate HYB-0.2 пройден 20.12.2026, shadow HYB-1.2 ещё
- * 'insufficient-data'), поэтому enforced=false и маршрут НЕ меняется — в след
- * шага пишется только вердикт (честно: без включения предиктора).
+ * TI-22/TI-23 (R5): always-on shadow-журналирование Router v2.
+ *
+ * След пишется НЕЗАВИСИМО от enforce-флага (иначе прод-выборка пуста), но
+ * маршрут не меняется: `enforced` честно отражает флаг, а решение enforce
+ * считается поверх реального предиктора (TI-23: прежде передавался stub
+ * `{applies:false}` — предиктор в прод-следе никогда не применялся).
+ * Статистика классов строится из ledger один раз на план; ошибка предиктора
+ * не ломает план (predictorError в следе, stub-предсказание).
  */
-function routerV2TraceForStep(stepName: string, taskType: string): Record<string, unknown> | null {
-  if (!isHybridRouterV2EnforceEnabled()) return null;
+interface RouterV2LedgerStats {
+  stats: ReadonlyMap<string, HybridRouterV2ClassStats>;
+  cloudMeanCostUsd: number | null;
+  error: boolean;
+}
+
+function loadRouterV2LedgerStats(): RouterV2LedgerStats {
+  try {
+    const rows = listAllGateOutcomes();
+    const records = buildLedgerRouterV2Records(rows);
+    const samples = collectHybridRouterV2Samples(records);
+    const stats = buildHybridRouterV2ClassStats(samples);
+    const cloudCosts = records.flatMap((r) => (r.arm === "always-cloud" && r.costUsd !== null ? [r.costUsd] : []));
+    return {
+      stats,
+      cloudMeanCostUsd: cloudCosts.length > 0 ? cloudCosts.reduce((sum, v) => sum + v, 0) / cloudCosts.length : null,
+      error: false,
+    };
+  } catch {
+    return { stats: new Map(), cloudMeanCostUsd: null, error: true };
+  }
+}
+
+function routerV2TraceForStep(
+  stepName: string,
+  taskType: string,
+  snapshot: HybridFeatureSnapshot,
+  ledgerStats: RouterV2LedgerStats,
+): Record<string, unknown> {
+  const enforceEnabled = isHybridRouterV2EnforceEnabled();
   let policy: HybridPolicy;
+  let policyError = false;
   try {
     policy = loadHybridPolicy() ?? DEFAULT_HYBRID_POLICY;
   } catch {
-    // Повреждённая persisted-политика не ломает план: дефолт + след причины.
     policy = DEFAULT_HYBRID_POLICY;
+    policyError = true;
   }
   const capability = getCapability(taskType);
   const digest = createHash("sha256").update(`${taskType}/${stepName}`).digest();
   const canarySlot = digest.readUInt32BE(0) / 0x1_0000_0000;
+  let prediction: ReturnType<typeof predictHybridRouterV2> = {
+    applies: false,
+    pLocalFirstPass: null,
+    baselineRate: null,
+    adjustments: [],
+    expectedFullCostUsd: null,
+  };
+  let predictorError = ledgerStats.error;
+  if (!ledgerStats.error) {
+    try {
+      prediction = predictHybridRouterV2(
+        { snapshot, taskClass: taskType },
+        ledgerStats.stats,
+        ledgerStats.cloudMeanCostUsd,
+      );
+    } catch {
+      predictorError = true;
+    }
+  }
   const decision = decideHybridRouterV2Enforce({
     policy,
     gate: HYBRID_ROUTER_V2_CURRENT_GATE,
-    prediction: { applies: false, pLocalFirstPass: null, expectedFullCostUsd: null },
+    prediction: {
+      applies: prediction.applies,
+      pLocalFirstPass: prediction.pLocalFirstPass,
+      expectedFullCostUsd: prediction.expectedFullCostUsd,
+    },
     taskClass: taskType,
     canarySlot,
     capability: capability
       ? { effectiveSuccessRate: capability.effectiveSuccessRate, runsTotal: capability.runsTotal }
       : null,
   });
+  const vramModel = selectLocalModelByVram({
+    freeVramMb: snapshot.freeVramMb,
+    taskClass: taskType,
+    smallModel: EXECUTOR_MODEL.local ?? "local",
+    largeModel: "mimo-v2.6:9b",
+  });
+  const cacheAware = evaluateCacheAwareRouting({
+    contextTokens: snapshot.budgeterContextTokens,
+    providerCacheMark: snapshot.providerCacheMark,
+  });
   return {
+    mode: enforceEnabled ? "enforce" : "shadow",
     enforced: decision.enforced,
     gateOpen: decision.gateOpen,
     target: decision.target,
@@ -826,7 +913,27 @@ function routerV2TraceForStep(stepName: string, taskType: string): Record<string
     canaryCohort: decision.canaryCohort,
     rolledBack: decision.rolledBack,
     reasons: decision.reasons,
+    prediction: {
+      applies: prediction.applies,
+      pLocalFirstPass: prediction.pLocalFirstPass,
+      baselineRate: prediction.baselineRate,
+      adjustments: prediction.adjustments,
+      expectedFullCostUsd: prediction.expectedFullCostUsd,
+    },
+    predictorError,
+    policyError,
+    vramModel: { model: vramModel.model, reason: vramModel.reason, applies: vramModel.applies },
+    cacheAware: {
+      applies: cacheAware.applies,
+      wouldRouteCloud: cacheAware.wouldRouteCloud,
+      reasons: cacheAware.reasons,
+    },
   };
+}
+
+function deadlineMsFromMetadata(metadata: Record<string, unknown> | undefined): number | null {
+  const raw = metadata?.deadlineMs;
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 
 /**
@@ -845,19 +952,43 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
   if (quarantined) {
     warnings.push(`Гейт "${qualityGate}" в карантине: автоматический роутинг отключён.`);
   }
+  const ledgerStats = loadRouterV2LedgerStats();
   const steps = planned.steps.map((step, order) => {
     const baseRoute = routeStep(step.taskType, options.thresholds, {
       exploreBudget: options.exploreBudget ?? { enabled: true },
     });
+    // TI-26: дедлайн-осведомлённый cloud-first (opt-in). Оценка — по probe
+    // снимка, иначе по среднему времени класса из capability-карты.
+    let deadlineRoute = baseRoute;
+    let deadlineDecision: ReturnType<typeof evaluateDeadlineAwareRouting> | null = null;
+    if (options.deadlineAware === true && !quarantined && baseRoute.target === "local") {
+      const prelimSnapshot = buildHybridFeatureSnapshot(
+        {
+          taskType: step.taskType,
+          repoIdentity: context.cwd,
+          deadlineMs: deadlineMsFromMetadata(context.metadata),
+        },
+        new Date(),
+      );
+      const capabilityForDeadline = getCapability(step.taskType);
+      deadlineDecision = evaluateDeadlineAwareRouting(
+        prelimSnapshot,
+        capabilityForDeadline && capabilityForDeadline.avgTimeMs > 0 ? capabilityForDeadline.avgTimeMs : null,
+      );
+      if (deadlineDecision.wouldCloudFirst) {
+        const cloudRoute = routeForTarget(baseRoute, "cloud");
+        deadlineRoute = { ...cloudRoute, reason: `deadline-aware-cloud-first:${deadlineDecision.reasons.join(",")}` };
+      }
+    }
     const route: StepRoute = quarantined
       ? {
-          ...baseRoute,
+          ...deadlineRoute,
           target: "review",
           executor: null,
           transport: null,
           reason: `gate-quarantined:${qualityGate}`,
         }
-      : baseRoute;
+      : deadlineRoute;
     if (route.target === "review" || route.target === "explore") {
       warnings.push(`Шаг "${step.stepName}" (${step.taskType}) не исполняется автоматически: ${route.reason}`);
     }
@@ -866,8 +997,33 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
       ...(options.compileContext ?? {}),
     });
     const trace: PlannedStep["trace"] = buildDecisionTrace(route);
-    const routerV2 = routerV2TraceForStep(step.stepName, route.taskType);
-    if (routerV2) trace.routerV2 = routerV2;
+    const model = context.profile.model?.trim() || null;
+    const slash = model ? model.indexOf("/") : -1;
+    const snapshot = buildHybridFeatureSnapshot(
+      {
+        taskType: route.taskType,
+        repoIdentity: context.cwd,
+        gatePresent: qualityGate !== null,
+        gateType: qualityGate,
+        sensitivity: context.riskClass,
+        harnessId: route.executor,
+        providerId: slash > 0 && model ? model.slice(0, slash) : null,
+        modelId: slash > 0 && model ? model.slice(slash + 1) : model,
+        budgeterContextTokens: compiledContext.estimatedTokens > 0 ? compiledContext.estimatedTokens : null,
+        deadlineMs: deadlineMsFromMetadata(context.metadata),
+      },
+      new Date(),
+    );
+    trace.routerV2 = routerV2TraceForStep(step.stepName, route.taskType, snapshot, ledgerStats);
+    if (deadlineDecision) {
+      trace.routerV2.deadlineAware = {
+        applies: deadlineDecision.applies,
+        wouldCloudFirst: deadlineDecision.wouldCloudFirst,
+        expectedLocalMs: deadlineDecision.expectedLocalMs,
+        deadlineMs: deadlineDecision.deadlineMs,
+        reasons: deadlineDecision.reasons,
+      };
+    }
     return { ...step, order, route, compiledContext, trace };
   });
   return {
@@ -1884,6 +2040,19 @@ function recordCapabilityGateVerdict(
     costUsd: usage.costUsd,
     ...(reasons ? { reason: reasons } : {}),
   });
+  // TI-24: фактический USD explore-шага — в недельную книгу денежного потолка.
+  // Учёт best-effort: вердикт уже записан, его сбой не должен ломать прогон.
+  if (
+    step.route.exploreBandit?.exploration === true &&
+    typeof usage.costUsd === "number" &&
+    Number.isFinite(usage.costUsd)
+  ) {
+    try {
+      addExploreCostUsage(step.route.taskType, Math.max(0, usage.costUsd));
+    } catch {
+      // best-effort учёт TI-24: ledger уже содержит costUsd строки выше.
+    }
+  }
   return learning;
 }
 
@@ -2269,6 +2438,49 @@ async function executeStepWithEscalation(
             `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
               `(ST-139.1: эскалация на cloud заблокирована бюджетом: ${budgetDecision.message})`,
           );
+        }
+      }
+      // TI-29 (R5): денежный cap облачного расхода (задаёт владелец). При
+      // достижении cap облачная нога удерживается; алерты 80%/100% — в audit.
+      if (canEscalate && nextExecutor && decision.next === "cloud") {
+        const spendCap = getCloudSpendCapConfig();
+        if (spendCap.weeklyUsdCap !== null || spendCap.monthlyUsdCap !== null) {
+          const spent = sumCloudSpendUsd(listAllGateOutcomes());
+          const capEvaluation = evaluateCloudSpendCap({
+            config: spendCap,
+            spentWeekUsd: spent.spentWeekUsd,
+            spentMonthUsd: spent.spentMonthUsd,
+          });
+          if (capEvaluation.holdCloud || capEvaluation.alert80) {
+            recordAudit({
+              action: capEvaluation.holdCloud
+                ? "execution.escalation.cloud_spend_cap_blocked"
+                : "execution.escalation.cloud_spend_cap_alert",
+              targetType: "run",
+              target: runId,
+              actor: "execution-loop",
+              source: "executeStepWithEscalation",
+              details: {
+                step: step.stepName,
+                from: target,
+                to: decision.next,
+                spentWeekUsd: capEvaluation.spentWeekUsd,
+                spentMonthUsd: capEvaluation.spentMonthUsd,
+                weeklyCap: capEvaluation.weeklyCap,
+                monthlyCap: capEvaluation.monthlyCap,
+                alert80: capEvaluation.alert80,
+                alert100: capEvaluation.alert100,
+                reasons: capEvaluation.reasons,
+                nextExecutorId: nextExecutor.id,
+              },
+            });
+          }
+          if (capEvaluation.holdCloud) {
+            throw new Error(
+              `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
+                `(TI-29: эскалация на cloud удерживается денежным cap: неделя ${capEvaluation.spentWeekUsd}/${capEvaluation.weeklyCap} USD, месяц ${capEvaluation.spentMonthUsd}/${capEvaluation.monthlyCap} USD)`,
+            );
+          }
         }
       }
       // ST-143.3: approval-гейт облачной ступени (зеркало budget_blocked выше,

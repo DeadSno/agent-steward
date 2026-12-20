@@ -417,9 +417,14 @@ check("EV-2.3: normalizeExploreBudget валидирует параметры", 
     maxTokens: 20000,
     epsilon: 0.25,
     nearLimitRuns: 1,
+    policy: "epsilon-greedy",
+    maxCostUsd: null,
   });
   assert.throws(() => router.normalizeExploreBudget({ epsilon: 2 }));
   assert.throws(() => router.normalizeExploreBudget({ maxRuns: 0 }));
+  assert.equal(router.normalizeExploreBudget({ policy: "thompson", maxCostUsd: 1.5 }).policy, "thompson");
+  assert.equal(router.normalizeExploreBudget({ policy: "thompson", maxCostUsd: 1.5 }).maxCostUsd, 1.5);
+  assert.throws(() => router.normalizeExploreBudget({ maxCostUsd: -1 }));
 });
 
 check("QW-1: офлайн-benchmark ε-greedy/UCB1/Thompson детерминирован", () => {

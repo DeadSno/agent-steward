@@ -13,6 +13,8 @@ import { createHash } from "node:crypto";
 import { maskAcceptanceSecrets } from "./self-analysis.js";
 import { redactSecretsInText } from "./secrets.js";
 import { normalizeHybridFeatureSnapshot, type HybridFeatureSnapshot } from "./hybrid-features.js";
+import type { HybridAttemptRecord } from "./hybrid-bench.js";
+import { evaluateHybridRouterV2Shadow, type HybridRouterV2ShadowReport } from "./hybrid-router-v2.js";
 
 export const DATASET_EXPORT_FORMAT = "agent-steward.dataset-sample";
 export const DATASET_EXPORT_VERSION = "1.0";
@@ -42,6 +44,10 @@ export interface DatasetGateRow {
   executor: string | null;
   runId: string | null;
   createdAt: string;
+  /** TI-22/28/29: фактические cost/tokens/duration строки ledger, если известны. */
+  costUsd?: number | null;
+  tokens?: number | null;
+  gateDurationMs?: number | null;
 }
 
 /** Определение задачи для восстановления промпта по хэшу. */
@@ -63,6 +69,11 @@ export interface DatasetExportOptions {
   strict?: boolean;
   /** Читает evidence-файл; ошибка должна возвращать null. */
   readEvidence?: (path: string) => string | null;
+  /**
+   * TI-22: `pass` (дефолт, совместимость обучающего датасета) или `all` —
+   * все вердикты ledger для shadow-выборки без смещения отбора по исходу.
+   */
+  verdicts?: "pass" | "all";
 }
 
 export interface DatasetExportInput {
@@ -88,7 +99,7 @@ export interface DatasetSample {
   model: string | null;
   executor: string | null;
   gate: {
-    verdict: "pass";
+    verdict: string;
     gateType: string | null;
     gateHash: string | null;
     policyHash: string | null;
@@ -298,7 +309,7 @@ export function buildDatasetExport(input: DatasetExportInput): DatasetExportResu
   const byName = promptByName(input.tasks);
   const seen = new Set<string>();
   const rows = [...input.gateOutcomes]
-    .filter((row) => row.verdict === "pass")
+    .filter((row) => options.verdicts === "all" || row.verdict === "pass")
     .filter((row) => !row.createdAt || row.createdAt >= cutoff)
     .filter((row) => !taskFilter || lower(row.stepName) === taskFilter || lower(row.taskType) === taskFilter)
     .filter((row) => !modelFilter || lower(row.modelVersion) === modelFilter)
@@ -341,7 +352,7 @@ export function buildDatasetExport(input: DatasetExportInput): DatasetExportResu
       model: row.modelVersion ?? null,
       executor: row.executor ?? null,
       gate: {
-        verdict: "pass",
+        verdict: options.verdicts === "all" ? row.verdict : "pass",
         gateType: row.gateType ?? null,
         gateHash: row.gateHash ?? null,
         policyHash: row.policyHash ?? null,
@@ -375,6 +386,174 @@ export function buildDatasetExport(input: DatasetExportInput): DatasetExportResu
     skippedMissingDiff,
     samples: limited,
   };
+}
+
+/* ------------------------------------------------------------------------- *
+ * TI-22/TI-28: ledger → Router v2 shadow и срез по человеческому языку.
+ * Прод-ledger не фильтруется по исходу: все вердикты, иначе выборка смещена.
+ * ------------------------------------------------------------------------- */
+
+export interface LedgerRouterRow {
+  taskType?: string | null;
+  stepName?: string | null;
+  verdict?: string | null;
+  firstPass?: number | boolean | null;
+  createdAt?: string | null;
+  featuresSnapshot?: string | null;
+  costUsd?: number | null;
+  tokens?: number | null;
+  gateDurationMs?: number | null;
+  executor?: string | null;
+  routeReason?: string | null;
+  modelVersion?: string | null;
+  promptSnapshot?: string | null;
+  promptHash?: string | null;
+  runId?: string | null;
+  outcomeKey?: string | null;
+  gateType?: string | null;
+}
+
+/**
+ * TI-28: человеческий язык задачи. Приоритет: префикс ru-/en- в имени задачи;
+ * иначе преобладающая письменность промпта (кириллица против латиницы);
+ * иначе `unknown`. Программные языки снимка (snapshot.languages) не используются.
+ */
+export function detectHumanLanguageSegment(row: LedgerRouterRow): string {
+  const name = `${row.taskType ?? ""} ${row.stepName ?? ""}`.toLowerCase();
+  if (/(^|[\s/_-])(ru|rus)([-_/]|$)/.test(name)) return "ru";
+  if (/(^|[\s/_-])(en|eng)([-_/]|$)/.test(name)) return "en";
+  const prompt = row.promptSnapshot ?? "";
+  const cyrillic = (prompt.match(/[\u0400-\u04FF]/g) ?? []).length;
+  const latin = (prompt.match(/[A-Za-z]/g) ?? []).length;
+  if (cyrillic > 0 && cyrillic >= latin) return "ru";
+  if (latin > 0) return "en";
+  return "unknown";
+}
+
+/**
+ * TI-22: адаптер prod-ledger → HybridAttemptRecord[] для shadow Router v2.
+ * Все вердикты (pass/fail/flake/infra_fail), дедуп внутри shadow-эвалюатора.
+ */
+export function buildLedgerRouterV2Records(rows: readonly LedgerRouterRow[]): HybridAttemptRecord[] {
+  const records: HybridAttemptRecord[] = [];
+  for (const row of rows) {
+    const taskClass = row.taskType ?? row.stepName ?? "unknown";
+    const verdict = row.verdict === "pass" ? "pass" : row.verdict === "fail" ? "fail" : "error";
+    const features = featuresFromSnapshot(row.featuresSnapshot).features;
+    const knownCost = typeof row.costUsd === "number" && Number.isFinite(row.costUsd) ? row.costUsd : null;
+    records.push({
+      schemaVersion: "1",
+      recordedAt: row.createdAt ?? "",
+      taskId: row.outcomeKey ?? row.runId ?? `${taskClass}|${row.createdAt ?? ""}`,
+      taskClass,
+      language: detectHumanLanguageSegment(row),
+      arm: "always-local",
+      attemptIndex: 1,
+      harness: row.executor ?? features?.harnessId ?? "unknown",
+      providerId: features?.providerId ?? null,
+      model: row.modelVersion ?? features?.modelId ?? "unknown",
+      promptHash: row.promptHash ?? "",
+      verdict,
+      gatePassed: verdict === "pass",
+      gateExitCode: verdict === "pass" ? 0 : 1,
+      gateDurationMs: typeof row.gateDurationMs === "number" ? row.gateDurationMs : null,
+      durationMs: typeof row.gateDurationMs === "number" ? row.gateDurationMs : null,
+      tokensIn: typeof row.tokens === "number" ? row.tokens : null,
+      tokensOut: null,
+      totalTokens: typeof row.tokens === "number" ? row.tokens : null,
+      costUsd: knownCost,
+      costSource: knownCost === null ? "unknown" : "reported",
+      firstPass: Number(row.firstPass) === 1 || row.firstPass === true,
+      escalationReason: "none",
+      worktreePath: null,
+      worktreeIsolated: false,
+      error: null,
+      features,
+    });
+  }
+  return records;
+}
+
+/** TI-22: shadow Router v2 прямо по prod-ledger (все вердикты). */
+export function evaluateLedgerRouterV2Shadow(
+  rows: readonly LedgerRouterRow[],
+  generatedAt?: Date | string,
+): HybridRouterV2ShadowReport {
+  return evaluateHybridRouterV2Shadow(buildLedgerRouterV2Records(rows), generatedAt ?? new Date());
+}
+
+export interface CapabilityLanguageSegment {
+  taskType: string;
+  language: string;
+  samples: number;
+  firstPassRate: number | null;
+  passRate: number | null;
+}
+
+export interface CapabilityLanguageDivergence {
+  taskType: string;
+  ruSamples: number;
+  enSamples: number;
+  divergencePp: number | null;
+  /** TI-28 критерий: ≥20 выборок на сегмент и расхождение ≥10 п.п. */
+  criterionMet: boolean;
+}
+
+/**
+ * TI-28: offline-срез ledger по taskType × человеческий язык. Ключ
+ * capability_map не расщепляется, пока критерий не выполнен на данных.
+ */
+export function listCapabilityLanguageSegments(rows: readonly LedgerRouterRow[]): {
+  segments: CapabilityLanguageSegment[];
+  divergences: CapabilityLanguageDivergence[];
+} {
+  const groups = new Map<
+    string,
+    { taskType: string; language: string; samples: number; first: number; pass: number }
+  >();
+  for (const row of rows) {
+    const taskType = row.taskType ?? row.stepName ?? "unknown";
+    const language = detectHumanLanguageSegment(row);
+    const key = `${taskType}|${language}`;
+    const group = groups.get(key) ?? { taskType, language, samples: 0, first: 0, pass: 0 };
+    group.samples++;
+    if (Number(row.firstPass) === 1 || row.firstPass === true) group.first++;
+    if (row.verdict === "pass") group.pass++;
+    groups.set(key, group);
+  }
+  const segments: CapabilityLanguageSegment[] = [...groups.values()]
+    .sort((a, b) => a.taskType.localeCompare(b.taskType) || a.language.localeCompare(b.language))
+    .map((g) => ({
+      taskType: g.taskType,
+      language: g.language,
+      samples: g.samples,
+      firstPassRate: g.samples > 0 ? Math.round((g.first / g.samples) * 10000) / 10000 : null,
+      passRate: g.samples > 0 ? Math.round((g.pass / g.samples) * 10000) / 10000 : null,
+    }));
+  const byTask = new Map<string, CapabilityLanguageSegment[]>();
+  for (const seg of segments) {
+    const list = byTask.get(seg.taskType) ?? [];
+    list.push(seg);
+    byTask.set(seg.taskType, list);
+  }
+  const divergences: CapabilityLanguageDivergence[] = [];
+  for (const [taskType, list] of [...byTask.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const ru = list.find((s) => s.language === "ru");
+    const en = list.find((s) => s.language === "en");
+    if (!ru || !en) continue;
+    const divergencePp =
+      ru.passRate !== null && en.passRate !== null
+        ? Math.round(Math.abs(ru.passRate - en.passRate) * 10000) / 100
+        : null;
+    divergences.push({
+      taskType,
+      ruSamples: ru.samples,
+      enSamples: en.samples,
+      divergencePp,
+      criterionMet: ru.samples >= 20 && en.samples >= 20 && divergencePp !== null && divergencePp >= 10,
+    });
+  }
+  return { segments, divergences };
 }
 
 /** Сериализует сэмплы в JSONL (одна строка — один объект). */

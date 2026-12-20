@@ -27,6 +27,7 @@ import {
 import { recordHybridFeature, type HybridFeatureInput, type HybridFeatureSink } from "./core/hybrid-features.js";
 
 export {
+  CAPABILITY_ABSTAIN_DEFAULT_CI_WIDTH,
   CLOUD_FAILURE_THRESHOLD,
   DECAY_WEIGHT,
   FIRST_PASS_WEIGHT,
@@ -35,6 +36,7 @@ export {
   RECENT_RUNS_LIMIT,
   SUCCESS_HALF_LIFE_RUNS,
   applyLearningOutcome,
+  betaPosteriorInterval,
   capabilityConfidence,
   benchmarkExplorePolicies,
   decayedSuccessRate,
@@ -105,7 +107,13 @@ export interface CapabilityRouterOptions {
 /** Сериализуемое состояние роутера — можно записать в файл или БД. */
 export interface CapabilityRouterSnapshot {
   version: 1;
-  thresholds: { localSuccess: number; cloudFailure: number; minRuns: number };
+  thresholds: {
+    localSuccess: number;
+    cloudFailure: number;
+    minRuns: number;
+    uncertaintyAbstain?: boolean;
+    betaCiWidthMax?: number;
+  };
   learnedOverridesStatic: boolean;
   routes: Record<string, CapabilityLearningRecord>;
 }

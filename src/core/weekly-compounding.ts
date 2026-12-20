@@ -15,6 +15,7 @@ import { buildLedgerConsistency, ledgerSavingsRecords, type LedgerConsistencyRep
 import { WEEKLY_EVAL_FIRST_PASS_FLOOR, acceptanceRate, isObjectiveGateOutcome } from "./self-analysis.js";
 import { applyCanaryGateToPolicy, HYBRID_TIER_EXPLORE_SHARE, type HybridPolicy } from "./hybrid-policy.js";
 import { normalizeTaskType } from "./router/rules.js";
+import type { HybridRouterV2CalibrationReport } from "./hybrid-router-v2.js";
 
 export { applyCanaryGateToPolicy };
 
@@ -103,6 +104,28 @@ export interface WeeklyCompoundingInput {
   coldClasses?: readonly string[];
   /** HYB-4.1: политика для автоматической проводки canary-гейта в отчёт. */
   policy?: HybridPolicy | null;
+  /**
+   * TI-27 (R5): калибровочный отчёт Router v2 (HYB-1.4). Если задан,
+   * недельный отчёт добавляет предложения владельцу; сами они никогда не
+   * применяются автоматически (applied:false, requiresPolicy:true).
+   */
+  calibration?: HybridRouterV2CalibrationReport | null;
+}
+
+/** TI-27: предложение владельцу из калибровки; не применяется автоматически. */
+export interface WeeklyCalibrationProposal {
+  kind: "explore-share" | "local-cloud-threshold";
+  current: number | null;
+  recommended: number | null;
+  delta: number | null;
+  confidence: string;
+  sampleCount: number;
+  applicableSamples: number;
+  overallBrier: number | null;
+  applied: false;
+  requiresPolicy: true;
+  generatedAt: string;
+  caveats: string[];
 }
 
 /** Одна неделя временного ряда. */
@@ -263,6 +286,8 @@ export interface WeeklyCompoundingReport {
   disputedSegments: WeeklyDisputedSegment[];
   /** HYB-4.1: политика с применённым canary-гейтом (если input.policy задана). */
   canaryPolicy?: HybridPolicy;
+  /** TI-27: предложения калибровки владельцу (только если input.calibration задан). */
+  calibrationProposals?: WeeklyCalibrationProposal[];
   warnings: string[];
 }
 
@@ -824,8 +849,54 @@ export function buildWeeklyCompounding(input: WeeklyCompoundingInput): WeeklyCom
     canaryGate,
     disputedSegments: aggregateDisputedSegments(buckets),
     ...(canaryPolicy ? { canaryPolicy } : {}),
+    ...(input.calibration ? { calibrationProposals: buildCalibrationProposals(input.calibration, input.policy) } : {}),
     warnings,
   };
+}
+
+/**
+ * TI-27 (R5): превращает калибровочную рекомендацию HYB-1.4 в предложения
+ * владельцу в недельном отчёте. Дельты считаются против текущей политики
+ * (exploreShare) и порога локаль/облако 0.85; applied:false и
+ * requiresPolicy:true сохраняются всегда — авто-применения нет.
+ */
+export function buildCalibrationProposals(
+  calibration: HybridRouterV2CalibrationReport,
+  policy?: HybridPolicy | null,
+): WeeklyCalibrationProposal[] {
+  const rec = calibration.recommendation;
+  const currentExplore = policy?.exploreShare ?? WEEKLY_CANARY_BASELINE_SHARE;
+  const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;
+  const proposals: WeeklyCalibrationProposal[] = [];
+  proposals.push({
+    kind: "explore-share",
+    current: currentExplore,
+    recommended: rec.recommendedExploreShare,
+    delta: rec.recommendedExploreShare === null ? null : round6(rec.recommendedExploreShare - currentExplore),
+    confidence: rec.confidence,
+    sampleCount: calibration.sampleCount,
+    applicableSamples: calibration.applicableSamples,
+    overallBrier: calibration.overall.brier,
+    applied: false,
+    requiresPolicy: true,
+    generatedAt: calibration.generatedAt,
+    caveats: rec.caveats,
+  });
+  proposals.push({
+    kind: "local-cloud-threshold",
+    current: 0.85,
+    recommended: rec.recommendedThreshold,
+    delta: rec.recommendedThreshold === null ? null : round6(rec.recommendedThreshold - 0.85),
+    confidence: rec.confidence,
+    sampleCount: calibration.sampleCount,
+    applicableSamples: calibration.applicableSamples,
+    overallBrier: calibration.overall.brier,
+    applied: false,
+    requiresPolicy: true,
+    generatedAt: calibration.generatedAt,
+    caveats: rec.caveats,
+  });
+  return proposals;
 }
 
 function pct(value: number | null): string {
@@ -883,6 +954,19 @@ export function formatWeeklyCompounding(report: WeeklyCompoundingReport): string
     }.`,
     ...(report.canaryPolicy
       ? [`Canary policy (HYB-4.1): exploreShare ${Math.round(report.canaryPolicy.exploreShare * 100)}% (после гейта).`]
+      : []),
+    ...(report.calibrationProposals && report.calibrationProposals.length > 0
+      ? [
+          "Предложения калибровки владельцу (TI-27; НЕ применяются автоматически, requiresPolicy):",
+          ...report.calibrationProposals.map(
+            (p) =>
+              `- ${p.kind}: текущее ${p.current ?? "—"}, рекомендовано ${p.recommended ?? "—"}, дельта ${
+                p.delta ?? "—"
+              }; уверенность ${p.confidence}, выборок ${p.sampleCount} (применимых ${p.applicableSamples}), Brier ${
+                p.overallBrier ?? "—"
+              }, сгенерировано ${p.generatedAt}; caveats: ${p.caveats.join("; ") || "—"}`,
+          ),
+        ]
       : []),
     `Canary причины: ${report.canaryGate.reasons.join("; ")}`,
     `Методика: ${report.methodologyUrl}`,

@@ -85,7 +85,14 @@ import {
   type HybridPolicy,
 } from "./core/hybrid-policy.js";
 import { getHistoryForAnalytics } from "./db/history-repo.js";
-import { buildDatasetExport, formatDatasetExportSummary, toDatasetJsonl } from "./core/dataset-export.js";
+import {
+  buildDatasetExport,
+  buildLedgerRouterV2Records,
+  formatDatasetExportSummary,
+  toDatasetJsonl,
+} from "./core/dataset-export.js";
+import { evaluateHybridRouterV2Calibration } from "./core/hybrid-router-v2.js";
+import { clearCloudSpendCapConfig, getCloudSpendCapConfig, setCloudSpendCapConfig } from "./core/cloud-spend-cap.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
 import { fetchGithubIssue, parseGithubRef } from "./core/github-sink.js";
 
@@ -114,6 +121,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward hybrid-policy set --input <policy.json> [--json]
   agent-steward hybrid-policy clear [--json]
   agent-steward hybrid-policy router-v2 [--enable|--disable] [--json]
+  agent-steward hybrid-policy cloud-spend-cap [--weekly <usd>] [--monthly <usd>] [--clear] [--json]
   agent-steward secret list [--json]
   agent-steward secret rotate --name <NAME> [--json]
   agent-steward secret audit [--limit <n>] [--json]
@@ -1201,7 +1209,13 @@ function runHybridPolicy(args: string[]): number {
     console.log(USAGE);
     return command === undefined ? 2 : 0;
   }
-  if (command !== "show" && command !== "set" && command !== "clear" && command !== "router-v2") {
+  if (
+    command !== "show" &&
+    command !== "set" &&
+    command !== "clear" &&
+    command !== "router-v2" &&
+    command !== "cloud-spend-cap"
+  ) {
     console.error(`hybrid-policy: неизвестная подкоманда «${command}».`);
     console.error(USAGE);
     return 2;
@@ -1223,6 +1237,23 @@ function runHybridPolicy(args: string[]): number {
       if (json) console.log(JSON.stringify({ enabled }));
       else
         console.log(`Router v2 enforce: ${enabled ? "включён" : "выключен"} (гейт остаётся закрытым до shadow-win).`);
+      return 0;
+    }
+    if (command === "cloud-spend-cap") {
+      // TI-29: владелец задаёт денежные cap; без флагов — показать текущий.
+      let config = getCloudSpendCapConfig();
+      if (rest.includes("--clear")) {
+        config = clearCloudSpendCapConfig();
+      } else if (flagValue(rest, "--weekly") !== undefined || flagValue(rest, "--monthly") !== undefined) {
+        const weeklyRaw = flagValue(rest, "--weekly");
+        const monthlyRaw = flagValue(rest, "--monthly");
+        config = setCloudSpendCapConfig({
+          weeklyUsdCap: weeklyRaw === undefined ? config.weeklyUsdCap : Number(weeklyRaw),
+          monthlyUsdCap: monthlyRaw === undefined ? config.monthlyUsdCap : Number(monthlyRaw),
+        });
+      }
+      if (json) console.log(JSON.stringify({ config }, null, 2));
+      else console.log(JSON.stringify(config, null, 2));
       return 0;
     }
     if (command === "show") {
@@ -1314,6 +1345,8 @@ function runReport(args: string[]): number {
   let disputedClasses: string[] = [];
   let coldClasses: string[] = [];
   let policy: HybridPolicy = DEFAULT_HYBRID_POLICY;
+  // TI-27: калибровка Router v2 по prod-ledger (все вердикты) для предложений владельцу.
+  let calibration: ReturnType<typeof evaluateHybridRouterV2Calibration> | null = null;
   let opened = false;
   try {
     initDb();
@@ -1328,13 +1361,23 @@ function runReport(args: string[]): number {
     coldClasses = listColdCapabilityClasses();
     // HYB-4.2: persisted политика, если нет явной --policy.
     policy = explicitPolicy ?? loadHybridPolicy() ?? DEFAULT_HYBRID_POLICY;
+    calibration = evaluateHybridRouterV2Calibration(buildLedgerRouterV2Records(gateOutcomes));
   } catch (err) {
     console.error(`report weekly: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   } finally {
     if (opened) closeDb();
   }
-  const report = buildWeeklyCompounding({ history, gateOutcomes, runs, weeks, disputedClasses, coldClasses, policy });
+  const report = buildWeeklyCompounding({
+    history,
+    gateOutcomes,
+    runs,
+    weeks,
+    disputedClasses,
+    coldClasses,
+    policy,
+    calibration,
+  });
   const text = formatWeeklyCompounding(report);
   if (out) {
     const target = path.resolve(out);

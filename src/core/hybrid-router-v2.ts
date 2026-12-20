@@ -1205,3 +1205,295 @@ export function formatHybridRouterV2CalibrationMarkdown(report: HybridRouterV2Ca
   }
   return lines.join("\n");
 }
+
+/* ------------------------------------------------------------------------- *
+ * R5 (TI-25..TI-32): механизмы поверх shadow-предиктора. Все — чистые
+ * функции без записи и без смены маршрута по умолчанию: критерий каждого
+ * пункта остаётся за отвечающим экспериментом (см. ROADMAP).
+ * ------------------------------------------------------------------------- */
+
+/** TI-25: обученный логистический предиктор (offline-only, не прод-маршрут). */
+export interface TrainedHybridPredictor {
+  intercept: number;
+  gatePresent: number;
+  notResident: number;
+  probeLog: number;
+  ctxLog: number;
+  samples: number;
+  distinctTasks: number;
+}
+
+export interface TrainedHybridEvaluation {
+  samples: number;
+  distinctTasks: number;
+  trainedBrier: number | null;
+  constantBrier: number | null;
+  improvement: number | null;
+  verdict: "improved" | "no-improvement" | "insufficient-data";
+  caveats: string[];
+}
+
+function trainedFeatures(sample: HybridRouterV2Sample): [number, number, number, number] {
+  const f = sample.features;
+  const gate = f?.gatePresent === true ? 1 : f?.gatePresent === false ? 0 : 0.5;
+  const notResident = f?.modelResident === false ? 1 : 0;
+  const probe =
+    f?.probeTokPerSec !== null && f?.probeTokPerSec !== undefined && f.probeTokPerSec > 0
+      ? Math.min(1, Math.max(-1, Math.log10(f.probeTokPerSec + 1) - 1))
+      : 0;
+  const ctx =
+    f?.budgeterContextTokens !== null && f?.budgeterContextTokens !== undefined && f.budgeterContextTokens > 0
+      ? Math.min(1, Math.max(-1, (Math.log10(f.budgeterContextTokens + 1) - 4) / 2))
+      : 0;
+  return [gate, notResident, probe, ctx];
+}
+
+/** TI-25: градиентный спуск по выборкам ledger; null при малом объёме. */
+export function fitTrainedHybridPredictor(samples: readonly HybridRouterV2Sample[]): TrainedHybridPredictor | null {
+  const distinct = new Set(samples.map((s) => s.taskId));
+  if (samples.length < 12 || distinct.size < 6) return null;
+  const w = [0, 0, 0, 0, 0];
+  const lr = 0.15;
+  for (let iter = 0; iter < 300; iter++) {
+    const grad = [0, 0, 0, 0, 0];
+    for (const sample of samples) {
+      const [g, nr, pr, ctx] = trainedFeatures(sample);
+      const x = [1, g, nr, pr, ctx];
+      const z = x.reduce((sum, v, i) => sum + v * w[i], 0);
+      const p = 1 / (1 + Math.exp(-z));
+      const err = p - (sample.firstPass ? 1 : 0);
+      for (let i = 0; i < 5; i++) grad[i] += err * x[i];
+    }
+    for (let i = 0; i < 5; i++) w[i] -= lr * (grad[i] / samples.length + (i > 0 ? 0.01 * w[i] : 0));
+  }
+  return {
+    intercept: w[0],
+    gatePresent: w[1],
+    notResident: w[2],
+    probeLog: w[3],
+    ctxLog: w[4],
+    samples: samples.length,
+    distinctTasks: distinct.size,
+  };
+}
+
+export function predictTrainedHybrid(
+  predictor: TrainedHybridPredictor,
+  snapshot: HybridFeatureSnapshot | null,
+): number {
+  const sample: HybridRouterV2Sample = {
+    taskId: "",
+    taskClass: "",
+    recordedAt: "",
+    firstPass: false,
+    localCostUsd: null,
+    features: snapshot,
+  };
+  const [g, nr, pr, ctx] = trainedFeatures(sample);
+  const z =
+    predictor.intercept +
+    predictor.gatePresent * g +
+    predictor.notResident * nr +
+    predictor.probeLog * pr +
+    predictor.ctxLog * ctx;
+  return clampP(1 / (1 + Math.exp(-z)));
+}
+
+/**
+ * TI-25: сравнение обученного предиктора с константами на выборках,
+ * разбитых по distinct taskId (групповой 5-fold — одна задача целиком в
+ * train или test). Критерий ROADMAP: улучшение Brier ≥ 0.02 на distinct
+ * задачах при неубывающей калибровке; здесь — только Brier и вердикт.
+ */
+export function evaluateTrainedVsConstant(samples: readonly HybridRouterV2Sample[]): TrainedHybridEvaluation {
+  const distinctTasks = new Set(samples.map((s) => s.taskId));
+  const caveats = [
+    "offline-сравнение по ledger-выборкам; в прод-маршрут предиктор не подставляется без критерия ≥0.02 Brier на distinct задачах",
+  ];
+  if (samples.length < 12 || distinctTasks.size < 6) {
+    return {
+      samples: samples.length,
+      distinctTasks: distinctTasks.size,
+      trainedBrier: null,
+      constantBrier: null,
+      improvement: null,
+      verdict: "insufficient-data",
+      caveats: [...caveats, "нужно ≥12 выборок и ≥6 distinct задач"],
+    };
+  }
+  const taskIds = [...distinctTasks].sort();
+  const foldOf = new Map(taskIds.map((id, i) => [id, i % 5]));
+  const trainedPairs: { p: number; y: number }[] = [];
+  const constantPairs: { p: number; y: number }[] = [];
+  for (let fold = 0; fold < 5; fold++) {
+    const train = samples.filter((s) => foldOf.get(s.taskId) !== fold);
+    const test = samples.filter((s) => foldOf.get(s.taskId) === fold);
+    const model = fitTrainedHybridPredictor(train);
+    if (!model) continue;
+    const stats = buildHybridRouterV2ClassStats(train);
+    for (const sample of test) {
+      const y = sample.firstPass ? 1 : 0;
+      trainedPairs.push({ p: predictTrainedHybrid(model, sample.features), y });
+      const pred = predictHybridRouterV2({ snapshot: sample.features, taskClass: sample.taskClass }, stats);
+      if (pred.pLocalFirstPass !== null) constantPairs.push({ p: pred.pLocalFirstPass, y });
+    }
+  }
+  const trainedBrier = brierMean(trainedPairs);
+  const constantBrier = brierMean(constantPairs);
+  const improvement =
+    trainedBrier !== null && constantBrier !== null ? Math.round((constantBrier - trainedBrier) * 1e6) / 1e6 : null;
+  return {
+    samples: samples.length,
+    distinctTasks: distinctTasks.size,
+    trainedBrier,
+    constantBrier,
+    improvement,
+    verdict: improvement === null ? "insufficient-data" : improvement >= 0.02 ? "improved" : "no-improvement",
+    caveats,
+  };
+}
+
+/** TI-26: ожидаемая длительность локальной попытки, мс; null без данных. */
+export function expectedLocalDurationMs(
+  snapshot: HybridFeatureSnapshot | null,
+  classMedianMs?: number | null,
+): number | null {
+  if (
+    snapshot?.probeTokPerSec !== null &&
+    snapshot?.probeTokPerSec !== undefined &&
+    snapshot.probeTokPerSec > 0 &&
+    snapshot.budgeterContextTokens !== null &&
+    snapshot.budgeterContextTokens !== undefined &&
+    snapshot.budgeterContextTokens > 0
+  ) {
+    return Math.round((snapshot.budgeterContextTokens / snapshot.probeTokPerSec) * 1000);
+  }
+  if (classMedianMs !== null && classMedianMs !== undefined && Number.isFinite(classMedianMs) && classMedianMs > 0) {
+    return Math.round(classMedianMs);
+  }
+  return null;
+}
+
+export interface DeadlineAwareDecision {
+  applies: boolean;
+  wouldCloudFirst: boolean;
+  expectedLocalMs: number | null;
+  deadlineMs: number | null;
+  reasons: string[];
+}
+
+/** TI-26: дедлайн-осведомлённое облако-первым (только если ожидаемое локальное время превышает дедлайн). */
+export function evaluateDeadlineAwareRouting(
+  snapshot: HybridFeatureSnapshot | null,
+  classMedianMs?: number | null,
+): DeadlineAwareDecision {
+  const deadlineMs = snapshot?.deadlineMs ?? null;
+  const expectedLocalMs = expectedLocalDurationMs(snapshot, classMedianMs);
+  if (deadlineMs === null || deadlineMs <= 0) {
+    return { applies: false, wouldCloudFirst: false, expectedLocalMs, deadlineMs, reasons: ["no-deadline"] };
+  }
+  if (expectedLocalMs === null) {
+    return { applies: false, wouldCloudFirst: false, expectedLocalMs, deadlineMs, reasons: ["no-duration-estimate"] };
+  }
+  const would = expectedLocalMs > deadlineMs;
+  return {
+    applies: true,
+    wouldCloudFirst: would,
+    expectedLocalMs,
+    deadlineMs,
+    reasons: [would ? "expected-local-exceeds-deadline" : "expected-local-fits-deadline"],
+  };
+}
+
+/**
+ * TI-30: выбор локальной модели по свободной VRAM. По умолчанию сравнивает
+ * большую модель (patch/build, порог 12 ГиБ) с малой; при нехватке данных —
+ * null (решение не меняется). Критерий пункта ждёт семантический вердикт
+ * HYB-0.4, здесь — только механизм выбора.
+ */
+export function selectLocalModelByVram(input: {
+  freeVramMb: number | null;
+  taskClass: string;
+  smallModel: string;
+  largeModel: string;
+  largeMinVramMb?: number;
+}): { model: string; reason: string; applies: boolean } {
+  const patched = /patch|build/.test(input.taskClass);
+  if (!patched) return { model: input.smallModel, reason: "not-patch-or-build", applies: false };
+  if (input.freeVramMb === null || !Number.isFinite(input.freeVramMb)) {
+    return { model: input.smallModel, reason: "vram-unknown", applies: false };
+  }
+  const threshold = input.largeMinVramMb ?? 12 * 1024;
+  if (input.freeVramMb >= threshold) {
+    return { model: input.largeModel, reason: "free-vram-above-threshold", applies: true };
+  }
+  return { model: input.smallModel, reason: "free-vram-below-threshold", applies: false };
+}
+
+/** TI-32: стоимость при известном cache-read (те же формулы, что hybrid-usage). */
+export function costWithCacheUsd(input: {
+  tokensIn: number;
+  cacheReadTokens?: number | null;
+  inputPer1kUsd: number;
+  cacheReadPer1kUsd?: number | null;
+}): number | null {
+  const { tokensIn, cacheReadTokens, inputPer1kUsd, cacheReadPer1kUsd } = input;
+  if (!Number.isFinite(tokensIn) || tokensIn < 0 || !Number.isFinite(inputPer1kUsd) || inputPer1kUsd < 0) {
+    return null;
+  }
+  if (
+    cacheReadTokens !== null &&
+    cacheReadTokens !== undefined &&
+    cacheReadPer1kUsd !== null &&
+    cacheReadPer1kUsd !== undefined
+  ) {
+    if (
+      !Number.isFinite(cacheReadTokens) ||
+      cacheReadTokens < 0 ||
+      !Number.isFinite(cacheReadPer1kUsd) ||
+      cacheReadPer1kUsd < 0
+    ) {
+      return null;
+    }
+    const fresh = Math.max(0, tokensIn - cacheReadTokens);
+    return (fresh / 1000) * inputPer1kUsd + (Math.min(cacheReadTokens, tokensIn) / 1000) * cacheReadPer1kUsd;
+  }
+  return (tokensIn / 1000) * inputPer1kUsd;
+}
+
+export interface CacheAwareDecision {
+  applies: boolean;
+  wouldRouteCloud: boolean;
+  cacheMark: string | null;
+  reasons: string[];
+}
+
+/**
+ * TI-32: длинный контекст + тёплый провайдеровый кэш → cloud в shadow.
+ * Только механизм/метка: критерий пункта требует датированного повтора
+ * (ST-77.1/HYB-0.6) без нового облачного расхода.
+ */
+export function evaluateCacheAwareRouting(input: {
+  contextTokens: number | null;
+  providerCacheMark: string | null;
+  longContextTokens?: number;
+}): CacheAwareDecision {
+  const threshold = input.longContextTokens ?? 100000;
+  if (input.contextTokens === null || input.contextTokens < threshold) {
+    return {
+      applies: false,
+      wouldRouteCloud: false,
+      cacheMark: input.providerCacheMark,
+      reasons: ["context-not-long"],
+    };
+  }
+  if (!input.providerCacheMark) {
+    return { applies: false, wouldRouteCloud: false, cacheMark: null, reasons: ["no-provider-cache-mark"] };
+  }
+  return {
+    applies: true,
+    wouldRouteCloud: true,
+    cacheMark: input.providerCacheMark,
+    reasons: ["long-context-warm-cache"],
+  };
+}

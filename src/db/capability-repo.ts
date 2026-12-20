@@ -13,6 +13,8 @@ import {
   CLOUD_FAILURE_THRESHOLD as MATH_CLOUD_FAILURE_THRESHOLD,
   MIN_RUNS_FOR_DECISION as MATH_MIN_RUNS_FOR_DECISION,
   RECENT_RUNS_LIMIT as MATH_RECENT_RUNS_LIMIT,
+  CAPABILITY_ABSTAIN_DEFAULT_CI_WIDTH,
+  betaPosteriorInterval,
   decayedSuccessRate,
   effectiveReliability,
   emptyExploreUsage,
@@ -133,6 +135,10 @@ export interface CapabilityThresholds {
   localSuccess?: number;
   cloudFailure?: number;
   minRuns?: number;
+  /** TI-31: широкая неопределённость → review/abstain вместо точечного local/cloud. */
+  uncertaintyAbstain?: boolean;
+  /** TI-31: максимальная ширина Wilson-интервала Beta posterior (дефолт 0.5). */
+  betaCiWidthMax?: number;
 }
 
 export interface CapabilityDecision {
@@ -149,6 +155,9 @@ export interface CapabilityDecision {
   firstPassRate: number;
   runsTotal: number;
   capability: CapabilityRecord | null;
+  /** TI-31: задаётся только в abstain-ветке (uncertaintyAbstain включён). */
+  abstain?: boolean;
+  uncertaintyWidth?: number;
 }
 
 const DEFAULT_MODEL = "local";
@@ -466,6 +475,28 @@ export function decideCapabilityRoute(taskType: string, thresholds: CapabilityTh
       runsTotal: capability?.runsTotal ?? 0,
       capability,
     };
+  }
+
+  // TI-31: широкая неопределённость при точечном local/cloud → abstain/review.
+  // Поля abstain/uncertaintyWidth присутствуют только в этой ветке.
+  if (thresholds.uncertaintyAbstain === true && capability.runsTotal >= minRuns) {
+    const interval = betaPosteriorInterval(capability.runsPassed, capability.runsTotal);
+    const maxWidth = thresholds.betaCiWidthMax ?? CAPABILITY_ABSTAIN_DEFAULT_CI_WIDTH;
+    if (interval.width > maxWidth) {
+      return {
+        taskType: key,
+        target: "review",
+        reason: "review",
+        successRate: capability.successRate,
+        effectiveSuccessRate,
+        decayedSuccessRate,
+        firstPassRate,
+        runsTotal: capability.runsTotal,
+        capability,
+        abstain: true,
+        uncertaintyWidth: interval.width,
+      };
+    }
   }
 
   if (effectiveSuccessRate >= localSuccess) {
@@ -1189,5 +1220,50 @@ export function consumeExploreUsage(taskType: string, tokens = 0, now: Date = ne
     state[key] = next;
     setSetting(EXPLORE_BUDGET_SETTING_KEY, state);
     return { ...next };
+  });
+}
+
+/* TI-24: недельный денежный расход explore (отдельный ключ; окно — понедельник UTC). */
+const EXPLORE_COST_SETTING_KEY = "explore_cost_v1";
+
+interface ExploreCostEntry {
+  costUsd: number;
+  windowStart: string;
+}
+
+function exploreCostWindowStart(now: Date): string {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const offset = (day.getUTCDay() + 6) % 7; // понедельник = 0
+  day.setUTCDate(day.getUTCDate() - offset);
+  return day.toISOString();
+}
+
+function readExploreCostState(): Record<string, ExploreCostEntry> {
+  const raw = getSetting<unknown>(EXPLORE_COST_SETTING_KEY, {});
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, ExploreCostEntry>) : {};
+}
+
+/** Накопленный USD explore за текущую неделю по типу задачи (0 вне окна). */
+export function getExploreCostUsageUsd(taskType: string, now: Date = new Date()): number {
+  const key = requireTaskType(taskType);
+  const entry = readExploreCostState()[key];
+  if (entry?.windowStart !== exploreCostWindowStart(now)) return 0;
+  return Math.max(0, Number(entry.costUsd) || 0);
+}
+
+/** TI-24: списывает фактическую USD-стоимость explore-шага в недельную книгу. */
+export function addExploreCostUsage(taskType: string, costUsd: number, now: Date = new Date()): number {
+  const key = requireTaskType(taskType);
+  if (!Number.isFinite(costUsd) || costUsd < 0) {
+    throw new Error(`TI-24: costUsd должен быть неотрицательным числом, получено ${costUsd}.`);
+  }
+  return withTransaction(() => {
+    const state = readExploreCostState();
+    const windowStart = exploreCostWindowStart(now);
+    const current = state[key]?.windowStart === windowStart ? Math.max(0, Number(state[key].costUsd) || 0) : 0;
+    const next = current + costUsd;
+    state[key] = { costUsd: next, windowStart };
+    setSetting(EXPLORE_COST_SETTING_KEY, state);
+    return next;
   });
 }

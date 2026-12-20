@@ -2196,4 +2196,100 @@ await checkAsync("HYB-3.6: SQLite cooldown-леджер roundtrip на temp db",
   }
 });
 
+check("TI-25/26/30/32: чистые механизмы R5 в hybrid-router-v2", () => {
+  const snap = (over) =>
+    hf.buildHybridFeatureSnapshot({ taskType: "patch", gatePresent: true, ...over }, new Date("2026-12-20T00:00:00Z"));
+  // TI-26: probe 10 tok/s × 20000 tok = 2000 c > deadline 1000 → cloud-first.
+  const slow = snap({ probeTokPerSec: 10, budgeterContextTokens: 20000, deadlineMs: 1000 });
+  const dl = v2.evaluateDeadlineAwareRouting(slow);
+  assert.equal(dl.wouldCloudFirst, true);
+  assert.equal(dl.expectedLocalMs, 2000000);
+  assert.equal(v2.evaluateDeadlineAwareRouting(snap({ deadlineMs: null })).applies, false);
+  // TI-30: большая модель только на patch/build при достаточной VRAM.
+  assert.equal(
+    v2.selectLocalModelByVram({ freeVramMb: 16384, taskClass: "patch", smallModel: "s", largeModel: "l" }).model,
+    "l",
+  );
+  assert.equal(
+    v2.selectLocalModelByVram({ freeVramMb: 4096, taskClass: "patch", smallModel: "s", largeModel: "l" }).model,
+    "s",
+  );
+  assert.equal(
+    v2.selectLocalModelByVram({ freeVramMb: null, taskClass: "patch", smallModel: "s", largeModel: "l" }).reason,
+    "vram-unknown",
+  );
+  // TI-32: длинный контекст + тёплый кэш → cloud в shadow; без метки — нет.
+  assert.equal(
+    v2.evaluateCacheAwareRouting({ contextTokens: 200000, providerCacheMark: "bm-1" }).wouldRouteCloud,
+    true,
+  );
+  assert.equal(
+    v2.evaluateCacheAwareRouting({ contextTokens: 200000, providerCacheMark: null }).wouldRouteCloud,
+    false,
+  );
+  const cached = v2.costWithCacheUsd({
+    tokensIn: 100000,
+    cacheReadTokens: 80000,
+    inputPer1kUsd: 0.15,
+    cacheReadPer1kUsd: 0.003,
+  });
+  assert.ok(cached !== null && cached < 4, "cache-read должен удешевлять длинную ногу vs $15 без кэша");
+  // TI-25: на малом объёме — честный insufficient-data, фит — null.
+  assert.equal(v2.evaluateTrainedVsConstant([]).verdict, "insufficient-data");
+  assert.equal(v2.fitTrainedHybridPredictor([]), null);
+});
+
+check("TI-24/TI-31: Thompson, денежный потолок explore и abstain", () => {
+  const record = rt.emptyLearningRecord("patch");
+  record.runsTotal = 3;
+  record.runsPassed = 3;
+  record.successRate = 1;
+  record.effectiveSuccessRate = 1;
+  record.firstPassRate = 1;
+  const usage = { runs: 0, tokens: 0, windowStart: "" };
+  const thompson = rt.decideExploreBandit("patch", record, usage, {
+    enabled: true,
+    policy: "thompson",
+    nearLimitRuns: 0,
+  });
+  assert.equal(thompson.reason, "explore-thompson-sample");
+  assert.equal(thompson.policy, "thompson");
+  assert.ok(thompson.thompsonSample >= 0 && thompson.thompsonSample <= 1);
+  const capped = rt.decideExploreBandit("patch", record, { ...usage, costUsd: 2 }, {
+    enabled: true,
+    maxCostUsd: 1,
+    nearLimitRuns: 0,
+  });
+  assert.equal(capped.target, "review");
+  assert.equal(capped.reason, "explore-cost-cap-exhausted");
+  // TI-31: 3/3 успехов — интервал ещё широк → abstain/review только с флагом.
+  const wide = rt.decideLearningRoute("patch", record, { uncertaintyAbstain: true });
+  assert.equal(wide.target, "review");
+  assert.equal(wide.abstain, true);
+  assert.ok(wide.uncertaintyWidth > 0.5);
+  const plain = rt.decideLearningRoute("patch", record, {});
+  assert.equal(plain.target, "local");
+  assert.equal(plain.abstain, undefined);
+  assert.ok(rt.betaPosteriorInterval(0, 0).width === 1);
+});
+
+await checkAsync("TI-29: лимитер облачного расхода держит при cap", async () => {
+  const cap = await import("../../dist/core/cloud-spend-cap.js");
+  const config = cap.normalizeCloudSpendCap({ weeklyUsdCap: 10, monthlyUsdCap: 40 });
+  const under = cap.evaluateCloudSpendCap({ config, spentWeekUsd: 5, spentMonthUsd: 10 });
+  assert.equal(under.holdCloud, false);
+  const alert = cap.evaluateCloudSpendCap({ config, spentWeekUsd: 8.5, spentMonthUsd: 10 });
+  assert.equal(alert.alert80, true);
+  assert.equal(alert.holdCloud, false);
+  const over = cap.evaluateCloudSpendCap({ config, spentWeekUsd: 10, spentMonthUsd: 10 });
+  assert.equal(over.holdCloud, true);
+  assert.equal(over.alert100, true);
+  const rows = [
+    { executor: "cloud", costUsd: 1.5, createdAt: new Date().toISOString() },
+    { executor: "local", costUsd: 9, createdAt: new Date().toISOString() },
+    { executor: "cloud", costUsd: null, createdAt: new Date().toISOString() },
+  ];
+  assert.equal(cap.sumCloudSpendUsd(rows).spentWeekUsd, 1.5);
+});
+
 console.log(`\n${passed} checks passed`);
