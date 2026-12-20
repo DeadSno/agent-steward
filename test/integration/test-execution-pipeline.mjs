@@ -145,7 +145,7 @@ check(
 );
 
 // FAZA-A: при включённом флаге вердикт фиксируется в след, но маршрут не меняется
-// (kill-gate закрыт). Флаг сбрасывается в finally, чтобы не затронуть другие сюиты.
+// (гейт enforce закрыт: нет shadow-win). Флаг сбрасывается в finally, чтобы не затронуть другие сюиты.
 try {
   hybridPolicy.setHybridRouterV2EnforceEnabled(true);
   const flaggedPlan = await ac1.buildExecutionPlan(registered);

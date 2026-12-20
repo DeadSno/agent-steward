@@ -1535,8 +1535,8 @@ await checkAsync("HYB-3.5: физический CLI providers (список exit
 });
 
 // HYB-1.3: gated enforce Router v2 за политикой HYB-3.1.
-check("HYB-1.3: текущий гейт закрыт (insufficient-data/false) — enforce выключен", () => {
-  assert.deepEqual(v2.HYBRID_ROUTER_V2_CURRENT_GATE, { shadowVerdict: "insufficient-data", killGatePassed: false });
+check("HYB-1.3: текущий гейт закрыт (insufficient-data/true) — enforce выключен до shadow-win", () => {
+  assert.deepEqual(v2.HYBRID_ROUTER_V2_CURRENT_GATE, { shadowVerdict: "insufficient-data", killGatePassed: true });
   const decision = v2.decideHybridRouterV2Enforce({
     policy: hp.DEFAULT_HYBRID_POLICY,
     gate: v2.HYBRID_ROUTER_V2_CURRENT_GATE,

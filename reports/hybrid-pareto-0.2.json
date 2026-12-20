@@ -1,175 +1,471 @@
 {
   "format": "agent-steward.report.hybrid-pareto-showcase",
-  "schemaVersion": "1",
-  "generatedAt": "2026-12-12T06:41:02.561Z",
-  "source": "docs/hybrid-0.2-snapshot.json",
+  "schemaVersion": "2",
+  "generatedAt": "2026-12-20T14:37:27.062Z",
+  "source": "docs/hybrid-0.2-repeat-2026-12-20.json, docs/hybrid-0.2-repeat-2026-12-20-r2.json, docs/hybrid-0.2-repeat-2026-12-20-r3.json",
   "corpus": {
-    "tasks": 6,
+    "tasks": 8,
     "taskIds": [
       "ru-docs-drift",
       "ru-triage-classify",
       "ru-patch-i18n",
       "en-patch-small",
       "en-readonly-search",
-      "en-test-weekly"
+      "en-test-weekly",
+      "en-build-glob",
+      "ru-summary-router"
     ],
     "classes": [
+      "build",
       "docs",
       "patch",
       "read-only",
+      "summary",
       "test-fix",
       "triage"
     ],
-    "ruTasks": 3,
+    "ruTasks": 4,
     "languages": [
       "en",
       "ru"
-    ]
+    ],
+    "repeatRuns": 3,
+    "taskRunsPerArm": 24
+  },
+  "cloudTariff": {
+    "model": "deepseek/deepseek-flash",
+    "asOf": "2026-12-20",
+    "inputUsdPerMillionTokens": 0.15,
+    "outputUsdPerMillionTokens": 0.6,
+    "cacheReadUsdPerMillionTokens": 0.003,
+    "source": "reported provider pricing at run date (deepseek/deepseek-flash)"
   },
   "arms": [
     {
       "arm": "always-local",
-      "tasks": 2,
-      "accepted": 0,
-      "passRate": 0,
-      "firstPassTasks": 0,
-      "firstPassRate": 0,
-      "avgFullCostUsd": null,
-      "costKnownAccepted": 0,
+      "tasks": 24,
+      "accepted": 17,
+      "passRate": 0.708,
+      "firstPassTasks": 17,
+      "firstPassRate": 0.708,
+      "avgFullCostUsd": 0,
+      "costKnownAccepted": 17,
       "costUnknownAccepted": 0,
-      "p50TimeToAcceptedMs": null,
-      "p95TimeToAcceptedMs": null,
-      "attempts": 2
+      "p50TimeToAcceptedMs": 115084,
+      "p95TimeToAcceptedMs": 318366,
+      "attempts": 24
     },
     {
       "arm": "always-cloud",
-      "tasks": 6,
-      "accepted": 3,
-      "passRate": 0.5,
-      "firstPassTasks": 2,
-      "firstPassRate": 0.333,
-      "avgFullCostUsd": null,
-      "costKnownAccepted": 0,
-      "costUnknownAccepted": 3,
-      "p50TimeToAcceptedMs": 114555,
-      "p95TimeToAcceptedMs": 399698,
-      "attempts": 9
+      "tasks": 24,
+      "accepted": 24,
+      "passRate": 1,
+      "firstPassTasks": 24,
+      "firstPassRate": 1,
+      "avgFullCostUsd": 0.017473,
+      "costKnownAccepted": 24,
+      "costUnknownAccepted": 0,
+      "p50TimeToAcceptedMs": 67046,
+      "p95TimeToAcceptedMs": 138373,
+      "attempts": 24
     },
     {
       "arm": "router",
-      "tasks": 2,
-      "accepted": 1,
-      "passRate": 0.5,
-      "firstPassTasks": 0,
-      "firstPassRate": 0,
-      "avgFullCostUsd": null,
-      "costKnownAccepted": 0,
-      "costUnknownAccepted": 1,
-      "p50TimeToAcceptedMs": 971816,
-      "p95TimeToAcceptedMs": 971816,
-      "attempts": 5
+      "tasks": 24,
+      "accepted": 24,
+      "passRate": 1,
+      "firstPassTasks": 18,
+      "firstPassRate": 0.75,
+      "avgFullCostUsd": 0.006533,
+      "costKnownAccepted": 24,
+      "costUnknownAccepted": 0,
+      "p50TimeToAcceptedMs": 122843,
+      "p95TimeToAcceptedMs": 696288,
+      "attempts": 30
     }
   ],
   "byClass": [
     {
+      "taskClass": "build",
+      "arm": "always-cloud",
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
+    },
+    {
+      "taskClass": "build",
+      "arm": "always-local",
+      "tasks": 3,
+      "accepted": 1,
+      "passRate": 0.333,
+      "firstPassRate": 0.333
+    },
+    {
+      "taskClass": "build",
+      "arm": "router",
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
+    },
+    {
       "taskClass": "docs",
       "arm": "always-cloud",
-      "tasks": 1,
-      "accepted": 0,
-      "passRate": 0,
-      "firstPassRate": 0
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
+    },
+    {
+      "taskClass": "docs",
+      "arm": "always-local",
+      "tasks": 3,
+      "accepted": 2,
+      "passRate": 0.667,
+      "firstPassRate": 0.667
+    },
+    {
+      "taskClass": "docs",
+      "arm": "router",
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 0.333
     },
     {
       "taskClass": "patch",
       "arm": "always-cloud",
-      "tasks": 2,
-      "accepted": 2,
+      "tasks": 6,
+      "accepted": 6,
       "passRate": 1,
-      "firstPassRate": 0.5
+      "firstPassRate": 1
+    },
+    {
+      "taskClass": "patch",
+      "arm": "always-local",
+      "tasks": 6,
+      "accepted": 4,
+      "passRate": 0.667,
+      "firstPassRate": 0.667
+    },
+    {
+      "taskClass": "patch",
+      "arm": "router",
+      "tasks": 6,
+      "accepted": 6,
+      "passRate": 1,
+      "firstPassRate": 0.667
     },
     {
       "taskClass": "read-only",
       "arm": "always-cloud",
-      "tasks": 1,
-      "accepted": 1,
+      "tasks": 3,
+      "accepted": 3,
       "passRate": 1,
       "firstPassRate": 1
     },
     {
       "taskClass": "read-only",
       "arm": "always-local",
-      "tasks": 1,
-      "accepted": 0,
-      "passRate": 0,
-      "firstPassRate": 0
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
     },
     {
       "taskClass": "read-only",
       "arm": "router",
-      "tasks": 1,
-      "accepted": 1,
+      "tasks": 3,
+      "accepted": 3,
       "passRate": 1,
-      "firstPassRate": 0
+      "firstPassRate": 1
+    },
+    {
+      "taskClass": "summary",
+      "arm": "always-cloud",
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
+    },
+    {
+      "taskClass": "summary",
+      "arm": "always-local",
+      "tasks": 3,
+      "accepted": 2,
+      "passRate": 0.667,
+      "firstPassRate": 0.667
+    },
+    {
+      "taskClass": "summary",
+      "arm": "router",
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
     },
     {
       "taskClass": "test-fix",
       "arm": "always-cloud",
-      "tasks": 1,
-      "accepted": 0,
-      "passRate": 0,
-      "firstPassRate": 0
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
+    },
+    {
+      "taskClass": "test-fix",
+      "arm": "always-local",
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
+    },
+    {
+      "taskClass": "test-fix",
+      "arm": "router",
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
     },
     {
       "taskClass": "triage",
       "arm": "always-cloud",
-      "tasks": 1,
-      "accepted": 0,
-      "passRate": 0,
-      "firstPassRate": 0
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 1
     },
     {
       "taskClass": "triage",
       "arm": "always-local",
-      "tasks": 1,
-      "accepted": 0,
-      "passRate": 0,
-      "firstPassRate": 0
+      "tasks": 3,
+      "accepted": 2,
+      "passRate": 0.667,
+      "firstPassRate": 0.667
     },
     {
       "taskClass": "triage",
       "arm": "router",
-      "tasks": 1,
-      "accepted": 0,
-      "passRate": 0,
-      "firstPassRate": 0
+      "tasks": 3,
+      "accepted": 3,
+      "passRate": 1,
+      "firstPassRate": 0.333
     }
   ],
   "retentionVsAlwaysCloud": {
-    "router": 0.333,
-    "alwaysLocal": 0,
-    "cloudAccepted": 3,
-    "cloudTasks": 6,
-    "pairedTasks": 6
+    "router": 1,
+    "alwaysLocal": 0.708,
+    "cloudAccepted": 24,
+    "cloudTasks": 24,
+    "pairedTasks": 24
   },
   "fullCostSavingVsAlwaysCloud": {
-    "router": null,
-    "alwaysLocal": null
+    "router": 0.626,
+    "alwaysLocal": 1
   },
+  "repeats": [
+    {
+      "source": "docs/hybrid-0.2-repeat-2026-12-20.json",
+      "generatedAt": "2026-12-20T10:32:33.257Z",
+      "arms": [
+        {
+          "arm": "always-local",
+          "tasks": 8,
+          "accepted": 5,
+          "passRate": 0.625,
+          "firstPassTasks": 5,
+          "firstPassRate": 0.625,
+          "avgFullCostUsd": 0,
+          "costKnownAccepted": 5,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 225400,
+          "p95TimeToAcceptedMs": 244851,
+          "attempts": 8
+        },
+        {
+          "arm": "always-cloud",
+          "tasks": 8,
+          "accepted": 8,
+          "passRate": 1,
+          "firstPassTasks": 8,
+          "firstPassRate": 1,
+          "avgFullCostUsd": 0.017454,
+          "costKnownAccepted": 8,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 76259,
+          "p95TimeToAcceptedMs": 210800,
+          "attempts": 8
+        },
+        {
+          "arm": "router",
+          "tasks": 8,
+          "accepted": 8,
+          "passRate": 1,
+          "firstPassTasks": 7,
+          "firstPassRate": 0.875,
+          "avgFullCostUsd": 0.004096,
+          "costKnownAccepted": 8,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 122843,
+          "p95TimeToAcceptedMs": 690576,
+          "attempts": 9
+        }
+      ],
+      "retentionVsAlwaysCloud": {
+        "router": 1,
+        "alwaysLocal": 0.625,
+        "cloudAccepted": 8,
+        "cloudTasks": 8,
+        "pairedTasks": 8
+      },
+      "fullCostSavingVsAlwaysCloud": {
+        "router": 0.765,
+        "alwaysLocal": 1
+      },
+      "killGatePassed": true
+    },
+    {
+      "source": "docs/hybrid-0.2-repeat-2026-12-20-r2.json",
+      "generatedAt": "2026-12-20T12:57:42.643Z",
+      "arms": [
+        {
+          "arm": "always-local",
+          "tasks": 8,
+          "accepted": 7,
+          "passRate": 0.875,
+          "firstPassTasks": 7,
+          "firstPassRate": 0.875,
+          "avgFullCostUsd": 0,
+          "costKnownAccepted": 7,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 139129,
+          "p95TimeToAcceptedMs": 201344,
+          "attempts": 8
+        },
+        {
+          "arm": "always-cloud",
+          "tasks": 8,
+          "accepted": 8,
+          "passRate": 1,
+          "firstPassTasks": 8,
+          "firstPassRate": 1,
+          "avgFullCostUsd": 0.0167,
+          "costKnownAccepted": 8,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 56665,
+          "p95TimeToAcceptedMs": 108182,
+          "attempts": 8
+        },
+        {
+          "arm": "router",
+          "tasks": 8,
+          "accepted": 8,
+          "passRate": 1,
+          "firstPassTasks": 6,
+          "firstPassRate": 0.75,
+          "avgFullCostUsd": 0.005747,
+          "costKnownAccepted": 8,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 203157,
+          "p95TimeToAcceptedMs": 780973,
+          "attempts": 10
+        }
+      ],
+      "retentionVsAlwaysCloud": {
+        "router": 1,
+        "alwaysLocal": 0.875,
+        "cloudAccepted": 8,
+        "cloudTasks": 8,
+        "pairedTasks": 8
+      },
+      "fullCostSavingVsAlwaysCloud": {
+        "router": 0.656,
+        "alwaysLocal": 1
+      },
+      "killGatePassed": true
+    },
+    {
+      "source": "docs/hybrid-0.2-repeat-2026-12-20-r3.json",
+      "generatedAt": "2026-12-20T14:37:27.062Z",
+      "arms": [
+        {
+          "arm": "always-local",
+          "tasks": 8,
+          "accepted": 5,
+          "passRate": 0.625,
+          "firstPassTasks": 5,
+          "firstPassRate": 0.625,
+          "avgFullCostUsd": 0,
+          "costKnownAccepted": 5,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 107533,
+          "p95TimeToAcceptedMs": 318366,
+          "attempts": 8
+        },
+        {
+          "arm": "always-cloud",
+          "tasks": 8,
+          "accepted": 8,
+          "passRate": 1,
+          "firstPassTasks": 8,
+          "firstPassRate": 1,
+          "avgFullCostUsd": 0.018265,
+          "costKnownAccepted": 8,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 65864,
+          "p95TimeToAcceptedMs": 138373,
+          "attempts": 8
+        },
+        {
+          "arm": "router",
+          "tasks": 8,
+          "accepted": 8,
+          "passRate": 1,
+          "firstPassTasks": 5,
+          "firstPassRate": 0.625,
+          "avgFullCostUsd": 0.009755,
+          "costKnownAccepted": 8,
+          "costUnknownAccepted": 0,
+          "p50TimeToAcceptedMs": 90677,
+          "p95TimeToAcceptedMs": 696288,
+          "attempts": 11
+        }
+      ],
+      "retentionVsAlwaysCloud": {
+        "router": 1,
+        "alwaysLocal": 0.625,
+        "cloudAccepted": 8,
+        "cloudTasks": 8,
+        "pairedTasks": 8
+      },
+      "fullCostSavingVsAlwaysCloud": {
+        "router": 0.466,
+        "alwaysLocal": 1
+      },
+      "killGatePassed": true
+    }
+  ],
   "killGate": {
-    "rule": "gate NOT passed when no ≥30% full-cost saving at ≥95% retention AND no class with local first-pass ≥60% plus a full-cost win (HYB-0.2 recorded rule)",
+    "rule": "gate NOT passed when no ≥30% full-cost saving at ≥95% retention AND no class with local first-pass ≥60% plus a full-cost win (HYB-0.2 recorded rule, computed on pooled repeats)",
     "retentionTarget": 0.95,
     "savingThreshold": 0.3,
     "localFirstPassThreshold": 0.6,
-    "criterion1Passed": false,
-    "criterion2Passed": false,
-    "passed": false,
-    "decision": "Kill-gate NOT passed → hybrid narrows/pauses. On this evidence no class is proven for local-first routing, so default routing is unchanged (L1 static + L2 learning). HYB-4.1 (flywheel canary) and HYB-4.2 (LoRA promotion) remain forbidden until a re-run passes this gate."
+    "criterion1Passed": true,
+    "criterion2Passed": true,
+    "passed": true,
+    "decision": "Kill-gate PASSED on pooled evidence of 3 paid repeats (2026-12-20): pooled router retention 24/24 at pooled saving 62.6% (per-repeat range 46.6–76.5%). Router v2 enforce stays off until a shadow-win (HYB-1.2) on fresh data; default routing unchanged."
   },
   "methodology": [
     "Принятый артефакт пары (рука, задача) — первая попытка с gatePassed=true; попытки после принятия в стоимость не входят.",
     "Полная стоимость принятого артефакта суммирует все попытки до принятой включительно (double-pay эскалации включён); любой costUsd=null в цепочке даёт полную стоимость null, известная часть видна отдельно — молчаливое $0 запрещено.",
     "Retention vs always-cloud — парная: среди задач, принятых always-cloud, доля также принятых сравниваемой рукой; знаменатели печатаются рядом.",
     "p50/p95 времени до принятого артефакта считаются только по принятым задачам с известной длительностью; пустой агрегат — null, не 0.",
-    "Причины эскалации классифицируются classifyEscalationReason по наблюдаемым сигналам попытки (HYB-0.1); нормализация usage/cost по харнессам — HYB-0.3."
+    "Причины эскалации классифицируются classifyEscalationReason по наблюдаемым сигналам попытки (HYB-0.1); нормализация usage/cost по харнессам — HYB-0.3.",
+    "Pooled HYB-5.1 showcase (2026-12-20): outcomes of 3 dated paid repeats aggregated task-run-wise — every arm denominator is 24 task-runs (8-task corpus × 3 repeats), not 8 independent tasks. Per-repeat rows are in repeats[]; saving range across repeats: 46.6% / 65.6% / 76.5%.",
+    "Cloud arm deepseek/deepseek-flash (DeepSeek V4.1 Flash 1214) at reported pricing asOf 2026-12-20: input $0.15/M, output $0.6/M, cache read $0.003/M; artifact costs are costSource=reported. Local arm ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M; timeout 600 s; cloud transport background-service, local standalone (2026-12-20 runs).",
+    "Gate-pass is not semantic correctness: corpus gates are existing regression suites; for read-only/summary tasks they do not read BENCH-NOTE.md, and a patch/build gate passes on a clean tree without proving a defect was found or fixed. A separate semantic check (kept worktrees + rubric) is still required — see ROADMAP.",
+    "All local failures in the three paid repeats are infra 600 s timeouts (0 quality gate failures); router p95 time-to-accepted is dominated by double-pay wall time after a timed-out local leg. Retention/saving are gate-pass and reported-cost measures under this exact corpus/models/tariff, same day and machine — not a cross-day or cross-model guarantee."
   ]
 }

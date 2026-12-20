@@ -701,10 +701,35 @@ export function buildEvidenceBody({ weekly, perModel, pareto, base = defaultBase
         const methodologyHtml = Array.isArray(pareto.methodology)
           ? `<ul>${pareto.methodology.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`
           : "";
+        const repeatsHtml = Array.isArray(pareto.repeats) && pareto.repeats.length
+          ? `<h3>Per-repeat results (dated paid repeats, pooled above)</h3>
+<table>
+<thead><tr><th scope="col">generatedAt</th><th scope="col">Cloud accepted</th><th scope="col">Router accepted</th><th scope="col">Retention (router)</th><th scope="col">Saving (router)</th><th scope="col">Kill-gate</th></tr></thead>
+<tbody>
+              ${pareto.repeats
+                .map((repeat) => {
+                  const cloudArm = Array.isArray(repeat.arms) ? repeat.arms.find((a) => a.arm === "always-cloud") : undefined;
+                  const routerArm = Array.isArray(repeat.arms) ? repeat.arms.find((a) => a.arm === "router") : undefined;
+                  return (
+                    `<tr><td>${escapeHtml(String(repeat.generatedAt ?? "—").slice(0, 10))}</td>` +
+                    `<td>${fmtEvidenceRate(cloudArm?.passRate, cloudArm?.accepted, cloudArm?.tasks)}</td>` +
+                    `<td>${fmtEvidenceRate(routerArm?.passRate, routerArm?.accepted, routerArm?.tasks)}</td>` +
+                    `<td>${fmtParetoRate(repeat.retentionVsAlwaysCloud?.router)}</td>` +
+                    `<td>${savingText(repeat.fullCostSavingVsAlwaysCloud?.router)}</td>` +
+                    `<td>${repeat.killGatePassed ? "PASSED" : "NOT PASSED"}</td></tr>`
+                  );
+                })
+                .join("\n              ")}
+</tbody>
+</table>`
+          : "";
         const gate = pareto.killGate;
+        const repeatsNote = Array.isArray(pareto.repeats) && pareto.repeats.length
+          ? ` Pooled over ${fmtEvidenceInt(pareto.repeats.length)} dated paid repeats (${escapeHtml(pareto.repeats.map((r) => String(r.generatedAt ?? "").slice(0, 10)).join(", "))}) — ${fmtEvidenceInt(pareto.corpus?.tasks)}-task corpus × ${fmtEvidenceInt(pareto.repeats.length)} repeats = ${fmtEvidenceInt(pareto.arms?.[0]?.tasks)} task-runs per arm (not independent tasks).`
+          : "";
         return `<section>
 <h2 id="evidence-hybrid-pareto">Hybrid Pareto snapshot (HYB-0.2, ${escapeHtml(String(pareto.generatedAt).slice(0, 10))})</h2>
-<p>Fixed ${fmtEvidenceInt(pareto.corpus?.tasks)}-task corpus (${escapeHtml(Array.isArray(pareto.corpus?.classes) ? pareto.corpus.classes.join(", ") : "—")}), generatedAt <code>${escapeHtml(pareto.generatedAt)}</code>. Source: <code>docs/hybrid-0.2-snapshot.json</code> via <code>node scripts/hybrid-pareto-showcase.mjs</code>; every percentage carries its denominator.</p>
+<p>Fixed ${fmtEvidenceInt(pareto.corpus?.tasks)}-task corpus (${escapeHtml(Array.isArray(pareto.corpus?.classes) ? pareto.corpus.classes.join(", ") : "—")}), generatedAt <code>${escapeHtml(pareto.generatedAt)}</code>.${repeatsNote} Source: <code>${escapeHtml(typeof pareto.source === "string" && pareto.source ? pareto.source : "docs/hybrid-0.2-snapshot.json")}</code> via <code>node scripts/hybrid-pareto-showcase.mjs</code>; every percentage carries its denominator.</p>
 <table>
 <thead><tr><th scope="col">Arm</th><th scope="col">Tasks</th><th scope="col">Accepted</th><th scope="col">First-pass</th><th scope="col">Avg full cost (accepted)</th><th scope="col">p50 to accepted</th><th scope="col">p95 to accepted</th><th scope="col">Attempts</th></tr></thead>
 <tbody>
@@ -712,6 +737,7 @@ export function buildEvidenceBody({ weekly, perModel, pareto, base = defaultBase
 </tbody>
 </table>
 <p>Retention vs always-cloud: router <strong>${fmtParetoRate(retention.router)}</strong> over the cloud-accepted denominator ${fmtEvidenceInt(retention.cloudAccepted)}; always-local <strong>${fmtParetoRate(retention.alwaysLocal)}</strong>. Full-cost saving vs always-cloud: router ${savingText(saving.router)}; always-local ${savingText(saving.alwaysLocal)}.</p>
+${repeatsHtml}
 <h3>First-pass by task class</h3>
 <table>
 <thead><tr><th scope="col">Class</th><th scope="col">Arm</th><th scope="col">Tasks</th><th scope="col">Accepted</th><th scope="col">First-pass rate</th></tr></thead>

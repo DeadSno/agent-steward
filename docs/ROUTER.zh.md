@@ -116,6 +116,10 @@ route.adapter.trafficShare; // shadow 中始终为 0
 
 Kill-gate 评估：标准 1（保持率 ≥95% 且完整成本节省 ≥30%）未证明——节省为 null；标准 2（某类别 local first-pass ≥60% 且完整成本有赢）未证明——local first-pass 为 0/2。**结论：门槛未通过 → 混合模式收缩/暂停；无类别被证明可本地优先，默认路由不变；HYB-4.1/HYB-4.2 在重新运行通过门槛前禁止。** 尝试明细与方法学见 `docs/ROUTER.md` 与 `docs/hybrid-0.2-snapshot.md`（构件：`docs/hybrid-0.2-attempts.jsonl`、`docs/hybrid-0.2-snapshot.json`）。
 
+### 付费重复测量（HYB-0.2，2026-12-20）——现行公开证据
+
+2026-12-20 在 8 任务语料上完成三次完整的付费重复测量：云端臂 `deepseek/deepseek-flash`（DeepSeek V4.1 Flash 1214，2026-12-20 报告价 input $0.15/M、output $0.6/M、cache read $0.003/M），本地臂 `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`，超时 600 秒。逐次结果：always-local 5/8、7/8、5/8；always-cloud 每次 8/8；router 每次 8/8（first-pass 7/8、6/8、5/8）。Pooled（每臂 24 个 task-run）：always-local 17/24，always-cloud 24/24（平均完整成本 $0.017473），router 24/24（first-pass 18/24，平均 $0.006533）；相对 always-cloud 的保持率 100%（24/24），完整成本节省 pooled 62.6%（逐次 76.5% / 65.6% / 46.6%）。Kill-gate 按既定规则**每次均通过**（最差的 46.6% 仍高于 30% 门槛）；三次实验云端总花费 $0.576136，未知成本/ token 均为 0。重要保留：所有本地失败均为 600 秒 infra 超时（质量门失败 0 次），router 的 p95 到接受时间（696.3 秒 pooled）主要来自超时本地腿的双倍墙钟成本；且 gate-pass ≠ 语义正确性——read-only/summary 任务的门根本不读 `BENCH-NOTE.md`，语义检查仍待完成（见 ROADMAP）。构件：`docs/hybrid-0.2-repeat-2026-12-20{,-r2,-r3}.json` 与对应 JSONL。上面 2026-12-12 的快照保留为基线历史。
+
 ## Usage/成本归一化 (HYB-0.3, 2026-12-12)
 
 每个调用器结果现在都带一条归一化 usage 记录 (`NormalizedUsage`, `src/core/hybrid-usage.ts`, 由 `BaseInvoker` 附加为 `InvocationResult.usage`): `tokensIn`/`tokensOut`/`tokensTotal` (未报告的一侧为 `null`, 绝不虚构零值), `latencyMs`, `costUsd` (USD 或 `null`, 绝不静默 `$0`), `costSource` (`reported` | `estimated` | `unknown`), `priceAsOf` (仅 `estimated`).
@@ -169,7 +173,7 @@ Router v2 第 2b 层先以纯 shadow 记录器启动: 每次学习结果后, 路
 
 `src/core/hybrid-providers.ts`：注册表（预设 deepseek：openai+anthropic 双模式、gigachat）、严格配置校验（https 强制、metadata/link-local/私有主机拦截、loopback 仅测试显式允许、URL 凭据拒绝、密钥仅 `${secret:NAME}` 引用、全部 fetch 使用 `redirect: 'error'`）、两种兼容模式的请求构建器（输出不含任何密钥）、能力探测 `probeHybridProvider`（模型列表来自响应；`contextTokens`/tools/streaming/structured 诚实为 `null`；`usageReturned` 仅在显式 completion ping 时判定；`isHybridProviderProbeFresh` 默认 TTL 7 天）。`src/invokers/generic-http-invoker.ts` 的 `GenericHttpInvoker`：`providerId` 是独立维度，故意不加入 `HARNESS_VALUES`/`resolveInvoker`（执行回路接线属于 HYB-3.6）；首次请求前先以 `evaluateHybridPolicy` 检查 egress（拒绝/local-only → exit 2 且零请求；`approvalRequired` → 拒绝）；密钥仅经注入的 resolver 按引用名解析，错误中脱敏为 `***`；usage 经 HYB-0.3 `normalizeParsedUsage` 与提供商的带日期价格簿归一化（未知成本保持 `null`，绝非 $0）。预设故意 `referencePrices: []`——不从博客或记忆硬编码价格；带日期条目（`priceAsOf`+`source`）可由提供商添加，`isSecondaryPriceEntry` 标记未经验证的二手来源。两预设 live-smoke 诚实标记 pending-auth（本机无密钥）。CLI：`node scripts/hybrid-bench.mjs providers [--input <provider.json>]`。验收证据：`test/unit/test-hybrid.mjs` fake `node:http` 环回服务器测试（70 项：双模式 invoke+usage 归一化、带日期簿 estimated、probe/新鲜度、egress 拒绝时 hit 计数不变、echo-secret 500 脱敏）。详见 [ROUTER.md](./ROUTER.md)。
 
-HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政策→gate（shadow win + kill-gate）→预测器适用性→retention rollback→canary slot（exploreShare）→期望全成本分层决策；当前门记录为 insufficient-data + 未通过，enforce 关闭、canaryShare 0，生产 router.ts 不变。详见 [ROUTER.md](./ROUTER.md)。
+HYB-1.3 gated enforce（2026-12-12，2026-12-20 更新）：`decideHybridRouterV2Enforce` 按硬政策→gate（shadow win + kill-gate）→预测器适用性→retention rollback→canary slot（exploreShare）→期望全成本分层决策；当前门记录为 insufficient-data + killGatePassed=true（HYB-0.2 kill-gate 已于 2026-12-20 在付费重复测量中通过，但 HYB-1.2 的 shadow 裁决仍是基于旧语料的 insufficient-data，需在新的 78 次付费尝试上重跑 shadow/calibrate），enforce 仍关闭、canaryShare 0，生产 router.ts 不变。详见 [ROUTER.md](./ROUTER.md)。
 
 ## Router v2 校准与阈值 sweep（HYB-1.4，2026-12-12）
 
@@ -191,9 +195,9 @@ HYB-1.3 gated enforce（2026-12-12）：`decideHybridRouterV2Enforce` 按硬政�
 
 `src/core/harness-matrix.ts` 从调用方注册表（`HARNESS_VALUES`/`resolveInvoker`）构建能力矩阵：二进制与无头参数取自 `buildCommand({env:{}})`，usage/cost 取自 `HARNESS_USAGE_MATRIX`（HYB-0.3 单一来源）。`node scripts/harness-matrix.mjs` 一条命令再生 `docs/harness-matrix.json` 与 `docs/COMPATIBILITY.md` 中的日期表；`--check` 在注册表漂移时失败。探针运行 `--version` 并解析版本；本机实测（2026-12-12）：opencode 2.2.3、claude-code 2.1.337、gemini 0.73.0 为 `compatible`，codex/dsh-headless/acp/cursor-cli 不在 PATH 中并诚实标记 `missing`。dsh 额外校验 headless shape 并固定在 0.1.x：其他版本或 shape 丢失为 `known-incompatible`，绝不静默误解析。
 
-## 公开 Pareto 展示（HYB-5.1，2026-12-12）
+## 公开 Pareto 展示（HYB-5.1，2026-12-20 更新）
 
-`scripts/hybrid-pareto-showcase.mjs` 从 HYB-0.2 快照（`docs/hybrid-0.2-snapshot.json`，`generatedAt` 2026-12-12T06:41:02.561Z）派生公开工件 `reports/hybrid-pareto-0.2.json`——单一来源，不重跑 bench。kill-gate 结论按既定规则**计算**得出（保留率 ≥ 95% 且全成本节约 ≥ 30%，或某类任务本地 first-pass ≥ 60% 且全成本获胜）：本语料计算为 **NOT passed**（所有节约均为 `null`，未知成本永不显示为 $0）。证据页（`scripts/build-site.mjs`，ST-122.2）的 `evidence-hybrid-pareto` 章节展示带日期的数字（相对 always-cloud 的保留率、节约或 `null` 及原因、按类 first-pass、方法论）；发布帖文本（docs/POSTS.md，§3.5/ST-72.3）承载相同日期数字而非承诺，ST-77.1 的 30 天复测现包含新的 Pareto 快照。发布本身仍为 §3.5 手动尾项。
+`scripts/hybrid-pareto-showcase.mjs` 从 2026-12-20 的三次付费 HYB-0.2 重复测量（`docs/hybrid-0.2-repeat-2026-12-20{,-r2,-r3}.json`，最新 `generatedAt` 2026-12-20T14:37:27.062Z）按 task-run 汇总派生公开工件 `reports/hybrid-pareto-0.2.json`（8 任务语料 × 3 次重复 = 每臂 24 个 task-run），不重跑 bench。kill-gate 结论按既定规则**计算**得出（保留率 ≥ 95% 且全成本节约 ≥ 30%，或某类任务本地 first-pass ≥ 60% 且全成本获胜）：pooled 计算为 **PASSED**（保持率 24/24 = 100%，节约 62.6%，逐次 46.6–76.5%；未知成本永不显示为 $0——这些重复测量中未知计数为 0）。此前基于 2026-12-12 快照的展示（保持率 33.3%/分母 3、节约 `null`、NOT passed）已被付费重复测量取代为公开证据，快照构件本身不变。证据页（`scripts/build-site.mjs`，ST-122.2）的 `evidence-hybrid-pareto` 章节展示带日期的 pooled 数字与逐次表格（相对 always-cloud 的保留率、节约或 `null` 及原因、按类 first-pass、方法论）；发布帖文本（docs/POSTS.md，§3.5/ST-72.3）承载相同日期数字而非承诺，ST-77.1 的 30 天复测（约 2027-01-09）现包含在另一天测得的新 Pareto 快照。发布本身仍为 §3.5 手动尾项。
 
 ## 通用与 RU 证据配方（HYB-5.2，2026-12-12）
 

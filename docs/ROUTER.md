@@ -196,6 +196,56 @@ Artifacts (regenerable): `docs/hybrid-0.2-attempts.jsonl` (16 records:
 `docs/hybrid-0.2-snapshot.md`. Reproduce with:
 `node scripts/hybrid-bench.mjs report --input docs/hybrid-0.2-attempts.jsonl --out docs/hybrid-0.2-snapshot.json --md docs/hybrid-0.2-snapshot.md`.
 
+## Hybrid Pareto paid repeats (HYB-0.2, 2026-12-20)
+
+Three full dated repeats on the 8-task corpus with a **paid** cloud arm —
+`deepseek/deepseek-flash` (DeepSeek V4.1 Flash 1214; reported pricing as of
+2026-12-20: input $0.15/M, output $0.6/M, cache read $0.003/M tokens) —
+local arm `ollama/hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`, timeout 600 s, cloud
+transport background-service, local standalone. Each repeat: 8 tasks × 3 arms.
+
+| Repeat | always-local | always-cloud | router | Retention (router) | Saving (router) |
+|--------|--------------|--------------|--------|--------------------|-----------------|
+| run 1 (25 attempts) | 5/8 | 8/8, $0.017454 avg | 8/8, first-pass 7/8, $0.004096 avg | 100% (8/8) | 76.5% |
+| r2 (26 attempts) | 7/8 | 8/8, $0.0167 avg | 8/8, first-pass 6/8, $0.005747 avg | 100% (8/8) | 65.6% |
+| r3 (27 attempts) | 5/8 | 8/8, $0.018265 avg | 8/8, first-pass 5/8, $0.009755 avg | 100% (8/8) | 46.6% |
+| **Pooled (24 task-runs/arm)** | **17/24** | **24/24, $0.017473 avg** | **24/24, first-pass 18/24, $0.006533 avg** | **100% (24/24)** | **62.6%** |
+
+Kill-gate (recorded rule ≥30% full-cost saving at ≥95% retention):
+**PASSED in every repeat and pooled** — criterion 1 holds even on the worst
+repeat (46.6% > 30%). Total cloud spend of the three experiments $0.576136;
+unknown cost/token counts are 0 in all three (every attempt `costSource=reported`).
+
+Reading the variance honestly:
+
+- **Every local failure in all 78 paid attempts is an infra 600 s timeout; there
+  are zero quality gate failures.** Which task times out flips between repeats
+  (e.g. `ru-patch-i18n` times out in run 1/r2 and passes in r3 in 115.1 s;
+  `ru-triage-classify` times out in the router arm of r2/r3 while always-local
+  passes it in 180.1/318.4 s in the same runs). The saving spread 76.5% → 46.6%
+  is timeout stochasticity, not model-quality variance — repeat until the
+  timeout distribution is characterized before tuning thresholds on it.
+- **Latency is the weak side, not quality:** router p95 time-to-accepted is
+  690.6/781.0/696.3 s per repeat (696.3 s pooled) against always-cloud
+  210.8/108.2/138.4 s — a timed-out local leg is paid twice in wall time before
+  the cloud leg starts. Any local-first rollout needs a per-class timeout /
+  early-abort budget; raising the global 600 s limit blindly is not the fix.
+- **Gate-pass ≠ semantic correctness.** Corpus gates are existing regression
+  suites: for `en-readonly-search` and `ru-summary-router` they do not read
+  `BENCH-NOTE.md` at all, and a patch/build gate passes on a clean tree without
+  proving a defect was found or fixed. Retention 100% above is gate-outcome
+  retention under this exact corpus — a separate semantic check (kept
+  worktrees, rubric/hidden checks) is still an open pull-up item (ROADMAP).
+- n = 8 tasks, three repeats on one day/machine/models/transport: cross-day,
+  cross-model and cross-transport variance is unmeasured. ST-77.1 (30-day
+  re-measure, ~2027-01-09) is the scheduled pull-up.
+
+Artifacts: `docs/hybrid-0.2-repeat-2026-12-20{,-r2,-r3}.json` (+ `.md`) and
+`docs/hybrid-0.2-attempts-2026-12-20{,-r2,-r3}.jsonl`. The public showcase
+(`reports/hybrid-pareto-0.2.json`, HYB-5.1) pools these repeats task-run-wise
+via `node scripts/hybrid-pareto-showcase.mjs`; the 2026-12-12 snapshot above
+stays in the repo as dated history of the baseline that motivated the repeats.
+
 ## Usage/cost normalization (HYB-0.3, 2026-12-12)
 
 Every invoker result now carries one normalized usage record (`NormalizedUsage`, `src/core/hybrid-usage.ts`, attached as `InvocationResult.usage` by `BaseInvoker`):
@@ -342,9 +392,10 @@ Acceptance evidence: fake-invoker contract tests in `test/unit/test-hybrid.mjs` 
 построчными ошибками для невалидного входа). Dashboard/GUI в этой задаче не
 менятся: схема готова к потреблению, как только появится policy-поверхность.
 Применение политики в маршрутизации (enforce) — HYB-1.3; оно по-прежнему
-блокировано гейтами HYB-1.2/HYB-0.2 (shadow — insufficient-data, kill-gate
-не пройден), поэтому здесь политика только описывает и проверяет решение,
-не включая его.
+блокировано гейтом HYB-1.2 (shadow — insufficient-data на старом корпусе;
+kill-gate HYB-0.2 пройден 20.12.2026 на платных повторах, но enforce требует
+обоих условий — перепрогон shadow запланирован как HYB-1.5), поэтому здесь
+политика только описывает и проверяет решение, не включая его.
 
 ## Pareto weekly report (HYB-3.2, 2026-12-12)
 
@@ -441,13 +492,13 @@ smokes stay honestly pending-auth for both presets until keys exist.
 Decision layers, in order:
 
 1. **Hard policy first.** Local-only classes, egress denial (sensitive class without an allowlisted provider, missing endpoint host, provider not allowlisted), or an exceeded full-cost ceiling force `local` regardless of the gate or the predictor.
-2. **Gate.** Enforce requires a recorded gate `{shadowVerdict: 'win', killGatePassed: true}`. The frozen current record `HYBRID_ROUTER_V2_CURRENT_GATE` is `{shadowVerdict: 'insufficient-data', killGatePassed: false}` because HYB-1.2 on real data ended `insufficient-data` (2 samples, classes below the minimum of 3) and the HYB-0.2 kill-gate was NOT PASSED (saving unprovable with unknown cloud cost, local first-pass 0/2). With the gate closed every decision is `enforced: false`, `canaryShare: 0`, and routes by policy alone.
+2. **Gate.** Enforce requires a recorded gate `{shadowVerdict: 'win', killGatePassed: true}`. The current record `HYBRID_ROUTER_V2_CURRENT_GATE` is `{shadowVerdict: 'insufficient-data', killGatePassed: true}`: the HYB-0.2 kill-gate component now **passes** (three paid repeats on 2026-12-20, pooled retention 24/24 at 62.6% saving — see the paid-repeats section above), but HYB-1.2 on real data still ends `insufficient-data` (2 samples, classes below the minimum of 3) because that verdict was computed on the old corpus; re-running shadow/calibration (HYB-1.2/HYB-1.4) on the 78 paid attempts of 2026-12-20 is the remaining precondition. With the gate closed every decision is `enforced: false`, `canaryShare: 0`, and routes by policy alone — a passed kill-gate alone does not open enforce.
 3. **Predictor applicability.** Below 3 samples per class the predictor does not apply; the decision falls back to policy without pretending a v2 choice was made.
 4. **Retention rollback.** When observed retention falls below `policy.retentionTarget` (default 0.95) the decision rolls back to `cloud` with `rolledBack: true` and `canaryShare: 0`.
 5. **Canary slot.** Inside the gate the cohort share is `policy.exploreShare` (economy 0.02 / balanced 0.05 / quality 0.1); slots at or above the share fall back to policy.
 6. **Expected full cost under the retention constraint.** The cohort routes `local` only when the expected full cost is known and does not exceed the known cloud mean; unknown cost routes `cloud` — cheapness is never assumed from missing data (unknown ≠ $0, HYB-0.3). `approvalRequired` follows policy and applies to cloud targets only.
 
-Production `route()` in src/router.ts is unchanged; the enforce decision is a pure function for callers, and execution wiring stays off until a shadow win and a passed kill-gate re-run are recorded. Tests: `node test/unit/test-hybrid.mjs` (76/76), covering the closed current gate, win-without-kill-gate, open-gate local/cloud/unknown-cost choices, rollback, local-only precedence, canary slot, and non-applicable classes.
+Production `route()` in src/router.ts is unchanged; the enforce decision is a pure function for callers, and execution wiring stays off until a shadow win is recorded on fresh (paid-repeat) data — the kill-gate half of the conjunction passed on 2026-12-20. Tests: `node test/unit/test-hybrid.mjs`, covering the closed current gate (insufficient-data/true), win-without-kill-gate, open-gate local/cloud/unknown-cost choices, rollback, local-only precedence, canary slot, and non-applicable classes.
 
 ## Router v2 calibration and threshold sweep (HYB-1.4, 2026-12-12)
 
@@ -498,22 +549,28 @@ The conformance probe (`probeHarnessConformance`) runs `--version` (fallback `-v
 
 Tests: `test/integration/test-invokers.mjs` (matrix = registry parity, version parsing + dsh pinning table, probe on fake binaries of every harness) and the HYB-3.7 grep-gate in `test-docs`. No new suite: counters unchanged (165/176/161).
 
-## Public Pareto showcase (HYB-5.1, 2026-12-12)
+## Public Pareto showcase (HYB-5.1, updated 2026-12-20)
 
-`scripts/hybrid-pareto-showcase.mjs` derives the public snapshot artifact
-`reports/hybrid-pareto-0.2.json` from the HYB-0.2 snapshot
-(`docs/hybrid-0.2-snapshot.json`, `generatedAt` 2026-12-12T06:41:02.561Z) —
-one source, no bench re-run. The kill-gate verdict is **computed** from the
-recorded rule (retention ≥ 95% with ≥ 30% full-cost saving, or a task class
-with local first-pass ≥ 60% and a full-cost win), not pasted: on this corpus
-it computes **NOT passed** (all savings are `null` — no arm reported a price,
-and unknown cost is never shown as $0). The evidence page
-(`scripts/build-site.mjs`, ST-122.2) renders the dated numbers — retention
-vs always-cloud, full-cost saving or `null` with the reason, first-pass by
-class, methodology — in an `evidence-hybrid-pareto` section; launch post
-texts (docs/POSTS.md, §3.5/ST-72.3) carry the same dated figures instead of
-promises, and the ST-77.1 30-day re-measurement now includes a fresh Pareto
-snapshot. Publication itself remains the manual §3.5 tail.
+`scripts/hybrid-pareto-showcase.mjs` derives the public artifact
+`reports/hybrid-pareto-0.2.json` from the three dated paid HYB-0.2 repeats of
+2026-12-20 (`docs/hybrid-0.2-repeat-2026-12-20{,-r2,-r3}.json`, latest
+`generatedAt` 2026-12-20T14:37:27.062Z) — pooled task-run-wise (8-task corpus
+× 3 repeats = 24 task-runs per arm), no bench re-run. The kill-gate verdict is
+**computed** from the recorded rule (retention ≥ 95% with ≥ 30% full-cost
+saving, or a task class with local first-pass ≥ 60% and a full-cost win), not
+pasted: pooled it computes **PASSED** (retention 24/24 = 100%, saving 62.6%,
+per-repeat 46.6–76.5% — see the paid-repeats section above; unknown cost is
+never shown as $0, and in these repeats unknown counts are 0). The previous
+showcase derived from the 2026-12-12 snapshot (retention 33.3% over
+denominator 3, saving `null`, NOT passed) is superseded as public evidence by
+the paid repeats; the dated snapshot artifacts themselves are unchanged. The
+evidence page (`scripts/build-site.mjs`, ST-122.2) renders the dated pooled
+numbers plus a per-repeat table — retention vs always-cloud, full-cost saving
+or `null` with the reason, first-pass by class, methodology — in an
+`evidence-hybrid-pareto` section; launch post texts (docs/POSTS.md,
+§3.5/ST-72.3) carry the same dated figures instead of promises, and the
+ST-77.1 30-day re-measurement (~2027-01-09) now includes a fresh Pareto
+snapshot on a new day. Publication itself remains the manual §3.5 tail.
 
 ## Universal and RU evidence recipes (HYB-5.2, 2026-12-12)
 

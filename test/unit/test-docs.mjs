@@ -2183,8 +2183,12 @@ check(
       evidence.weekly.report.points.length > 0 &&
       Array.isArray(evidence.perModel.models) &&
       evidence.perModel.models.length > 0 &&
-      evidence.pareto.generatedAt === "2026-12-12T06:41:02.561Z" &&
-      evidence.pareto.killGate.passed === false,
+      evidence.pareto.generatedAt === "2026-12-20T14:37:27.062Z" &&
+      evidence.pareto.killGate.passed === true &&
+      Array.isArray(evidence.pareto.repeats) &&
+      evidence.pareto.repeats.length === 3 &&
+      evidence.pareto.retentionVsAlwaysCloud?.router === 1 &&
+      evidence.pareto.retentionVsAlwaysCloud?.cloudAccepted === 24,
   );
 
   const body = site.buildEvidenceBody({
@@ -2286,24 +2290,32 @@ check(
   );
 
   // HYB-5.1: публичная Pareto-витрина HYB-0.2 на evidence-странице.
+  // 20.12.2026: три платных повтора, pooled retention 24/24 (100.0%),
+  // kill-gate PASSED; прежний снапшот 2026-12-12 (33.3%, NOT PASSED) — история.
   check(
-    "HYB-5.1: evidence-страница несёт Pareto-снапшот HYB-0.2 (retention 33.3%, kill-gate NOT PASSED)",
+    "HYB-5.1: evidence-страница несёт pooled Pareto HYB-0.2 (retention 100.0% 24/24, kill-gate PASSED ×3)",
     body.includes("evidence-hybrid-pareto") &&
-      body.includes("NOT PASSED") &&
-      body.includes("33.3%") &&
-      body.includes("hybrid-pareto-0.2.json"),
+      body.includes("PASSED") &&
+      !body.includes("NOT PASSED") &&
+      body.includes("100.0%") &&
+      body.includes("24") &&
+      body.includes("hybrid-pareto-0.2.json") &&
+      body.includes("Per-repeat results"),
   );
   check(
     "HYB-5.1: посты §3.5 и замер ST-77.1 несут датированные цифры HYB-0.2",
     (() => {
       const posts = fs.readFileSync(path.join(root, "docs/POSTS.md"), "utf8");
       const roadmapText = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
-      const st771 = roadmapText.split("\n").find((line) => line.includes("ST-77.1")) ?? "";
+      const st771 =
+        roadmapText.split("\n").find((line) => line.startsWith("- [ ] ST-77.1")) ??
+        roadmapText.split("\n").find((line) => line.includes("ST-77.1")) ??
+        "";
       return (
         posts.includes("reports/hybrid-pareto-0.2.json") &&
-        posts.includes("33.3%") &&
-        posts.includes("3/6") &&
-        posts.includes("NOT passed") &&
+        posts.includes("24/24") &&
+        posts.includes("46.6") &&
+        posts.includes("PASSED") &&
         !/\bhold\b/i.test(posts) &&
         st771.includes("гибрид")
       );

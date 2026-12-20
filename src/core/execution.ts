@@ -791,8 +791,9 @@ function planStepsForContext(
 }
 
 /**
- * FAZA-A: опциональный вызов Router v2 за включённым флагом. Текущий
- * kill-gate закрыт, поэтому enforced=false и маршрут НЕ меняется — в след
+ * FAZA-A: опциональный вызов Router v2 за включённым флагом. Гейт enforce
+ * закрыт (kill-gate HYB-0.2 пройден 20.12.2026, shadow HYB-1.2 ещё
+ * 'insufficient-data'), поэтому enforced=false и маршрут НЕ меняется — в след
  * шага пишется только вердикт (честно: без включения предиктора).
  */
 function routerV2TraceForStep(stepName: string, taskType: string): Record<string, unknown> | null {

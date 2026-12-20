@@ -413,19 +413,28 @@ export function formatHybridRouterV2Markdown(report: HybridRouterV2ShadowReport)
 // ── HYB-1.3: gated enforce Router v2 за политикой HYB-3.1 ──
 // Механика enforce реализована, но активация требует одновременно
 // shadow-выигрыша HYB-1.2 (verdict 'win') и пройденного kill-гейта HYB-0.2.
-// На текущих реальных данных гейт закрыт (см. HYBRID_ROUTER_V2_CURRENT_GATE),
-// поэтому enforced остаётся false, а решения принимает только политика.
-// Production-роутер (src/router.ts) не тронут: route() остаётся чистым L1–L3.
+// Kill-гейт HYB-0.2 пройден 20.12.2026 на трёх платных повторах (pooled
+// retention 24/24, saving 62.6%, per-repeat 46.6–76.5% — criterion 1 в каждом;
+// reports/hybrid-pareto-0.2.json). Shadow-выигрыша на свежих данных ещё нет:
+// HYB-1.2 вердикт 'insufficient-data' посчитан по старому корпусу (2 сэмпла),
+// перепрогон shadow/calibrate по платным JSONL 2026-12-20 ещё предстоит,
+// поэтому гейт в целом закрыт, enforced остаётся false, а решения принимает
+// только политика. Production-роутер (src/router.ts) не тронут: route()
+// остаётся чистым L1–L3.
 
 export interface HybridRouterV2GateRecord {
   shadowVerdict: "win" | "no-win" | "insufficient-data";
   killGatePassed: boolean;
 }
 
-/** Текущий гейт по реальным результатам HYB-1.2/HYB-0.2: активация запрещена. */
+/**
+ * Текущий гейт по реальным результатам: HYB-0.2 kill-gate пройден 20.12.2026
+ * (killGatePassed=true), но HYB-1.2 shadow всё ещё 'insufficient-data' на
+ * старом корпусе — активация enforce запрещена до shadow-win на свежих данных.
+ */
 export const HYBRID_ROUTER_V2_CURRENT_GATE: HybridRouterV2GateRecord = Object.freeze({
   shadowVerdict: "insufficient-data",
-  killGatePassed: false,
+  killGatePassed: true,
 });
 
 export interface HybridRouterV2PredictionLike {

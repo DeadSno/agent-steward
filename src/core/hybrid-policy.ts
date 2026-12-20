@@ -451,7 +451,8 @@ export function clearHybridPolicy(): void {
 
 /**
  * FAZA-A: ключ флага production-вызова Router v2. По умолчанию ВЫКЛЮЧЕН:
- * текущий kill-gate закрыт (`HYBRID_ROUTER_V2_CURRENT_GATE`), поэтому
+ * гейт enforce закрыт (`HYBRID_ROUTER_V2_CURRENT_GATE`: kill-gate HYB-0.2
+ * пройден 20.12.2026, но shadow HYB-1.2 ещё 'insufficient-data'), поэтому
  * включение флага не меняет маршруты — оно лишь включает запись следа.
  */
 export const HYBRID_ROUTER_V2_ENFORCE_SETTING_KEY = "hybrid.routerV2.enforce";
