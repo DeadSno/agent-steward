@@ -2,7 +2,7 @@
 
 Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
 
-> Локально-первый фреймворк оркестрации задач AI-агентов — локальный супервизор coding-агентов — сейчас доступный через плагин OpenCode V1 (≥ 1.18.29)/V2: cron, одноразовые запуски, DAG-пайплайны, матричные сборки, Quality Gates, SQLite-история и один локальный веб-дашборд. То же ядро работает через MCP, CLI и в standalone-режиме. Бесплатно, с открытым кодом (MIT).
+> Локально-первый фреймворк оркестрации задач AI-агентов — локальный супервизор coding-агентов — сейчас доступный через плагин OpenCode V1 (≥ 1.18.29)/V2. **Ставка продукта — Hybrid Gate Router**: объективные гейты, локальные модели и потолки облачного расхода и токен-бюджеты решают, когда остаться локальным, а когда эскалировать; cron, одноразовые запуски, DAG-пайплайны, матричные сборки, SQLite-история и один локальный веб-дашборд. То же ядро работает через MCP, CLI и в standalone-режиме. Бесплатно, с открытым кодом (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
@@ -54,6 +54,8 @@ _Тур по дашборду записан 2026-12-11 на демо-данны
 
 Публикуем механизм и rate, **не обещание долларовой экономии**.
 
+**Гибридное доказательство (2026-12-20):** три платных повтора на одном корпусе из 8 задач (`reports/hybrid-pareto-0.2.json`, generatedAt `2026-12-20T14:37:27.062Z`, 24 прогона на руку): always-cloud принял 24/24, роутер — 24/24 с first-pass 18/24 и на 62,6% меньшей полной стоимостью; суммарные облачные траты трёх экспериментов — $0.576136. Это пройденный kill-gейт на повторах, **не обещание** для произвольных задач: gate-pass не равен семантической корректности, все локальные провалы были 600-секундными infra-таймаутами, enforce Router v2 выключен до shadow-win на различных задачах (HYB-1.6). HYB-1.5 позже получил shadow-win на этих повторах (Brier 0,2588 против 0,2658) — он тоже не открывает enforce.
+
 Adapter #1 (Claude Code): локальный режим проверен живым смоуком; облачный покрыт контракт-тестами; живой облачный смоук не выполнялся. Класс задачи (`taskType`) выводится из tool-policy/профиля, не из имени задачи (ST-135). Adapter #2 (Codex CLI): локальный режим `--oss` (Ollama/LM Studio) проверен живым смоуком; модель в oss-режиме обязательна явно.
 
 Демо: install → pipeline → local step → gate → escalation → savings — работает без установки OpenCode:
@@ -72,6 +74,7 @@ node scripts/demo-dashboard.mjs
 | Расписание | cron-выражения, одноразовые запуски через `runAt` / `delaySeconds`, нативный планировщик ОС (Windows / macOS / Linux), локальное время без таймзон, пауза/возобновление, непрерывность сессий (`new` / `reuse` / `last` с очисткой `sessionMaxRuns`) |
 | Надёжность | lock-файл от наложения запусков, таймауты с жёстким kill, повторы с задержкой, crash recovery |
 | Качество | команда Quality Gate, before/after hooks, allow/deny списки инструментов для задачи |
+| Гибридный роутинг и локальные модели | Capability Map и Hybrid Gate Router выбирают local/cloud/review по объективным исходам гейтов; профиль/probe локальной модели, VRAM-shadow-выбор, потолки облачного расхода, токен-бюджеты и алерты 80/100%; трасса решения в каждом прогоне (enforce выключен до shadow-win на различных задачах) |
 | Оркестрация | DAG `dependsOn`, цепочки `nextTaskOnSuccess` / `nextTaskOnError`, матричный fan-out (parallel/sequential, `continue`/`stop`, concurrency, переопределения для workspace, агрегатор) |
 | Триггеры | cron, одноразовый запуск (`triggerType: "once"`), git-коммиты (`triggerType: "git"`, фильтры ветки/путей/игнорирования), изменение файла (chokidar, glob-маски `watchGlobs`/`watchIgnore`), MCP-события, входящие webhooks (`POST /api/hooks/:task` с HMAC) |
 | Мультирепо | workspaces с валидацией путей, запуски по workspace, матрица поверх родительской задачи |

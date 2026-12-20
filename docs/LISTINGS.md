@@ -30,10 +30,10 @@ manually, in the order given in the submission checklist.
 ## Common fields
 
 - **Name:** agent-steward
-- **Tagline (≤80 characters):** Local-first agent orchestration and OpenCode scheduler
-- **Short description (≤160 characters):** A local-first agent orchestration framework and OpenCode scheduler with cron, DAG pipelines, quality gates and a local web dashboard.
+- **Tagline (≤80 characters):** Local-first agent orchestration and Hybrid Gate Router
+- **Short description (≤160 characters):** Local-first agent orchestration and Hybrid Gate Router with local models, objective quality gates, spend caps, cron, DAG pipelines and a local web dashboard.
 - **Categories:** MCP Servers, Developer Tools
-- **Tags:** agent-steward, DeadSno/agent-steward, local-first, OpenCode, scheduler, cron, DAG, quality gates, MIT, local models, MCP
+- **Tags:** agent-steward, DeadSno/agent-steward, local-first, Hybrid Gate Router, local models, objective quality gates, spend caps, OpenCode, scheduler, cron, DAG, MCP, MIT
 - **License:** MIT
 - **Version:** `0.1.5` (target of these texts; submit only once npm and the Official MCP Registry both report it — until then they report `0.1.4`)
 - **Install:** `npm i -g agent-steward`
@@ -44,17 +44,20 @@ manually, in the order given in the submission checklist.
 
 ### Long description (600–1200 characters)
 
-agent-steward is a local-first agent orchestration framework and OpenCode
-scheduler. It ships an MCP stdio server, a CLI and standalone mode, and supports
-cron, one-shot runs, DAG pipelines, matrix builds and quality gates. File, git
-and MCP-event triggers start a run from something that changed. SQLite keeps run
-history, metrics can be exported to Prometheus or OTLP, and a local web
-dashboard shows what ran.
+agent-steward is a local-first agent orchestration framework and Hybrid Gate
+Router. It ships an MCP stdio server, a CLI and standalone mode, and supports
+cron, one-shot runs, DAG pipelines, matrix builds and objective quality gates.
+File, git and MCP-event triggers start a run from something that changed. SQLite
+keeps run history, metrics can be exported to Prometheus or OTLP, and a local
+web dashboard shows what ran.
 
-The idea is local models plus objective quality gates: use Ollama or any
-OpenAI-compatible local model for triage and routine jobs, and let an objective
-gate check every run before it counts. The project is MIT licensed, local-first,
-with no telemetry and no SaaS.
+The product bet is the Hybrid Gate Router: a Capability Map and an objective
+gate decide when to stay on a local model and when to escalate to a paid model,
+with spend caps and an 80/100% spend alert. Use Ollama or any OpenAI-compatible
+local model for triage and routine jobs, and let a hard gate check every run before
+it counts; a decision trace is written even when enforcement is off until a
+shadow-win on distinct tasks. The project is MIT licensed, local-first, with no
+telemetry and no SaaS.
 
 ### Measured proof (optional add-on — cite whole or not at all)
 
@@ -87,13 +90,23 @@ block, denominators included:
   adapter #1 `pong` is a manual maintainer tail (DeepSeek top-up), not a
   shipped fact.
 
+- Hybrid kill-gate (`reports/hybrid-pareto-0.2.json`, generatedAt
+  `2026-12-20T14:37:27.062Z`, 8 tasks × 3 repeats = 24 task-runs per arm):
+  always-cloud accepted 24/24 at $0.017473 average full cost; the router
+  accepted 24/24 with 18/24 first-pass at $0.006533 average full cost — 62.6%
+  pooled full-cost saving (46.6–76.5% per repeat) and $0.576136 total cloud
+  spend across the three experiments. This passed the kill-gate on **repeats of
+  one corpus**, not a promise for arbitrary tasks: gate-pass is not semantic
+  correctness (all local failures were 600 s infra timeouts), and router
+  enforcement remains off until a shadow-win on distinct tasks (HYB-1.6).
+
 ## Smithery
 
 Status: submissions are unavailable (`POST /new` returns 404; the catalog is
 read-only). Keep this copy ready for when submissions reopen.
 
-- **Title:** agent-steward — local-first agent orchestration and OpenCode scheduler
-- **Short description:** A local-first agent orchestration framework and OpenCode scheduler with cron, DAG pipelines, quality gates and a local web dashboard.
+- **Title:** agent-steward — local-first agent orchestration and Hybrid Gate Router
+- **Short description:** A local-first agent orchestration framework and Hybrid Gate Router with local models, objective quality gates, spend caps, cron, DAG pipelines and a local web dashboard.
 - **Long description:** use the common long description above.
 - **Categories:** MCP Servers, Developer Tools
 - **Tags:** as in Common fields.
@@ -105,8 +118,8 @@ Status: submit the repository URL at <https://mcp.so/submit> (free review, or
 $39 for instant review). Submission is a manual action; no request has been
 sent from this repository.
 
-- **Title:** agent-steward — local-first agent orchestration and OpenCode scheduler
-- **Short description:** Cron, one-shot runs, DAG pipelines, matrix builds and quality gates for local agents, with an MCP stdio server and a local web dashboard.
+- **Title:** agent-steward — local-first agent orchestration and Hybrid Gate Router
+- **Short description:** Hybrid Gate Router with local models, objective quality gates and spend caps, plus cron, DAG pipelines and matrix builds; MCP stdio server and local dashboard.
 - **Long description:** use the common long description above.
 - **Categories:** MCP Servers, Developer Tools
 - **Tags:** as in Common fields.
@@ -120,8 +133,8 @@ servers from the Official MCP Registry, where `agent-steward` is listed
 a duplicate; verify that the imported record points to the GitHub repository
 and the npm package.
 
-- **Title:** agent-steward — local-first agent orchestration and OpenCode scheduler
-- **Short description:** A local-first agent orchestration framework and OpenCode scheduler with cron, DAG pipelines, quality gates and a local web dashboard.
+- **Title:** agent-steward — local-first agent orchestration and Hybrid Gate Router
+- **Short description:** A local-first agent orchestration framework and Hybrid Gate Router with local models, objective quality gates, spend caps, cron, DAG pipelines and a local web dashboard.
 - **Long description:** use the common long description above.
 - **Categories:** MCP Servers, Developer Tools
 - **Tags:** as in Common fields.
@@ -139,9 +152,9 @@ repository. After the record is public, note its quality/security grades here
 and in the WAVE-3f follow-up: the `awesome-mcp-servers` PR (below) additionally
 requires a backlink to the Glama listing from our own README or website.
 
-- **Title:** agent-steward — local-first agent orchestration and OpenCode scheduler
+- **Title:** agent-steward — local-first agent orchestration and Hybrid Gate Router
 - **Repository URL:** <https://github.com/DeadSno/agent-steward>
-- **Description:** A local-first agent orchestration framework and OpenCode scheduler with cron, one-shot runs, DAG pipelines, matrix builds and objective quality gates. Ships an MCP stdio server, a CLI and a local web dashboard. MIT licensed.
+- **Description:** A local-first agent orchestration framework and Hybrid Gate Router with local models, objective quality gates, spend caps, cron, one-shot runs, DAG pipelines and matrix builds. Ships an MCP stdio server, a CLI and a local web dashboard. MIT licensed.
 - **Categories:** MCP Servers, Developer Tools
 - **Tags / license:** as in Common fields.
 - **Install:** `npm i -g agent-steward`
@@ -168,8 +181,9 @@ PR package (maintainer runs this, in order):
 
    ```markdown
    Adds agent-steward (MIT, TypeScript): local-first agent orchestration and
-   OpenCode scheduler — cron, one-shot runs, DAG pipelines, matrix builds and
-   objective quality gates; MCP stdio server, CLI and local web dashboard.
+   Hybrid Gate Router — local models, objective quality gates, spend caps,
+   cron, one-shot runs, DAG pipelines and matrix builds; MCP stdio server, CLI
+   and local web dashboard.
    Glama listing: <recorded Glama URL after claiming>.
    Backlink: Glama section in https://github.com/DeadSno/agent-steward#readme
    (added before this PR).
@@ -179,7 +193,7 @@ PR package (maintainer runs this, in order):
 Ready-to-paste entry (adjust only the alphabetical position):
 
 ```markdown
-- [agent-steward](https://github.com/DeadSno/agent-steward) — local-first agent orchestration and OpenCode scheduler: cron, one-shot runs, DAG pipelines, matrix builds and objective quality gates; MCP stdio server, CLI and local web dashboard. TypeScript, MIT, `npm i -g agent-steward`. [npm](https://www.npmjs.com/package/agent-steward)
+- [agent-steward](https://github.com/DeadSno/agent-steward) — local-first agent orchestration and Hybrid Gate Router: local models, objective quality gates, spend caps, cron, one-shot runs, DAG pipelines and matrix builds; MCP stdio server, CLI and local web dashboard. TypeScript, MIT, `npm i -g agent-steward`. [npm](https://www.npmjs.com/package/agent-steward)
 ```
 
 ## openorchestrators.org
@@ -218,7 +232,7 @@ PR package (maintainer runs this once both prerequisites pass):
 Ready-to-paste entry (once the custom domain is live, use it as the website link):
 
 ```markdown
-- [agent-steward](https://github.com/DeadSno/agent-steward) — local-first agent orchestration and OpenCode scheduler (MIT, TypeScript): cron, one-shot and MCP-event triggers, DAG pipelines, matrix builds, git worktrees and objective quality gates; MCP stdio server, CLI and local web dashboard. Website: <custom-domain docs URL>. Install: `npm i -g agent-steward`.
+- [agent-steward](https://github.com/DeadSno/agent-steward) — local-first agent orchestration and Hybrid Gate Router (MIT, TypeScript): local models, objective quality gates and spend caps; cron, one-shot and MCP-event triggers, DAG pipelines, matrix builds and git worktrees; MCP stdio server, CLI and local web dashboard. Website: <custom-domain docs URL>. Install: `npm i -g agent-steward`.
 ```
 
 ## awesome-agent-orchestrators

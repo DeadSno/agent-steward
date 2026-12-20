@@ -1469,7 +1469,7 @@ check(
   const zh = readText(path.join("docs", "README.zh.md"));
   const pkg = JSON.parse(readText("package.json"));
   const canonicalDescription =
-    "Local-first agent orchestration framework and OpenCode scheduler: cron, one-shot, DAG, matrix builds and quality gates. MCP stdio server + CLI, SQLite history and dashboard. MIT, no telemetry. npm i -g agent-steward";
+    "Local-first agent orchestration framework and Hybrid Gate Router: local models, objective quality gates, cloud spend caps and token budgets, cron, DAG and matrix builds. MCP stdio server + CLI, SQLite history and dashboard. MIT, no telemetry. npm i -g agent-steward";
   const positioned = (text) =>
     /Local-first agent orchestration framework|Локально-первый фреймворк оркестрации|本地优先的 AI agent 任务编排框架/i.test(text) &&
     /current entry point|сейчас доступный через плагин|当前通过/i.test(text);
@@ -1491,7 +1491,8 @@ check(
     "POSITIONING-DOCS: package.json description использует канон ST-66",
     (pkg.description ?? "") === canonicalDescription &&
       /Local-first agent orchestration framework/i.test(pkg.description ?? "") &&
-      /OpenCode scheduler/.test(pkg.description ?? "") &&
+      /Hybrid Gate Router/.test(pkg.description ?? "") &&
+      /local models, objective quality gates, cloud spend caps and token budgets/.test(pkg.description ?? "") &&
       /MCP stdio server \+ CLI/.test(pkg.description ?? "") &&
       /MIT, no telemetry/.test(pkg.description ?? ""),
   );

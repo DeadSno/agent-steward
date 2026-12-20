@@ -2,7 +2,7 @@
 
 Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
 
-> Yerel öncelikli ajan orkestrasyon çerçevesi — coding ajanları için yerel süpervizör — güncel giriş noktası olarak OpenCode V1 (≥ 1.18.29)/V2 eklentisi — cron, tek seferlik çalıştırmalar, DAG boru hatları, matris derlemeleri, kalite kapıları, SQLite geçmişi ve tek bir yerel web paneli. Aynı çekirdek ayrıca MCP, CLI ve bağımsız modda da kullanılabilir. Windows, macOS ve Linux üzerinde çalışır. Ücretsiz ve açık kaynak (MIT).
+> Yerel öncelikli ajan orkestrasyon çerçevesi — coding ajanları için yerel süpervizör — güncel giriş noktası olarak OpenCode V1 (≥ 1.18.29)/V2 eklentisi. **Ürünün odağı Hybrid Gate Router**: nesnel kapılar, yerel modeller ve bulut harcama tavanları ve token bütçeleri, yerel kalınacağına veya buluta yükseltileceğine karar verir; cron, tek seferlik çalıştırmalar, DAG boru hatları, matris derlemeleri, SQLite geçmişi ve tek bir yerel web paneli de vardır. Aynı çekirdek ayrıca MCP, CLI ve bağımsız modda da kullanılabilir. Windows, macOS ve Linux üzerinde çalışır. Ücretsiz ve açık kaynak (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
@@ -40,6 +40,7 @@ Paneli açarak çalışmasını izleyin: görev oluşturulduğunda ajan URL'yi y
 | Planlama | cron ifadeleri, `runAt` / `delaySeconds` ile tek seferlik çalıştırma, yerel OS planlayıcı (Windows / macOS / Linux), IANA saat dilimleri, duraklat/kaldır, oturum sürekliliği (`new` / `reuse` / `last` ve `sessionMaxRuns` temizliği) |
 | Güvenilirlik | kilid dosyası ile üst üste binme koruması, sert sonlandırma ile zaman aşımı, gecikmeli yeniden denemeler, çökme kurtarma |
 | Kalite | Quality Gate komutu, önce/sonra hook'ları, görev başına izinli/engelli araç listeleri |
+| Hibrit yönlendirme ve yerel modeller | Capability Map ve Hybrid Gate Router, nesnel kapı sonuçlarına göre local/cloud/review seçer; yerel model profili/probe'u, VRAM gölge seçimi, bulut harcama tavanları, token bütçeleri ve %80/%100 harcama uyarıları; her çalışmada karar izi (farklı görevlerde shadow-win'e kadar enforce kapalı) |
 | Orkestrasyon | `dependsOn` DAG'ı, `nextTaskOnSuccess` / `nextTaskOnError` zincirleri, matris yayılımı (paralel/sıralı, `continue`/`stop`, eşzamanlılık, çalışma alanı başına üst ayarlar, toplayıcı görev) |
 | Tetikleyiciler | cron, tek seferlik, git commit'leri, dosya değişiklikleri, MCP olayları, gelen webhook'lar (`POST /api/hooks/:task` ile HMAC) |
 | Çoklu depo | yol doğrulaması olan çalışma alanları, çalışma alanı başına çalıştırma, tek ebeveyn görev üzerinde matris |
@@ -61,6 +62,8 @@ Kaynak: 2026-12-09'da alınan yerel SQLite `gate_outcomes`/`history` anlık gör
 | Tasarruf | pencere başına kuruş | [SAVINGS.md](SAVINGS.md#methodology) içindeki `tokens/1000 × $0,01` referans karşı-olgusu; tahmindir, kaydedilmiş dolar değildir |
 
 Mekanizmayı ve oranı yayımlıyoruz, **dolar tasarrufu vaadi değil**.
+
+**Hibrit kanıtı (2026-12-20):** aynı 8 görevlik derlemede üç ücretli tekrar (`reports/hybrid-pareto-0.2.json`, generatedAt `2026-12-20T14:37:27.062Z`, kol başına 24 çalışma): always-cloud 24/24 kabul etti, router 24/24 kabul etti, first-pass 18/24 ve tam maliyet %62,6 daha düşük; üç deneyin toplam bulut harcaması $0.576136. Bu, tekrarlar üzerinde geçilmiş bir kill-gate'tir, **keyfi görevler için vaat değildir**: kapıyı geçmek anlamsal doğruluk demek değildir, tüm yerel hatalar 600 s infra zaman aşımıdır ve Router v2 enforce, farklı görevlerde shadow-win'e kadar kapalıdır (HYB-1.6). HYB-1.5 daha sonra bu tekrarlarda shadow-win aldı (Brier 0,2588'e karşı 0,2658); bu da enforce'u açmaz.
 
 Adapter #1 (Claude Code): yerel mod canlı bir duman testiyle doğrulandı; bulut modu sözleşme testleriyle kapsanıyor; canlı bulut duman testi henüz yapılmadı. Görev sınıfı (`taskType`), görev adından değil araç politikası/profilden türetilir (ST-135). Adapter #2 (Codex CLI): yerel `--oss` modu (Ollama/LM Studio) canlı duman testiyle doğrulandı; oss modunda açık model zorunludur.
 

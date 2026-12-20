@@ -2,7 +2,7 @@
 
 Translations: [English](../README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [Türkçe](README.tr.md).
 
-> 本地优先的 AI agent 任务编排框架 —— 面向 coding agent 的本地监督器 —— 当前通过 OpenCode V1（≥ 1.18.29）/V2 插件提供入口 —— cron、一次性运行、DAG 流水线、矩阵构建、质量门禁、SQLite 历史记录和一个本地 Web 仪表盘。同一内核也可通过 MCP、CLI 和 standalone 模式使用。支持 Windows、macOS 和 Linux。免费开源（MIT）。
+> 本地优先的 AI agent 任务编排框架 —— 面向 coding agent 的本地监督器 —— 当前通过 OpenCode V1（≥ 1.18.29）/V2 插件提供入口。**产品定位是 Hybrid Gate Router**：客观门禁、本地模型与云端支出上限与 token 预算决定何时留在本地、何时升级；另有 cron、一次性运行、DAG 流水线、矩阵构建、SQLite 历史记录和一个本地 Web 仪表盘。同一内核也可通过 MCP、CLI 和 standalone 模式使用。支持 Windows、macOS 和 Linux。免费开源（MIT）。
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
@@ -55,6 +55,8 @@ _仪表板导览于 2026-12-11 使用 `scripts/demo-dashboard.mjs` 的种子演�
 
 我们发布机制和比率，**不承诺美元节省**。
 
+**混合路由证据（2026-12-20）：** 在同一 8 任务语料上完成三次付费重复（`reports/hybrid-pareto-0.2.json`，generatedAt `2026-12-20T14:37:27.062Z`，每臂 24 次任务运行）：always-cloud 接受 24/24，router 接受 24/24，first-pass 18/24，完整成本低 62.6%；三次实验云端总花费 $0.576136。这是在重复样本上通过的 kill-gate，**不是**对任意任务的承诺：通过门禁不等于语义正确，所有本地失败均为 600 秒 infra 超时，Router v2 enforce 在不同任务取得 shadow-win 前保持关闭（HYB-1.6）。HYB-1.5 后来在这些重复样本上取得 shadow-win（Brier 0.2588 对 0.2658），同样不会打开 enforce。
+
 Adapter #1（Claude Code）：本地模式已通过真实冒烟测试验证；云端模式由契约测试覆盖；真实云端冒烟尚未执行。任务类别（`taskType`）由工具策略/配置档推导，不再按任务名称（ST-135）。Adapter #2（Codex CLI）：本地 `--oss` 模式（Ollama/LM Studio）已通过真实冒烟测试；oss 模式必须显式指定模型。
 
 演示序列 —— install → pipeline → local step → gate → escalation → savings —— 无需安装 OpenCode：
@@ -73,6 +75,7 @@ node scripts/demo-dashboard.mjs
 | 调度 | cron 表达式、通过 `runAt` / `delaySeconds` 的一次性运行、操作系统原生调度器（Windows / macOS / Linux）、IANA 时区（原生支持优先，否则按分钟轮询 + 门禁）、暂停/恢复、会话连续性（`new` / `reuse` / `last`，配合 `sessionMaxRuns` 清理） |
 | 可靠性 | 锁文件防重叠、带强制终止的超时、带延迟的重试、崩溃恢复 |
 | 质量 | Quality Gate 命令、before/after 钩子、按任务配置的允许/禁止工具列表 |
+| 混合路由与本地模型 | Capability Map 与 Hybrid Gate Router 按客观门禁结果选择 local/cloud/review；本地模型 profile/probe、VRAM 影子选择、云端支出上限、token 预算与 80/100% 支出告警；每次运行都有决策轨迹（在不同任务取得 shadow-win 前 enforce 保持关闭） |
 | 编排 | `dependsOn` DAG、`nextTaskOnSuccess` / `nextTaskOnError` 链路、矩阵扇出（并行/串行、`continue`/`stop`、并发、按 workspace 覆盖、聚合任务） |
 | 触发器 | cron、一次性（`triggerType: "once"`）、git 提交（`triggerType: "git"`，分支/路径/忽略过滤）、文件变更（chokidar，支持 glob 掩码 `watchGlobs`/`watchIgnore`）、MCP 事件、入站 webhook（`POST /api/hooks/:task`，HMAC 签名） |
 | 多仓库 | 带路径校验的 workspace、按 workspace 运行、围绕父任务的矩阵 |

@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.DeadSno/agent-steward",
-  "description": "Local-first MCP server for agent orchestration: cron, DAG, matrix and SQLite history.",
+  "description": "Local-first MCP server for agent orchestration and Hybrid Gate Router: local models, objective gates, cloud spend caps and token budgets, cron, DAG, matrix and SQLite history.",
   "repository": {
     "url": "https://github.com/DeadSno/agent-steward",
     "source": "github"

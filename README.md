@@ -2,7 +2,7 @@
 
 Translations: [English](README.md) · [Русский](docs/README.ru.md) · [中文](docs/README.zh.md) · [Türkçe](docs/README.tr.md).
 
-> Local-first agent orchestration framework — a local-first supervisor for coding agents — with an OpenCode V1 (≥ 1.18.29)/V2 plugin as its current entry point — cron, one-shot runs, DAG pipelines, matrix builds, quality gates, SQLite history and one local web dashboard. The same core is also available via MCP, CLI and standalone mode. Runs on Windows, macOS and Linux. Free and open source (MIT).
+> Local-first agent orchestration framework — a local-first supervisor for coding agents — with an OpenCode V1 (≥ 1.18.29)/V2 plugin as its current entry point. **The product bet is a Hybrid Gate Router**: objective gates, local models and cloud spend caps and token budgets decide when to stay local and when to escalate — cron, one-shot runs, DAG pipelines, matrix builds, SQLite history and one local web dashboard. The same core is also available via MCP, CLI and standalone mode. Runs on Windows, macOS and Linux. Free and open source (MIT).
 
 [![CI](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml/badge.svg)](https://github.com/DeadSno/agent-steward/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/agent-steward.svg)](https://www.npmjs.com/package/agent-steward)
@@ -38,6 +38,7 @@ Open the dashboard to watch it run: the agent prints the URL when the task is cr
 | Scheduling | cron expressions, one-shot runs via `runAt` / `delaySeconds`, native OS scheduler (Windows / macOS / Linux), IANA timezones, pause/resume, session continuity (`new` / `reuse` / `last` with `sessionMaxRuns` cleanup) |
 | Reliability | lock-file no-overlap protection, timeouts with hard kill, retries with delay, crash recovery |
 | Quality | Quality Gate command, before/after hooks, per-task allowed/denied tool lists |
+| Hybrid routing & local models | Capability Map and the hybrid gate router choose local vs cloud vs review on objective gate outcomes; local-model profile/probe, VRAM-aware shadow choice, cloud spend caps and token budgets with 80/100% spend alerts; a decision trace in every run (enforce stays off until a shadow-win on distinct tasks) |
 | Orchestration | `dependsOn` DAG, `nextTaskOnSuccess` / `nextTaskOnError` chains, matrix fan-out (parallel/sequential, `continue`/`stop`, concurrency, per-workspace overrides, aggregator task) |
 | Triggers | cron, one-shot, git commits, file changes, MCP events, incoming webhooks (`POST /api/hooks/:task` with HMAC) |
 | Multi-repo | workspaces with path validation, per-workspace runs, matrix over one parent task |
@@ -59,6 +60,8 @@ Source: local SQLite `gate_outcomes`/`history` snapshot taken 2026-12-09 (audit 
 | Saved | cents per window | counterfactual `tokens/1000 × $0.01` reference in [docs/SAVINGS.md](docs/SAVINGS.md#methodology); an estimate, not booked dollars |
 
 We publish the mechanism and the rate, **not** a dollar-savings promise.
+
+**Hybrid proof (2026-12-20):** three paid repeats on the same 8-task corpus (`reports/hybrid-pareto-0.2.json`, generatedAt `2026-12-20T14:37:27.062Z`, 24 task-runs per arm) put always-cloud at 24/24 accepted and the router at 24/24 accepted with 18/24 first-pass and 62.6% lower full cost; total cloud spend of the three experiments was $0.576136. This is a passed kill-gate on repeats, **not** a promise for arbitrary tasks: gate-pass is not semantic correctness, all local failures were 600 s infra timeouts, and Router v2 enforce stays off until a shadow-win on distinct tasks (HYB-1.6). HYB-1.5 later got a shadow win on those repeats (Brier 0.2588 vs 0.2658), which does not open enforce either.
 
 Weekly compounding (2026-12-11 snapshot, reports/wave3g-weekly-compounding.json, generatedAt 2026-12-11T11:48:15.856Z, ledger window 2026-10-19…2026-12-14): net economy **$2.2822** (saved $2.9562 - verification $0.6740; 54 of 462 gate outcomes with usage; 120 hits / 337 misses). This dated snapshot supersedes the cents-per-window estimate above for that window; it is a tracker total, not a promise. The canonical 2026-12-10 artifact (reports/weekly-compounding.json, net $2.2842, 459 outcomes) is left untouched until the post-acceptance citation promotion.
 
