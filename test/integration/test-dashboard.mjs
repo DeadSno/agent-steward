@@ -142,6 +142,19 @@ try {
         `CR-34: в локали ${loc} нет русской meta description`
       );
     }
+    // PROD-24: chrome новых секций (миссии/Routing & Spend) локализован в zh/tr,
+    // а не откатывается на en/ru.
+    if (loc === "zh") {
+      assert(localized.includes("任务与审查"), "PROD-24: zh-дашборд содержит китайский заголовок миссий");
+      assert(!localized.includes("🧭 Миссии и ревью"), "PROD-24: zh-дашборд без русского заголовка миссий");
+    }
+    if (loc === "tr") {
+      assert(localized.includes("Görevler ve inceleme"), "PROD-24: tr-дашборд содержит турецкий заголовок миссий");
+      assert(!localized.includes("🧭 Миссии и ревью"), "PROD-24: tr-дашборд без русского заголовка миссий");
+    }
+    if (loc === "en") {
+      assert(localized.includes("Missions &amp; review") || localized.includes("Missions & review"), "PROD-24: en-дашборд содержит заголовок миссий");
+    }
   }
 } finally {
   setLocale("ru");

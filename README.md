@@ -78,7 +78,7 @@ Open `http://localhost:3782` to follow the demo data; the dashboard is the only 
 
 ### Language
 
-The interface ships in Russian, English, Simplified Chinese and Turkish. By default the language selector is **Auto** and follows the OpenCode interface language; the resolved locale is used by notifications, digests and the dashboard. The switch applies without a restart. Russian and English are fully localized in the dashboard; Chinese and Turkish currently fall back to English for dashboard chrome. Agent tool descriptions and schemas stay English by design.
+The interface ships in Russian, English, Simplified Chinese and Turkish. By default the language selector is **Auto** and follows the OpenCode interface language; the resolved locale is used by notifications, digests and the dashboard. The switch applies without a restart. All four languages are fully localized in the dashboard chrome (including the Routing & Spend, missions, hardware-fit, budgets and watchdog sections). Agent tool descriptions and schemas stay English by design.
 
 Catalogs live in `locales/ru.json`, `locales/en.json`, `locales/zh.json` and `locales/tr.json`; every key must exist in all four, otherwise CI fails. Documentation is separate from the interface locale: English docs are the primary source, with Russian (`docs/README.ru.md`), Simplified Chinese (`docs/README.zh.md`) and Turkish (`docs/README.tr.md`) translations. The core product documents ship in all four languages; the engineering documents [ADR](docs/ADR.md), [CONFORMANCE](docs/CONFORMANCE.md) and [EVENT-STORMING](docs/EVENT-STORMING.md) are currently English-only.
 

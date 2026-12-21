@@ -356,6 +356,47 @@ check(
   localizeDashboardHtml(dashboardRu, "de") === dashboardEn
 );
 
+// PROD-24: zh/tr — настоящие каталоги chrome, а не английский fallback.
+const { ZH: ZH_DICT } = await import("../../dist/dashboard-i18n-zh.js");
+const { TR: TR_DICT } = await import("../../dist/dashboard-i18n-tr.js");
+const dashboardNewRu =
+  "<h2>🧭 Миссии и ревью</h2><h3>Здоровье провайдеров</h3><div>Всего запусков: 8 задач · Все · 31 с · не задан workdir задачи — снимок дерева</div><div>Watchdog недоступен.</div>";
+const dashboardZh = localizeDashboardHtml(dashboardNewRu, "zh");
+check(
+  "дашборд zh: заголовки секций и метрики переводятся",
+  dashboardZh.includes("任务与审查") &&
+    dashboardZh.includes("提供商健康状况") &&
+    dashboardZh.includes("运行总数") &&
+    dashboardZh.includes("8 任务") &&
+    dashboardZh.includes("31 秒") &&
+    dashboardZh.includes("看门狗不可用")
+);
+check("дашборд zh: русского chrome не остаётся", !/[\u0400-\u04FF]/.test(dashboardZh));
+const dashboardTr = localizeDashboardHtml(dashboardNewRu, "tr");
+check(
+  "дашборд tr: заголовки секций и метрики переводятся",
+  dashboardTr.includes("Görevler ve inceleme") &&
+    dashboardTr.includes("Sağlayıcı sağlığı") &&
+    dashboardTr.includes("Toplam çalıştırmalar") &&
+    dashboardTr.includes("8 görev") &&
+    dashboardTr.includes("31 sn") &&
+    dashboardTr.includes("Watchdog kullanılamıyor")
+);
+check("дашборд tr: русского chrome не остаётся", !/[\u0400-\u04FF]/.test(dashboardTr));
+check(
+  "дашборд zh/tr: словари ключей совпадают и не пусты (без заглушек)",
+  Object.keys(ZH_DICT).length > 200 &&
+    Object.keys(ZH_DICT).length === Object.keys(TR_DICT).length &&
+    Object.keys(ZH_DICT).every((k) => Object.hasOwn(TR_DICT, k)) &&
+    Object.values(ZH_DICT).every((v) => typeof v === "string" && v.length > 0) &&
+    Object.values(TR_DICT).every((v) => typeof v === "string" && v.length > 0)
+);
+check(
+  "дашборд en: новые секции PROD-9/12/13/23 переводятся",
+  localizeDashboardHtml(dashboardNewRu, "en").includes("Missions & review") &&
+    localizeDashboardHtml(dashboardNewRu, "en").includes("Provider health")
+);
+
 // QW-14.4: турецкий каталог должен быть виден в RPC и утилите прогонов.
 // CUT-1 (0.0.13): проверка вырезанного GUI-рендерера удалена; каталоги остаются.
 const rpcSource = fs.readFileSync(path.join(process.cwd(), "src", "rpc.ts"), "utf8");

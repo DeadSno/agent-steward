@@ -7,10 +7,13 @@
  * языку интерфейса, перевод применяется к уже собранному HTML: русские фразы
  * заменяются на английские до отдачи страницы браузеру.
  *
- * Для локали `ru` HTML возвращается без изменений. Для `en` используется
- * словарь ниже; `zh`/`tr` сейчас получают английский текст как fallback
- * (русского в дашборде больше нет, полноценные каталоги — следующий шаг).
+ * Для локали `ru` HTML возвращается без изменений. Для `en`/`zh`/`tr`
+ * используются словари ниже и в `dashboard-i18n-zh.ts`/`dashboard-i18n-tr.ts`
+ * (PROD-24): ключи всех трёх каталогов совпадают 1:1, неизвестная локаль
+ * получает английский.
  */
+import { ZH } from "./dashboard-i18n-zh.js";
+import { TR } from "./dashboard-i18n-tr.js";
 import { getLocale } from "./i18n.js";
 
 /** Английские equivalents строк дашборда. Ключ — исходный русский текст. */
@@ -46,7 +49,6 @@ const EN: Record<string, string> = {
   "Задачи планировщика": "Scheduler tasks",
   Имя: "Name",
   Статус: "Status",
-  Workspace: "Workspace",
   Модель: "Model",
   Приоритет: "Priority",
   Зависимости: "Dependencies",
@@ -211,34 +213,133 @@ const EN: Record<string, string> = {
   "Данные обновляются автоматически каждые 5 секунд": "Data refreshes automatically every 5 seconds",
   "БД: ✅ SQLite (WAL)": "DB: ✅ SQLite (WAL)",
   "🧹 Нет в планировщике": "🧟 Not in scheduler",
+  // PROD-24: новые секции дашборда (PROD-9/12/13/23) — заголовки и подписи панелей.
+  "🧭 Миссии и ревью": "🧭 Missions & review",
+  "🖥 Железо и локальная модель": "🖥 Hardware & local model",
+  "Маршрутизация и расход (Routing &amp; Spend)": "Routing &amp; Spend",
+  "Последние решения маршрутизации": "Latest routing decisions",
+  "Расход облака и лимиты": "Cloud spend & limits",
+  "Недельные предложения калибровки": "Weekly calibration proposals",
+  "Scoped USD-бюджеты (PROD-13)": "Scoped USD budgets (PROD-13)",
+  "Здоровье провайдеров": "Provider health",
+  "Watchdog «dead man’s switch» (PROD-23)": 'Watchdog "dead man\'s switch" (PROD-23)',
+  "Предварительная оценка стоимости": "Preliminary cost estimate",
+  "🔎 Инспектор запуска (why this route)": "🔎 Run inspector (why this route)",
+  "Запуск по runId": "Run by runId",
+  "Маршрут по типу задачи": "Route by task type",
+  "🧮 Экономика локальных моделей": "🧮 Local model economics",
+  "Модели и скорость": "Models & speed",
+  "Pass-rate по классам": "Pass-rate by class",
+  "Доля провалов": "Failure share",
+  Пресеты: "Presets",
+  "Diff прогона": "Run diff",
+  "Комментарий ревьюера → follow-up задача (на паузе)": "Reviewer comment → follow-up task (paused)",
+  "✅ Одобрить": "✅ Approve",
+  "⛔ Отклонить": "⛔ Reject",
+  "💬 Создать follow-up из комментария": "💬 Create follow-up from comment",
+  "Follow-up создана": "Follow-up created",
+  "Одобрений пока нет — карточки появятся после запуска задач с approval-gate или риск-классом R2/R3.":
+    "No approvals yet — cards appear after tasks with an approval gate or R2/R3 risk class run.",
+  "Hardware-fit недоступен": "Hardware-fit unavailable",
+  "Provider health недоступен.": "Provider health unavailable.",
+  "Scoped-бюджеты недоступны.": "Scoped budgets unavailable.",
+  "Scoped-лимитов не задано (глобальный cap выше — в «Расход облака»).":
+    "No scoped limits set (global cap above — in “Cloud spend”).",
+  "Watchdog выключен (наблюдаемых задач нет).": "Watchdog off (no watched tasks).",
+  "Watchdog недоступен.": "Watchdog unavailable.",
+  "Данные маршрутизации недоступны.": "Routing data unavailable.",
+  "Данные о расходе недоступны.": "Spend data unavailable.",
+  "Недостаточно данных для недельной калибровки — предложений нет.":
+    "Not enough data for weekly calibration — no proposals.",
+  "Нет данных capability map — классы задач ещё не накапливались.":
+    "No capability-map data — task classes have not accumulated yet.",
+  "Облачных строк за 7/30 дней нет — расход не накоплен.": "No cloud rows in 7/30 days — spend not accumulated yet.",
+  "Оценка недоступна.": "Estimate unavailable.",
+  "Провайдеров в ledger/cooldown нет.": "No providers in ledger/cooldown.",
+  "Решений маршрутизации пока нет — запустите задачу с гейтом.": "No routing decisions yet — run a task with a gate.",
+  "Следа маршрута нет — причина не записана.": "No route trace — reason not recorded.",
+  "Гейты и эскалация": "Gates & escalation",
+  "VRAM-проба: <b>": "VRAM probe: <b>",
+  "Скорость: <b>": "Speed: <b>",
+  "Нет данных.": "No data.",
 };
 
 /** Языки, у которых есть перевод дашборда; остальные получают английский. */
 const LOCALES: Record<string, Record<string, string>> = {
   ru: {},
   en: EN,
-  zh: EN,
-  tr: EN,
+  zh: ZH,
+  tr: TR,
 };
 
 /**
  * Короткие русские слова и шаблоны, которые нельзя переводить подстрокой
  * (иначе «задач» испортит «задачи»). Применяются после словаря, по границам слов.
  */
-const EN_REGEX_RULES: [RegExp, string][] = [
-  // \b не работает с кириллицей (JS считает словыми только ASCII-буквы),
-  // поэтому границы задаём явно.
-  [/(^|[\s(\u00a0])задач(?=$|[\s).,·\u00a0])/g, "$1tasks"],
-  [/(^|[\s>\u00a0])Все(?=$|[\s<.,·\u00a0])/g, "$1All"],
-  [/Всего:/g, "Total:"],
-  // Литералы внутри встроенного клиентского JS: ' задач', ' с'.
-  [/(['"]) задач\1/g, "$1 tasks$1"],
-  [/(['"]) с\1/g, "$1 s$1"],
-  [/(\d+)\s+с(?=$|[\s.,·<"'])/g, "$1 s"],
-  [/не задан workdir задачи — снимок дерева/g, "workdir not set for the task — tree snapshot"],
-  [/qualityGate не задан — worktree-snapshot/g, "qualityGate not set — worktree-snapshot"],
-  [/из 3 клонов завершился с ошибкой/g, "of 3 clones finished with an error"],
-];
+interface RegexWords {
+  tasks: string;
+  all: string;
+  total: string;
+  sec: string;
+  workdir: string;
+  qualityGate: string;
+  clonesErr: string;
+  workspace: string;
+}
+
+const REGEX_WORDS: Record<string, RegexWords> = {
+  en: {
+    tasks: "tasks",
+    all: "All",
+    total: "Total:",
+    sec: "s",
+    workdir: "workdir not set for the task — tree snapshot",
+    qualityGate: "qualityGate not set — worktree-snapshot",
+    clonesErr: "of 3 clones finished with an error",
+    workspace: "Workspace",
+  },
+  zh: {
+    tasks: "任务",
+    all: "全部",
+    total: "总计：",
+    sec: "秒",
+    workdir: "未设置任务 workdir——目录树快照",
+    qualityGate: "未设置 qualityGate——worktree 快照",
+    clonesErr: "3 个克隆中有错误完成",
+    workspace: "工作区",
+  },
+  tr: {
+    tasks: "görev",
+    all: "Tümü",
+    total: "Toplam:",
+    sec: "sn",
+    workdir: "görev için workdir ayarlanmadı — ağaç anlık görüntüsü",
+    qualityGate: "qualityGate ayarlanmadı — worktree anlık görüntüsü",
+    clonesErr: "3 klondan biri hatayla tamamlandı",
+    workspace: "Çalışma alanı",
+  },
+};
+
+function buildRegexRules(words: RegexWords): [RegExp, string][] {
+  return [
+    // Видимая подпись «Workspace» — только по границам слова: подстрока внутри
+    // JS-идентификаторов (allWorkspaces, activeWorkspace) трогаться не должна,
+    // иначе многословный перевод TR («Çalışma alanı») ломает синтаксис скрипта.
+    [/(?<![A-Za-z])Workspace(?![A-Za-z])/g, words.workspace],
+    // \b не работает с кириллицей (JS считает словыми только ASCII-буквы),
+    // поэтому границы задаём явно.
+    [/(^|[\s(\u00a0])задач(?=$|[\s).,·\u00a0])/g, `$1${words.tasks}`],
+    [/(^|[\s>\u00a0])Все(?=$|[\s<.,·\u00a0])/g, `$1${words.all}`],
+    [/Всего:/g, words.total],
+    // Литералы внутри встроенного клиентского JS: ' задач', ' с'.
+    [/(['"]) задач\1/g, `$1 ${words.tasks}$1`],
+    [/(['"]) с\1/g, `$1 ${words.sec}$1`],
+    [/(\d+)\s+с(?=$|[\s.,·<"'])/g, `$1 ${words.sec}`],
+    [/не задан workdir задачи — снимок дерева/g, words.workdir],
+    [/qualityGate не задан — worktree-snapshot/g, words.qualityGate],
+    [/из 3 клонов завершился с ошибкой/g, words.clonesErr],
+  ];
+}
 
 /**
  * Переводит собранный HTML дашборда. Длинные фразы идут первыми, чтобы
@@ -252,7 +353,8 @@ export function localizeDashboardHtml(html: string, locale: string = getLocale()
     if (result.includes(key)) result = result.split(key).join(dictionary[key]);
   }
   if (dictionary !== LOCALES.ru) {
-    for (const [pattern, replacement] of EN_REGEX_RULES) {
+    const words = REGEX_WORDS[locale] ?? REGEX_WORDS.en;
+    for (const [pattern, replacement] of buildRegexRules(words)) {
       result = result.replace(pattern, replacement);
     }
   }

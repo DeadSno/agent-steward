@@ -114,18 +114,30 @@ const htmlRes = await fetch(base + "/");
 const html = await htmlRes.text();
 assert(htmlRes.headers.get("content-type").includes("text/html"), "GET / отдаёт HTML");
 assert(html.includes("function readJson"), "фронтенд содержит readJson-проверку Content-Type");
-// Дашборд локализуется (RU/EN, zh/tr → EN), принимаем оба варианта.
+// Дашборд локализуется во все четыре языка (PROD-24: zh/tr больше не откат на en).
 assert(
   html.includes("Сервер вернул не JSON. Проверьте консоль.") ||
-    html.includes("Server returned non-JSON. Check the console."),
+    html.includes("Server returned non-JSON. Check the console.") ||
+    html.includes("服务器返回的不是 JSON。请查看控制台。") ||
+    html.includes("Sunucu JSON olmayan bir yanıt döndürdü. Konsolu denetleyin."),
   "фронтенд показывает понятную ошибку вместо падения JSON.parse"
 );
 assert(html.includes("server-warn"), "на странице есть баннер с диагностикой ответа сервера");
+const antivirusIntro = [
+  "Похоже, ваш антивирус блокирует соединение. ",
+  "Looks like your antivirus is blocking the connection. ",
+  "你的杀毒软件似乎拦截了连接。",
+  "Antivirüsünüz bağlantıyı engelliyor gibi görünüyor. ",
+];
+const antivirusOutro = [
+  "Добавьте localhost в исключения или смените порт.",
+  "Add localhost to exceptions or change the port.",
+  "将 localhost 加入例外或更换端口。",
+  "localhost’u istisnalara ekleyin veya portu değiştirin.",
+];
 assert(
-  (html.includes("Похоже, ваш антивирус блокирует соединение. ") ||
-    html.includes("Looks like your antivirus is blocking the connection. ")) &&
-    (html.includes("Добавьте localhost в исключения или смените порт.") ||
-      html.includes("Add localhost to exceptions or change the port.")),
+  antivirusIntro.some((s) => html.includes(s)) &&
+    antivirusOutro.some((s) => html.includes(s)),
   "фронтенд показывает подсказку про антивирус"
 );
 assert(html.includes("res.status === 499") && html.includes("ct.indexOf('image/') === 0"), "подсказка срабатывает на статус 499 и Content-Type image/*");
