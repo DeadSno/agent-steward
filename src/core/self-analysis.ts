@@ -1216,7 +1216,7 @@ export function evaluateAcceptanceGate(
   add("dataset_size", fixed.cases >= limits.minDatasetCases, `cases=${fixed.cases}, min=${limits.minDatasetCases}`);
   add(
     "baseline_present",
-    baseline !== null && baseline.version === ACCEPTANCE_METRICS_VERSION,
+    baseline?.version === ACCEPTANCE_METRICS_VERSION,
     `baseline=${baseline?.version ?? "отсутствует"}`,
   );
   add(
