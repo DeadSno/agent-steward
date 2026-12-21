@@ -142,6 +142,9 @@ check("ST-56.3: импорты из OpenCode/MCP идут только чере�
     "@opencode/schema/tool",
     "@modelcontextprotocol/sdk/server/mcp.js",
     "@modelcontextprotocol/sdk/server/stdio.js",
+    // PROD-18: experimental MCP Tasks (in-memory store + типы handler'ов).
+    "@modelcontextprotocol/sdk/experimental/tasks/stores/in-memory.js",
+    "@modelcontextprotocol/sdk/experimental/tasks/index.js",
   ]);
   const files = ["src/index.ts", "src/mcp.ts"];
   const specifier = /(?:from|import)\s*\(?\s*["'](@(?:opencode|modelcontextprotocol)[^"']*)["']/g;

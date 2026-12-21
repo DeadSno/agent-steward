@@ -254,6 +254,50 @@ automations without widening the plugin API surface:
 
 HYB-3.4 (OpenCode 2.4+ automations): the host's built-in automations are enabled by default in 2.4+ and are disabled with the top-level `"automations": false` config key; older keys (`experimental.schedules` and friends) are legacy and produce a host warning. In host overlay mode the hybrid keeps the steward side — quality gate, ledger/history and routing — while the host owns schedule execution; payloads the plugin hands to the planner never duplicate the schedule (one registration, no double firing). When the built-in automations are disabled, steward-registered `cron`/`once` tasks still run through the native OS scheduler exactly as before.
 
+## MCP Tasks and elicitation (PROD-18, 2026-12-21)
+
+Long missions over MCP are presented as tasks, and approvals can be answered
+through elicitation. The surface is additive: tool/RPC counts (37/65) and the
+V1/V2 contracts are unchanged.
+
+- **Long missions as tasks.** `run_task_now` is registered with
+  `execution.taskSupport: "optional"` through the SDK experimental tasks API
+  (`server.experimental.tasks.registerToolTask`, `@modelcontextprotocol/sdk`
+  1.32.x). A client that sends a `task` creation parameter (`ttl`,
+  `pollInterval`) gets an immediate `CreateTaskResult` and polls
+  `tasks/get` / `tasks/result`; `tasks/list` and `tasks/cancel` are served
+  from the same store. The server declares
+  `capabilities.tasks = { list, cancel, requests.tools.call }` at startup.
+- **Synchronous fallback.** A client that sends no `task` parameter receives
+  an ordinary `CallToolResult` (SDK automatic task polling returns the stored
+  result synchronously). The other 36 tools stay plain synchronous tools.
+  Clients that declare neither tasks nor elicitation capabilities see no
+  behavior change.
+- **Approvals via elicitation.** While a mission task is watched, the first
+  pending approval for that task/run is offered as an `elicitation/create`
+  form (`decision`: `approve`/`reject`, default `reject`) — only when the
+  client declared the `elicitation.form` capability. Accept applies the
+  decision through the same approval panel the dashboard uses
+  (`source: "mcp-elicitation"`, including the saved-plan restart semantics);
+  decline/cancel/error leaves the approval pending for the dashboard and
+  Telegram channels. Without the capability the task records
+  `pending-elicitation-unsupported-client` and decides nothing.
+- **Lifetime and limits.** Tasks live in the MCP stdio process memory
+  (`InMemoryTaskStore`); restarting the adapter loses task state, while the
+  missions themselves (OS-scheduled) are unaffected. No
+  `notifications/tasks/status` stream is emitted — clients poll. Tunables:
+  `AGENT_STEWARD_MCP_MISSION_WAIT_MS` (watch cap for explicit tasks, default
+  30 min), `AGENT_STEWARD_MCP_SYNC_WAIT_MS` (cap for the synchronous
+  fallback, default 5 s), `AGENT_STEWARD_MCP_MISSION_POLL_MS` (approval poll
+  interval, default 1 s).
+- **Deprecated surfaces are not used.** No sampling, roots or logging
+  capability is requested or exercised.
+- **Experimental API caveat.** The SDK tasks/elicitation surface is
+  experimental in 1.32.x. The integration is isolated in
+  `src/core/mcp-mission-task.ts` (domain logic) and the registration branch
+  in `src/mcp.ts`; if a future SDK removes it, `run_task_now` falls back to
+  the plain synchronous registration.
+
 ## Harness capability matrix (HYB-3.7, 2026-12-12)
 
 Machine-readable twin: `docs/harness-matrix.json`. Regenerate with `node scripts/harness-matrix.mjs` (add `--probe` to refresh live binary versions; `--check` verifies drift against the registry). The `dsh-headless` row is pinned to the DeepSeek Harness 0.1.x headless interface — any other version or a missing headless shape is reported as `known-incompatible`, never silently misparsed.

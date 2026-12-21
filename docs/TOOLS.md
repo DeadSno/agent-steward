@@ -12,7 +12,7 @@ The agent gets the full feature set — 37 tools covering scheduling, pipelines,
 | `update_task` | `name` + any field to change | Partial update; omitted fields keep their values, empty values clear them, `matrix: null` removes the matrix |
 | `update_advanced` | full `update_task` schema | Advanced task updates in the admin profile |
 | `delete_task` | `name` | Deletes a job (a matrix parent deletes clones and aggregator) |
-| `run_task_now` | `name` | Runs a job immediately (matrix parent starts the fan-out) |
+| `run_task_now` | `name` | Runs a job immediately (matrix parent starts the fan-out). Over MCP this tool is task-capable (`execution.taskSupport: "optional"`): clients may pass a `task` creation parameter and poll `tasks/get` / `tasks/result`; pending approvals for the launched run can be answered via elicitation when the client declares `elicitation.form` (default answer `reject`; decline leaves the approval pending) |
 | `pause_task` | `name` | Pauses a job (matrix parent pauses every clone) |
 | `resume_task` | `name` | Resumes a paused job |
 | `get_history` | `taskName?`, `status?`, `limit?` | Recent runs with duration, tokens, cost, model, quality gate and hooks |
@@ -47,5 +47,7 @@ The agent gets the full feature set — 37 tools covering scheduling, pipelines,
 `schedule_task` also accepts the full matrix configuration (`workspaceIds`, `strategy`, `failureMode`, `aggregation`, `concurrency`, `overrides`, `createAggregator`).
 
 The MCP server exposes the same 37 tools plus the `batch_call` transport helper. See [README.md](../README.md) for client setup and the resource/prompt contract.
+
+PROD-18: over MCP, `run_task_now` additionally supports the experimental MCP Tasks API — with a `task` creation parameter the call returns a task immediately (`tasks/get`, `tasks/result`, `tasks/list`, `tasks/cancel`); without it, the call stays synchronous. Pending approvals of the launched mission can be decided through an elicitation form when the client supports it; the dashboard/Telegram approval channels remain available regardless. See the "MCP Tasks and elicitation" section of [COMPATIBILITY.md](COMPATIBILITY.md).
 
 Tool descriptions and JSON schemas stay English by design, even when the interface locale is Russian, Chinese or Turkish.

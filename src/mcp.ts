@@ -9,6 +9,14 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  InMemoryTaskMessageQueue,
+  InMemoryTaskStore,
+} from "@modelcontextprotocol/sdk/experimental/tasks/stores/in-memory.js";
+import type {
+  CreateTaskRequestHandlerExtra,
+  TaskRequestHandlerExtra,
+} from "@modelcontextprotocol/sdk/experimental/tasks/index.js";
 import { z } from "zod";
 import { createToolSpecs } from "./index.js";
 import { getPluginVersion } from "./version.js";
@@ -16,6 +24,18 @@ import { BATCH_CALL_LIMIT, executeBatchCalls } from "./shared/batch-call.js";
 import type { ToolSpec } from "./tool-specs.js";
 import type { SchedulerRuntime } from "./runtime.js";
 import { CHILD_RUN_ENV } from "./core/run-mode.js";
+import { decideApprovalPanel, listApprovalPanel } from "./core/approval-api.js";
+import {
+  MCP_TASK_TOOL_NAMES,
+  createMissionTaskExecutor,
+  missionPollMs,
+  missionWaitMs,
+  type ElicitationFormParams,
+} from "./core/mcp-mission-task.js";
+import { getRun } from "./db/runs-repo.js";
+
+/** PROD-18: терминальные статусы запуска для наблюдения миссии-задачи. */
+const TERMINAL_RUN_STATUSES = new Set(["passed", "failed", "cancelled"]);
 
 export const MCP_SKILL_URI = "skill://agent-steward/scheduled-job-best-practices/SKILL.md";
 
@@ -36,10 +56,93 @@ function skillPath(): string {
 export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer {
   // QA-FULL-02: версия MCP-сервера берётся из единого источника (package.json),
   // чтобы `initialize` совпадало с `/api/health` и `get_dashboard_info`.
-  const server = new McpServer({ name: "agent-steward", version: getPluginVersion() });
+  // PROD-18: MCP Tasks (experimental API SDK) — долговременные миссии
+  // представляются задачами с поллингом tasks/get|result. Хранилище живёт в
+  // памяти stdio-процесса; capability объявляется явно до connect().
+  const server = new McpServer(
+    { name: "agent-steward", version: getPluginVersion() },
+    {
+      capabilities: {
+        tasks: { list: {}, cancel: {}, requests: { tools: { call: {} } } },
+      },
+      taskStore: new InMemoryTaskStore(),
+      taskMessageQueue: new InMemoryTaskMessageQueue(),
+    },
+  );
   const specs = mcpToolSpecs(env);
 
   for (const spec of specs) {
+    // PROD-18: долгие миссии — как задачи. taskSupport 'optional' сохраняет
+    // синхронный fallback: клиент без параметра task получает обычный
+    // CallToolResult после того, как executor завершит наблюдение миссии.
+    if (MCP_TASK_TOOL_NAMES.includes(spec.name)) {
+      server.experimental.tasks.registerToolTask(
+        spec.name,
+        {
+          description: spec.description,
+          inputSchema: spec.input as never,
+          execution: { taskSupport: "optional" },
+        },
+        {
+          createTask: async (args: unknown, extra: CreateTaskRequestHandlerExtra) => {
+            const task = await extra.taskStore.createTask({
+              ttl: extra.taskRequestedTtl ?? 300_000,
+              pollInterval: missionPollMs(env),
+            });
+            const explicitTask = extra.taskRequestedTtl !== undefined;
+            const executor = createMissionTaskExecutor({
+              executeTool: async (a) => (spec.execute as (x: unknown) => unknown)(a),
+              listApprovals: () => listApprovalPanel({ limit: 200 }).approvals,
+              decideApproval: async (requestId, decision, decidedBy, options) => {
+                const outcome = await decideApprovalPanel(requestId, decision, decidedBy, options ?? {});
+                return { success: outcome.success, error: outcome.error, restart: outcome.restart };
+              },
+              elicitInput: async (params: ElicitationFormParams) => server.server.elicitInput(params),
+              elicitationSupported: () => {
+                const capabilities = server.server.getClientCapabilities();
+                return Boolean(
+                  capabilities?.elicitation &&
+                  typeof capabilities.elicitation === "object" &&
+                  "form" in capabilities.elicitation,
+                );
+              },
+              getRunState: (runId) => {
+                try {
+                  const run = getRun(runId);
+                  return run && TERMINAL_RUN_STATUSES.has(run.status) ? run.status : null;
+                } catch {
+                  return null;
+                }
+              },
+              taskStore: extra.taskStore,
+              waitMs: missionWaitMs(env, explicitTask),
+              pollMs: missionPollMs(env),
+            });
+            void executor(task.taskId, args, { toolName: spec.name }).catch((err: unknown) =>
+              extra.taskStore
+                .storeTaskResult(task.taskId, "failed", {
+                  content: [
+                    {
+                      type: "text",
+                      text: err instanceof Error ? err.message : String(err),
+                    },
+                  ],
+                })
+                .catch(() => undefined),
+            );
+            return { task };
+          },
+          getTask: async (_args: unknown, extra: TaskRequestHandlerExtra) => {
+            const task = await extra.taskStore.getTask(extra.taskId);
+            if (!task) throw new Error(`Task not found: ${extra.taskId}`);
+            return task;
+          },
+          getTaskResult: async (_args: unknown, extra: TaskRequestHandlerExtra) =>
+            extra.taskStore.getTaskResult(extra.taskId),
+        } as never,
+      );
+      continue;
+    }
     server.registerTool(
       spec.name,
       {
