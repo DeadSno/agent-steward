@@ -126,6 +126,11 @@ import {
   HOST_AUTOMATION_INTEROP_SCHEMA_VERSION,
 } from "./core/host-automation-interop.js";
 import { listOverlayBindings, upsertOverlayBinding } from "./db/automations-overlay-repo.js";
+import {
+  buildMemoryBrowserReport,
+  compileVisibleMemoryContext,
+  createMemoryBrowserEnvironment,
+} from "./core/memory-browser.js";
 import type { OverlayBinding } from "./core/automations-overlay.js";
 import { clearRoutingConfig, getRoutingConfig, updateRoutingConfig } from "./core/routing-config.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
@@ -261,6 +266,10 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward host-automation plan --from <automation-list.json> [--gate-shell <cmd>] [--json]
   agent-steward host-automation adopt --from <automation-list.json> --gate-shell <cmd> [--json]
   agent-steward host-automation evidence --from <automation-list.json> [--json]
+  agent-steward memory-browser list [--scope <s>] [--key <k>] [--json]
+  agent-steward memory-browser search --query <text> [--scope <s>] [--key <k>] [--top-k <n>] [--threshold <0..1>] [--json]
+  agent-steward memory-browser inspect [--scope <s>] [--key <k>] [--json]
+  agent-steward memory-browser inject --query <text> [--top-k <n>] [--threshold <0..1>] [--json]
   agent-steward hybrid-policy routing [--json] [--clear] [--explore on|off] [--explore-policy epsilon-greedy|thompson]
       [--epsilon <0..1>] [--max-runs <n>] [--window-runs <n>] [--max-tokens <n>] [--near-limit-runs <n>]
       [--max-cost-usd <usd|none>] [--deadline-aware on|off] [--abstain on|off]
@@ -1607,6 +1616,145 @@ function gateShellHasBalancedQuotes(shell: string): boolean {
     }
   }
   return single % 2 === 0 && double % 2 === 0;
+}
+
+/** PROD-16: read-only браузер cross-run памяти — источник, дата, вес, порог. */
+async function runMemoryBrowser(args: string[]): Promise<number> {
+  const command = args[0];
+  const rest = args.slice(1);
+  if (command === "--help" || command === "-h" || command === "help" || command === undefined) {
+    console.log(USAGE);
+    return command === undefined ? 2 : 0;
+  }
+  if (!["list", "search", "inspect", "inject"].includes(command)) {
+    console.error(`memory-browser: неизвестная подкоманда «${command}».`);
+    return 2;
+  }
+  const json = rest.includes("--json");
+  const scope = flagValue(rest, "--scope");
+  const key = flagValue(rest, "--key");
+  const query = flagValue(rest, "--query");
+  if (scope !== undefined && (!scope.trim() || scope.length > 64)) {
+    console.error("memory-browser: --scope должен быть непустой строкой до 64 символов.");
+    return 2;
+  }
+  if (key !== undefined && (!key.trim() || key.length > 64)) {
+    console.error("memory-browser: --key должен быть непустой строкой до 64 символов.");
+    return 2;
+  }
+  if ((command === "search" || command === "inject") && (!query || !query.trim())) {
+    console.error(`memory-browser ${command}: нужен --query <text>.`);
+    return 2;
+  }
+  const readNumber = (name: string, min: number, max: number, integer: boolean): number | undefined => {
+    const raw = flagValue(rest, name);
+    if (raw === undefined) return undefined;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || (integer && !Number.isInteger(value)) || value < min || value > max) {
+      throw new Error(`${name}: ожидается ${integer ? "целое " : ""}в диапазоне ${min}..${max}`);
+    }
+    return value;
+  };
+  let topK: number | undefined;
+  let threshold: number | undefined;
+  try {
+    topK = readNumber("--top-k", 1, 50, true);
+    threshold = readNumber("--threshold", 0, 1, false);
+  } catch (err) {
+    console.error(`memory-browser ${command}: ${err instanceof Error ? err.message : String(err)}`);
+    return 2;
+  }
+  const deps = createMemoryBrowserEnvironment();
+  const report = buildMemoryBrowserReport(deps, { scope, key, query, topK, threshold });
+  if (!report.available) {
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            schemaVersion: report.schemaVersion,
+            generatedAt: report.generatedAt,
+            available: false,
+            error: report.error,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.error(`memory-browser ${command}: ${report.error ?? "хранилище недоступно"}`);
+    }
+    return 1;
+  }
+  if (command === "inspect") {
+    const context = compileVisibleMemoryContext(deps, { scope, key });
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            schemaVersion: report.schemaVersion,
+            generatedAt: report.generatedAt,
+            available: true,
+            storePath: report.storePath,
+            total: report.total,
+            valid: report.valid,
+            invalid: report.invalid,
+            entries: report.entries,
+            invalidEntries: report.invalidEntries,
+            context,
+            denominator: report.denominator,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`Память: ${report.entries.length} показано из ${report.valid} валидных (всего ${report.total})`);
+      console.log(`Хранилище: ${report.storePath}`);
+      for (const entry of report.entries) {
+        console.log(
+          `- ${entry.scope}/${entry.key} [${entry.memoryKind}] ${entry.value} — источник ${entry.sourceRunId}, обновлено ${entry.updatedAt}, hits=${entry.hits}, gatePassed=${entry.gatePassed}, вес=${entry.weight}${entry.weightStale ? " (низкий)" : ""}`,
+        );
+      }
+      for (const bad of report.invalidEntries) {
+        console.log(`- невалидно: ${bad.key} — ${bad.reason}`);
+      }
+      console.log(`Контекст памяти: записей=${context.entries.length}, пропущено=${context.skipped.length}`);
+    }
+    return report.entries.length > 0 ? 0 : 1;
+  }
+  const injectionOk = report.injection !== null && report.injection.entries.length > 0;
+  if (json) {
+    console.log(JSON.stringify(report, null, 2));
+    return command === "inject" ? (injectionOk ? 0 : 1) : 0;
+  }
+  console.log(
+    `Память: показано ${report.entries.length}, валидных ${report.valid}, невалидных ${report.invalid} (всего ${report.total}); хранилище ${report.storePath}`,
+  );
+  for (const entry of report.entries) {
+    console.log(
+      `- ${entry.scope}/${entry.key} [${entry.memoryKind}] ${entry.value} — источник ${entry.sourceRunId}, обновлено ${entry.updatedAt}, hits=${entry.hits}, gatePassed=${entry.gatePassed}, вес=${entry.weight}`,
+    );
+  }
+  for (const bad of report.invalidEntries) {
+    console.log(`- невалидно: ${bad.key} — ${bad.reason}`);
+  }
+  if (command === "search") {
+    console.log(
+      `Поиск «${query ?? ""}»: совпадений ${report.matches.length} из ${report.denominator.searchCandidates} (порог ${report.denominator.threshold}, topK ${report.denominator.topK})`,
+    );
+    for (const match of report.matches) {
+      console.log(`- ${match.id} score=${match.score} термины=${match.matchedTerms.join(",") || "—"}`);
+    }
+  }
+  if (command === "inject") {
+    const ctx = report.injection;
+    console.log(
+      `Инъекция «${query ?? ""}»: записей ${ctx?.entries.length ?? 0} из ${report.denominator.searchCandidates} кандидатов (порог ${report.denominator.threshold}, пропущено ${ctx?.skipped.length ?? 0}) — оценка, не факт.`,
+    );
+    if (ctx) console.log(ctx.prompt);
+    return injectionOk ? 0 : 1;
+  }
+  return 0;
 }
 
 /** PROD-14: interop с automations хоста — расписание остаётся у хоста. */
@@ -3557,6 +3705,9 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "host-automation") {
     return await runHostAutomation([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "memory-browser") {
+    return await runMemoryBrowser([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group === "secret") {
     return runSecret([command, ...rest].filter((value): value is string => Boolean(value)));
