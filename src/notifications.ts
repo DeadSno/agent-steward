@@ -688,15 +688,28 @@ export async function notifyCloudSpendCap(evaluation: {
   alert100: boolean;
   holdCloud: boolean;
   reasons: string[];
+  alertUnknown?: boolean;
+  holdUnknown?: boolean;
+  unknownShare?: number;
+  unknownShareMax?: number | null;
+  unknownWeek?: number;
+  unknownMonth?: number;
+  totalWeek?: number;
+  totalMonth?: number;
 }): Promise<boolean> {
-  if (!evaluation.alert80 && !evaluation.alert100) return false;
+  if (!evaluation.alert80 && !evaluation.alert100 && !evaluation.alertUnknown) return false;
   const reason = evaluation.reasons.join(",") || "cloud-spend-cap";
   const money = (value: number | null): string => (value === null ? "—" : `${value} USD`);
+  const unknown = evaluation.alertUnknown
+    ? `; неизвестная стоимость cloud-строк: неделя ${evaluation.unknownWeek ?? 0}/${evaluation.totalWeek ?? 0}, ` +
+      `месяц ${evaluation.unknownMonth ?? 0}/${evaluation.totalMonth ?? 0}, ` +
+      `доля ${evaluation.unknownShare ?? 0} > ${evaluation.unknownShareMax ?? 0}`
+    : "";
   const message =
-    `TI-29: облачный расход ${evaluation.holdCloud ? "удержан" : "на подходе к лимиту"}: ` +
+    `TI-29/PROD-20: облачный расход ${evaluation.holdCloud ? "удержан" : "на подходе к лимиту"}: ` +
     `неделя ${evaluation.spentWeekUsd}/${money(evaluation.weeklyCap)} USD, ` +
     `месяц ${evaluation.spentMonthUsd}/${money(evaluation.monthlyCap)} USD ` +
-    `(${evaluation.reasons.join(", ") || "cap"}).`;
+    `(${evaluation.reasons.join(", ") || "cap"})${unknown}.`;
   return deliverBudgetAlert("cloud-spend-cap", reason, message);
 }
 

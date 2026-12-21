@@ -2289,7 +2289,45 @@ await checkAsync("TI-29: лимитер облачного расхода дер
     { executor: "local", costUsd: 9, createdAt: new Date().toISOString() },
     { executor: "cloud", costUsd: null, createdAt: new Date().toISOString() },
   ];
-  assert.equal(cap.sumCloudSpendUsd(rows).spentWeekUsd, 1.5);
+  const sum = cap.sumCloudSpendUsd(rows);
+  assert.equal(sum.spentWeekUsd, 1.5);
+  assert.equal(sum.knownWeek, 1);
+  assert.equal(sum.unknownWeek, 1);
+  assert.equal(sum.totalWeek, 2);
+  assert.equal(sum.unknownShareWeek, 0.5);
+  assert.equal(config.unknownShareMax, 0.2);
+  const unknownEval = cap.evaluateCloudSpendCap({
+    config,
+    spentWeekUsd: sum.spentWeekUsd,
+    spentMonthUsd: sum.spentMonthUsd,
+    ...sum,
+  });
+  assert.equal(unknownEval.holdCloud, true);
+  assert.equal(unknownEval.holdUnknown, true);
+  assert.equal(unknownEval.alertUnknown, true);
+  assert.equal(unknownEval.unknownShare, 0.5);
+  assert.match(unknownEval.reasons.join(","), /cloud-cost-unknown:0\.5/);
+  const ignored = cap.evaluateCloudSpendCap({
+    config: cap.normalizeCloudSpendCap({ weeklyUsdCap: 10, monthlyUsdCap: 40, unknownShareMax: null }),
+    spentWeekUsd: sum.spentWeekUsd,
+    spentMonthUsd: sum.spentMonthUsd,
+    ...sum,
+  });
+  assert.equal(ignored.holdCloud, false);
+  assert.equal(ignored.holdUnknown, false);
+  const below = cap.evaluateCloudSpendCap({
+    config,
+    spentWeekUsd: 1.5,
+    spentMonthUsd: 1.5,
+    knownWeek: 9,
+    knownMonth: 9,
+    unknownWeek: 1,
+    unknownMonth: 1,
+    totalWeek: 10,
+    totalMonth: 10,
+  });
+  assert.equal(below.holdCloud, false);
+  assert.equal(below.unknownShare, 0.1);
 });
 
 console.log(`\n${passed} checks passed`);

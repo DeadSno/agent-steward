@@ -2177,6 +2177,37 @@ check(
       cap: cloudPlan.steps[0].trace?.routerV2?.cloudSpendCap,
     }),
   );
+  // PROD-20: cloud-строка без известной стоимости не приравнивается к нулю.
+  cloudCap.setCloudSpendCapConfig({ weeklyUsdCap: 10, monthlyUsdCap: 40, unknownShareMax: 0.1 });
+  repo.recordGateOutcome({
+    outcomeKey: "prod20-unknown-cloud-cost",
+    taskType: "jira_update_task",
+    executor: "cloud",
+    routeReason: "escalated-to:cloud:prod20-probe",
+    verdict: "pass",
+  });
+  const unknownPlan = await ac1.buildExecutionPlan(cloudCtx);
+  const unknownTrace = unknownPlan.steps[0].trace?.routerV2?.cloudSpendCap;
+  check(
+    "PROD-20: unknown-стоимость cloud-строки удерживает прямой маршрут с reason cloud-cost-unknown",
+    unknownPlan.steps[0].route.target === "review" &&
+      unknownPlan.steps[0].route.reason.startsWith("cloud-cost-unknown:") &&
+      unknownTrace?.holdUnknown === true &&
+      unknownTrace?.alertUnknown === true &&
+      unknownTrace?.unknownShare > 0.1 &&
+      unknownTrace?.unknownWeek >= 1 &&
+      unknownTrace?.totalWeek >= unknownTrace?.unknownWeek,
+    JSON.stringify({ route: unknownPlan.steps[0].route, cap: unknownTrace }),
+  );
+  cloudCap.setCloudSpendCapConfig({ weeklyUsdCap: 10, monthlyUsdCap: 40, unknownShareMax: null });
+  const ignoredPlan = await ac1.buildExecutionPlan(cloudCtx);
+  check(
+    "PROD-20: явный unknownShareMax:null возвращает прежнее поведение (cloud без цены игнорируется)",
+    ignoredPlan.steps[0].route.target === "cloud" &&
+      ignoredPlan.steps[0].trace?.routerV2?.cloudSpendCap?.holdUnknown === false,
+    JSON.stringify(ignoredPlan.steps[0].route),
+  );
+
   cloudCap.clearCloudSpendCapConfig();
   routing.clearRoutingConfig();
   const notifications = await import("../../dist/notifications.js");

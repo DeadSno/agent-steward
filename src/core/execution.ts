@@ -1013,6 +1013,12 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
         config: spendCapConfig,
         spentWeekUsd: spent.spentWeekUsd,
         spentMonthUsd: spent.spentMonthUsd,
+        knownWeek: spent.knownWeek,
+        knownMonth: spent.knownMonth,
+        unknownWeek: spent.unknownWeek,
+        unknownMonth: spent.unknownMonth,
+        totalWeek: spent.totalWeek,
+        totalMonth: spent.totalMonth,
       });
     } catch {
       planCloudCap = null;
@@ -1052,7 +1058,9 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
             target: "review",
             executor: null,
             transport: null,
-            reason: `cloud-spend-cap:${planCloudCap.reasons.join(",")}`,
+            reason: planCloudCap.holdUnknown
+              ? `cloud-cost-unknown:${planCloudCap.unknownShare}`
+              : `cloud-spend-cap:${planCloudCap.reasons.join(",")}`,
           }
         : deadlineRoute;
     const route: StepRoute = quarantined
@@ -1095,12 +1103,22 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
     if (planCloudCap && deadlineRoute.target === "cloud") {
       trace.routerV2.cloudSpendCap = {
         holdCloud: planCloudCap.holdCloud,
+        holdUnknown: planCloudCap.holdUnknown,
         alert80: planCloudCap.alert80,
         alert100: planCloudCap.alert100,
+        alertUnknown: planCloudCap.alertUnknown,
         spentWeekUsd: planCloudCap.spentWeekUsd,
         spentMonthUsd: planCloudCap.spentMonthUsd,
         weeklyCap: planCloudCap.weeklyCap,
         monthlyCap: planCloudCap.monthlyCap,
+        unknownShare: planCloudCap.unknownShare,
+        unknownShareMax: planCloudCap.unknownShareMax,
+        knownWeek: planCloudCap.knownWeek,
+        knownMonth: planCloudCap.knownMonth,
+        unknownWeek: planCloudCap.unknownWeek,
+        unknownMonth: planCloudCap.unknownMonth,
+        totalWeek: planCloudCap.totalWeek,
+        totalMonth: planCloudCap.totalMonth,
         reasons: planCloudCap.reasons,
       };
     }
@@ -2539,12 +2557,20 @@ async function executeStepWithEscalation(
             config: spendCap,
             spentWeekUsd: spent.spentWeekUsd,
             spentMonthUsd: spent.spentMonthUsd,
+            knownWeek: spent.knownWeek,
+            knownMonth: spent.knownMonth,
+            unknownWeek: spent.unknownWeek,
+            unknownMonth: spent.unknownMonth,
+            totalWeek: spent.totalWeek,
+            totalMonth: spent.totalMonth,
           });
-          if (capEvaluation.holdCloud || capEvaluation.alert80) {
+          if (capEvaluation.holdCloud || capEvaluation.alert80 || capEvaluation.alertUnknown) {
             recordAudit({
-              action: capEvaluation.holdCloud
-                ? "execution.escalation.cloud_spend_cap_blocked"
-                : "execution.escalation.cloud_spend_cap_alert",
+              action: capEvaluation.holdUnknown
+                ? "execution.escalation.cloud_cost_unknown_blocked"
+                : capEvaluation.holdCloud
+                  ? "execution.escalation.cloud_spend_cap_blocked"
+                  : "execution.escalation.cloud_spend_cap_alert",
               targetType: "run",
               target: runId,
               actor: "execution-loop",
@@ -2559,12 +2585,26 @@ async function executeStepWithEscalation(
                 monthlyCap: capEvaluation.monthlyCap,
                 alert80: capEvaluation.alert80,
                 alert100: capEvaluation.alert100,
+                alertUnknown: capEvaluation.alertUnknown,
+                unknownShare: capEvaluation.unknownShare,
+                unknownShareMax: capEvaluation.unknownShareMax,
+                unknownWeek: capEvaluation.unknownWeek,
+                unknownMonth: capEvaluation.unknownMonth,
+                totalWeek: capEvaluation.totalWeek,
+                totalMonth: capEvaluation.totalMonth,
                 reasons: capEvaluation.reasons,
                 nextExecutorId: nextExecutor.id,
               },
             });
-            // TI-29: уведомляем владельца о 80%/100% (дедуп 24ч, fail-open).
+            // TI-29/PROD-20: уведомляем о 80%/100% или неизвестной стоимости
+            // (дедуп 24ч, fail-open).
             void import("../notifications.js").then((mod) => mod.notifyCloudSpendCap(capEvaluation)).catch(() => {});
+          }
+          if (capEvaluation.holdUnknown) {
+            throw new Error(
+              `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
+                `(PROD-20: эскалация на cloud удержана: неизвестная стоимость ${capEvaluation.unknownWeek}/${capEvaluation.totalWeek} за неделю и ${capEvaluation.unknownMonth}/${capEvaluation.totalMonth} за месяц, доля ${capEvaluation.unknownShare} > ${capEvaluation.unknownShareMax})`,
+            );
           }
           if (capEvaluation.holdCloud) {
             throw new Error(

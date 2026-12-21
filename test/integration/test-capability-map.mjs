@@ -896,6 +896,38 @@ assert(
         routingDefault?.exploreBudget?.enabled === true,
       "R5: CLI hybrid-policy routing --clear возвращает дефолты",
     );
+
+    const capSet = runCli([
+      "hybrid-policy",
+      "cloud-spend-cap",
+      "--weekly",
+      "10",
+      "--monthly",
+      "40",
+      "--unknown-share-max",
+      "0.05",
+      "--json",
+    ]);
+    const capCfg = capSet.status === 0 ? JSON.parse(capSet.stdout).config : null;
+    assert(
+      capSet.status === 0 && capCfg?.weeklyUsdCap === 10 && capCfg?.unknownShareMax === 0.05,
+      "PROD-20: CLI cloud-spend-cap сохраняет unknownShareMax",
+    );
+    const capIgnore = runCli(["hybrid-policy", "cloud-spend-cap", "--unknown-share-max", "none", "--json"]);
+    const ignoreCfg = capIgnore.status === 0 ? JSON.parse(capIgnore.stdout).config : null;
+    assert(
+      capIgnore.status === 0 &&
+        ignoreCfg?.unknownShareMax === null &&
+        ignoreCfg?.weeklyUsdCap === 10 &&
+        ignoreCfg?.monthlyUsdCap === 40,
+      "PROD-20: CLI cloud-spend-cap --unknown-share-max none — явный opt-out",
+    );
+    const capClear = runCli(["hybrid-policy", "cloud-spend-cap", "--clear", "--json"]);
+    const clearCfg = capClear.status === 0 ? JSON.parse(capClear.stdout).config : null;
+    assert(
+      capClear.status === 0 && clearCfg?.unknownShareMax === 0.2 && clearCfg?.weeklyUsdCap === null,
+      "PROD-20: CLI cloud-spend-cap --clear возвращает консервативный дефолт 0.2",
+    );
   } finally {
     initDb(snapshotDbPath);
   }

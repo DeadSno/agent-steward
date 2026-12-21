@@ -122,7 +122,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward hybrid-policy set --input <policy.json> [--json]
   agent-steward hybrid-policy clear [--json]
   agent-steward hybrid-policy router-v2 [--enable|--disable] [--json]
-  agent-steward hybrid-policy cloud-spend-cap [--weekly <usd>] [--monthly <usd>] [--clear] [--json]
+  agent-steward hybrid-policy cloud-spend-cap [--weekly <usd>] [--monthly <usd>] [--unknown-share-max <0..1|none>] [--clear] [--json]
   agent-steward hybrid-policy routing [--json] [--clear] [--explore on|off] [--explore-policy epsilon-greedy|thompson]
       [--epsilon <0..1>] [--max-runs <n>] [--window-runs <n>] [--max-tokens <n>] [--near-limit-runs <n>]
       [--max-cost-usd <usd|none>] [--deadline-aware on|off] [--abstain on|off]
@@ -1259,12 +1259,30 @@ function runHybridPolicy(args: string[]): number {
       let config = getCloudSpendCapConfig();
       if (rest.includes("--clear")) {
         config = clearCloudSpendCapConfig();
-      } else if (flagValue(rest, "--weekly") !== undefined || flagValue(rest, "--monthly") !== undefined) {
+      } else if (
+        flagValue(rest, "--weekly") !== undefined ||
+        flagValue(rest, "--monthly") !== undefined ||
+        flagValue(rest, "--unknown-share-max") !== undefined
+      ) {
         const weeklyRaw = flagValue(rest, "--weekly");
         const monthlyRaw = flagValue(rest, "--monthly");
+        const unknownRaw = flagValue(rest, "--unknown-share-max");
+        const unknownShareMax =
+          unknownRaw === undefined
+            ? config.unknownShareMax
+            : ["none", "null", "off"].includes(unknownRaw.toLowerCase())
+              ? null
+              : Number(unknownRaw);
+        if (
+          typeof unknownShareMax === "number" &&
+          (!Number.isFinite(unknownShareMax) || unknownShareMax < 0 || unknownShareMax > 1)
+        ) {
+          throw new Error("--unknown-share-max: ожидается число 0..1 или none.");
+        }
         config = setCloudSpendCapConfig({
           weeklyUsdCap: weeklyRaw === undefined ? config.weeklyUsdCap : Number(weeklyRaw),
           monthlyUsdCap: monthlyRaw === undefined ? config.monthlyUsdCap : Number(monthlyRaw),
+          unknownShareMax,
         });
       }
       if (json) console.log(JSON.stringify({ config }, null, 2));
