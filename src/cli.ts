@@ -79,6 +79,15 @@ import {
 } from "./core/ab-local.js";
 import { listAllGateOutcomes, listRuns, verifyGateOutcomeAnchor, writeGateOutcomeAnchor } from "./db/runs-repo.js";
 import { buildRunReceipt, buildRunReceiptMarkdown, createRunReceiptEnvironment } from "./core/run-receipt.js";
+import {
+  buildRunBisect,
+  buildRunReplay,
+  createRunReplayEnvironment,
+  formatRunBisectHuman,
+  formatRunReplayHuman,
+  formatRunRestoreHuman,
+  planOrExecuteRunRestore,
+} from "./core/run-replay.js";
 import { createInitEnvironment, initProject } from "./core/init-command.js";
 import { listColdCapabilityClasses, listDisputedCapabilityClasses } from "./db/capability-repo.js";
 import {
@@ -223,6 +232,9 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--runner-sandbox] [--json]
   agent-steward run show <runId> [--json]
   agent-steward run receipt <runId> [--verify] [--anchor <path>] [--json|--markdown]
+  agent-steward run replay <runId> [--json]                 # PROD-15: реконструкция прогона из журнала
+  agent-steward run bisect <runId> [--json]                 # PROD-15: первый сломавшийся шаг/гейт
+  agent-steward run restore [runId] [--repo <dir>] [--checkpoint <id>] [--apply] [--json]  # PROD-15: откат к checkpoint (без --apply — план)
   agent-steward route explain --task-type <type> [--json]
   agent-steward local-model profile <model> [--json]
   agent-steward local-model setup [--model <model>] [--ctx <n>] [--dry-run] [--json]
@@ -2888,6 +2900,62 @@ async function runRunReceipt(args: string[]): Promise<number> {
   }
 }
 
+/** PROD-15: `run replay|bisect <runId>` — воспроизведение прогона из журнала и поиск сломавшего шага. */
+async function runRunReplayCommand(args: string[], mode: "replay" | "bisect"): Promise<number> {
+  const json = args.includes("--json");
+  const runId = args.find((a) => a && !a.startsWith("--"));
+  if (!runId) {
+    console.error(`agent-steward run ${mode} <runId> [--json]`);
+    return 2;
+  }
+  initDb();
+  try {
+    const deps = createRunReplayEnvironment();
+    if (mode === "replay") {
+      const report = buildRunReplay(deps, runId);
+      console.log(json ? JSON.stringify(report, null, 2) : formatRunReplayHuman(report));
+      return report.available ? 0 : 1;
+    }
+    const report = buildRunBisect(deps, runId);
+    console.log(json ? JSON.stringify(report, null, 2) : formatRunBisectHuman(report));
+    return report.available ? 0 : 1;
+  } catch (err) {
+    console.error(`run ${mode}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    closeDb();
+  }
+}
+
+/** PROD-15: `run restore [runId] [--repo <dir>] [--checkpoint <id>] [--apply]` — откат к checkpoint; без --apply только план. */
+async function runRunRestoreCommand(args: string[]): Promise<number> {
+  const json = args.includes("--json");
+  const apply = args.includes("--apply");
+  const repoDir = flagValue(args, "--repo") ?? process.cwd();
+  const checkpointId = flagValue(args, "--checkpoint") ?? null;
+  let runId: string | null = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i];
+    if (a === "--repo" || a === "--checkpoint") {
+      i += 1;
+      continue;
+    }
+    if (a && !a.startsWith("--") && runId === null) runId = a;
+  }
+  initDb();
+  try {
+    const deps = createRunReplayEnvironment();
+    const plan = await planOrExecuteRunRestore(deps, { repoDir, runId, checkpointId, apply });
+    console.log(json ? JSON.stringify(plan, null, 2) : formatRunRestoreHuman(plan));
+    return plan.available ? 0 : 1;
+  } catch (err) {
+    console.error(`run restore: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    closeDb();
+  }
+}
+
 interface QuickstartCliOptions {
   json: boolean;
   dir?: string;
@@ -3686,6 +3754,22 @@ async function main(rawArgv: string[]): Promise<number> {
       return 0;
     }
     return runRunReceipt(args);
+  }
+  if (group === "run" && (command === "replay" || command === "bisect")) {
+    const args = rest.filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runRunReplayCommand(args, command);
+  }
+  if (group === "run" && command === "restore") {
+    const args = rest.filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runRunRestoreCommand(args);
   }
   if (group === "route") {
     const args = [command, ...rest].filter((value): value is string => Boolean(value));
