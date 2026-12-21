@@ -81,7 +81,7 @@ node scripts/demo-dashboard.mjs
 | 多仓库 | 带路径校验的 workspace、按 workspace 运行、围绕父任务的矩阵 |
 | 可观测性 | SQLite 历史（success / error / timeout / partial / running）、指标（耗时、token、成本）、可通过 `/api/logs` 读取的 JSONL 运行日志、Prometheus `/metrics`、OTLP 导出、按任务日志、带 14 天分析的本地 Web 仪表盘、历史保留策略与 CSV/JSON 导出 |
 | 运维 | dry-run 预览、JSON 导出/导入、模板、多渠道通知（webhook、Telegram、系统原生 toast）、免打扰时段、摘要、加密密钥（`${secret:NAME}`）、审计日志、设置 |
-| 接口 | OpenCode GUI 面板、Web 仪表盘、34 个 agent 工具、内置 agent skill |
+| 接口 | OpenCode GUI 面板、Web 仪表盘、37 个 agent 工具、内置 agent skill |
 
 ### 语言
 
@@ -169,7 +169,7 @@ npm run build
 
 ## MCP 服务器
 
-同一核心也是标准的 stdio MCP 服务器：`agent-steward mcp` 提供全部 34 个工具、传输辅助 `batch_call`，以及调度最佳实践的资源和提示。无需 OpenCode，任何 MCP 客户端均可连接。
+同一核心也是标准的 stdio MCP 服务器：`agent-steward mcp` 提供全部 37 个工具、传输辅助 `batch_call`，以及调度最佳实践的资源和提示。无需 OpenCode，任何 MCP 客户端均可连接。
 
 ```json
 {
@@ -186,7 +186,7 @@ npm run build
 
 ## Agent 工具
 
-agent 可获得完整功能 —— 34 个工具，覆盖调度、流水线、运维、可观测性与管理：
+agent 可获得完整功能 —— 37 个工具，覆盖调度、流水线、运维、可观测性与管理：
 
 | 工具 | 参数 | 作用 |
 |---|---|---|
@@ -343,7 +343,7 @@ src/
 ```bash
 npm install
 npm run build        # tsc
-npm test             # 167 test suites, 600+ checks
+npm test             # 175 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

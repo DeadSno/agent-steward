@@ -107,8 +107,8 @@ check(`SCHEMA_VERSION в плане = ${schemaVersion} (код)`, plan.includes(
 check("D15/S15.1.2: миграция 10 → 14 (актуальная схема)",
   /SCHEMA_VERSION\s*=\s*14/.test(plan) && /SCHEMA_VERSION\s*=\s*14/.test(d15) &&
     /10\s*[→\-]+\s*14/.test(d15) && d15.includes("S15.1.2"));
-check("Приложение B: 34 MCP-инструмента", mcpCount === 34);
-check("Приложение A: 63 RPC-методов", rpcCount === 63);
+check("Приложение B: 37 MCP-инструментов", mcpCount === 37);
+check("Приложение A: 65 RPC-методов", rpcCount === 65);
 check("§7.1 переименован в «Исправленные баги (реестр)»",
   plan.includes("### 7.1 Исправленные баги (реестр)") && !plan.includes("### 7.1 Найденные баги"));
 check("нет языковых артефактов (TP-5.1)",
@@ -117,9 +117,9 @@ check("добавлена деталь D17 (обратная связь / report
 check("добавлена деталь D18 (pipeline-as-code)", /### D18\./.test(plan));
 check("§4: строки D17 и D18 в матрице доступа", matrix.includes("| D17") && matrix.includes("| D18"));
 check("D17: self_analysis не потерян", d17.includes("self_analysis"));
-check("D04: 34 инструмента в сводке и матрице доступа (не 30/32)",
-  summary.split("\n").some((line) => /^\|\s*D04\s*\|/.test(line) && line.includes("34 инструмента")) &&
-  matrix.split("\n").some((line) => /^\|\s*D04 MCP-слой\s*\|/.test(line) && line.includes("34")) &&
+check("D04: 37 инструментов в сводке и матрице доступа (не 30/32)",
+  summary.split("\n").some((line) => /^\|\s*D04\s*\|/.test(line) && line.includes("37 инструментов")) &&
+  matrix.split("\n").some((line) => /^\|\s*D04 MCP-слой\s*\|/.test(line) && line.includes("37")) &&
   !/D04[^\n]*(все 30|все 32)/.test(plan));
 check("ROADMAP: все TP-3/4/5/6 подзадачи закрыты", !/^- \[ \] TP-[3-6]\./m.test(detail14));
 check("артефакты TP-6 созданы",

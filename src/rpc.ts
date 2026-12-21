@@ -1477,6 +1477,98 @@ const DecideApprovalOutput = {
   additionalProperties: false,
 } as const;
 
+/** Нормализованный бюджет explore (PROD-6): все поля всегда присутствуют. */
+const NormalizedExploreBudgetSchema = {
+  type: "object" as const,
+  properties: {
+    enabled: { type: "boolean" },
+    maxRuns: { type: "number" },
+    windowRuns: { type: "number" },
+    maxTokens: { type: "number" },
+    epsilon: { type: "number" },
+    nearLimitRuns: { type: "number" },
+    policy: { type: "string" },
+    maxCostUsd: { type: ["number", "null"] },
+  },
+  required: ["enabled", "maxRuns", "windowRuns", "maxTokens", "epsilon", "nearLimitRuns", "policy", "maxCostUsd"],
+  additionalProperties: false,
+} as const;
+
+/** PROD-6: безопасный вид routing_config_v1 — метка провайдера только флагом. */
+const RoutingConfigViewSchema = {
+  type: "object" as const,
+  properties: {
+    exploreBudget: NormalizedExploreBudgetSchema,
+    deadlineAware: { type: "boolean" },
+    uncertaintyAbstain: { type: "boolean" },
+    betaCiWidthMax: { type: ["number", "null"] },
+    providerCacheMarkConfigured: { type: "boolean" },
+    vramProbe: { type: "boolean" },
+  },
+  required: [
+    "exploreBudget",
+    "deadlineAware",
+    "uncertaintyAbstain",
+    "betaCiWidthMax",
+    "providerCacheMarkConfigured",
+    "vramProbe",
+  ],
+  additionalProperties: false,
+} as const;
+
+const GetRoutingConfigInput = {
+  type: "object" as const,
+  properties: {},
+  additionalProperties: false,
+} as const;
+
+const GetRoutingConfigOutput = {
+  type: "object" as const,
+  properties: {
+    success: { type: "boolean" },
+    config: RoutingConfigViewSchema,
+    error: { type: "string" },
+  },
+  required: ["success", "config"],
+  additionalProperties: false,
+} as const;
+
+/** PROD-6: частичный патч routing_config_v1; диапазоны валидирует normalizeRoutingConfig. */
+const UpdateRoutingConfigInput = {
+  type: "object" as const,
+  properties: {
+    patch: {
+      type: "object" as const,
+      properties: {
+        exploreBudget: {
+          type: "object" as const,
+          properties: {
+            enabled: { type: "boolean" },
+            maxRuns: { type: "number" },
+            windowRuns: { type: "number" },
+            maxTokens: { type: "number" },
+            epsilon: { type: "number" },
+            nearLimitRuns: { type: "number" },
+            policy: { type: "string" },
+            maxCostUsd: { type: ["number", "null"] },
+          },
+          additionalProperties: false,
+        },
+        deadlineAware: { type: "boolean" },
+        uncertaintyAbstain: { type: "boolean" },
+        betaCiWidthMax: { type: ["number", "null"] },
+        providerCacheMark: { type: ["string", "null"] },
+        vramProbe: { type: "boolean" },
+      },
+      additionalProperties: false,
+    },
+  },
+  required: ["patch"],
+  additionalProperties: false,
+} as const;
+
+const UpdateRoutingConfigOutput = GetRoutingConfigOutput;
+
 /** Сравнение триажа «до/после» (Спринт 31.5). */
 const CompareTriageInput = {
   type: "object" as const,
@@ -2298,6 +2390,7 @@ export const SchedulerRpc = Rpc.define({
     run_mission: { input: RunMissionInput, output: RunMissionOutput },
     pause_task: { input: PauseResumeInput, output: DeleteTaskOutput },
     resume_task: { input: PauseResumeInput, output: DeleteTaskOutput },
+    update_routing_config: { input: UpdateRoutingConfigInput, output: UpdateRoutingConfigOutput },
     update_task: { input: UpdateTaskInput, output: UpdateTaskOutput },
     get_task_logs: { input: GetTaskLogsInput, output: GetTaskLogsOutput },
     get_history: { input: GetHistoryInput, output: GetHistoryOutput },
@@ -2330,6 +2423,7 @@ export const SchedulerRpc = Rpc.define({
     update_workspace: { input: UpdateWorkspaceInput, output: AddWorkspaceOutput },
     delete_workspace: { input: DeleteWorkspaceInput, output: DeleteWorkspaceOutput },
     get_profiles: { input: GetProfilesInput, output: GetProfilesOutput },
+    get_routing_config: { input: GetRoutingConfigInput, output: GetRoutingConfigOutput },
     set_profile: { input: SetProfileInput, output: SetProfileOutput },
     create_profile: { input: CreateProfileInput, output: CreateProfileOutput },
     delete_profile: { input: DeleteProfileInput, output: DeleteProfileOutput },

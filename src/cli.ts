@@ -20,7 +20,7 @@
  * Exit-коды: 0 — успех, 1 — ошибки валидации/применения, 2 — неверные аргументы.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync as fsExistsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
@@ -95,7 +95,59 @@ import { evaluateHybridRouterV2Calibration } from "./core/hybrid-router-v2.js";
 import { clearCloudSpendCapConfig, getCloudSpendCapConfig, setCloudSpendCapConfig } from "./core/cloud-spend-cap.js";
 import { clearRoutingConfig, getRoutingConfig, updateRoutingConfig } from "./core/routing-config.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
+import {
+  buildCalibrationApplyPlan,
+  executeCalibrationApply,
+  formatCalibrationDiffHuman,
+  parseWeeklyCalibrationInput,
+} from "./core/calibration-apply.js";
 import { fetchGithubIssue, parseGithubRef } from "./core/github-sink.js";
+import {
+  createDoctorEnvironment,
+  formatDoctorReport as formatEnvironmentReport,
+  runDoctorChecks,
+} from "./core/doctor.js";
+import {
+  createQuickstartEnvironment,
+  formatQuickstartHuman,
+  runDemoScenario,
+  runQuickstartScenario,
+} from "./core/quickstart.js";
+import {
+  buildRouteExplanation,
+  buildRunExplanation,
+  createRunInspectorEnvironment,
+  formatInspectorHuman,
+} from "./core/run-inspector.js";
+import {
+  GATE_SPEC_SCHEMA_VERSION,
+  buildGateSpecFromCatalog,
+  buildSemanticGateRecord,
+  combineGateVerdict,
+  detectGateCatalog,
+  evaluateGateAssertions,
+  evaluateSemanticAdvisory,
+  listGateCatalog,
+  normalizeGateSpec,
+} from "./core/gate-spec.js";
+import { parseHybridBenchJsonl } from "./core/hybrid-bench.js";
+import {
+  EVAL_SUITE_SCHEMA_VERSION,
+  addEvalCase,
+  buildEvalRunReport,
+  compareEvalReports,
+  createShellGateExecutor,
+  emptyEvalCaseStore,
+  evaluateEvalCases,
+  formatEvalCompareHuman,
+  formatEvalRunHuman,
+  normalizeEvalCase,
+  parseEvalCaseStore,
+  parseEvalRunReport,
+  promoteFailedRuns,
+  serializeEvalCaseStore,
+  type EvalCaseStore,
+} from "./core/eval-suite.js";
 
 const USAGE = `agent-steward — планировщик agent jobs
 
@@ -111,13 +163,30 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward chat verify <file.json> [--json]
   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]
   agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--runner-sandbox] [--json]
+  agent-steward run show <runId> [--json]
+  agent-steward route explain --task-type <type> [--json]
   agent-steward local-model profile <model> [--json]
   agent-steward local-model setup [--model <model>] [--ctx <n>] [--dry-run] [--json]
   agent-steward local-model probe [--model <model>] [--no-load] [--force] [--json]
   agent-steward local-model doctor [--model <model>] [--load] [--json]
+  agent-steward doctor [--json] [--skip-local-model] [--config <path>] [--gate <cmd>]
+  agent-steward status [--json]
+  agent-steward quickstart [--json] [--dir <path>] [--serve] [--port <n>]
+  agent-steward demo [--json] [--dir <path>]
+  agent-steward gate catalog [--json]
+  agent-steward gate detect [--dir <path>] [--json]
+  agent-steward gate recipe <id> [--json]
+  agent-steward gate spec <file.json> [--json]
+  agent-steward gate evaluate --spec <file.json> [--dir <path>] [--answer <file>] [--json]
+  agent-steward eval add --title <t> [--task <name>] [--gate <shell>] [--expect pass|fail] [--tag <t>] [--file <store.json>] [--json]
+  agent-steward eval list [--file <store.json>] [--json]
+  agent-steward eval promote [--file <store.json>] [--days <n>] [--limit <n>] [--json]
+  agent-steward eval run [--file <store.json>] [--records <attempts.jsonl>] [--dir <path>] [--execute] [--timeout <sec>] [--out <report.json>] [--json]
+  agent-steward eval compare --baseline <report.json> --current <report.json> [--max-pass-drop <0..1>] [--max-cost-rise <ratio>] [--max-p95-rise <ratio>] [--json]
   agent-steward ab report --input <jsonl> [--doc <md>] [--json]
   agent-steward dataset export [--out <jsonl>] [--days <n>] [--task <name>] [--model <model>] [--limit <n>] [--strict] [--json]
   agent-steward report weekly [--weeks <n>] [--out <md>] [--policy <file.json>] [--json]
+  agent-steward calibration apply --from <weekly.json> [--dry-run|--apply] [--json]
   agent-steward hybrid-policy show [--json]
   agent-steward hybrid-policy set --input <policy.json> [--json]
   agent-steward hybrid-policy clear [--json]
@@ -148,6 +217,19 @@ const USAGE = `agent-steward — планировщик agent jobs
   chat      верифицированный ответ только с гейтом/источником (S-5)
   scaffold  развернуть проект из gate-passed рецепта одной командой (S-6)
   run       ad-hoc миссия без регистрации в ОС; единственный CLI-путь к --runner (AB-8.2)
+            show: инспектор «почему выбран этот маршрут» по durable runId (PROD-5)
+  route     explain: пороги, capability, cap и 최근ние решения по типу задачи (PROD-5)
+  doctor    диагностика окружения: Node, конфиг, планировщик, локальная модель, гейт,
+            SQLite v22, дашборд, права и секреты (только присутствие) (PROD-2)
+  status    алиас doctor (удобно для --json)
+  quickstart  первый gated-запуск за <10 мин: temp-пример, задача с гейтом, реальная gate-check (PROD-3)
+  demo        офлайн-сценарий gate→эскалация→экономия с пометками реальных и синтетических стадий (PROD-3)
+  gate        Gate Spec 2.0: каталог/детект рецептов по стеку, валидация спеки,
+             evaluate assertions; семантика — только advisory-запись (PROD-7)
+  eval        регрессионный набор поверх реальных прогонов: add/list/promote упавших,
+             run с датированным отчётом и знаменателем, compare как CI-гейт (PROD-8)
+  calibration apply: diff weekly-предложений с текущей политикой; dry-run по умолчанию,
+              применение только с --apply и аудитом (PROD-21)
   local-model профиль возможностей локальной модели: ctx, классы, tool-call (ST-129.10)
              setup: проверка Ollama, pull, ollama create с ctx, GPU/CPU-offload (ST-129.8)
              probe/doctor: канарейка ответа, GPU и ctx с понятной причиной (ST-129.14)
@@ -175,10 +257,28 @@ const USAGE = `agent-steward — планировщик agent jobs
   --task-name   имя создаваемой задачи для github-issue
   --cwd         рабочая директория задачи для github-issue (по умолчанию текущий каталог)
   --force       перезаписать существующие файлы при scaffold
-  --task-type   фильтр рецептов по типу задачи (recipes list)
+  --task-type   фильтр рецептов по типу задачи (recipes list) и тип для route explain (PROD-5)
   --runner      транспорт local|docker|ssh для команды run (ST-65.33)
   --line        1 (V1, ключ plugin) или 2 (V2, ключ plugins) для install
-  --config      путь к opencode.jsonc для install (по умолчанию ./opencode.jsonc)
+  --config      путь к opencode.jsonc для install/doctor (по умолчанию ./opencode.jsonc)
+  --gate        имя команды гейта для doctor (проверка в PATH; по умолчанию не задан)
+  --skip-local-model  пропустить проверку Ollama/LM Studio в doctor
+  --dir         каталог примера для quickstart/demo (по умолчанию temp-каталог; должен быть пуст)
+  --serve       quickstart: поднять дашборд после создания примера (процесс остаётся жив)
+  --port        порт дашборда для quickstart --serve
+  --spec        JSON-файл Gate Spec 2.0 для gate evaluate
+  --answer      текстовый файл ответа агента для gate evaluate
+  --title       заголовок eval-кейса (eval add)
+  --expect      ожидаемый вердикт eval-кейса: pass (по умолчанию) или fail
+  --tag         тег eval-кейса (eval add; можно повторять)
+  --records     JSONL попыток hybrid-bench для eval run
+  --execute     eval run: реально выполнить shell-гейты кейсов в --dir
+  --timeout     таймаут shell-гейта eval run в секундах (по умолчанию 120)
+  --baseline    базовый датированный отчёт eval run для compare
+  --current     текущий датированный отчёт eval run для compare
+  --max-pass-drop  порог падения passRate для compare (по умолчанию 0)
+  --max-cost-rise  порог роста суммарной стоимости для compare (ratio, по умолчанию 0)
+  --max-p95-rise   порог роста p95 для compare (ratio, по умолчанию 0)
   --debug       подробные диагностические логи в stderr (без секретов)
   -v, --version показать версию пакета и выйти (ST-137; также version)
 `;
@@ -1662,6 +1762,788 @@ async function runSecret(args: string[]): Promise<number> {
   }
 }
 
+interface DoctorCliOptions {
+  json: boolean;
+  skipLocalModel: boolean;
+  configPath?: string;
+  gateCommand?: string;
+}
+
+function parseDoctorCliArgs(args: string[]): DoctorCliOptions | null {
+  const result: DoctorCliOptions = { json: false, skipLocalModel: false };
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--json") result.json = true;
+    else if (arg === "--skip-local-model") result.skipLocalModel = true;
+    else if (arg === "--config" || arg === "--gate") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        console.error(`Опция ${arg} требует значение.`);
+        return null;
+      }
+      index += 1;
+      if (arg === "--config") result.configPath = value;
+      else result.gateCommand = value;
+    } else {
+      console.error(`Неизвестная опция doctor: ${arg}.`);
+      return null;
+    }
+  }
+  return result;
+}
+
+/** PROD-2: `doctor` и его алиас `status` — диагностика без сети и без печати секретов. */
+async function runDoctor(args: string[], mode: "doctor" | "status" = "doctor"): Promise<number> {
+  const options = parseDoctorCliArgs(args);
+  if (options === null) return 2;
+  try {
+    const deps = await createDoctorEnvironment({
+      version: readPackageVersion(),
+      configPath: options.configPath,
+      gateCommand: options.gateCommand ?? null,
+      skipLocalModel: options.skipLocalModel,
+    });
+    const computed = await runDoctorChecks(deps);
+    const report = { ...computed, command: mode };
+    console.log(options.json ? JSON.stringify(report, null, 2) : formatEnvironmentReport(report));
+    return report.exitCode;
+  } catch (err) {
+    console.error(`doctor: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
+/** PROD-5: разбор аргументов `run show` и `route explain`. */
+function parseInspectorCliArgs(args: string[], mode: "show" | "explain"): { json: boolean; value: string } | null {
+  let json = false;
+  let value: string | null = null;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--json") json = true;
+    else if (mode === "explain" && arg === "--task-type") {
+      const next = args[index + 1];
+      if (!next || next.startsWith("--")) {
+        console.error("Опция --task-type требует значение.");
+        return null;
+      }
+      index += 1;
+      value = next;
+    } else if (!arg.startsWith("--") && value === null) {
+      value = arg;
+    } else {
+      console.error(`Неизвестная опция инспектора: ${arg}.`);
+      return null;
+    }
+  }
+  if (!value) {
+    console.error(mode === "show" ? "Укажите runId: agent-steward run show <runId>" : "Укажите --task-type <type>.");
+    return null;
+  }
+  return { json, value };
+}
+
+async function runInspectorCommand(args: string[], mode: "show" | "explain"): Promise<number> {
+  const parsed = parseInspectorCliArgs(args, mode);
+  if (parsed === null) return 2;
+  initDb();
+  try {
+    const deps = createRunInspectorEnvironment();
+    const report =
+      mode === "show" ? buildRunExplanation(deps, parsed.value) : buildRouteExplanation(deps, parsed.value);
+    console.log(parsed.json ? JSON.stringify(report, null, 2) : formatInspectorHuman(report));
+    return report.available ? 0 : 1;
+  } catch (err) {
+    console.error(`route/run inspector: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    closeDb();
+  }
+}
+
+interface QuickstartCliOptions {
+  json: boolean;
+  dir?: string;
+  serve: boolean;
+  port?: number;
+}
+
+function parseQuickstartCliArgs(args: string[], mode: "demo" | "quickstart"): QuickstartCliOptions | null {
+  const result: QuickstartCliOptions = { json: false, serve: false };
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--json") {
+      result.json = true;
+    } else if (arg === "--serve") {
+      if (mode !== "quickstart") {
+        console.error("Опция --serve доступна только команде quickstart.");
+        return null;
+      }
+      result.serve = true;
+    } else if (arg === "--dir" || arg === "--port") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        console.error(`Опция ${arg} требует значение.`);
+        return null;
+      }
+      index += 1;
+      if (arg === "--dir") {
+        result.dir = value;
+      } else {
+        if (mode !== "quickstart") {
+          console.error("Опция --port доступна только команде quickstart.");
+          return null;
+        }
+        const port = Number(value);
+        if (!Number.isInteger(port) || port <= 0 || port >= 65536) {
+          console.error(`Некорректный порт: ${value}.`);
+          return null;
+        }
+        result.port = port;
+      }
+    } else {
+      console.error(`Неизвестная опция ${mode}: ${arg}.`);
+      return null;
+    }
+  }
+  return result;
+}
+
+/** PROD-3: `quickstart` (первый gated-запуск) и `demo` (офлайн-сценарий) без сети и платных вызовов. */
+async function runQuickstartCommand(args: string[], mode: "demo" | "quickstart"): Promise<number> {
+  const options = parseQuickstartCliArgs(args, mode);
+  if (options === null) return 2;
+  initDb();
+  let serveStarted = false;
+  try {
+    const deps = createQuickstartEnvironment();
+    const report =
+      mode === "demo"
+        ? await runDemoScenario(deps, { dir: options.dir })
+        : await runQuickstartScenario(deps, { dir: options.dir });
+    console.log(options.json ? JSON.stringify(report, null, 2) : formatQuickstartHuman(report));
+    if (mode === "quickstart" && options.serve) {
+      serveStarted = true;
+      const { startStandaloneDashboard } = await import("./serve.js");
+      const serveArgs = options.port ? ["--port", String(options.port)] : [];
+      await startStandaloneDashboard(serveArgs);
+    }
+    return report.exitCode;
+  } catch (err) {
+    console.error(`${mode}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    if (!serveStarted) closeDb();
+  }
+}
+
+interface GateCliOptions {
+  json: boolean;
+  dir?: string;
+  specFile?: string;
+  answerFile?: string;
+  positional: string[];
+}
+
+function parseGateCliArgs(args: string[]): GateCliOptions | null {
+  const result: GateCliOptions = { json: false, positional: [] };
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--json") {
+      result.json = true;
+    } else if (arg === "--dir" || arg === "--spec" || arg === "--answer") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        console.error(`Опция ${arg} требует значение.`);
+        return null;
+      }
+      index += 1;
+      if (arg === "--dir") result.dir = value;
+      else if (arg === "--spec") result.specFile = value;
+      else result.answerFile = value;
+    } else if (arg.startsWith("--")) {
+      console.error(`Неизвестная опция gate: ${arg}.`);
+      return null;
+    } else {
+      result.positional.push(arg);
+    }
+  }
+  return result;
+}
+
+function readGateJsonFile(file: string): { ok: true; value: unknown } | { ok: false; error: string } {
+  let rawText: string;
+  try {
+    rawText = readFileSync(file, "utf8");
+  } catch (err) {
+    return {
+      ok: false,
+      error: `gate: не удалось прочитать ${file}: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  try {
+    return { ok: true, value: JSON.parse(rawText) as unknown };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `gate: ${file} не является валидным JSON: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+/** PROD-7: `gate catalog|detect|recipe|spec|evaluate` — офлайн, без выполнения команд рецептов. */
+function runGateCommand(args: string[]): number {
+  const [subcommand, ...subArgs] = args;
+  const options = parseGateCliArgs(subArgs);
+  if (options === null) return 2;
+  const print = (payload: unknown, human: string): void => {
+    console.log(options.json ? JSON.stringify(payload, null, 2) : human);
+  };
+
+  if (subcommand === "catalog") {
+    const catalog = listGateCatalog();
+    print(
+      catalog,
+      catalog.recipes.map((recipe) => `${recipe.id} [${recipe.stack}/${recipe.kind}] ${recipe.command}`).join("\n"),
+    );
+    return 0;
+  }
+  if (subcommand === "detect") {
+    const dir = path.resolve(options.dir ?? process.cwd());
+    if (!fsExistsSync(dir) || !statSync(dir).isDirectory()) {
+      console.error(`gate detect: каталог не найден: ${dir}.`);
+      return 2;
+    }
+    const report = detectGateCatalog(dir);
+    const human = [
+      `Стек: ${report.stacks.join(", ") || "—"}`,
+      `Скрипты package.json: ${report.packageScripts.join(", ") || "—"}`,
+      ...report.recipes.map((recipe) => `${recipe.id}: ${recipe.command} (маркеры: ${recipe.matchedFiles.join(", ")})`),
+    ].join("\n");
+    print(report, human);
+    return 0;
+  }
+  if (subcommand === "recipe") {
+    const recipeId = options.positional[0];
+    if (!recipeId) {
+      console.error("gate recipe: укажите id рецепта (см. gate catalog).");
+      return 2;
+    }
+    try {
+      const spec = buildGateSpecFromCatalog(recipeId);
+      print({ schemaVersion: GATE_SPEC_SCHEMA_VERSION, id: recipeId, spec }, JSON.stringify(spec, null, 2));
+      return 0;
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      return 2;
+    }
+  }
+  if (subcommand === "spec" || subcommand === "evaluate") {
+    const specFile = subcommand === "spec" ? options.positional[0] : options.specFile;
+    if (!specFile) {
+      console.error(
+        subcommand === "spec" ? "gate spec: укажите JSON-файл спеки." : "gate evaluate: укажите --spec <file.json>.",
+      );
+      return 2;
+    }
+    const read = readGateJsonFile(specFile);
+    if (!read.ok) {
+      console.error(read.error);
+      return 2;
+    }
+    const normalized = normalizeGateSpec(read.value);
+    if (!normalized.ok) {
+      print(
+        { schemaVersion: GATE_SPEC_SCHEMA_VERSION, ok: false, errors: normalized.errors },
+        `Gate Spec невалиден:\n${normalized.errors.join("\n")}`,
+      );
+      return 1;
+    }
+    if (subcommand === "spec") {
+      print(
+        {
+          schemaVersion: GATE_SPEC_SCHEMA_VERSION,
+          ok: true,
+          spec: normalized.spec,
+          legacy: normalized.legacy,
+        },
+        JSON.stringify(normalized.spec, null, 2),
+      );
+      return 0;
+    }
+    const dir = path.resolve(options.dir ?? process.cwd());
+    let answerText: string | undefined;
+    if (options.answerFile) {
+      try {
+        answerText = readFileSync(options.answerFile, "utf8");
+      } catch (err) {
+        console.error(
+          `gate evaluate: не удалось прочитать ответ ${options.answerFile}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return 2;
+      }
+    }
+    const assertions = evaluateGateAssertions(normalized.spec, { cwd: dir, answerText });
+    const advisory = evaluateSemanticAdvisory(normalized.spec, { answerText });
+    const hardOk = combineGateVerdict(assertions.ok, advisory);
+    const report = {
+      schemaVersion: GATE_SPEC_SCHEMA_VERSION,
+      ok: hardOk,
+      hardVerdict: hardOk ? "pass" : "fail",
+      hardVerdictSource: "assertions",
+      overridesObjective: false,
+      assertions,
+      semanticAdvisory: advisory,
+      semanticRecord: buildSemanticGateRecord(advisory),
+    };
+    print(
+      report,
+      [
+        `assertions: ${assertions.ok ? "pass" : "fail"}`,
+        ...assertions.checks.map((check) => `${check.ok ? "ok" : "FAIL"} ${check.id} — ${check.detail}`),
+        `semantic (advisory): ${advisory.status}${advisory.missingTerms.length ? `, нет терминов: ${advisory.missingTerms.join(", ")}` : ""}`,
+      ].join("\n"),
+    );
+    return hardOk ? 0 : 1;
+  }
+  console.error(
+    `Неизвестная подкоманда gate «${subcommand ?? ""}». Доступно: catalog, detect, recipe, spec, evaluate.\n`,
+  );
+  console.error(USAGE);
+  return 2;
+}
+
+interface EvalCliOptions {
+  json: boolean;
+  execute: boolean;
+  file?: string;
+  title?: string;
+  task?: string;
+  gate?: string;
+  expect?: string;
+  model?: string;
+  arm?: string;
+  tags: string[];
+  days?: string;
+  limit?: string;
+  records?: string;
+  dir?: string;
+  out?: string;
+  timeout?: string;
+  baseline?: string;
+  current?: string;
+  maxPassDrop?: string;
+  maxCostRise?: string;
+  maxP95Rise?: string;
+}
+
+type EvalStringOptionKey = {
+  [K in keyof EvalCliOptions]: EvalCliOptions[K] extends string | undefined ? K : never;
+}[keyof EvalCliOptions];
+
+const EVAL_VALUE_FLAGS: Record<string, EvalStringOptionKey> = {
+  "--file": "file",
+  "--title": "title",
+  "--task": "task",
+  "--gate": "gate",
+  "--expect": "expect",
+  "--model": "model",
+  "--arm": "arm",
+  "--days": "days",
+  "--limit": "limit",
+  "--records": "records",
+  "--dir": "dir",
+  "--out": "out",
+  "--timeout": "timeout",
+  "--baseline": "baseline",
+  "--current": "current",
+  "--max-pass-drop": "maxPassDrop",
+  "--max-cost-rise": "maxCostRise",
+  "--max-p95-rise": "maxP95Rise",
+};
+
+function parseEvalCliArgs(args: string[]): EvalCliOptions | null {
+  const result: EvalCliOptions = { json: false, execute: false, tags: [] };
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--json") {
+      result.json = true;
+    } else if (arg === "--execute") {
+      result.execute = true;
+    } else if (arg === "--tag") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        console.error("Опция --tag требует значение.");
+        return null;
+      }
+      index += 1;
+      result.tags.push(value);
+    } else if (arg in EVAL_VALUE_FLAGS) {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        console.error(`Опция ${arg} требует значение.`);
+        return null;
+      }
+      const key = EVAL_VALUE_FLAGS[arg];
+      if (!key) {
+        console.error(`Неизвестная опция eval: ${arg}.`);
+        return null;
+      }
+      index += 1;
+      result[key] = value;
+    } else if (arg.startsWith("--")) {
+      console.error(`Неизвестная опция eval: ${arg}.`);
+      return null;
+    } else {
+      console.error(`Неизвестный аргумент eval: ${arg}.`);
+      return null;
+    }
+  }
+  return result;
+}
+
+function defaultEvalStoreFile(): string {
+  return path.join(process.cwd(), ".agent-steward", "eval-cases.json");
+}
+
+function loadEvalStore(file: string): { ok: true; store: EvalCaseStore } | { ok: false; code: number; error: string } {
+  if (!fsExistsSync(file)) return { ok: true, store: emptyEvalCaseStore() };
+  let rawText: string;
+  try {
+    rawText = readFileSync(file, "utf8");
+  } catch (err) {
+    return {
+      ok: false,
+      code: 2,
+      error: `eval: не удалось прочитать ${file}: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText) as unknown;
+  } catch (err) {
+    return {
+      ok: false,
+      code: 2,
+      error: `eval: ${file} не является валидным JSON: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  const store = parseEvalCaseStore(parsed);
+  if (!store.ok) return { ok: false, code: 2, error: `eval: стор ${file} невалиден:\n${store.errors.join("\n")}` };
+  return { ok: true, store: store.store };
+}
+
+function saveEvalStore(file: string, store: EvalCaseStore): void {
+  mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  writeFileSync(file, serializeEvalCaseStore(store), "utf8");
+}
+
+function readEvalJsonFile(file: string): { ok: true; value: unknown } | { ok: false; error: string } {
+  let rawText: string;
+  try {
+    rawText = readFileSync(file, "utf8");
+  } catch (err) {
+    return {
+      ok: false,
+      error: `eval: не удалось прочитать ${file}: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  try {
+    return { ok: true, value: JSON.parse(rawText) as unknown };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `eval: ${file} не является валидным JSON: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+function parseEvalThreshold(value: string | undefined, flag: string): number | undefined | null {
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    console.error(`eval compare: ${flag} должен быть неотрицательным числом.`);
+    return null;
+  }
+  return parsed;
+}
+
+/** PROD-8: `eval add|list|promote|run|compare` — офлайн, без запуска агентов и auto-apply политик. */
+async function runEvalCommand(args: string[]): Promise<number> {
+  const [subcommand, ...subArgs] = args;
+  const options = parseEvalCliArgs(subArgs);
+  if (options === null) return 2;
+  const print = (payload: unknown, human: string): void => {
+    console.log(options.json ? JSON.stringify(payload, null, 2) : human);
+  };
+  const storeFile = path.resolve(options.file ?? defaultEvalStoreFile());
+
+  if (subcommand === "add") {
+    if (!options.title) {
+      console.error("eval add: укажите --title <t>.");
+      return 2;
+    }
+    if (options.expect !== undefined && options.expect !== "pass" && options.expect !== "fail") {
+      console.error('eval add: --expect ожидается "pass" или "fail".');
+      return 2;
+    }
+    const loaded = loadEvalStore(storeFile);
+    if (!loaded.ok) {
+      console.error(loaded.error);
+      return loaded.code;
+    }
+    const normalized = normalizeEvalCase({
+      title: options.title,
+      taskName: options.task,
+      gate: options.gate,
+      expected: options.expect ?? "pass",
+      model: options.model,
+      arm: options.arm,
+      tags: options.tags,
+      origin: "manual",
+    });
+    if (!normalized.ok) {
+      print(
+        { schemaVersion: EVAL_SUITE_SCHEMA_VERSION, ok: false, errors: normalized.errors },
+        `Кейс невалиден:\n${normalized.errors.join("\n")}`,
+      );
+      return 1;
+    }
+    const result = addEvalCase(loaded.store, normalized.evalCase);
+    if (result.added) saveEvalStore(storeFile, result.store);
+    print(
+      {
+        schemaVersion: EVAL_SUITE_SCHEMA_VERSION,
+        ok: true,
+        added: result.added,
+        case: normalized.evalCase,
+        file: storeFile,
+      },
+      result.added
+        ? `eval add: ${normalized.evalCase.id} (ожид. ${normalized.evalCase.expected}) добавлен в ${storeFile}`
+        : `eval add: кейс ${normalized.evalCase.id} уже есть в ${storeFile}`,
+    );
+    return 0;
+  }
+
+  if (subcommand === "list") {
+    const loaded = loadEvalStore(storeFile);
+    if (!loaded.ok) {
+      console.error(loaded.error);
+      return loaded.code;
+    }
+    print(
+      {
+        schemaVersion: EVAL_SUITE_SCHEMA_VERSION,
+        ok: true,
+        total: loaded.store.cases.length,
+        cases: loaded.store.cases,
+        file: storeFile,
+      },
+      loaded.store.cases.length === 0
+        ? "eval list: кейсов нет"
+        : loaded.store.cases.map((c) => `- ${c.id} [ожид. ${c.expected}] ${c.title}`).join("\n"),
+    );
+    return 0;
+  }
+
+  if (subcommand === "promote") {
+    const days = options.days === undefined ? undefined : Math.floor(Number(options.days));
+    if (days !== undefined && (!Number.isFinite(days) || days < 1)) {
+      console.error("eval promote: --days должен быть положительным числом.");
+      return 2;
+    }
+    const limit = options.limit === undefined ? undefined : Math.floor(Number(options.limit));
+    if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
+      console.error("eval promote: --limit должен быть положительным числом.");
+      return 2;
+    }
+    const loaded = loadEvalStore(storeFile);
+    if (!loaded.ok) {
+      console.error(loaded.error);
+      return loaded.code;
+    }
+    let rows: ReturnType<typeof listAllGateOutcomes> = [];
+    let opened = false;
+    try {
+      initDb();
+      opened = true;
+      rows = listAllGateOutcomes();
+    } catch (err) {
+      console.error(`eval promote: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    } finally {
+      if (opened) closeDb();
+    }
+    const cutoff = days !== undefined ? new Date(Date.now() - (days - 1) * 24 * 60 * 60 * 1000).toISOString() : null;
+    const failed = rows
+      .filter((row) => row.verdict !== "pass")
+      .filter((row) => !cutoff || !row.createdAt || row.createdAt >= cutoff)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.outcomeKey.localeCompare(b.outcomeKey));
+    const scoped = limit !== undefined && failed.length > limit ? failed.slice(failed.length - limit) : failed;
+    const promoted = promoteFailedRuns(loaded.store, scoped);
+    if (promoted.added.length > 0) saveEvalStore(storeFile, promoted.store);
+    print(
+      {
+        schemaVersion: EVAL_SUITE_SCHEMA_VERSION,
+        ok: true,
+        considered: promoted.considered,
+        promoted: promoted.added.map((c) => c.id),
+        skipped: promoted.skipped,
+        total: promoted.store.cases.length,
+        file: storeFile,
+      },
+      `eval promote: добавлено ${promoted.added.length} regression-кейсов, пропущено дублей ${promoted.skipped}; всего кейсов: ${promoted.store.cases.length}`,
+    );
+    return 0;
+  }
+
+  if (subcommand === "run") {
+    const loaded = loadEvalStore(storeFile);
+    if (!loaded.ok) {
+      console.error(loaded.error);
+      return loaded.code;
+    }
+    const dir = path.resolve(options.dir ?? process.cwd());
+    if (!fsExistsSync(dir) || !statSync(dir).isDirectory()) {
+      console.error(`eval run: каталог не найден: ${dir}.`);
+      return 2;
+    }
+    const timeoutSeconds = options.timeout === undefined ? 120 : Number(options.timeout);
+    if (!Number.isFinite(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600) {
+      console.error("eval run: --timeout должен быть от 1 до 3600 секунд.");
+      return 2;
+    }
+    let records: ReturnType<typeof parseHybridBenchJsonl>["records"] = [];
+    if (options.records) {
+      let text: string;
+      try {
+        text = readFileSync(options.records, "utf8");
+      } catch (err) {
+        console.error(
+          `eval run: не удалось прочитать записи ${options.records}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return 2;
+      }
+      const parsed = parseHybridBenchJsonl(text);
+      for (const issue of parsed.errors) console.error(`eval run: записи строка ${issue.line}: ${issue.message}`);
+      records = parsed.records;
+    }
+    const caseResults = await evaluateEvalCases(loaded.store.cases, {
+      ...(options.execute ? { execGate: createShellGateExecutor(dir, Math.floor(timeoutSeconds * 1000)) } : {}),
+      ...(records.length > 0 ? { records } : {}),
+      cwd: dir,
+      existsSync: fsExistsSync,
+    });
+    const report = buildEvalRunReport({ cases: caseResults, records });
+    if (options.out) {
+      const target = path.resolve(options.out);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+    }
+    print(report, formatEvalRunHuman(report));
+    return report.ok ? 0 : 1;
+  }
+
+  if (subcommand === "compare") {
+    if (!options.baseline || !options.current) {
+      console.error("eval compare: укажите --baseline <report.json> и --current <report.json>.");
+      return 2;
+    }
+    const maxPassRateDrop = parseEvalThreshold(options.maxPassDrop, "--max-pass-drop");
+    const maxCostRiseRatio = parseEvalThreshold(options.maxCostRise, "--max-cost-rise");
+    const maxP95RiseRatio = parseEvalThreshold(options.maxP95Rise, "--max-p95-rise");
+    if (maxPassRateDrop === null || maxCostRiseRatio === null || maxP95RiseRatio === null) return 2;
+    const baselineRead = readEvalJsonFile(options.baseline);
+    if (!baselineRead.ok) {
+      console.error(baselineRead.error);
+      return 2;
+    }
+    const currentRead = readEvalJsonFile(options.current);
+    if (!currentRead.ok) {
+      console.error(currentRead.error);
+      return 2;
+    }
+    const baseline = parseEvalRunReport(baselineRead.value);
+    if (!baseline.ok) {
+      print(
+        { schemaVersion: EVAL_SUITE_SCHEMA_VERSION, ok: false, errors: baseline.errors },
+        `eval compare: базовый отчёт невалиден:\n${baseline.errors.join("\n")}`,
+      );
+      return 1;
+    }
+    const current = parseEvalRunReport(currentRead.value);
+    if (!current.ok) {
+      print(
+        { schemaVersion: EVAL_SUITE_SCHEMA_VERSION, ok: false, errors: current.errors },
+        `eval compare: текущий отчёт невалиден:\n${current.errors.join("\n")}`,
+      );
+      return 1;
+    }
+    const report = compareEvalReports(baseline.report, current.report, {
+      ...(maxPassRateDrop !== undefined ? { maxPassRateDrop } : {}),
+      ...(maxCostRiseRatio !== undefined ? { maxCostRiseRatio } : {}),
+      ...(maxP95RiseRatio !== undefined ? { maxP95RiseRatio } : {}),
+    });
+    print(report, formatEvalCompareHuman(report));
+    return report.ok ? 0 : 1;
+  }
+
+  console.error(`Неизвестная подкоманда eval «${subcommand ?? ""}». Доступно: add, list, promote, run, compare.\n`);
+  console.error(USAGE);
+  return 2;
+}
+
+/** PROD-21: weekly-предложения → diff политик; применение только по --apply. */
+function runCalibrationApplyCommand(args: string[]): number {
+  if (args[0] !== "apply") {
+    console.error(`Неизвестная подкоманда calibration «${args[0] ?? ""}». Доступно: apply.\n`);
+    console.error(USAGE);
+    return 2;
+  }
+  const from = flagValue(args, "--from");
+  const apply = args.includes("--apply");
+  const dryRun = args.includes("--dry-run");
+  const json = args.includes("--json");
+  if (!from || (apply && dryRun)) {
+    console.error("calibration apply: нужен --from <weekly.json> и не одновременно --dry-run и --apply.");
+    return 2;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(from, "utf8"));
+  } catch (error) {
+    console.error(`calibration apply: не удалось прочитать ${from}: ${String(error)}`);
+    return 1;
+  }
+  const parsed = parseWeeklyCalibrationInput(raw);
+  if (!parsed.ok) {
+    console.log(JSON.stringify({ schemaVersion: 1, ok: false, errors: parsed.errors }));
+    return 1;
+  }
+  let opened = false;
+  try {
+    initDb();
+    opened = true;
+    const planned = buildCalibrationApplyPlan(parsed.input, loadHybridPolicy());
+    if (!planned.ok) {
+      console.log(JSON.stringify({ schemaVersion: 1, ok: false, errors: planned.errors }));
+      return 1;
+    }
+    const result = executeCalibrationApply(planned.plan, { apply });
+    if (json) {
+      console.log(JSON.stringify({ schemaVersion: 1, ok: result.ok, plan: planned.plan, result }));
+    } else {
+      console.log(formatCalibrationDiffHuman(planned.plan, result));
+    }
+    return result.ok ? 0 : 1;
+  } catch (error) {
+    console.error(`calibration apply: ${String(error)}`);
+    return 1;
+  } finally {
+    if (opened) closeDb();
+  }
+}
+
 async function main(rawArgv: string[]): Promise<number> {
   // D16 (IM-15): `--debug` снимается до разбора команд, чтобы флаг можно было
   // передать в любой подкоманде; env дублируется для дочерних процессов.
@@ -1689,6 +2571,29 @@ async function main(rawArgv: string[]): Promise<number> {
       console.log(`agent-steward ${version}`);
     }
     return 0;
+  }
+  if (group === "run" && command === "show") {
+    const args = rest.filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runInspectorCommand(args, "show");
+  }
+  if (group === "route") {
+    const args = [command, ...rest].filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    if (command !== "explain") {
+      console.error(`Неизвестная подкоманда route: ${command ?? ""}. Доступно: explain.`);
+      return 2;
+    }
+    return runInspectorCommand(
+      rest.filter((value): value is string => Boolean(value)),
+      "explain",
+    );
   }
   if (group === "run") {
     return runAdHoc([command, ...rest].filter((value): value is string => Boolean(value)));
@@ -1742,6 +2647,46 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "local-model") {
     return runLocalModel([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "doctor" || group === "status") {
+    const args = [command, ...rest].filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runDoctor(args, group);
+  }
+  if (group === "calibration") {
+    const args = [command, ...rest].filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runCalibrationApplyCommand(args);
+  }
+  if (group === "eval") {
+    const args = [command, ...rest].filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runEvalCommand(args);
+  }
+  if (group === "gate") {
+    const args = [command, ...rest].filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runGateCommand(args);
+  }
+  if (group === "demo" || group === "quickstart") {
+    const args = [command, ...rest].filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runQuickstartCommand(args, group);
   }
   if (group === "ab") {
     return runAb([command, ...rest].filter((value): value is string => Boolean(value)));

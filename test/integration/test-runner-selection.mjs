@@ -304,9 +304,9 @@ check("ST-50.1/50.3: контракт не расширен — runner в зад
   const index = read("src/index.ts");
   assert.equal((rpc.match(/runner: RunnerSchema/g) || []).length >= 4, true);
   assert.ok(index.includes("runner: def?.runner ?? null"));
-  // Поверхность не расширена: 34 инструмента и 63 RPC-метода.
-  assert.equal(createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" }).length, 34);
-  assert.equal(Object.keys(SchedulerRpc.methods).length, 63);
+  // Поверхность расширена только PROD-6: 37 инструментов и 65 RPC-методов.
+  assert.equal(createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" }).length, 37);
+  assert.equal(Object.keys(SchedulerRpc.methods).length, 65);
 });
 
 check("EX-1.1: docs больше не обещают «только программно»", () => {

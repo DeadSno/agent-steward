@@ -21,7 +21,7 @@ when an objective gate accepts it. No SaaS, no telemetry, no accounts.
 
 Proof points that are safe to use:
 
-- 34 agent tools, an MCP stdio server, a CLI and standalone mode.
+- 37 agent tools, an MCP stdio server, a CLI and standalone mode.
 - cron, one-shot, DAG pipelines, matrix builds and quality gates.
 - Triggers: cron, git commits, file changes, MCP events, incoming webhooks.
 - SQLite run history and metrics, JSONL logs, Prometheus `/metrics`, OTLP export.

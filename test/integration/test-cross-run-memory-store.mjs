@@ -201,7 +201,7 @@ try {
     const methods = Object.keys(rpc.SchedulerRpc.methods);
     assert.ok(methods.includes("get_memory"), "нет RPC get_memory");
     assert.ok(methods.includes("save_memory"), "нет RPC save_memory");
-    assert.equal(methods.length, 63);
+    assert.equal(methods.length, 65);
   });
 } finally {
   removeTestHomeSync(home.root);

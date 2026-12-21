@@ -7,6 +7,7 @@ import { normalizeOneShotRunAt } from "./core/one-shot.js";
 import { isValidIanaTimeZone, normalizeActiveDays, validateLaunchWindow } from "./core/schedule-v2.js";
 import { isValidSessionId } from "./core/session.js";
 import { normalizeTaskGuards, type TaskGuards } from "./core/guard.js";
+import { normalizeGateSpec, type GateSpec } from "./core/gate-spec.js";
 import { HARNESS_VALUES, type HarnessName } from "./invokers/agent-invoker.js";
 import { normalizeRunnerConfig, type RunnerConfig } from "./core/runner.js";
 import { redactTaskDefinitionSecrets } from "./core/secrets.js";
@@ -111,6 +112,13 @@ export interface TaskDefinition {
   retryDelay?: number;
   /** Проверочная команда, выполняемая после успешного ответа ИИ. */
   qualityGate?: string;
+  /**
+   * PROD-7: Gate Spec 2.0 — структурированная проверка (shell + artifacts +
+   * жёсткие assertions + advisory-семантика + write-scope). Проецируется на
+   * qualityGate/artifacts/answerExpect при создании задачи, поэтому старые
+   * гейты работают без миграции полей.
+   */
+  gateSpec?: GateSpec;
   /**
    * ST-63.6: подстроки, которые обязаны присутствовать в ответе агента.
    * Если хоть одна не найдена — прогон записывается как partial, даже если
@@ -414,6 +422,9 @@ export async function buildExportJson(tasks: ScheduledTaskInfo[]): Promise<{ dat
       ...(definition?.retryCount !== undefined ? { retryCount: definition.retryCount } : {}),
       ...(definition?.retryDelay !== undefined ? { retryDelay: definition.retryDelay } : {}),
       ...(definition?.qualityGate ? { qualityGate: definition.qualityGate } : {}),
+      ...(definition?.gateSpec ? { gateSpec: definition.gateSpec } : {}),
+      ...(definition?.answerExpect ? { answerExpect: definition.answerExpect } : {}),
+      ...(definition?.artifacts ? { artifacts: definition.artifacts } : {}),
       ...(definition?.beforeScript ? { beforeScript: definition.beforeScript } : {}),
       ...(definition?.afterScript ? { afterScript: definition.afterScript } : {}),
       ...(definition?.nextTaskOnSuccess ? { nextTaskOnSuccess: definition.nextTaskOnSuccess } : {}),
@@ -810,6 +821,21 @@ export function parseImportJson(raw: string): ParsedImport {
       errors.push(`Запись ${position}${name ? ` (${name})` : ""}: ${guardsResult.error}`);
     }
     const guards = guardsResult.ok ? guardsResult.guards : undefined;
+    // PROD-7: Gate Spec 2.0 при импорте нормализуется и проецируется на старые
+    // поля; задача без gateSpec и без legacy-гейта получает пустую спецификацию.
+    const gateSpecResult = normalizeGateSpec(source.gateSpec, {
+      qualityGate,
+      artifacts: source.artifacts,
+      answerExpect: Array.isArray(source.answerExpect) ? (source.answerExpect as string[]) : undefined,
+      filesCreate: Array.isArray(source.filesCreate) ? (source.filesCreate as string[]) : undefined,
+    });
+    if (!gateSpecResult.ok) {
+      for (const error of gateSpecResult.errors) {
+        errors.push(`Запись ${position}${name ? ` (${name})` : ""}: ${error}`);
+      }
+    }
+    const gateSpec = gateSpecResult.ok && Object.keys(gateSpecResult.spec).length > 0 ? gateSpecResult.spec : undefined;
+    const gateLegacy = gateSpecResult.ok ? gateSpecResult.legacy : {};
 
     // Ограничения инструментов (Спринт 14): массив непустых строк без дублей.
     // Пустой allowedTools отклоняется с явной ошибкой (избегаем «запрещено всё»).
@@ -976,7 +1002,15 @@ export function parseImportJson(raw: string): ParsedImport {
       ...(workspaceId !== undefined ? { workspaceId } : {}),
       ...(retryCount !== undefined ? { retryCount } : {}),
       ...(retryDelay !== undefined ? { retryDelay } : {}),
-      ...(qualityGate !== undefined ? { qualityGate } : {}),
+      ...(gateLegacy.qualityGate !== undefined
+        ? { qualityGate: gateLegacy.qualityGate }
+        : qualityGate !== undefined
+          ? { qualityGate }
+          : {}),
+      ...(gateSpec !== undefined ? { gateSpec } : {}),
+      ...(gateLegacy.answerExpect !== undefined ? { answerExpect: gateLegacy.answerExpect } : {}),
+      ...(gateLegacy.artifacts !== undefined ? { artifacts: gateLegacy.artifacts as TaskDefinition["artifacts"] } : {}),
+      ...(gateLegacy.filesCreate !== undefined ? { filesCreate: gateLegacy.filesCreate } : {}),
       ...(beforeScript !== undefined ? { beforeScript } : {}),
       ...(afterScript !== undefined ? { afterScript } : {}),
       ...(nextTaskOnSuccess !== undefined ? { nextTaskOnSuccess } : {}),

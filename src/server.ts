@@ -11,6 +11,8 @@ import { loadLocalModelsStatus } from "./core/local-models-status.js";
 import { buildLocalModelsEconomics } from "./core/local-models-economics.js";
 import { buildLedgerConsistency, ledgerSavingsRecords } from "./core/savings-ledger.js";
 import { buildAnalytics, historyToCsv } from "./core/analytics.js";
+import { buildRoutingReport, buildSpendReport, createRoutingSpendEnvironment } from "./core/routing-spend.js";
+import { buildRouteExplanation, buildRunExplanation, createRunInspectorEnvironment } from "./core/run-inspector.js";
 import { getContextCacheStats } from "./core/context-cache.js";
 import { decideWorktreeSnapshot } from "./core/execution.js";
 import { getSchedulerTitle } from "./core/scheduler/index.js";
@@ -914,6 +916,10 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       pathname === "/api/models-analysis" ||
       pathname === "/api/analytics" ||
       pathname === "/api/analytics/local-models" ||
+      pathname === "/api/routing" ||
+      pathname === "/api/spend" ||
+      pathname === "/api/run" ||
+      pathname === "/api/route" ||
       pathname === "/api/history/export" ||
       pathname === "/api/export-db" ||
       pathname === "/api/workspaces" ||
@@ -1255,6 +1261,50 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
         })),
       });
       sendJson(res, 200, { ...report, contextCache: getContextCacheStats() });
+      return;
+    }
+
+    // PROD-4: read-only отчёты «Routing & Spend». Никаких мутаций:
+    // конфиг меняется владельцем через PROD-6/hybrid-policy, не через дашборд.
+    if (req.method === "GET" && (pathname === "/api/routing" || pathname === "/api/spend")) {
+      try {
+        const deps = createRoutingSpendEnvironment();
+        const report = pathname === "/api/routing" ? buildRoutingReport(deps) : buildSpendReport(deps);
+        sendJson(res, report.available ? 200 : 500, report);
+      } catch (err: unknown) {
+        sendJson(res, 500, { error: `Не удалось собрать отчёт: ${sanitizeError(err)}` });
+      }
+      return;
+    }
+
+    // PROD-5: read-only инспектор «почему этот маршрут». runId — строка UUID;
+    // объяснение строится тем же модулем, что и CLI (без мутаций и секретов).
+    if (req.method === "GET" && pathname === "/api/run") {
+      const runId = (url.searchParams.get("runId") ?? "").trim();
+      if (!runId || runId.length > 200) {
+        sendJson(res, 400, { error: "Укажите runId (строка до 200 символов)." });
+        return;
+      }
+      try {
+        const report = buildRunExplanation(createRunInspectorEnvironment(), runId);
+        sendJson(res, 200, report);
+      } catch (err: unknown) {
+        sendJson(res, 500, { error: `Не удалось объяснить запуск: ${sanitizeError(err)}` });
+      }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/route") {
+      const taskType = (url.searchParams.get("taskType") ?? "").trim();
+      if (!taskType || taskType.length > 120) {
+        sendJson(res, 400, { error: "Укажите taskType (строка до 120 символов)." });
+        return;
+      }
+      try {
+        const report = buildRouteExplanation(createRunInspectorEnvironment(), taskType);
+        sendJson(res, 200, report);
+      } catch (err: unknown) {
+        sendJson(res, 500, { error: `Не удалось объяснить маршрут: ${sanitizeError(err)}` });
+      }
       return;
     }
 
@@ -2106,6 +2156,40 @@ function renderPage(nonce: string): string {
         <div><h3>Топ задач по стоимости</h3><div id="an-top"></div></div>
         <div><h3>Матрицы</h3><div id="an-matrices"></div></div>
       </div>
+    </div>
+
+    <div class="hist">
+      <div class="an-head">
+        <h2>🧭 Маршрутизация и расход (Routing &amp; Spend)</h2>
+        <div class="an-actions"><span class="an-partial" title="Только чтение: конфиг меняет владелец, не дашборд">read-only</span></div>
+      </div>
+      <div class="an-kpis" id="rs-kpis"><span>Загрузка…</span></div>
+      <div class="an-grid">
+        <div><h3>Capability Map</h3><div id="rs-capabilities"></div></div>
+        <div><h3>Последние решения маршрутизации</h3><div id="rs-decisions"></div></div>
+        <div><h3>Расход облака и лимиты</h3><div id="rs-spend"></div></div>
+        <div><h3>Недельные предложения калибровки</h3><div id="rs-calibration"></div></div>
+      </div>
+    </div>
+
+    <div class="hist">
+      <div class="an-head">
+        <h2>🔎 Инспектор запуска (why this route)</h2>
+        <div class="an-actions"><span class="an-partial" title="Только чтение: объяснение по сохранённому запуску">read-only</span></div>
+      </div>
+      <div class="an-grid">
+        <div>
+          <h3>Запуск по runId</h3>
+          <input id="ri-run-id" type="text" maxlength="200" placeholder="durable runId" aria-label="runId запуска" />
+          <button id="ri-run-btn" class="btn" type="button">Объяснить запуск</button>
+        </div>
+        <div>
+          <h3>Маршрут по типу задачи</h3>
+          <input id="ri-task-type" type="text" maxlength="120" placeholder="patch, triage…" aria-label="тип задачи" />
+          <button id="ri-route-btn" class="btn" type="button">Объяснить тип</button>
+        </div>
+      </div>
+      <div id="ri-result" aria-live="polite"><div class="empty">Введите runId или тип задачи — объяснение появится здесь.</div></div>
     </div>
 
     <div class="hist">
@@ -3303,7 +3387,227 @@ function renderPage(nonce: string): string {
     }
   }
 
+  // PROD-4: маршрутизация и расход — только чтение, как и аналитика.
+  function renderRouting(routing) {
+    var kpis = document.getElementById('rs-kpis');
+    var caps = document.getElementById('rs-capabilities');
+    var decisions = document.getElementById('rs-decisions');
+    var calibration = document.getElementById('rs-calibration');
+    if (!kpis || !caps || !decisions || !calibration) return;
+    if (!routing || routing.schemaVersion !== 1) {
+      var unavailable = '<div class="empty">Данные маршрутизации недоступны.</div>';
+      kpis.innerHTML = unavailable;
+      caps.innerHTML = unavailable;
+      decisions.innerHTML = unavailable;
+      calibration.innerHTML = unavailable;
+      return;
+    }
+    var settings = routing.settings || {};
+    var budget = settings.exploreBudget || {};
+    kpis.innerHTML =
+      '<span>Конфиг: <b>' + (settings.deadlineAware ? 'deadline-aware' : 'обычный') + '</b></span>' +
+      '<span>Explore: <b>' + (budget.enabled ? 'вкл' : 'выкл') + '</b>' +
+        (budget.policy ? ' · ' + esc(budget.policy) : '') + '</span>' +
+      '<span>Лимит explore: <b>' + esc(budget.maxRuns == null ? '—' : budget.maxRuns) + '</b></span>' +
+      '<span>Abstain: <b>' + (settings.uncertaintyAbstain ? 'вкл' : 'выкл') + '</b></span>' +
+      '<span>Кэш провайдера: <b>' + (settings.providerCacheMarkConfigured ? 'задан' : 'нет') + '</b></span>' +
+      '<span>VRAM-проба: <b>' + (settings.vramProbe ? 'вкл' : 'выкл') + '</b></span>' +
+      (routing.error ? '<span class="an-partial">Ошибка источника: ' + esc(routing.error) + '</span>' : '');
+
+    var map = routing.capabilityMap || [];
+    if (map.length === 0) {
+      caps.innerHTML = '<div class="empty">Нет данных capability map — классы задач ещё не накапливались.</div>';
+    } else {
+      var mapRows = '';
+      for (var i = 0; i < map.length; i++) {
+        var c = map[i];
+        mapRows += '<tr><td>' + esc(c.taskType) + '</td><td>' + esc(c.model || '—') + '</td><td>' +
+          Number(c.runsTotal || 0) + '</td><td>' + Number(c.successRate || 0) + '</td><td>' +
+          esc(c.target) + '</td></tr>';
+      }
+      caps.innerHTML = '<table><thead><tr><th>Класс</th><th>Модель</th><th>Прогонов</th><th>Успех</th><th>Цель</th></tr></thead><tbody>' +
+        mapRows + '</tbody></table>';
+    }
+
+    var recent = routing.recentDecisions || [];
+    if (recent.length === 0) {
+      decisions.innerHTML = '<div class="empty">Решений маршрутизации пока нет — запустите задачу с гейтом.</div>';
+    } else {
+      var decisionRows = '';
+      for (var j = 0; j < recent.length; j++) {
+        var d = recent[j];
+        decisionRows += '<tr><td>' + esc(d.createdAt || '—') + '</td><td>' + esc(d.taskType || '—') +
+          '</td><td>' + esc(d.executor || '—') + '</td><td>' + esc(d.routeReason || '—') +
+          '</td><td>' + esc(d.verdict || '—') + '</td><td>' + esc(d.costUsd == null ? 'неизвестно' : '$' + d.costUsd) +
+          '</td></tr>';
+      }
+      decisions.innerHTML = '<table><thead><tr><th>Время</th><th>Класс</th><th>Исполнитель</th><th>Причина</th><th>Вердикт</th><th>Цена</th></tr></thead><tbody>' +
+        decisionRows + '</tbody></table>';
+    }
+
+    var proposal = routing.weeklyCalibration;
+    if (!proposal || routing.empty.calibration) {
+      calibration.innerHTML = '<div class="empty">Недостаточно данных для недельной калибровки — предложений нет.</div>';
+    } else {
+      var rec = proposal.recommendation || {};
+      calibration.innerHTML =
+        '<div>Образцов: <b>' + Number(proposal.sampleCount || 0) + '</b>, применимых: <b>' +
+          Number(proposal.applicableSamples || 0) + '</b></div>' +
+        '<div>Порог: <b>' + esc(rec.recommendedThreshold == null ? '—' : rec.recommendedThreshold) +
+          '</b> · Explore: <b>' + esc(rec.recommendedExploreShare == null ? '—' : rec.recommendedExploreShare) + '</b></div>' +
+        '<div>Уверенность: <b>' + esc(rec.confidence || 'insufficient-data') + '</b> · недельных строк: <b>' +
+          Number((proposal.weekly || []).length) + '</b></div>' +
+        '<div class="an-partial">Предложение не применено; требуется политика владельца.</div>' +
+        (proposal.caveats && proposal.caveats.length
+          ? '<div class="empty">' + esc(proposal.caveats.join('; ')) + '</div>' : '');
+    }
+  }
+
+  function renderSpend(spend) {
+    var box = document.getElementById('rs-spend');
+    if (!box) return;
+    if (!spend || spend.schemaVersion !== 1) {
+      box.innerHTML = '<div class="empty">Данные о расходе недоступны.</div>';
+      return;
+    }
+    var s = spend.summary || {};
+    var e = spend.evaluation || {};
+    var cfg = spend.config || {};
+    var capWeek = cfg.weeklyUsdCap == null ? 'не задан' : '$' + cfg.weeklyUsdCap;
+    var capMonth = cfg.monthlyUsdCap == null ? 'не задан' : '$' + cfg.monthlyUsdCap;
+    if (spend.empty) {
+      box.innerHTML = '<div class="empty">Облачных строк за 7/30 дней нет — расход не накоплен.</div>' +
+        '<div>Лимиты: неделя <b>' + esc(capWeek) + '</b>, месяц <b>' + esc(capMonth) + '</b>.</div>';
+      return;
+    }
+    var alerts = [];
+    if (e.alert80) alerts.push('80% лимита');
+    if (e.alert100) alerts.push('100% лимита');
+    if (e.alertUnknown) alerts.push('много строк без цены');
+    var unknownRows = spend.unknownCostRows || [];
+    box.innerHTML =
+      '<div>7 дней: <b>' + money(s.spentWeekUsd || 0) + '</b> / ' + esc(capWeek) +
+        ' (известно ' + Number(s.knownWeek || 0) + ', без цены <b>' + Number(s.unknownWeek || 0) + '</b>)</div>' +
+      '<div>30 дней: <b>' + money(s.spentMonthUsd || 0) + '</b> / ' + esc(capMonth) +
+        ' (известно ' + Number(s.knownMonth || 0) + ', без цены <b>' + Number(s.unknownMonth || 0) + '</b>)</div>' +
+      '<div>Облачная нога: <b>' + (e.holdCloud ? 'удержана' : 'разрешена') + '</b>' +
+        (e.holdUnknown ? ' (причина: неизвестная стоимость)' : '') + '</div>' +
+      (alerts.length ? '<div class="an-partial">Сигналы: ' + esc(alerts.join(', ')) + '</div>' : '') +
+      (unknownRows.length
+        ? '<div class="empty">Строки без известной цены (не ноль): ' + unknownRows.length +
+          ' · ' + esc(unknownRows[0].routeReason || 'причина не записана') + '</div>'
+        : '') +
+      (spend.error ? '<div class="empty">Ошибка источника: ' + esc(spend.error) + '</div>' : '');
+  }
+
+  async function loadRoutingSpend() {
+    try {
+      var routingRes = await fetch('/api/routing', {
+        cache: 'no-store',
+        headers: { 'X-Scheduler-Client': 'dashboard' }
+      });
+      renderRouting(await readJson(routingRes));
+    } catch (err) {
+      console.error('Маршрутизация недоступна:', err);
+      renderRouting(null);
+    }
+    try {
+      var spendRes = await fetch('/api/spend', {
+        cache: 'no-store',
+        headers: { 'X-Scheduler-Client': 'dashboard' }
+      });
+      renderSpend(await readJson(spendRes));
+    } catch (err) {
+      console.error('Расход недоступен:', err);
+      renderSpend(null);
+    }
+  }
+
+  function renderInspector(report) {
+    var box = document.getElementById('ri-result');
+    if (!box) return;
+    if (!report || !report.available) {
+      box.innerHTML = '<div class="empty">Данных нет: ' + esc((report && report.error) || 'запуск или тип задачи не найден') + '</div>';
+      return;
+    }
+    var meta = report.kind === 'run'
+      ? 'Запуск ' + esc(report.runId) + ' · ' + esc(report.taskName || 'н/д') + ' · ' + esc(report.status) +
+        ' · исход: ' + esc(report.outcome.summary)
+      : 'Тип ' + esc(report.taskType) + ' · порог local≥' + esc(String(report.thresholds.localSuccess)) +
+        ' · cloud≤' + esc(String(report.thresholds.cloudFailure)) + ' · решение: ' +
+        esc(report.thresholds.decision) + ' (' + esc(report.thresholds.reason) + ')';
+    var routes = (report.routing || []).map(function (r) {
+      var reason = r.routingReason || r.reason || 'без причины';
+      var threshold = r.decision
+        ? ' · successRate=' + esc(String(r.decision.effectiveSuccessRate)) + ' runs=' + esc(String(r.decision.runsTotal))
+        : '';
+      return '<li>' + esc(r.stepName || 'run') + ': ' + esc(r.target || 'н/д') + ' / ' +
+        esc(r.executor || 'н/д') + ' — ' + esc(reason) + threshold + '</li>';
+    }).join('');
+    var gates = (report.gates || []).map(function (g) {
+      return '<li>' + esc(g.stepName || 'н/д') + ': ' + esc(g.verdict || 'н/д') +
+        ' · ' + esc(String(g.tokens === null ? 'н/д' : g.tokens)) + ' токенов · $' +
+        esc(String(g.costUsd === null ? 'н/д' : g.costUsd)) + ' · ' +
+        esc(g.routeReason || 'причина не записана') + '</li>';
+    }).join('');
+    var cap = report.cap
+      ? '<div>Лимиты: неделя $' + esc(String(report.cap.spentWeekUsd)) + '/' +
+        esc(String(report.cap.weeklyCap === null ? 'не задан' : report.cap.weeklyCap)) +
+        ' · alert80=' + esc(String(report.cap.alert80)) + ' · alert100=' + esc(String(report.cap.alert100)) +
+        ' · удержание=' + esc(String(report.cap.holdCloud)) +
+        ' · строк с неизвестной ценой=' + esc(String(report.cap.unknownWeek + report.cap.unknownMonth)) + '</div>'
+      : '<div class="empty">Лимиты недоступны.</div>';
+    box.innerHTML = '<div>' + meta + '</div>' +
+      (routes ? '<h3>Маршрут</h3><ul>' + routes + '</ul>' : '<div class="empty">Следа маршрута нет — причина не записана.</div>') +
+      (gates ? '<h3>Гейты и эскалация</h3><ul>' + gates + '</ul>' : '') +
+      '<div>Стоимость: ' + esc(String(report.cost.tokens)) + ' токенов · $' + esc(String(report.cost.costUsd)) +
+      ' · неизвестных строк: ' + esc(String(report.cost.unknownRows)) + '</div>' + cap +
+      (report.capability ? '<div>Capability: ' + esc(report.capability.taskType) + ' → ' +
+        esc(report.capability.target) + ' · ' + esc(report.capability.evidence) + '</div>' : '') +
+      (report.notes || []).map(function (n) { return '<div class="empty">' + esc(n) + '</div>'; }).join('');
+  }
+
+  async function loadRunInspection(runId) {
+    var box = document.getElementById('ri-result');
+    if (!box) return;
+    box.innerHTML = '<div class="empty">Загрузка…</div>';
+    try {
+      var res = await fetch('/api/run?runId=' + encodeURIComponent(runId), {
+        cache: 'no-store', headers: { 'X-Scheduler-Client': 'dashboard' }
+      });
+      renderInspector(await readJson(res));
+    } catch (err) {
+      console.error('Инспектор запуска недоступен:', err);
+      renderInspector(null);
+    }
+  }
+
+  async function loadRouteExplanation(taskType) {
+    var box = document.getElementById('ri-result');
+    if (!box) return;
+    box.innerHTML = '<div class="empty">Загрузка…</div>';
+    try {
+      var res = await fetch('/api/route?taskType=' + encodeURIComponent(taskType), {
+        cache: 'no-store', headers: { 'X-Scheduler-Client': 'dashboard' }
+      });
+      renderInspector(await readJson(res));
+    } catch (err) {
+      console.error('Инспектор маршрута недоступен:', err);
+      renderInspector(null);
+    }
+  }
+
   document.addEventListener('click', function (e) {
+    if (e.target && e.target.id === 'ri-run-btn') {
+      var input = document.getElementById('ri-run-id');
+      var id = input ? input.value.trim() : '';
+      if (id) loadRunInspection(id);
+    }
+    if (e.target && e.target.id === 'ri-route-btn') {
+      var typeInput = document.getElementById('ri-task-type');
+      var type = typeInput ? typeInput.value.trim() : '';
+      if (type) loadRouteExplanation(type);
+    }
     var matrixBtn = e.target && e.target.closest ? e.target.closest('button[data-matrix]') : null;
     if (!matrixBtn) return;
     var matrixName = matrixBtn.getAttribute('data-matrix') || '';
@@ -3510,6 +3814,8 @@ function renderPage(nonce: string): string {
   setInterval(loadAnalytics, ANALYTICS_INTERVAL_MS);
   loadLocalEconomics();
   setInterval(loadLocalEconomics, ANALYTICS_INTERVAL_MS);
+  loadRoutingSpend();
+  setInterval(loadRoutingSpend, ANALYTICS_INTERVAL_MS);
 })();
 </script>
 

@@ -44,7 +44,7 @@ Open the dashboard to watch it run: the agent prints the URL when the task is cr
 | Multi-repo | workspaces with path validation, per-workspace runs, matrix over one parent task |
 | Observability | SQLite history, metrics (duration, tokens, cost), JSONL run logs, Prometheus `/metrics`, OTLP export, local dashboard with 14-day analytics and CSV/JSON export |
 | Operations | dry-run preview, export/import, templates, notifications (webhook, Telegram, native OS toasts), quiet hours, encrypted secrets, audit log |
-| Interfaces | web dashboard, 34 agent tools (MCP server lists 35 = 34 + batch_call), built-in agent skill |
+| Interfaces | web dashboard, 37 agent tools (MCP server lists 38 = 37 + batch_call), built-in agent skill |
 
 Everything runs on your machine. No SaaS, no telemetry, no accounts. There is exactly one GUI surface: the local web dashboard; CLI, MCP and agent tools are non-GUI entry points.
 
@@ -147,7 +147,7 @@ npm run build
 
 ### MCP server
 
-The same core is a standard MCP server over stdio: `agent-steward mcp` exposes all 34 agent tools plus the `batch_call` transport helper, a scheduling best-practices resource and prompt. OpenCode is not required — any MCP client can use it.
+The same core is a standard MCP server over stdio: `agent-steward mcp` exposes all 37 agent tools plus the `batch_call` transport helper, a scheduling best-practices resource and prompt. OpenCode is not required — any MCP client can use it.
 
 ```json
 {
@@ -179,7 +179,7 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 **Start here**
 
 - [docs/FEATURES.md](docs/FEATURES.md) — full feature catalog with examples.
-- [docs/TOOLS.md](docs/TOOLS.md) — complete table of the 34 agent tools, arguments and effects.
+- [docs/TOOLS.md](docs/TOOLS.md) — complete table of the 37 agent tools, arguments and effects.
 - [docs/PERMISSIONS.md](docs/PERMISSIONS.md) — baseline policies, per-task overrides and scope.
 - [docs/FAQ.md](docs/FAQ.md) — closed-OpenCode behavior, logon mode, secrets, notifications and recovery.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — process model, modules, backends, data model.
@@ -212,7 +212,7 @@ See [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/COMPATIBILITY.md](docs/COMPAT
 
 ## Agent tools
 
-The agent gets the full feature set — 34 agent tools (35 on the MCP surface: 34 + the batch_call transport helper) covering scheduling, pipelines, operations, observability and administration. The complete table with arguments and effects is in [docs/TOOLS.md](docs/TOOLS.md).
+The agent gets the full feature set — 37 agent tools (38 on the MCP surface: 37 + the batch_call transport helper) covering scheduling, pipelines, operations, observability and administration. The complete table with arguments and effects is in [docs/TOOLS.md](docs/TOOLS.md).
 
 The same registry backs the OpenCode plugin, the MCP server and the CLI bridge. Tool descriptions and schemas stay English by design; the interface locale does not change the tool contract.
 
@@ -243,11 +243,11 @@ The full list — Windows “Access is denied”, Telegram, desktop notification
 ```bash
 npm install
 npm run build        # tsc
-npm test             # 167 test suites, 600+ checks
+npm test             # 175 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 
-`npm run test:chaos` runs `test/integration/test-chaos-dag.mjs` separately; `test/integration/test-prod-install.mjs` is likewise invoked through its own script. The **167** in `npm test` counts exactly the suites listed in that script; every `test-*.mjs` file on disk is reachable through at least one npm script.
+`npm run test:chaos` runs `test/integration/test-chaos-dag.mjs` separately; `test/integration/test-prod-install.mjs` is likewise invoked through its own script. The **170** in `npm test` counts exactly the suites listed in that script; every `test-*.mjs` file on disk is reachable through at least one npm script.
 
 `npm run test:en` sets `OPENCODE_SCHEDULER_LOCALE=en` for every suite; the variable is a service hook, not a user setting. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 

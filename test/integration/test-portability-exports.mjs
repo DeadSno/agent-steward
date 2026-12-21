@@ -46,7 +46,7 @@ const dsh = await import("agent-steward/dsh");
 check("P-5.3/P-1.2: ./core даёт контекст-free ядро и реестр инструментов", () => {
   assert.equal(typeof core.createRuntimeCore, "function");
   assert.equal(typeof core.buildToolSpecs, "function");
-  assert.equal(core.TOOL_NAMES.length, 34);
+  assert.equal(core.TOOL_NAMES.length, 37);
   // Адаптер OpenCode остаётся в корневом entrypoint'е, а не в фасаде ядра.
   assert.equal(core.createRuntime, undefined, "./core не должен экспортировать адаптер OpenCode");
   assert.equal(core.createToolSpecs, undefined, "./core не должен экспортировать адаптер OpenCode");

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 22,
   "tools": {
-    "count": 34,
-    "sha256": "ed1f5151dc0e3b476ded215485ff17e74c0669968107df03e35ea7320b3d2e80"
+    "count": 37,
+    "sha256": "eed434f66d1c75f90df200c2f142479f00e8fb71a79c5330e004cf7fef46137b"
   },
   "rpc": {
     "id": "opencode-windows-scheduler",
-    "count": 63,
-    "sha256": "0b458270b66c1885b032597b9cae8ac90a7979eac502c74e8289152aec23bd1f"
+    "count": 65,
+    "sha256": "b1624ed48158c079435aa968c782da186090171348d3d815861cf13539ccc80b"
   },
   "externalContract": {
     "id": "agent-steward.external-contract@1.0",

@@ -450,8 +450,8 @@ On gate failure the router escalates to the cloud **by rule**, without the model
 
 | Path | Role |
 | --- | --- |
-| `src/index.ts` | Plugin lifecycle, 34 agent tools (filtered by tool profile), 63 RPC handlers, task CRUD, view assembly; `dry_run`, `compact` history and short core-tool schemas |
-| `src/core/tool-profile.ts` | Tool profiles `core` (11 read/control tools incl. `emit_event` and `delete_task` for stale-task cleanup), `admin` (+9 advanced/manage tools), `all` (full 34); `AGENT_STEWARD_TOOL_PROFILE` selects the surface |
+| `src/index.ts` | Plugin lifecycle, 37 agent tools (filtered by tool profile), 65 RPC handlers, task CRUD, view assembly; `dry_run`, `compact` history and short core-tool schemas |
+| `src/core/tool-profile.ts` | Tool profiles `core` (11 read/control tools incl. `emit_event` and `delete_task` for stale-task cleanup), `admin` (+12 advanced/manage tools), `all` (full 37); `AGENT_STEWARD_TOOL_PROFILE` selects the surface |
 | `src/rpc.ts` | JSON-schema contracts for every RPC method |
 | `src/server.ts` | Local web dashboard HTTP server and HTML rendering |
 | `src/skill.ts` | Loads and registers the bundled agent skill |
@@ -603,7 +603,7 @@ inside a ±2 s window around the run, optionally restricted to the task's workin
 directory. `record-history.ts` fills only fields that are still missing and emits a
 `usage.from_opencode_db` structured event; a missing or locked database is ignored.
 Offline tool-surface measurement lives in `core/usage-surface.ts`: it accepts an
-injected tokenizer (the test uses `gpt-tokenizer`) so the reported size of the 34-tool
+injected tokenizer (the test uses `gpt-tokenizer`) so the reported size of the 37-tool
 registry is a real token count, not a character heuristic. When none of the sources
 above reports usage, `resolveUsageWithOfflineFallback` runs
 `estimateRunUsage` (prompt + log tail, ~4 characters per token) and records the
@@ -630,7 +630,7 @@ semantics:
 - **Tool profiles** (`src/core/tool-profile.ts`): `core` exposes 11 tools
   (`schedule_task`, `update_task`, `list_tasks`, `delete_task`, `run_task_now`,
   `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`, `backup_db`, `emit_event`),
-  `admin` adds 9 advanced/manage tools and `all` exposes all 34.
+  `admin` adds 12 advanced/manage tools and `all` exposes all 37.
   `AGENT_STEWARD_TOOL_PROFILE` selects the profile and
   `filterToolSpecsByProfile` applies it at registration time. The 17 "thick" schema
   keys (`matrix`, `guards`, `dependsOn`, `retry*`, `nextTaskOn*`,
@@ -1010,9 +1010,9 @@ resume preparation, rejection of a repeated resume, end-to-end comment delivery 
 
 | Interface | Audience | Entry point |
 | --- | --- | --- |
-| Agent tools | AI agent | 34 tools registered via `ctx.tool.transform` |
+| Agent tools | AI agent | 37 tools registered via `ctx.tool.transform` |
 | Agent skill | AI agent | `skills/scheduled-job-best-practices` |
-| RPC | Sidebar GUI | `src/rpc.ts` contracts, 63 methods |
+| RPC | Sidebar GUI | `src/rpc.ts` contracts, 65 methods |
 | Dashboard | Human | `src/server.ts` |
 | Web dashboard | Human | `startDashboardServer` (localhost, random/fixed port) |
 

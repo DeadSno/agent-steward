@@ -85,7 +85,7 @@ export function buildToolSpecs<T extends ToolSpec>(
 }
 
 /**
- * P-1.2/P-2.4/P-4.1: контрактный снимок имён всех 34 инструментов.
+ * P-1.2/P-2.4/P-4.1: контрактный снимок имён всех 37 инструментов.
  * Используется MCP/dsh-адаптерами и тестами паритета; порядок — порядок
  * регистрации в адаптере `src/index.ts`.
  */
@@ -113,6 +113,9 @@ export const TOOL_NAMES = [
   "get_analytics",
   "self_analysis",
   "manage_settings",
+  "manage_routing",
+  "list_approvals",
+  "decide_approval",
   "manage_local_ai",
   "manage_templates",
   "manage_profiles",

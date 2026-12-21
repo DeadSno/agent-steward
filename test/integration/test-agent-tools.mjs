@@ -520,7 +520,7 @@ const defaultSpecs = createToolSpecs({}, {});
 const adminSpecs = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "admin" });
 check(
   `QV-8: поверхность инструментов ${parentSpecs.length} → ${childSpecs.length} в дочернем прогоне`,
-  parentSpecs.length === 34 && Array.isArray(childSpecs) && childSpecs.length === 0
+  parentSpecs.length === 37 && Array.isArray(childSpecs) && childSpecs.length === 0
 );
 const defaultNames = defaultSpecs.map((spec) => spec.name);
 const adminNames = adminSpecs.map((spec) => spec.name);
@@ -534,8 +534,8 @@ check(
 );
 check(
   `QA-PORT-4/T-1/T-3: профиль admin = core + manage_* + advanced (${adminSpecs.length})`,
-  adminSpecs.length === 20 &&
-    adminNames.filter((name) => name.startsWith("manage_")).length === 6 &&
+  adminSpecs.length === 23 &&
+    adminNames.filter((name) => name.startsWith("manage_")).length === 7 &&
     adminNames.includes("schedule_advanced") &&
     adminNames.includes("update_advanced")
 );
@@ -1703,7 +1703,7 @@ console.log(
 );
 check(
   "QV-11.1: оценка поверхности инструментов детерминирована",
-  surface.tools === 34 &&
+  surface.tools === 37 &&
     surface.descriptionCount > 0 &&
     surface.descriptionCount <= surface.tools &&
     surface.descriptionChars > 0 &&

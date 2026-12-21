@@ -46,7 +46,7 @@ Paneli açarak çalışmasını izleyin: görev oluşturulduğunda ajan URL'yi y
 | Çoklu depo | yol doğrulaması olan çalışma alanları, çalışma alanı başına çalıştırma, tek ebeveyn görev üzerinde matris |
 | Gözlemlenebilirlik | SQLite geçmişi, metrikler (süre, token, maliyet), JSONL çalışma günlüğü, Prometheus `/metrics`, OTLP dışa aktarımı, 14 günlük analitik ve CSV/JSON dışa aktarımı olan yerel panel |
 | İşletme | kuru çalıştırma önizlemesi, dışa aktarma/içe aktarma, şablonlar, bildirimler (webhook, Telegram, yerel OS bildirimleri), sessiz saatler, şifreli sırlar, denetim günlüğü |
-| Arayüzler | OpenCode GUI paneli, web paneli, 34 ajan aracı, yerleşik ajan becerisi |
+| Arayüzler | OpenCode GUI paneli, web paneli, 37 ajan aracı, yerleşik ajan becerisi |
 
 Her şey kendi makinenizde çalışır. SaaS yok, telemetri yok, hesap yok. Tek GUI yüzeyi yerel web panelidir; CLI, MCP ve ajan araçları GUI dışı giriş noktalarıdır.
 
@@ -147,7 +147,7 @@ npm run build
 
 ### MCP sunucusu
 
-Aynı çekirdek, stdio üzerinden standart bir MCP sunucusudur: `agent-steward mcp` tüm 34 agent aracını ve `batch_call` taşıma yardımcısını, bir planlama en iyi uygulamaları kaynağını ve istemcisini açar. OpenCode gerekli değildir — herhangi bir MCP istemcisi bunu kullanabilir.
+Aynı çekirdek, stdio üzerinden standart bir MCP sunucusudur: `agent-steward mcp` tüm 37 agent aracını ve `batch_call` taşıma yardımcısını, bir planlama en iyi uygulamaları kaynağını ve istemcisini açar. OpenCode gerekli değildir — herhangi bir MCP istemcisi bunu kullanabilir.
 
 ```json
 {
@@ -179,7 +179,7 @@ agent-steward serve
 **Buradan başlayın**
 
 - []() — örneklerle tam özellik kataloğu.
-- []() — 34 agent aracının, argümanlarının ve etkilerinin eksiksiz tablosu.
+- []() — 37 agent aracının, argümanlarının ve etkilerinin eksiksiz tablosu.
 - []() — temel politikalar, görev başına üst ayarlar ve kapsam.
 - []() — kapalı-OpenCode davranışı, oturum açma modu, sırlar, bildirimler ve kurtarma.
 - []() — süreç modeli, modüller, arka uçlar, veri modeli.
@@ -204,7 +204,7 @@ agent-steward serve
 
 ## Agent araçları
 
-Agent, tam özellik setini alır — planlama, pipeline'lar, operasyonlar, gözlem ve yönetim alanını kapsayan 34 agent aracı. Argümanları ve etkileriyle eksiksiz tablo []() dosyasındadır.
+Agent, tam özellik setini alır — planlama, pipeline'lar, operasyonlar, gözlem ve yönetim alanını kapsayan 37 agent aracı. Argümanları ve etkileriyle eksiksiz tablo []() dosyasındadır.
 
 Aynı kayıt, OpenCode eklentisini, MCP sunucusunu ve CLI köprüsünü besler. Araç açıklamaları ve şemaları tasarımı gereği İngilizce kalır; arayüz yerelleştirmesi araç sözleşmesini değiştirmez.
 
@@ -235,7 +235,7 @@ Tam liste — Windows "Erişim reddedildi", Telegram, masaüstü bildirimleri, s
 ```bash
 npm install
 npm run build        # tsc
-npm test             # 166 test suites, 600+ checks
+npm test             # 172 test suites, 600+ checks
 npm run test:en      # same suites with the English locale
 ```
 

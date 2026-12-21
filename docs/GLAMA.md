@@ -44,7 +44,7 @@ Client configuration:
 }
 ```
 
-The server exposes 34 agent tools plus the `batch_call` transport helper, a
+The server exposes 37 agent tools plus the `batch_call` transport helper, a
 scheduling best-practices resource and a prompt. OpenCode is not required.
 
 ## `glama.json`

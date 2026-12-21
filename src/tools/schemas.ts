@@ -16,6 +16,35 @@ export const artifactExpectationsSchema = z.array(
   }),
 );
 
+/**
+ * PROD-7: Gate Spec 2.0 — структурированная проверка результата поверх
+ * qualityGate/artifacts/answerExpect. semantic — только advisory-сигнал:
+ * записывается отдельно и никогда не перебивает объективный гейт.
+ */
+export const gateSpecSchema = z
+  .object({
+    shell: z.string().optional().describe("Shell command (same as qualityGate)."),
+    artifacts: artifactExpectationsSchema.optional(),
+    assertions: z
+      .object({
+        answerContains: z.array(z.string()).optional(),
+        answerNotContains: z.array(z.string()).optional(),
+        filesExist: z.array(z.string()).optional(),
+        filesMissing: z.array(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
+    semantic: z
+      .object({
+        rubric: z.string().min(1),
+        expectContains: z.array(z.string()).optional(),
+      })
+      .strict()
+      .describe("Advisory-only semantic rubric. Never overrides the objective gate."),
+    writeScope: z.array(z.string()).optional(),
+  })
+  .strict();
+
 /** Per-workspace overrides for matrix clones (Sprint 17). */
 export const matrixOverrideSchema = z.object({
   prompt: z.string().optional(),
@@ -318,6 +347,11 @@ export const scheduleTaskSchema = z
       .optional()
       .describe(
         "ST-63.6: substrings that MUST appear in the agent's answer. If any is missing, the run is recorded as 'partial' even when the qualityGate passed. Prevents meta-answers from being reported as success.",
+      ),
+    gateSpec: gateSpecSchema
+      .optional()
+      .describe(
+        "PROD-7: structured Gate Spec 2.0 (shell/artifacts/assertions/semantic advisory/writeScope). Projects onto qualityGate/artifacts/answerExpect; explicit legacy fields win for shell. Semantic rubric is advisory only.",
       ),
     dependsOn: z
       .array(z.string())
@@ -675,6 +709,12 @@ export const updateTaskSchema = z
     beforeScript: z.string().optional().describe("New pre-flight command. Empty string clears it."),
     afterScript: z.string().optional().describe("New post-flight command. Empty string clears it."),
     qualityGate: z.string().optional().describe("New Quality Gate command. Empty string clears it."),
+    gateSpec: gateSpecSchema
+      .nullable()
+      .optional()
+      .describe(
+        "PROD-7: new Gate Spec 2.0. null or {} clears it (derived qualityGate/artifacts/answerExpect are cleared too unless set explicitly in the same update).",
+      ),
     answerExpect: z
       .array(z.string())
       .optional()
@@ -788,6 +828,9 @@ export const updateTaskSchema = z
 const ADVANCED_SCHEMA_KEYS = [
   "matrix",
   "guards",
+  // PROD-7: вложенная Gate Spec 2.0 (~900 токенов на инструмент) живёт только
+  // в advanced; core сохраняет дешёвые qualityGate/artifacts/answerExpect.
+  "gateSpec",
   "dependsOn",
   "retryCount",
   "retryDelay",
@@ -896,6 +939,12 @@ export const getHistorySchema = z
       .optional()
       .describe("Only return skipped runs whose reason contains this text (e.g. PL-121)."),
     limit: z.number().optional().describe("Maximum number of records to return (default 20, max 200)."),
+    // PROD-5: опциональное поле-подсказка о маршруте. История планировщика
+    // не хранит durable runId, поэтому честно возвращаем null, а не выдуманный trace.
+    includeRouting: z
+      .boolean()
+      .optional()
+      .describe("Include a routing hint per record (null: history has no durable runId)."),
     offset: z
       .number()
       .int()
@@ -1117,6 +1166,57 @@ export const manageSettingsSchema = z.object({
     .describe(
       "Author feedback (bug reports → GitHub Issues). disabled by default; endpoint must be https (http only for localhost).",
     ),
+});
+
+/** manage_routing — персистентная конфигурация маршрутизации (PROD-6). Значение providerCacheMark нигде не возвращается: только флаг configured. */
+export const manageRoutingSchema = z.object({
+  action: z
+    .enum(["get", "status", "update", "clear"])
+    .describe(
+      "get — read routing config (без значения провайдерской метки); status — config + облачный cap (расход/алерты); update — merge fields and save; clear — reset routing_config_v1 to defaults.",
+    ),
+  exploreBudget: z
+    .object({
+      enabled: z.boolean().optional(),
+      maxRuns: z.number().int().min(1).max(10000).optional(),
+      windowRuns: z.number().int().min(1).max(100000).optional(),
+      maxTokens: z.number().int().min(0).max(100000000).optional(),
+      epsilon: z.number().min(0).max(1).optional(),
+      nearLimitRuns: z.number().int().min(0).max(10000).optional(),
+      policy: z.enum(["epsilon-greedy", "thompson"]).optional(),
+      maxCostUsd: z.number().min(0).nullable().optional(),
+    })
+    .optional()
+    .describe("Explore budget patch (epsilon-greedy/thompson policy, run/token/cost caps)."),
+  deadlineAware: z.boolean().optional().describe("Local route expected to miss its deadline goes straight to cloud."),
+  uncertaintyAbstain: z
+    .boolean()
+    .optional()
+    .describe("Wide Wilson CI of capability sends the class to review (abstain)."),
+  betaCiWidthMax: z
+    .number()
+    .nullable()
+    .optional()
+    .describe("Max CI width threshold in (0, 1]; null restores the default."),
+  providerCacheMark: z
+    .string()
+    .max(200)
+    .nullable()
+    .optional()
+    .describe("Warm provider-cache label (max 200 chars); never returned — only providerCacheMarkConfigured."),
+  vramProbe: z.boolean().optional().describe("Probe free VRAM via local Ollama /api/ps when building the route plan."),
+});
+
+/** list_approvals — очередь запросов на одобрение (PROD-6, read-only). */
+export const listApprovalsSchema = z.object({
+  limit: z.number().int().min(1).max(500).optional().describe("Max approval records (default 50)."),
+});
+
+/** decide_approval — решение по запросу одобрения (PROD-6). */
+export const decideApprovalSchema = z.object({
+  requestId: z.string().min(1).describe("Approval request id (stable key in the audit journal)."),
+  decision: z.enum(["approve", "reject"]).describe("approve or reject the pending request."),
+  decidedBy: z.string().optional().describe("Actor recorded in the audit journal (default: agent)."),
 });
 
 /** manage_local_ai — настройки локального ассистента и триажа (Спринт 30.7). */
@@ -1359,3 +1459,6 @@ export type AuditLogArgs = z.infer<typeof getAuditLogSchema>;
 export type PipelineValidateArgs = z.infer<typeof pipelineValidateSchema>;
 export type PipelineApplyArgs = z.infer<typeof pipelineApplySchema>;
 export type PipelineExportArgs = z.infer<typeof pipelineExportSchema>;
+export type RoutingArgs = z.infer<typeof manageRoutingSchema>;
+export type ListApprovalsArgs = z.infer<typeof listApprovalsSchema>;
+export type DecideApprovalArgs = z.infer<typeof decideApprovalSchema>;

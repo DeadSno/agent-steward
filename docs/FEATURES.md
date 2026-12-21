@@ -908,11 +908,14 @@ the `cleanup_history` RPC and the `cleanup_history` tool. Aggregates in
 
 ## Agent interface
 
-Thirty-four tools: `schedule_task`, `list_tasks`, `update_task`, `schedule_advanced`, `update_advanced`, `delete_task`,
+Thirty-seven tools: `schedule_task`, `list_tasks`, `update_task`, `schedule_advanced`, `update_advanced`, `delete_task`,
 `run_task_now`, `pause_task`, `resume_task`, `get_history`, `get_task_logs`, `dry_run`,
 `manage_workspaces`, `matrix_control` (results/cancel/cleanup/preview), `get_metrics`,
 `get_analytics`, `self_analysis` (health score, anomalies, trends), `manage_settings`,
-`manage_local_ai`, `manage_templates`, `manage_profiles`,
+`manage_local_ai`, `manage_templates`, `manage_profiles`, `manage_routing` (routing
+config get/status/update/clear and cloud-spend cap status; mutations are audited and
+`providerCacheMark` is write-only, never returned), `list_approvals`, `decide_approval`
+(approval panel over the audit journal; decisions are idempotent),
 `transfer_tasks`, `send_notification`, `report_bug`, `get_dashboard_info`, `cleanup_history`,
 `manage_secrets`, `get_audit_log`,
 `emit_event`,
@@ -964,11 +967,11 @@ longer advises restarting OpenCode, which would not change anything. Exception (
 
 ### Code Mode catalog and OS binding (QA-BRIDGE-1)
 
-The 34 tools above are the plugin's own registry. The host's Code Mode catalog is a
+The 37 tools above are the plugin's own registry. The host's Code Mode catalog is a
 separate, host-controlled bridge: it exposes only a subset (8 tools in the documented
 setup: `schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`,
 `get_task_logs`, `dry_run`, `get_dashboard_info`). This is a bridge policy, not a
-plugin regression — all 34 tools stay callable by name through MCP tools, the CLI and
+plugin regression — all 37 tools stay callable by name through MCP tools, the CLI and
 HTTP RPC. The exported `CODE_MODE_BRIDGE_NOTE` constant documents the same explanation,
 but it is deliberately not appended to tool descriptions: appending it to all 34
 descriptions broke the B-3.1 description budgets and the core-profile hashes

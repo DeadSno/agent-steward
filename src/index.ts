@@ -215,6 +215,13 @@ import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
 import { listRunPanel, pauseRunPanel, resumeDurableRunExecution } from "./core/run-panel-api.js";
 import { decideApprovalPanel, listApprovalPanel } from "./core/approval-api.js";
 import {
+  createRoutingToolsEnvironment,
+  executeDecideApproval,
+  executeListApprovals,
+  executeManageRouting,
+} from "./core/routing-tools.js";
+import { pauseOrResumeTask } from "./core/task-pause.js";
+import {
   findStuckMatrixClones,
   maybeSendDigest,
   notifyBudgetExceeded,
@@ -252,6 +259,7 @@ import type { FileWatchManager } from "./core/file-watcher.js";
 import type { GitTriggerManager } from "./core/git-trigger.js";
 import type { McpEventTrigger, MatrixConfig, MatrixWorkspaceOverride, TaskDefinition } from "./task-transfer.js";
 import type { ArtifactExpectation } from "./core/artifact-freshness.js";
+import { normalizeGateSpec, type GateSpec } from "./core/gate-spec.js";
 import { loadTemplates, saveTemplate, deleteTemplate } from "./templates.js";
 import type { TaskTemplate } from "./templates.js";
 import {
@@ -400,11 +408,14 @@ import {
   getHistorySchema,
   getMetricsSchema,
   getTaskLogsSchema,
+  decideApprovalSchema,
+  listApprovalsSchema,
   listTasksOutputSchema,
   listTasksSchema,
   manageLocalAiSchema,
   manageProfilesSchema,
   manageSecretsSchema,
+  manageRoutingSchema,
   manageSettingsSchema,
   manageTemplatesSchema,
   manageWorkspacesSchema,
@@ -430,10 +441,12 @@ import type {
   AuditLogArgs,
   CleanupHistoryArgs,
   DashboardInfoArgs,
+  DecideApprovalArgs,
   DeleteArgs,
   DryRunArgs,
   EmitEventArgs,
   HistoryArgs,
+  ListApprovalsArgs,
   ListArgs,
   LocalAiArgs,
   MatrixControlArgs,
@@ -446,6 +459,7 @@ import type {
   ProfilesArgs,
   ReportBugArgs,
   ResumeArgs,
+  RoutingArgs,
   RunNowArgs,
   ScheduleArgs,
   SecretsArgs,
@@ -538,15 +552,15 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     delaySeconds,
     prompt,
     filesCreate,
-    artifacts,
+    artifacts: artifactsArg,
     timeoutSeconds,
     model,
     autoSelectModel,
     priority,
     beforeScript,
     afterScript,
-    qualityGate,
-    answerExpect,
+    qualityGate: qualityGateArg,
+    answerExpect: answerExpectArg,
     dependsOn,
     retryCount,
     retryDelay,
@@ -583,6 +597,21 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
     harness,
     runner,
   } = args;
+
+  // PROD-7: Gate Spec 2.0 разрешается в legacy-поля до SCOPE/рекомендации модели.
+  const gateSpecResult = normalizeGateSpec(args.gateSpec, {
+    qualityGate: qualityGateArg,
+    artifacts: artifactsArg,
+    answerExpect: answerExpectArg,
+  });
+  if (!gateSpecResult.ok) {
+    const message = gateSpecResult.errors.join("; ");
+    return { content: JSON.stringify({ success: false, error: message, message }) };
+  }
+  const qualityGate = gateSpecResult.legacy.qualityGate;
+  const answerExpect = gateSpecResult.legacy.answerExpect;
+  const artifacts = gateSpecResult.legacy.artifacts as typeof artifactsArg;
+  const effectiveGateSpec = Object.keys(gateSpecResult.spec).length > 0 ? gateSpecResult.spec : undefined;
 
   // ST-104.1: qualityGate test-docs.mjs проверяет ROADMAP.md/CHANGELOG.md.
   // Автоматически добавляем эти цели в SCOPE до preflight и записи обёртки,
@@ -737,6 +766,7 @@ const scheduleTaskExecuteWrapped = wrapExecute<ScheduleArgs>(async (args) => {
       mergeBack === true ? true : undefined, // ST-143.8: opt-in merge-back ветки worktree
       taskClass, // TI-1: явный класс задачи
       artifacts,
+      effectiveGateSpec, // PROD-7
     );
   } catch (err) {
     return {
@@ -1591,7 +1621,7 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
   // ST-104.1: те же эффективные значения, что уйдут в schedulerCreateTask.
   // Расширяем SCOPE до model recommendation и preflight, чтобы гейт и агент
   // работали с одним и тем же списком файлов.
-  const nextQualityGate = clearableString(input.qualityGate, previous.qualityGate);
+  let nextQualityGate = clearableString(input.qualityGate, previous.qualityGate);
   const nextAfterScript = clearableString(input.afterScript, previous.afterScript);
   const nextAllowedTools = clearableList(input.allowedTools, previous.allowedTools);
   const nextDeniedTools = clearableList(input.deniedTools, previous.deniedTools);
@@ -1712,8 +1742,23 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
   // TI-1: явный класс: передан — нормализуем (невалидный = сброс к выводу), нет — наследуем.
   const nextTaskClass = input.taskClass === undefined ? previous.taskClass : normalizeLocalTaskClass(input.taskClass);
   // ST-ART-1: пустой массив явно снимает проверку; undefined наследует определение.
-  const nextArtifacts: ArtifactExpectation[] | undefined =
+  let nextArtifacts: ArtifactExpectation[] | undefined =
     input.artifacts === undefined ? previous.artifacts : input.artifacts;
+  // PROD-7: явный gateSpec в update побеждает; null/{} явно сбрасывает спеку и
+  // её производные, если legacy-поля в этом же update не заданы заново.
+  const gateSpecExplicit = input.gateSpec !== undefined;
+  const gateSpecResult = normalizeGateSpec(gateSpecExplicit ? (input.gateSpec ?? {}) : previous.gateSpec, {
+    qualityGate: gateSpecExplicit ? input.qualityGate || undefined : nextQualityGate,
+    artifacts: gateSpecExplicit ? input.artifacts : nextArtifacts,
+    answerExpect: gateSpecExplicit ? input.answerExpect : clearableList(input.answerExpect, previous.answerExpect),
+  });
+  if (!gateSpecResult.ok) {
+    return { success: false, message: gateSpecResult.errors.join("; ") };
+  }
+  const effectiveGateSpecNext = Object.keys(gateSpecResult.spec).length > 0 ? gateSpecResult.spec : undefined;
+  nextQualityGate = gateSpecResult.legacy.qualityGate;
+  nextArtifacts = gateSpecResult.legacy.artifacts as ArtifactExpectation[] | undefined;
+  const nextAnswerExpect = gateSpecResult.legacy.answerExpect;
   let nextModel = clearableString(input.model, previous.model);
   // Ранее автоподобранную модель пересчитываем под новый промпт, но только
   // если пользователь не задал model явно в этом обновлении (B-2.2).
@@ -1729,8 +1774,8 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
     availableModels,
     modelChoiceContextFromHistory(previous.name, {
       prompt: effectivePrompt,
-      answerExpect: clearableList(input.answerExpect, previous.answerExpect),
-      qualityGate: clearableString(input.qualityGate, previous.qualityGate),
+      answerExpect: nextAnswerExpect,
+      qualityGate: nextQualityGate,
       allowedTools: clearableList(input.allowedTools, previous.allowedTools),
       deniedTools: clearableList(input.deniedTools, previous.deniedTools),
     }),
@@ -1841,10 +1886,11 @@ async function updateTaskFromInput(input: UpdateArgs & { newSchedule?: string; n
       // V009-PLUGIN-1: файлы принадлежат той же ОС-задаче, definition которой
       // только что восстановили из планировщика.
       resolved.fromOs,
-      clearableList(input.answerExpect, previous.answerExpect),
+      nextAnswerExpect,
       (input.mergeBack ?? previous.mergeBack) === true ? true : undefined, // ST-143.8
       nextTaskClass, // TI-1
       nextArtifacts, // ST-ART-1
+      effectiveGateSpecNext, // PROD-7
     );
 
     // Матрица отключена при обновлении — убираем клонов и агрегатор.
@@ -1978,157 +2024,14 @@ const updateTaskExecute = wrapExecute<UpdateArgs>(async (args) => {
  * Пауза/возобновление задачи. Для матрицы операция применяется ко всем
  * клонам: сам родитель никогда не выполняется.
  */
-async function pauseOrResumeTask(
-  name: string,
-  paused: boolean,
-  until?: string,
-): Promise<{
-  success: boolean;
-  message: string;
-  affected: string[];
-  warnings: string[];
-  /** Спринт 27.5.2: состояние и ближайший запуск после мутации. */
-  paused: boolean;
-  nextRun: string | null;
-  pausedUntil: string | null;
-}> {
-  const trimmed = name.trim();
-  const definition = getTask(trimmed);
-  if (!definition) {
-    return {
-      success: false,
-      message: t("tool.error.taskNotFound", { name: trimmed }),
-      affected: [],
-      warnings: [],
-      // QA-P3.8: в ошибке `paused` должен отражать реальное состояние,
-      // а не запрошенное действие (иначе resume про несуществующей задаче
-      // сообщает paused:false, а pause — paused:true).
-      paused: false,
-      nextRun: null,
-      pausedUntil: null,
-    };
-  }
-
-  // Пауза до даты (Спринт 19): проверяем ISO-момент до каких-либо изменений.
-  let pausedUntil: string | undefined;
-  if (paused && until?.trim()) {
-    const parsed = Date.parse(until.trim());
-    if (Number.isNaN(parsed)) {
-      return {
-        success: false,
-        message: t("tool.error.pauseDateInvalid", { name: trimmed, until }),
-        affected: [],
-        warnings: [],
-        paused: definition.paused ?? false,
-        nextRun: null,
-        pausedUntil: definition.pausedUntil ?? null,
-      };
-    }
-    if (parsed <= Date.now()) {
-      return {
-        success: false,
-        message: t("tool.error.pauseDatePast", { name: trimmed }),
-        affected: [],
-        warnings: [],
-        paused: definition.paused ?? false,
-        nextRun: null,
-        pausedUntil: definition.pausedUntil ?? null,
-      };
-    }
-    pausedUntil = new Date(parsed).toISOString();
-  }
-
-  const targets = definition.matrix ? listMatrixClones(trimmed).map((clone) => clone.name) : [trimmed];
-  if (targets.length === 0 && definition.matrix) {
-    return {
-      success: false,
-      message: t("tool.error.matrixNoClones", { name: trimmed }),
-      affected: [],
-      warnings: [],
-      paused: definition.paused ?? false,
-      nextRun: null,
-      pausedUntil: definition.pausedUntil ?? null,
-    };
-  }
-
-  const affected: string[] = [];
-  const warnings: string[] = [];
-  for (const target of targets) {
-    try {
-      if (paused) {
-        await scheduler.pauseTask(target);
-      } else {
-        await scheduler.resumeTask(target);
-      }
-      affected.push(target);
-    } catch (err) {
-      warnings.push(`${target}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  // Фиксируем (или снимаем) паузу в определении задачи. У матрицы
-  // родитель хранит pausedUntil за всех клонов — их включает авто-resume.
-  // Спринт 27.5.8: бессрочная пауза тоже сохраняется в определении, иначе
-  // update_task пересоздаёт задачу включённой и пауза теряется.
-  const definitionUpdates: Partial<TaskDefinition> | undefined = paused
-    ? { paused: true, ...(pausedUntil ? { pausedUntil } : {}) }
-    : definition.paused || definition.pausedUntil
-      ? { paused: false, pausedUntil: undefined }
-      : undefined;
-  if (definitionUpdates && affected.length > 0) {
-    try {
-      saveTask({ ...definition, ...definitionUpdates });
-    } catch (err) {
-      warnings.push(
-        t("tool.task.autosave", {
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      );
-    }
-  }
-
-  const untilText = pausedUntil ? t("tool.task.until", { date: new Date(pausedUntil).toLocaleString() }) : "";
-  const verb = paused ? t("tool.task.paused") : t("tool.task.resumed");
-  const message = definition.matrix
-    ? t("tool.task.matrixPaused", {
-        name: trimmed,
-        verb,
-        until: untilText,
-        affected: affected.length,
-        total: targets.length,
-      }) + (warnings.length > 0 ? t("tool.task.matrixPauseErrors", { warnings: warnings.join("; ") }) : "")
-    : t("tool.task.pausedText", {
-        name: trimmed,
-        verb,
-        until: untilText,
-      }) + (warnings.length > 0 ? t("tool.task.pauseError", { warnings: warnings.join("; ") }) : "");
-
-  // Спринт 27.5.2: состояние и ближайший запуск считаем из определения —
-  // schtasks после /change (особенно /enable) отдаёт nextRunTime с задержкой.
-  const effectivePausedUntil = paused ? (pausedUntil ?? definition.pausedUntil ?? null) : null;
-  const after = definitionUpdates
-    ? { ...definition, ...definitionUpdates }
-    : { ...definition, paused: false, pausedUntil: undefined };
-  const nextRun = paused ? null : computeTaskNextRun(after);
-
-  return {
-    success: warnings.length === 0,
-    message,
-    affected,
-    warnings,
-    paused,
-    nextRun,
-    pausedUntil: effectivePausedUntil,
-  };
-}
 
 const pauseTaskExecute = wrapExecute<PauseArgs>(async (args) => {
-  const result = await pauseOrResumeTask(args.name, true, args.until);
+  const result = await pauseOrResumeTask(scheduler, args.name, true, args.until);
   return { content: JSON.stringify(result) };
 });
 
 const resumeTaskExecute = wrapExecute<ResumeArgs>(async (args) => {
-  const result = await pauseOrResumeTask(args.name, false);
+  const result = await pauseOrResumeTask(scheduler, args.name, false);
   return { content: JSON.stringify(result) };
 });
 
@@ -2232,7 +2135,16 @@ const getHistoryExecute = wrapExecute<HistoryArgs>(async (args) => {
   // QA-PORT-11: адаптеры не всегда прогоняют input через Zod (MCP передаёт
   // голый shape, RPC — plain object), поэтому проверяем keys и здесь. Иначе
   // опечатка в аргументе молча игнорируется и возвращается вся история.
-  const allowedHistoryKeys = new Set(["name", "taskName", "status", "skipReason", "limit", "offset", "compact"]);
+  const allowedHistoryKeys = new Set([
+    "name",
+    "taskName",
+    "status",
+    "skipReason",
+    "limit",
+    "offset",
+    "compact",
+    "includeRouting",
+  ]);
   const unknownKeys = Object.keys(args ?? {}).filter((key) => !allowedHistoryKeys.has(key));
   if (unknownKeys.length > 0) {
     throw new Error(
@@ -2253,10 +2165,14 @@ const getHistoryExecute = wrapExecute<HistoryArgs>(async (args) => {
   // ST-104.1: в истории показываем, покрывает ли SCOPE задачи цели её
   // qualityGate. Для удалённых задач определения уже нет — поле опускаем.
   const historyOutput = output.map((record) => {
+    // PROD-5: history не содержит durable runId — подсказка честно null,
+    // чтобы вызывающий не принял эвристику за реальный routing trace.
+    const routing = args.includeRouting === true ? { available: false, trace: null } : undefined;
     const definition = getTask(record.taskName);
-    if (!definition) return record;
+    if (!definition) return routing ? { ...record, routing } : record;
     return {
       ...record,
+      ...(routing ? { routing } : {}),
       qualityGateScope: qualityGateScopeStatus(definition.prompt, definition.qualityGate, definition.afterScript, {
         readOnly: isReadOnlyTaskDefinition(definition),
       }),
@@ -3136,6 +3052,24 @@ const manageSettingsExecute = wrapExecute<SettingsArgs>(async (args) => {
   // Локаль процесса меняется сразу — перезапуск плагина не нужен.
   setLocale(resolveLocale(settings.locale, settings.uiLocale));
   return { content: JSON.stringify({ success: true, settings }) };
+});
+
+/** PROD-6: manage_routing — конфигурация маршрутизации; домен в core/routing-tools. */
+const manageRoutingExecute = wrapExecute<RoutingArgs>(async (args) => {
+  const result = executeManageRouting(createRoutingToolsEnvironment(), args);
+  return { content: JSON.stringify(result) };
+});
+
+/** PROD-6: list_approvals — чтение очереди одобрений (read-only). */
+const listApprovalsExecute = wrapExecute<ListApprovalsArgs>(async (args) => {
+  const result = executeListApprovals(createRoutingToolsEnvironment(), args);
+  return { content: JSON.stringify(result) };
+});
+
+/** PROD-6: decide_approval — решение по запросу одобрения (тот же panel-api, что GUI/RPC). */
+const decideApprovalExecute = wrapExecute<DecideApprovalArgs>(async (args) => {
+  const result = await executeDecideApproval(createRoutingToolsEnvironment(), args);
+  return { content: JSON.stringify(result) };
 });
 
 /** Настройки триажа: сохранённые или дефолт для незаполненного конфига. */
@@ -4605,6 +4539,9 @@ export interface ToolHandlers {
   get_metrics: typeof getMetricsExecute;
   get_analytics: typeof getAnalyticsExecute;
   self_analysis: typeof selfAnalysisExecute;
+  manage_routing: typeof manageRoutingExecute;
+  list_approvals: typeof listApprovalsExecute;
+  decide_approval: typeof decideApprovalExecute;
   manage_settings: typeof manageSettingsExecute;
   manage_local_ai: typeof manageLocalAiExecute;
   manage_templates: typeof manageTemplatesExecute;
@@ -4650,6 +4587,9 @@ export function createToolHandlers(_runtime: SchedulerRuntime): ToolHandlers {
     get_metrics: getMetricsExecute,
     get_analytics: getAnalyticsExecute,
     self_analysis: selfAnalysisExecute,
+    manage_routing: manageRoutingExecute,
+    list_approvals: listApprovalsExecute,
+    decide_approval: decideApprovalExecute,
     manage_settings: manageSettingsExecute,
     manage_local_ai: manageLocalAiExecute,
     manage_templates: manageTemplatesExecute,
@@ -4955,6 +4895,41 @@ export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEn
       audit: (args: SettingsArgs) =>
         args.action === "update" ? { action: "settings.update", targetType: "settings", target: "global" } : null,
       execute: handlers.manage_settings,
+    },
+    {
+      name: "manage_routing",
+      input: manageRoutingSchema,
+      description:
+        "Routing configuration (persisted routing_config_v1). Actions: get (read), status (config + cloud spend cap with 80/100 alerts), update (merge fields; validated), clear (reset to defaults). " +
+        "The provider cache mark value is never returned — only providerCacheMarkConfigured. Unknown cost is reported as counts, never as $0." +
+        MANAGE_CONTRACT_HINT,
+      audit: (args: RoutingArgs) =>
+        args.action === "update"
+          ? { action: "routing.update", targetType: "routing-config", target: "routing_config_v1" }
+          : args.action === "clear"
+            ? { action: "routing.clear", targetType: "routing-config", target: "routing_config_v1" }
+            : null,
+      execute: handlers.manage_routing,
+    },
+    {
+      name: "list_approvals",
+      input: listApprovalsSchema,
+      description:
+        "Approval queue (audit journal). Read-only: lists pending and decided approval requests newest first. " +
+        "Decide with decide_approval. Secret-looking fragments in reasons/diffs are masked.",
+      execute: handlers.list_approvals,
+    },
+    {
+      name: "decide_approval",
+      input: decideApprovalSchema,
+      description:
+        "Approve or reject a pending approval request by requestId. Approving a saved plan auto-executes it (same panel-api as the dashboard); otherwise the restart step is reported honestly (manual/failed).",
+      audit: (args: DecideApprovalArgs) => ({
+        action: "approval.decide",
+        targetType: "approval",
+        target: args.requestId,
+      }),
+      execute: handlers.decide_approval,
     },
     {
       name: "manage_local_ai",
@@ -5575,12 +5550,12 @@ const v2Plugin = Plugin.define({
       },
       pause_task: async (input: unknown) => {
         const { name, until } = input as { name: string; until?: string };
-        const result = await pauseOrResumeTask(name, true, until);
+        const result = await pauseOrResumeTask(scheduler, name, true, until);
         return result;
       },
       resume_task: async (input: unknown) => {
         const { name } = input as { name: string };
-        const result = await pauseOrResumeTask(name, false);
+        const result = await pauseOrResumeTask(scheduler, name, false);
         return result;
       },
       update_task: async (input: unknown) => {
@@ -6444,6 +6419,25 @@ const v2Plugin = Plugin.define({
         };
         return decideApprovalPanel(source.requestId, source.decision, source.decidedBy);
       },
+      get_routing_config: async () => {
+        const result = executeManageRouting(createRoutingToolsEnvironment(), { action: "get" });
+        return { success: result.success === true, config: result.config };
+      },
+      update_routing_config: async (input: unknown) => {
+        const source = (input ?? {}) as { patch?: Record<string, unknown> };
+        const patch = source.patch ?? {};
+        const result = executeManageRouting(createRoutingToolsEnvironment(), {
+          action: "update",
+          ...patch,
+        });
+        if (result.success === true) return { success: true, config: result.config };
+        const current = executeManageRouting(createRoutingToolsEnvironment(), { action: "get" });
+        return {
+          success: false,
+          config: current.config,
+          error: String(result.error ?? "update failed"),
+        };
+      },
       get_templates: async () => {
         try {
           return { templates: await loadTemplates() };
@@ -6979,6 +6973,8 @@ export async function schedulerCreateTask(
   taskClass?: LocalTaskClass,
   /** ST-ART-1: артефакты с проверкой принадлежности запуску (в конце списка). */
   artifacts?: readonly ArtifactExpectation[],
+  /** PROD-7: Gate Spec 2.0 (в конце списка); без него спека синтезируется из legacy-полей. */
+  gateSpec?: GateSpec,
 ): Promise<void> {
   // Спринт 27.5 (hotfix 1.5.1): проверяем имя до создания wrapper/prompt и записи
   // в БД. Недопустимые символы отклоняются с понятным сообщением, а не ошибкой
@@ -7048,6 +7044,17 @@ export async function schedulerCreateTask(
   const normalizedPriority = normalizePriority(priority);
   const normalizedBefore = beforeScript?.trim() || undefined;
   const normalizedAfter = afterScript?.trim() || undefined;
+  // PROD-7: Gate Spec 2.0 нормализуется один раз; legacy-параметры входят в
+  // спеку без миграции вызывающих, а спроецированные поля дальше идут прежним путём.
+  const gateSpecResult = normalizeGateSpec(gateSpec, { qualityGate, artifacts, answerExpect, filesCreate });
+  if (!gateSpecResult.ok) throw new Error(gateSpecResult.errors.join("; "));
+  const effectiveGateSpec = Object.keys(gateSpecResult.spec).length > 0 ? gateSpecResult.spec : undefined;
+  qualityGate = gateSpecResult.legacy.qualityGate;
+  artifacts = gateSpecResult.legacy.artifacts as ArtifactExpectation[] | undefined;
+  answerExpect = gateSpecResult.legacy.answerExpect;
+  if (gateSpecResult.legacy.filesCreate) {
+    filesCreate = [...new Set([...(filesCreate ?? []), ...gateSpecResult.legacy.filesCreate])];
+  }
   // ST-63.6: content-gate ответа. Ограничиваем размер, чтобы злонамеренный
   // список не раздул .cmd-файл обёртки.
   const normalizedAnswerExpect = Array.isArray(answerExpect)
@@ -7686,6 +7693,7 @@ export async function schedulerCreateTask(
     retryCount,
     retryDelay,
     qualityGate,
+    ...(effectiveGateSpec ? { gateSpec: effectiveGateSpec } : {}),
     ...(normalizedAnswerExpect.length > 0 ? { answerExpect: normalizedAnswerExpect } : {}),
     // CR-31: ожидание артефактов должно переживать создание задачи — рекордеру
     // нужен artifactExpected для классификации и восстановления отчёта.

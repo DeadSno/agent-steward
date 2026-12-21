@@ -235,14 +235,25 @@ const B31_BASELINE = {
   // Бейзлайны manage_* оставлены прежними —
   // требование B-3.1 о «похудании» описаний manage_* по-прежнему выполняется
   // (3670 токенов / 1975 символов).
-  adminTokens: 18700,
-  manageTokens: 3809,
+  // PROD-6 (2026-12-21): добавлен manage_routing в admin-профиль (всего
+  // manage_* — 7, admin — 23 инструмента, all — 37). Поверхность admin —
+  // 19782 токенов, manage_* — 4547 токенов; потолки подняты 18700 → 19900
+  // и 3809 → 4650. Символы manage_* — 2423 < 2859 (потолок не тронут).
+  // PROD-7 (2026-12-21): поле gateSpec (Gate Spec 2.0: shell/artifacts/
+  // assertions/semantic/writeScope) в schedule_*/update_* — вложенная схема
+  // только в advanced-вариантах (в core-схемах поле вынесено через
+  // ADVANCED_SCHEMA_KEYS, иначе core-поверхность — 7864 > 6200, T-1.2);
+  // поверхность admin — 21590 токенов; потолок поднят 19900 → 21700
+  // (прецеденты ST-ART-1, ST-65.16).
+  adminTokens: 21700,
+  manageTokens: 4650,
   manageChars: 2859,
   coreDigest: "f969e0f9d35f2f134b923470b661d2245868f72fe325c55dce72798c40cb7b81",
 };
 const MANAGE_NAMES = [
   "manage_workspaces",
   "manage_settings",
+  "manage_routing",
   "manage_local_ai",
   "manage_templates",
   "manage_profiles",
@@ -252,6 +263,7 @@ const MANAGE_NAMES = [
 const MANAGE_SCHEMA_GOLDEN = {
   manage_workspaces: ["action", "id", "name", "path", "color", "env", "envFile"],
   manage_settings: ["action", "maxConcurrent", "locale", "winterMode", "notifications", "history", "integrations", "audit", "permissions", "budgets", "feedback"],
+  manage_routing: ["action", "exploreBudget", "deadlineAware", "uncertaintyAbstain", "betaCiWidthMax", "providerCacheMark", "vramProbe"],
   manage_local_ai: ["action", "mode", "baseUrl", "model", "timeoutMs", "fallback", "confidenceThreshold", "shadow"],
   manage_templates: ["action", "id", "name", "prompt", "schedule", "timeoutSeconds", "model", "priority", "retryCount", "retryDelay", "qualityGate", "beforeScript", "afterScript", "nextTaskOnSuccess", "nextTaskOnError", "dependsOn", "triggerType", "mcpEvent", "watchPath", "workingDirectory", "allowedTools", "deniedTools"],
   manage_profiles: ["action", "name", "port"],
@@ -309,8 +321,8 @@ check(
 );
 check(
   "B-3.1: остальные профили не_changed — состав admin/all прежний",
-  adminSpecs.length === 20 &&
-    allSpecs.length === 34 &&
+  adminSpecs.length === 23 &&
+    allSpecs.length === 37 &&
     MANAGE_NAMES.every((name) =>
       adminSpecs.some((s) => s.name === name) && allSpecs.some((s) => s.name === name)
     )

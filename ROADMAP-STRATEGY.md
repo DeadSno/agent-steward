@@ -31,7 +31,7 @@
 - Опубликован в npm (`latest` = 0.1.5, тег `v0.1.5`, публикация CI по тегу), CI зелёный на Windows / macOS / Linux; предыдущая версия 0.1.4 — релиз 15.12.2026
 - `plugin id` не меняется: `opencode-windows-scheduler` — имена SQLite/логов без изменений; каталог данных — `agent-steward`
 - Dual-support: один пакет работает с OpenCode V1 (≥ 1.18.29) и V2 (≥ 2.2.7)
-- 34 инструментов агента ↔ 63 RPC-метода — паритет поверхности (счётчики сверены с кодом)
+- 37 инструментов агента ↔ 65 RPC-методов — паритет поверхности (счётчики сверены с кодом)
 - Схема SQLite `SCHEMA_VERSION=22`; durable DAG (journal, resume, идемпотентность, DLQ, chaos-nightly) выпущен
 - Pipeline-as-code (`opencode.pipeline.yaml`), worktree-изоляция с guard-условиями, матрицы, бюджеты, секреты AES-256-GCM и audit_log — есть
 - Роутер из трёх слоёв реализован: L1 статические правила (0 токенов), L2 capability-карта (`effective = 0.7·decayed + 0.3·firstPass`, half-life 8), L3 planner только декомпозиция; эскалация детерминирована (local → cloud → review → blocked)

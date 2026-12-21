@@ -43,28 +43,28 @@
 ```powershell
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
-npm test               # 179 файлов test-*.mjs (167 npm-скриптов), полный регресс
+npm test               # 187 файлов test-*.mjs (175 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
 - Текущая схема БД: `SCHEMA_VERSION = 22` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` (ST-129.7), шаг 16 → 17 пересобирает `capability_map` replay-ем из иммутабельного ledger (ST-135, WAVE-3b), шаг 17 → 18 добавляет карту привязки overlay host-автоматизаций `steward_automations_overlay` (ST-134.2, WAVE-3c), шаг 18 → 19 добавляет cooldown-леджер провайдеров `provider_cooldown_ledger` (HYB-3.6), шаг 19 → 20 добавляет аддитивные колонки происхождения `gate_outcomes.prompt_snapshot`/`evidence_snapshot` вне hash-цепочки (CR-33), шаг 20 → 21 добавляет `gate_outcomes.features_snapshot` — feature-snapshot происхождения исхода, tamper-evident через `featuresSnapshotHash` в `row_hash` (legacy-строки с NULL проверяются прежним row_hash; prompt/evidence остаются вне цепочки), плюс явные спорные классы canary (`isDisputedCapabilityClass`/`listDisputedCapabilityClasses`) и `applyCanaryGateToPolicy` (HYB-4.1); HYB-4.2 без смены схемы: legacy row_hash принимается только как префикс цепочки, persisted hybrid-политика (`hybrid.policy`, CLI `hybrid-policy show|set|clear`, `report weekly --policy`), авто-disputed (`isDisputedTaskClass`, `capability` в enforce), безопасный canary-слот, холодные классы вне canary, окно+Wilson LB95 гейта, disputed-сегменты executor×harness); шаг 21 → 22 добавляет `run_steps.metadata_json` — структурированный след маршрутизации (`routing_reason`/`decision_trace`, при включённом флаге `hybrid.routerV2.enforce` также `routerV2`); фоновый reaper работает и в V1, снимает запуски без лога по `startedAt` и делает первый проход сразу при старте (FAZA-A/PL-138). Без смены схемы (security hardening): Docker sandbox `--runner-sandbox`/`buildDockerSandboxArgs`, `rotateSecret` + name-only аудит секретов + backend-resolver (`local`/`env`, честный отказ cloud), внешний якорь ledger `ledger anchor-write|anchor-verify` (`writeGateOutcomeAnchor`/`verifyGateOutcomeAnchor`).
 - Пользовательский контур: веб-дашборд (`src/server.ts`) и RPC; панель GUI и TUI удалены в CUT-1, сборки Vite больше нет.
-- MCP: 34 инструмента доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
+- MCP: 37 инструментов доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`).
-- Актуальная ветка плана: `dev` (34 инструмента, 167 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (37 инструментов, 175 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
 <!-- counters:start -->
 | Счётчик | Значение | Источник |
 |---|---|---|
-| MCP-инструментов | 34 | Приложение B |
-| RPC-методов | 63 | Приложение A |
-| HTTP-эндпоинтов | 19 | Приложение C |
-| Файлов test-*.mjs | 179 | test/unit, test/integration |
-| npm-скриптов test* | 167 | package.json |
-| Покрытие в §5 | 179 | TEST-PLAN §5 |
+| MCP-инструментов | 37 | Приложение B |
+| RPC-методов | 65 | Приложение A |
+| HTTP-эндпоинтов | 23 | Приложение C |
+| Файлов test-*.mjs | 187 | test/unit, test/integration |
+| npm-скриптов test* | 175 | package.json |
+| Покрытие в §5 | 187 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 22 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -93,7 +93,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D01 | Ядро расписаний и ОС-бэкенды | `src/core/schedule-v2.ts`, `cron-to-schtasks.ts`, `one-shot.ts`, `core/scheduler/*` | `schedule_task`, `update_task`, `dry_run` | дашборд (форма) | `test-schedule-v2`, `test-one-shot`, `test-window-v3`, `test-cron-to-schtasks`, `test-mac-launchctl`, `test-mac-cron`, `test-at-fallback` |
 | D02 | Жизненный цикл задач (CRUD) | `src/db/tasks-repo.ts`, `src/index.ts` | `schedule_task`, `schedule_advanced`, `list_tasks`, `update_task`, `update_advanced`, `delete_task`, `pause_task`, `resume_task` | таблица и форма дашборда | `test-agent-tools`, `test-task-status`, `test-task-name-limit`, `test-task-name-collision` |
 | D03 | Исполнение, блокировки, сессии | `src/core/ps-wrapper.ts`, `lock.ts`, `session.ts`, `record-history.ts` | `run_task_now`, `get_task_logs`, `get_history`, `dry_run` | дашборд «Запустить/Логи/История», дашборд | `test-crash-recovery`, `test-session-continuity`, `test-ps-watchdog`, `test-prompt-argv`, `test-execution-pipeline`, `test-mission-run`, `test-run-now`, `test-pause-one-shot`, `test-stale-lock`, `test-lock-format` |
-| D04 | MCP-слой и скилл для агента | `src/index.ts`, `src/skill.ts`, `skills/` | 34 инструмента (Приложение B); каталог Code Mode — 8 из 34, остальные через MCP/CLI/RPC (QA-D316-19) | — (служебная деталь) | `test-agent-tools`, `test-skill`, `test-env`, `test-tool-specs` |
+| D04 | MCP-слой и скилл для агента | `src/index.ts`, `src/skill.ts`, `skills/` | 37 инструментов (Приложение B); каталог Code Mode — 8 из 37, остальные через MCP/CLI/RPC (QA-D316-19) | — (служебная деталь) | `test-agent-tools`, `test-skill`, `test-env`, `test-tool-specs` |
 | D05 | DAG и цепочки задач | `src/core/dry-run.ts`, `src/index.ts` | `dry_run`, `schedule_task.dependsOn`, `nextTaskOn*` | дашборд (форма, граф) | `test-dag`, `test-dag-latest-history`, `test-dry-run`, `test-dashboard-dag`, `test-retry-counter` |
 | D06 | Matrix (fan-out по workspace) | `src/core/matrix.ts` | `matrix_control`, `schedule_task.matrix` | дашборд (форма) | `test-matrix`, `test-matrix-lifecycle`, `test-matrix-sync` |
 | D07 | Триггеры: cron/file/git/MCP/webhook | `src/core/file-watcher.ts`, `git-trigger.ts`, `glob.ts`, `src/server.ts` | `schedule_task`, `update_task`, `emit_event` | форма дашборда, `POST /api/hooks/:name` | `test-git-trigger`, `test-glob`, `test-integrations`, `test-watch-paths` |
@@ -220,13 +220,13 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 
 ### D04. MCP-слой и скилл для агента
 
-**Критерии приёмки:** все 34 инструмента зарегистрированы и вызываются; схемы валидируют аргументы; ошибки структурированы; агентский скилл доступен; инструменты работают в Code Mode.  
+**Критерии приёмки:** все 37 инструментов зарегистрированы и вызываются; схемы валидируют аргументы; ошибки структурированы; агентский скилл доступен; инструменты работают в Code Mode.  
 **Доступ агента:** весь набор MCP.  
 **Доступ пользователя:** косвенно — через журнал аудита (actor `mcp`).
 
 | ID | Подзадача | Шаги | Ожидаемый результат |
 |---|---|---|---|
-| S04.1.1 | 🤖 Регистрация | список инструментов сессии | Ровно 34 инструмента из Приложения B |
+| S04.1.1 | 🤖 Регистрация | список инструментов сессии | Ровно 37 инструментов из Приложения B |
 | S04.1.2 | 🤖 Описания | проверить description каждого | Непустые, объясняют побочные эффекты |
 | S04.1.3 | 🧪 Невалидные аргументы | `schedule_task` без `name` | Ошибка схемы, задача не создана |
 | S04.1.4 | 🧪 Code Mode | вызовы через `execute`/`tools.*` | 8 доступных инструментов работают так же, как прямые; остальные 26 вызываются через MCP/CLI/RPC, absence in Code Mode catalog ≠ missing tool (QA-D316-19) |
@@ -519,7 +519,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 ### D16. Поставка: сборка, пакет, документация
 
 **Критерии приёмки:** проект собирается без ошибок; публичные экспорты на месте; документация соответствует поведению; полный тест-сьют зелёный.
-**Доступ агента:** проверяется косвенно — после сборки доступны все 34 инструмента.  
+**Доступ агента:** проверяется косвенно — после сборки доступны все 37 инструментов.  
 **Доступ пользователя:** установка/обновление плагина, веб-дашборд.
 
 | ID | Подзадача | Шаги | Ожидаемый результат |
@@ -527,7 +527,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 Экспорты | `package.json.exports` | Точки входа `.` , `./rpc`, `./core`, `./router`, `./mcp`, `./dsh` валидны (экспортов дашборде/TUI нет — CUT-1) |
 | S16.1.3 | 🧪 Пакет | `npm pack --dry-run` | Тарбол содержит `dist/`, нет `dist/**/*.test.*` |
-| S16.1.4 | 🧪 Тесты | `npm test` | 179 файлов `test-*.mjs` (167 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 187 файлов `test-*.mjs` (175 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, дашборд открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -627,7 +627,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D01 Расписания | `schedule_task`, `update_task`, `dry_run` | ✅ форма, nextRun | `create_task`, `update_task`, `dry_run` |
 | D02 CRUD | `schedule_task/list/update/delete`, `pause/resume` | ✅ таблица, форма, run/delete | `get_tasks`, `create_task`, `delete_task`, `pause_task`, `resume_task` |
 | D03 Исполнение | `run_task_now`, `get_task_logs`, `get_history` | ✅ run, логи, история | `run_task`, `get_task_logs`, `get_history` |
-| D04 MCP-слой | 34 (Приложение B); в каталоге Code Mode — 8, остальные через MCP/CLI/RPC (QA-D316-19) | — | — |
+| D04 MCP-слой | 37 инструментов (Приложение B); в каталоге Code Mode — 8, остальные через MCP/CLI/RPC (QA-D316-19) | — | — |
 | D05 DAG | `dry_run` + поля | ✅ граф, форма DAG | `dry_run`, `dry_run_all` |
 | D06 Matrix | `matrix_control` | ✅ бейдж/отмена, форма | `get_matrix_results`, `cancel_matrix`, `cleanup_matrix_orphans`, `expand_matrix_preview` |
 | D07 Триггеры | `schedule_task`, `emit_event` | ✅ hook, форма триггеров | `emit_event`, `POST /api/hooks/:name` |
@@ -665,7 +665,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D01 | `node test/integration/test-schedule-v2.mjs`, `node test/integration/test-window-v3.mjs`, `node test/integration/test-one-shot.mjs`, `node test/integration/test-cron-to-schtasks.mjs`, `node test/integration/test-at-fallback.mjs`; macOS — `node test/integration/test-mac-launchctl.mjs`, `node test/integration/test-mac-cron.mjs` (N/A на win32, CI-матрица) | `schedule_task`, `update_task`, `dry_run`; `list_tasks` → `osAvailable=true` | форма дашборда (пресеты, окно, timezone); дашборд `GET /api/tasks` → `nextRun` |
 | D02 | `node test/integration/test-agent-tools.mjs`, `node test/integration/test-task-status.mjs`, `node test/integration/test-task-name-limit.mjs`, `node test/integration/test-task-name-collision.mjs`, `node test/unit/test-validation.mjs` | `list_tasks`, `update_task`, `delete_task`, `pause_task`, `resume_task`; `get_audit_log` | таблица дашборда и форма; дашборд `POST /api/run/:name`, `POST /api/delete/:name` |
 | D03 | `node test/integration/test-execution-pipeline.mjs`, `node test/integration/test-crash-recovery.mjs`, `node test/integration/test-ps-watchdog.mjs`, `node test/integration/test-run-now.mjs`, `node test/integration/test-stale-lock.mjs`, `node test/integration/test-lock-format.mjs` | `run_task_now`, `get_task_logs`, `get_history` | дашборд: «Запустить/Логи/История», `POST /api/run/:name` |
-| D04 | `node test/integration/test-tool-specs.mjs`, `node test/integration/test-agent-tools.mjs`, `node test/unit/test-skill.mjs`, `node test/unit/test-env.mjs`, `node test/integration/test-mcp-adapter.mjs` | 34 инструмента из Приложения B (например, `list_tasks`, `schedule_task`); каталог Code Mode — 8, остальные через MCP/CLI/RPC (QA-D316-19) | аудит дашборда с `actor=mcp`; дашборд `GET /api/audit` |
+| D04 | `node test/integration/test-tool-specs.mjs`, `node test/integration/test-agent-tools.mjs`, `node test/unit/test-skill.mjs`, `node test/unit/test-env.mjs`, `node test/integration/test-mcp-adapter.mjs` | 37 инструментов из Приложения B (например, `list_tasks`, `schedule_task`); каталог Code Mode — 8, остальные через MCP/CLI/RPC (QA-D316-19) | аудит дашборда с `actor=mcp`; дашборд `GET /api/audit` |
 | D05 | `node test/integration/test-dag.mjs`, `node test/integration/test-dag-latest-history.mjs`, `node test/integration/test-dry-run.mjs`, `node test/unit/test-retry-counter.mjs` | `dry_run`, поля `dependsOn` / `nextTaskOnSuccess` / `nextTaskOnError` в `schedule_task` | форма дашборда DAG; дашборд-граф `GET /api/summary` |
 | D06 | `node test/integration/test-matrix.mjs`, `node test/integration/test-matrix-lifecycle.mjs`, `node test/integration/test-matrix-sync.mjs` | `matrix_control`, поле `matrix` в `schedule_task` | форма дашборда Matrix; дашборд `GET /api/matrix/:parent`, `POST /api/cancel-matrix/:name` |
 | D07 | `node test/integration/test-git-trigger.mjs`, `node test/unit/test-glob.mjs`, `node test/integration/test-watch-paths.mjs`, `node test/integration/test-integrations.mjs` | `schedule_task`, `update_task`, `emit_event`, `run_task_now` | форма дашборда триггеров; дашборд `POST /api/hooks/:name` |
@@ -693,6 +693,14 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-router.mjs` | D18 (capability-роутинг, сабпат `./router`) |
 | `test/unit/test-scorecard.mjs` | D18 (публичная метрика объективных гейтов) |
 | `test/unit/test-recipes.mjs` | D18 (gate-passed рецепты и верификатор) |
+| `test/unit/test-doctor.mjs` | D16 (PROD-2: doctor/status диагностика с честными exit-кодами) |
+| `test/unit/test-quickstart.mjs` | D16 (PROD-3: quickstart/demo офлайн-прогон с реальным гейтом) |
+| `test/unit/test-routing-spend.mjs` | D16 (PROD-4: read-only панель routing/spend) |
+| `test/unit/test-run-inspector.mjs` | D16 (PROD-5: why-this-route/run/route объяснения из trace) |
+| `test/unit/test-routing-tools.mjs` | D04 (PROD-6: manage_routing/list_approvals/decide_approval) |
+| `test/unit/test-gate-spec.mjs` | D03 (PROD-7: Gate Spec 2.0, каталог и advisory-семантика) |
+| `test/unit/test-eval-suite.mjs` | D16 (PROD-8: eval add/list/promote/run/compare, CI-гейт регрессий) |
+| `test/unit/test-calibration-apply.mjs` | D16 (PROD-21: calibration apply --dry-run/--apply, diff и аудит) |
 | `test/unit/test-verified-chat.mjs` | D18 (ответ только с гейтом/источником) |
 | `test/unit/test-scaffold.mjs` | D18 (scaffolding из gate-passed рецептов одной командой) |
 | `test/integration/test-windows-list-dedup.mjs` | D01 (дедупликация вывода schtasks /list) |
@@ -849,7 +857,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/integration/test-package-exports.mjs` | D16.1.3 |
 | `test/integration/test-prod-install.mjs` | D16.1.6 |
 | `test/integration/test-tool-specs.mjs` | D04 (снимок 34 инструментов, паритет с RPC) |
-| `test/integration/test-mcp-adapter.mjs` | D04 (MCP stdio: 34 инструмента и SKILL.md) |
+| `test/integration/test-mcp-adapter.mjs` | D04 (MCP stdio: 37 инструментов и SKILL.md) |
 | `test/integration/test-mcp-event.mjs` | D04 (ST-65.43/65.47: deferred при занятом чек-ауте, PL-121/PL-106) |
 | `test/integration/test-invokers.mjs` | D04 (инвокеры, usage, harness) |
 | `test/integration/test-dsh-adapter.mjs` | D04 (defineTool ×34, SKILL, версия dsh) |
@@ -985,7 +993,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 
 | Дорожка | Кто выполняет | Инструмент | Что проверяется |
 |---|---|---|---|
-| Агент | MCP-агент | 34 инструмента из Приложения B | Все инструменты вызываются, схемы валидируют аргументы, ошибки структурированы |
+| Агент | MCP-агент | 37 инструментов из Приложения B | Все инструменты вызываются, схемы валидируют аргументы, ошибки структурированы |
 | Пользователь | Человек | веб-дашборд | Кнопки, настройки, формы, дашборд — работают и дают тот же результат |
 | Паритет | Агент + человек параллельно | Любая операция (create → run → read → delete) | Состояние совпадает во всех интерфейсах, аудит содержит корректный actor |
 
@@ -1025,21 +1033,21 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 
 ---
 
-## Приложение A. 63 RPC-методов (пользовательский контур дашборда)
+## Приложение A. 65 RPC-методов (пользовательский контур дашборда)
 
-`get_tasks`, `create_task`, `delete_task`, `run_task`, `run_mission`, `pause_task`, `resume_task`, `update_task`, `get_task_logs`, `get_history`, `get_metrics`, `get_dashboard_port`, `get_platform`, `dry_run`, `dry_run_all`, `pipeline_validate`, `pipeline_apply`, `pipeline_export`, `get_matrix_results`, `cancel_matrix`, `cleanup_matrix_orphans`, `cleanup_history`, `get_analytics`, `self_analysis`, `expand_matrix_preview`, `get_workspaces`, `add_workspace`, `update_workspace`, `delete_workspace`, `get_profiles`, `set_profile`, `create_profile`, `delete_profile`, `export_tasks`, `import_tasks`, `get_settings`, `save_settings`, `get_templates`, `save_template`, `delete_template`, `emit_event`, `test_notification`, `send_digest`, `list_secrets`, `save_secret`, `delete_secret`, `get_memory`, `save_memory`, `get_audit`, `list_dlq`, `retry_dlq`, `discard_dlq`, `list_durable_runs`, `pause_durable_run`, `resume_durable_run`, `list_approvals`, `decide_approval`, `compare_triage`, `get_shadow_report`, `reset_shadow_report`, `test_local_ai`, `backup_db`, `restore_db`.
+`get_tasks`, `create_task`, `delete_task`, `run_task`, `run_mission`, `pause_task`, `resume_task`, `update_task`, `get_task_logs`, `get_history`, `get_metrics`, `get_dashboard_port`, `get_platform`, `dry_run`, `dry_run_all`, `pipeline_validate`, `pipeline_apply`, `pipeline_export`, `get_matrix_results`, `cancel_matrix`, `cleanup_matrix_orphans`, `cleanup_history`, `get_analytics`, `self_analysis`, `expand_matrix_preview`, `get_workspaces`, `add_workspace`, `update_workspace`, `delete_workspace`, `get_profiles`, `set_profile`, `create_profile`, `delete_profile`, `export_tasks`, `import_tasks`, `get_settings`, `save_settings`, `get_templates`, `save_template`, `delete_template`, `emit_event`, `test_notification`, `send_digest`, `list_secrets`, `save_secret`, `delete_secret`, `get_memory`, `save_memory`, `get_audit`, `list_dlq`, `retry_dlq`, `discard_dlq`, `list_durable_runs`, `pause_durable_run`, `resume_durable_run`, `list_approvals`, `decide_approval`, `compare_triage`, `get_shadow_report`, `reset_shadow_report`, `test_local_ai`, `get_routing_config`, `update_routing_config`, `backup_db`, `restore_db`.
 
 ---
 
-## Приложение B. 34 MCP-инструмента (контур агента)
+## Приложение B. 37 MCP-инструментов (контур агента)
 
-`schedule_task`, `schedule_advanced`, `list_tasks`, `update_task`, `update_advanced`, `delete_task`, `run_task_now`, `pause_task`, `resume_task`, `get_history`, `get_task_logs`, `dry_run`, `manage_workspaces`, `matrix_control`, `get_metrics`, `get_analytics`, `self_analysis`, `manage_settings`, `manage_local_ai`, `manage_templates`, `manage_profiles`, `transfer_tasks`, `send_notification`, `get_dashboard_info`, `cleanup_history`, `manage_secrets`, `get_audit_log`, `pipeline_validate`, `pipeline_apply`, `pipeline_export`, `emit_event`, `report_bug`, `backup_db`, `restore_db`.
+`schedule_task`, `schedule_advanced`, `list_tasks`, `update_task`, `update_advanced`, `delete_task`, `run_task_now`, `pause_task`, `resume_task`, `get_history`, `get_task_logs`, `dry_run`, `manage_workspaces`, `matrix_control`, `get_metrics`, `get_analytics`, `self_analysis`, `manage_settings`, `manage_local_ai`, `manage_templates`, `manage_profiles`, `transfer_tasks`, `send_notification`, `get_dashboard_info`, `cleanup_history`, `manage_secrets`, `get_audit_log`, `pipeline_validate`, `pipeline_apply`, `pipeline_export`, `emit_event`, `report_bug`, `manage_routing`, `list_approvals`, `decide_approval`, `backup_db`, `restore_db`.
 
 ---
 
 ## Приложение C. HTTP API дашборда
 
-`GET /api/tasks`, `GET /api/history`, `GET /api/metrics`, `GET /api/summary`, `GET /api/models-analysis`, `GET /api/analytics`, `GET /api/history/export?format=csv\|json`, `GET /api/export-db`, `GET /api/workspaces`, `GET /api/audit`, `GET /api/health`, `GET /api/logs`, `GET /api/matrix/:parent`, `GET /api/dry-run/:task`  
+`GET /api/tasks`, `GET /api/history`, `GET /api/metrics`, `GET /api/summary`, `GET /api/models-analysis`, `GET /api/analytics`, `GET /api/history/export?format=csv\|json`, `GET /api/export-db`, `GET /api/workspaces`, `GET /api/audit`, `GET /api/health`, `GET /api/logs`, `GET /api/matrix/:parent`, `GET /api/dry-run/:task`, `GET /api/routing`, `GET /api/spend`, `GET /api/run`, `GET /api/route`  
 `POST /api/run/:name`, `POST /api/delete/:name`, `POST /api/cancel-matrix/:name`, `POST /api/matrix-cleanup`, `POST /api/hooks/:name`.
 
 ---

@@ -2,7 +2,7 @@
 
 Translations: [English](TOOLS.md) · [Русский](TOOLS.ru.md) · [中文](TOOLS.zh.md) · [Türkçe](TOOLS.tr.md).
 
-The agent gets the full feature set — 34 tools covering scheduling, pipelines, operations, observability and administration. The table below is the complete public contract; the same names are registered in the OpenCode plugin, the MCP server and the CLI bridge.
+The agent gets the full feature set — 37 tools covering scheduling, pipelines, operations, observability and administration. The table below is the complete public contract; the same names are registered in the OpenCode plugin, the MCP server and the CLI bridge.
 
 | Tool | Arguments | What it does |
 |---|---|---|
@@ -29,6 +29,9 @@ The agent gets the full feature set — 34 tools covering scheduling, pipelines,
 | `manage_local_ai` | `action` (`get`/`update`/`test`), `mode?`, `baseUrl?`, `model?`, `timeoutMs?`, `fallback?`, `confidenceThreshold?`, `shadow?` | Read, update or test the local triage assistant; `test` sends one synthetic notification and reports latency and verdict |
 | `manage_templates` | `action`, template fields | List, save or delete reusable task templates |
 | `manage_profiles` | `action`, `name?`, `port?` | List, create, switch or delete isolated profiles |
+| `manage_routing` | `action` (`get`/`status`/`update`/`clear`), `exploreBudget?`, `deadlineAware?`, `uncertaintyAbstain?`, `betaCiWidthMax?`, `providerCacheMark?`, `vramProbe?` | Read or update the persisted routing configuration (admin profile); `providerCacheMark` is write-only and never returned; `status` also reports the cloud-spend cap evaluation. Mutations are audited |
+| `list_approvals` | `limit?` | Pending approval queue for review (admin profile) |
+| `decide_approval` | `requestId`, `decision` (`approve`/`reject`), `decidedBy?` | Approve or reject a pending approval request (admin profile); audited |
 | `transfer_tasks` | `action`, `data?` | Export all tasks to JSON or import them back |
 | `send_notification` | `action` (`test`/`digest`), `channel?` (`all`/`webhook`/`telegram`/`native`) | Test the notification channels or send the digest |
 | `get_dashboard_info` | — | Dashboard port/URL, platform, title, active profile |
@@ -43,6 +46,6 @@ The agent gets the full feature set — 34 tools covering scheduling, pipelines,
 
 `schedule_task` also accepts the full matrix configuration (`workspaceIds`, `strategy`, `failureMode`, `aggregation`, `concurrency`, `overrides`, `createAggregator`).
 
-The MCP server exposes the same 34 tools plus the `batch_call` transport helper. See [README.md](../README.md) for client setup and the resource/prompt contract.
+The MCP server exposes the same 37 tools plus the `batch_call` transport helper. See [README.md](../README.md) for client setup and the resource/prompt contract.
 
 Tool descriptions and JSON schemas stay English by design, even when the interface locale is Russian, Chinese or Turkish.

@@ -328,7 +328,7 @@ Kapı hatasında yönlendirici buluta **kural gereği** yükseltir, modelin kat�
 
 | Path | Role |
 | --- | --- |
-| `src/index.ts` | Plugin yaşam döngüsü, 34 agent aracı (araç profiliyle filtrelendi), 63 RPC işleyicisi, görev CRUD, görünüm montajı; `dry_run`, `compact` geçmişi ve kısa çekirdek-aracı şemaları |
+| `src/index.ts` | Plugin yaşam döngüsü, 37 agent aracı (araç profiliyle filtrelendi), 65 RPC işleyicisi, görev CRUD, görünüm montajı; `dry_run`, `compact` geçmişi ve kısa çekirdek-aracı şemaları |
 | `src/core/tool-profile.ts` | Araç profilleri `core` (11 okuma/kontrol aracı, `emit_event` ve eski görev temizliği için `delete_task` dahil), `admin` (+9 gelişmiş/yönetim aracı), `all` (tam 34); `AGENT_STEWARD_TOOL_PROFILE` arayüzü seçer |
 | `src/rpc.ts` | Her RPC yöntemi için JSON şema sözleşmeleri |
 | `src/server.ts` | Yerel web paneli HTTP sunucusu ve HTML renderleme (tek GUI yüzeyi) |

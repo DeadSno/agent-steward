@@ -49,13 +49,16 @@ for (const method of [
 }
 
 // QA-P3.8: при ошибке pause/resume поле `paused` отражает реальное состояние,
-// а не запрошенное действие.
+// а не запрошенное действие. С ST-88.1-rebalance (PROD-6) логика pause/resume
+// живёт в src/core/task-pause.ts — проверяем оба источника.
+const pauseSrc = fs.readFileSync(path.join(root, "src", "core", "task-pause.ts"), "utf8");
+const pauseAllSrc = indexSrc + "\n" + pauseSrc;
 assert(
-  /message: t\("tool\.error\.taskNotFound"[\s\S]{0,600}paused: false/.test(indexSrc),
+  /message: t\("tool\.error\.taskNotFound"[\s\S]{0,600}paused: false/.test(pauseAllSrc),
   "QA-P3.8: несуществующая задача возвращает paused:false",
 );
 assert(
-  (indexSrc.match(/paused: definition\.paused \?\? false/g) ?? []).length >= 3,
+  (pauseAllSrc.match(/paused: definition\.paused \?\? false/g) ?? []).length >= 3,
   "QA-P3.8: error-ветки берут paused из определения задачи",
 );
 

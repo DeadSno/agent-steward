@@ -45,10 +45,10 @@ try {
 
   const tools = await client.listTools();
   // IM-4: `batch_call` — хелпер MCP-транспорта, а не агентский инструмент.
-  // Контракт TOOL_NAMES (34) не меняется; реестр MCP содержит 34 + 1.
+  // Контракт TOOL_NAMES (37) не меняется; реестр MCP содержит 37 + 1.
   const helperName = "batch_call";
   const agentTools = tools.tools.filter((t) => t.name !== helperName);
-  check("P-2.1: MCP registry отдаёт 34 инструмента и хелпер batch_call", () => {
+  check("P-2.1: MCP registry отдаёт 37 инструментов и хелпер batch_call", () => {
     assert.equal(tools.tools.length, TOOL_NAMES.length + 1);
     assert.equal(new Set(tools.tools.map((t) => t.name)).size, TOOL_NAMES.length + 1);
     assert.equal(agentTools.length, TOOL_NAMES.length);

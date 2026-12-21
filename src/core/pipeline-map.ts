@@ -16,6 +16,7 @@ import {
   type PipelineStep,
   type PipelineTrigger,
 } from "./pipeline-spec.js";
+import { normalizeGateSpec, toLegacyGateFields } from "./gate-spec.js";
 
 export interface PipelineMapOptions {
   /**
@@ -57,6 +58,12 @@ export function pipelineSpecToTasks(spec: PipelineSpec, options: PipelineMapOpti
 
     const dependsOn = step.needs?.length ? step.needs.map((need) => nameByStep.get(need.toLowerCase())!) : undefined;
     const approval = normalizePipelineApproval(step.approval ?? defaults.approval);
+    // PROD-7: gateSpec шага (или defaults) нормализуется и проецируется на
+    // legacy-поля задачи; старый qualityGate шага — вход совместимости.
+    const gateSpecRaw = step.gateSpec ?? defaults.gateSpec;
+    const gateSpecResult = normalizeGateSpec(gateSpecRaw, { qualityGate: step.qualityGate });
+    const gateSpec = gateSpecResult.ok && Object.keys(gateSpecResult.spec).length > 0 ? gateSpecResult.spec : undefined;
+    const gateLegacy = gateSpec ? toLegacyGateFields(gateSpec) : { qualityGate: step.qualityGate };
 
     const task: TaskDefinition = {
       name: nameByStep.get(step.id.toLowerCase())!,
@@ -66,7 +73,11 @@ export function pipelineSpecToTasks(spec: PipelineSpec, options: PipelineMapOpti
       // cron, задачу запускает DAG-движок после успеха зависимостей.
       triggerType: trigger === "dag" ? "file" : trigger,
       ...(dependsOn ? { dependsOn } : {}),
-      ...(step.qualityGate !== undefined ? { qualityGate: step.qualityGate } : {}),
+      ...(gateLegacy.qualityGate !== undefined ? { qualityGate: gateLegacy.qualityGate } : {}),
+      ...(gateSpec !== undefined ? { gateSpec } : {}),
+      ...(gateLegacy.answerExpect !== undefined ? { answerExpect: gateLegacy.answerExpect } : {}),
+      ...(gateLegacy.artifacts !== undefined ? { artifacts: gateLegacy.artifacts as TaskDefinition["artifacts"] } : {}),
+      ...(gateLegacy.filesCreate !== undefined ? { filesCreate: gateLegacy.filesCreate } : {}),
       ...(step.beforeScript !== undefined ? { beforeScript: step.beforeScript } : {}),
       ...(step.afterScript !== undefined ? { afterScript: step.afterScript } : {}),
       ...(step.guards !== undefined ? { guards: step.guards } : {}),
@@ -203,6 +214,15 @@ export function tasksToPipelineSpec(tasks: TaskDefinition[], pipelineName: strin
       ...(task.retryCount !== undefined ? { retryCount: task.retryCount } : {}),
       ...(task.retryDelay !== undefined ? { retryDelay: task.retryDelay } : {}),
       ...(task.qualityGate !== undefined ? { qualityGate: task.qualityGate } : {}),
+      // PROD-7: gateSpec экспортируем, только если он несёт сверх shell-команды.
+      ...(task.gateSpec &&
+      (task.gateSpec.artifacts?.length ||
+        task.gateSpec.assertions ||
+        task.gateSpec.semantic ||
+        task.gateSpec.writeScope?.length ||
+        (task.gateSpec.shell && task.gateSpec.shell !== task.qualityGate))
+        ? { gateSpec: task.gateSpec }
+        : {}),
       ...(task.beforeScript !== undefined ? { beforeScript: task.beforeScript } : {}),
       ...(task.afterScript !== undefined ? { afterScript: task.afterScript } : {}),
       ...(task.guards !== undefined ? { guards: task.guards } : {}),

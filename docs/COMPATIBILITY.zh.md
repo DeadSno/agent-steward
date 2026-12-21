@@ -58,10 +58,10 @@ OpenCode 版本的统一契约，该包所适配的版本。README、CI 和测�
 
 | 检查 | 覆盖内容 |
 |---|---|
-| `test-dual-entry.mjs` | default export 形式 (`id`、`setup`、`server`)、`createV1Hooks` → `tool` + `dispose`、34 个工具、与 V2 注册表 `createToolHandlers` 的名称匹配、zod 跨版本 |
+| `test-dual-entry.mjs` | default export 形式 (`id`、`setup`、`server`)、`createV1Hooks` → `tool` + `dispose`、37 个工具、与 V2 注册表 `createToolHandlers` 的名称匹配、zod 跨版本 |
 | `test-v1-integration.mjs` | 实际 V1 路径：`server({ directory })`、隔离的 `OPENCODE_SCHEDULER_HOME` 和仪表板端口、三个只读工具、重复 `dispose` |
 | `test-docs.mjs` | 文档和代码中的契约：公共 `exports`、键 `plugin`/`plugins`、状态不变量 |
-| `test-surface-contract.mjs` | 单一表面守卫：34 个工具和 63 个 RPC (计数 + 名称 SHA-256)、`SCHEMA_VERSION`、外部契约和 `package.json`、此文件及 CI 中的 Node/OpenCode V1/V2/MCP 版本；OpenCode/MCP subpath 导入允许列表 |
+| `test-surface-contract.mjs` | 单一表面守卫：37 个工具和 65 个 RPC (计数 + 名称 SHA-256)、`SCHEMA_VERSION`、外部契约和 `package.json`、此文件及 CI 中的 Node/OpenCode V1/V2/MCP 版本；OpenCode/MCP subpath 导入允许列表 |
 | CI `compat-v1` / `compat-v2` | 单独作业：V1 SDK `1.19.x` 和 V2 SDK `2.3.0` (安装在 `2.2.7` 之上)，不阻塞三个操作系统的矩阵 |
 
 通过 OpenCode CLI 进行完整加载需要模型和工作凭据，因此 CI 中不启动：`run` 使用实战密钥仍为手动检查。自动证明入口点级别和实际 `server()`，包括 SQLite、恢复和工具注册。

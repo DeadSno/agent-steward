@@ -61,7 +61,7 @@ işleyiciler, denetim ve sonuçlar paylaşılır; tek fark, ajanın araçları n
 | `test-dual-entry.mjs` | varsayılan dışa aktarımın şekli (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 araç, V2 kayıt defteri `createToolHandlers` ile eşleşme, çapraz sürüm zod |
 | `test-v1-integration.mjs` | gerçek V1 yolu: `server({ directory })`, izole `OPENCODE_SCHEDULER_HOME` ve dashboard portu, üç salt-okunur araç, tekrarlanan `dispose` |
 | `test-docs.mjs` | dokümantasyonda ve kodda sözleşme: genel `exports`, `plugin`/`plugins` anahtarları, durum değişmezleri |
-| `test-surface-contract.mjs` | tek yüzey koruması: 34 araç ve 63 RPC (ad sayaç + SHA-256), `SCHEMA_VERSION`, `package.json` içindeki dış sözleşme ve Node/OpenCode V1/V2/MCP sürümleri, bu dosya ve CI; OpenCode/MCP alt yol içe aktarmalarının allowlist'i |
+| `test-surface-contract.mjs` | tek yüzey koruması: 37 araç ve 65 RPC (ad sayaç + SHA-256), `SCHEMA_VERSION`, `package.json` içindeki dış sözleşme ve Node/OpenCode V1/V2/MCP sürümleri, bu dosya ve CI; OpenCode/MCP alt yol içe aktarmalarının allowlist'i |
 | CI `compat-v1` / `compat-v2` | ayrı görevler: V1 SDK `1.19.x` ve V2 SDK `2.3.0` (`2.2.7` üzerine kurulur); üç-OS matrisini engellemezler |
 
 OpenCode CLI üzerinden tam yükleme bir model ve çalışan kimlik bilgileri gerektirdiği için CI'de çalıştırılmaz: `run` üretim anahtarlarıyla manuel bir kontrol olarak kalır. Giriş noktası seviyesi ve gerçek `server()` otomatik olarak kanıtlanır, SQLite, kurtarma ve araç kaydı dahil.

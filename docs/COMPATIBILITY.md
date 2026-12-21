@@ -17,8 +17,8 @@ sync the rest.
 
 | Capability | V1 (`>=1.18.29`) | V2 (`>=2.2.7`) | Comment |
 |---|---|---|---|
-| 34 agent tools | yes, `tool()`; without `options.codemode` | yes, `ctx.tool.transform`; `options: { codemode: true }` | names, schemas, and handlers match |
-| Runner Code Mode catalog | 8 of 34 tools | 8 of 34 tools | a bridge/runner limitation, not a registry one: the other 26 are called by name via MCP, CLI, and HTTP RPC (QA-D316-19) |
+| 37 agent tools | yes, `tool()`; without `options.codemode` | yes, `ctx.tool.transform`; `options: { codemode: true }` | names, schemas, and handlers match |
+| Runner Code Mode catalog | 8 of 37 tools | 8 of 37 tools | a bridge/runner limitation, not a registry one: the other 29 are called by name via MCP, CLI, and HTTP RPC (QA-D316-19) |
 | Hooks (tool / session / event / config) | yes, string keys in `Hooks` | yes, typed domains `ctx.*` | the API exists, but the plugin does **not** use it — see below |
 | Sidebar TUI/GUI | removed in 0.0.13 (CUT-1) | removed | removed |
 | GUI panel | removed in 0.0.13 (CUT-1) | removed | removed |
@@ -69,10 +69,10 @@ are shared; the only difference is how the agent invokes them.
 
 | Check | What it covers |
 |---|---|
-| `test-dual-entry.mjs` | shape of the default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 tools, name matching against the V2 registry `createToolHandlers`, cross-version zod |
+| `test-dual-entry.mjs` | shape of the default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 37 tools, name matching against the V2 registry `createToolHandlers`, cross-version zod |
 | `test-v1-integration.mjs` | the real V1 path: `server({ directory })`, isolated `OPENCODE_SCHEDULER_HOME` and dashboard port, three read-only tools, repeated `dispose` |
 | `test-docs.mjs` | contract in documentation and code: public `exports`, `plugin`/`plugins` keys, state invariants |
-| `test-surface-contract.mjs` | single surface guard: 34 tools and 63 RPCs (name counter + SHA-256), `SCHEMA_VERSION`, external contract and Node/OpenCode V1/V2/MCP versions in `package.json`, this file, and CI; allowlist of OpenCode/MCP subpath imports |
+| `test-surface-contract.mjs` | single surface guard: 37 tools and 65 RPCs (name counter + SHA-256), `SCHEMA_VERSION`, external contract and Node/OpenCode V1/V2/MCP versions in `package.json`, this file, and CI; allowlist of OpenCode/MCP subpath imports |
 | CI `compat-v1` / `compat-v2` | separate jobs: V1 SDK `1.19.x` and V2 SDK `2.3.0` (installed on top of `2.2.7`); they do not block the three-OS matrix |
 
 A full load through the OpenCode CLI requires a model and working credentials,

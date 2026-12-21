@@ -162,7 +162,7 @@ try {
     otherPluginPort.status === 403
   );
 
-  const evilRun = await fetch(`${base}/api/run`, {
+  const evilRun = await fetch(`${base}/api/run/test-task`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: "https://evil.example" },
     body: JSON.stringify({ name: "test-task" }),

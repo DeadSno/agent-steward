@@ -182,8 +182,8 @@ check(
 // QA-D316-19: лимит каталога Code Mode и альтернативные пути обязаны быть
 // задокументированы — иначе агент делает вывод об отсутствии инструмента.
 check(
-  "QA-D316-19: COMPATIBILITY фиксирует 8 из 34 и пути MCP/CLI/RPC",
-  compatText.includes("| Runner Code Mode catalog | 8 of 34 tools |") &&
+  "QA-D316-19: COMPATIBILITY фиксирует 8 из 37 и пути MCP/CLI/RPC",
+  compatText.includes("| Runner Code Mode catalog | 8 of 37 tools |") &&
     compatText.includes("MCP, CLI, and HTTP RPC")
 );
 
@@ -1099,7 +1099,7 @@ check(
   const mcpNames = new Set([...appendixB.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
   check(
     "DEEP-4.1: колонка «агент» ссылается на MCP-инструмент из Приложения B",
-    mcpNames.size === 34 &&
+    mcpNames.size === 37 &&
       expectedIds.every((id) =>
         [...(rows.get(id)?.[1] ?? "").matchAll(/`([a-z_]+)`/g)].some((m) =>
           mcpNames.has(m[1]),
@@ -1510,14 +1510,14 @@ check(
   const hasToolRows = (text) =>
     ["backup_db", "restore_db", "report_bug"].every((name) => text.includes(`\`${name}\``));
   check(
-    "V009-2: RU/ZH README декларируют 34 инструмента и перечисляют backup/restore/report_bug",
-    /34 инструмента/.test(ru) && /34 个工具/.test(zh) &&
+    "V009-2: RU/ZH README декларируют 37 инструментов и перечисляют backup/restore/report_bug",
+    /37 инструментов/.test(ru) && /37 个工具/.test(zh) &&
       hasToolRows(ru) && hasToolRows(zh) &&
       !/32 инструментов/.test(ru) && !/32 个工具/.test(zh) && !/25 个 agent 工具/.test(zh),
   );
   check(
     "V009-2: негатив — возврат старых счётчиков в RU/ZH детектируется",
-    !/34 个工具/.test(zh.replaceAll("34 个工具", "32 个工具")),
+    !/37 个工具/.test(zh.replaceAll("37 个工具", "32 个工具")),
   );
 
   const lock = JSON.parse(read("package-lock.json"));

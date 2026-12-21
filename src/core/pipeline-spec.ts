@@ -11,6 +11,7 @@ import { isValidIanaTimeZone, normalizeCron, parseCron, validateLaunchWindow } f
 import { safeStringify } from "../text.js";
 import { validateModelId, validateTaskName } from "../types.js";
 import { normalizeTaskGuards, type TaskGuards } from "./guard.js";
+import { normalizeGateSpec, type GateSpec } from "./gate-spec.js";
 
 /** Версия формата, которую понимает этот модуль. */
 export const PIPELINE_VERSION = 1;
@@ -93,6 +94,8 @@ export interface PipelineDefaults {
   timezone?: string;
   /** ST-120.1: подтверждение перед запуском шага. */
   approval?: PipelineApprovalInput;
+  /** PROD-7: Gate Spec 2.0 по умолчанию для шагов без собственного gateSpec. */
+  gateSpec?: GateSpec | string;
 }
 
 /** Один шаг pipeline. */
@@ -117,6 +120,8 @@ export interface PipelineStep {
   retryCount?: number;
   retryDelay?: number;
   qualityGate?: string;
+  /** PROD-7: Gate Spec 2.0 шага (shell/artifacts/assertions/semantic advisory/writeScope). */
+  gateSpec?: GateSpec | string;
   beforeScript?: string;
   afterScript?: string;
   /** W-3: guard-условия шага; при невыполнении запуск пропускается. */
@@ -179,6 +184,7 @@ const DEFAULTS_KEYS = new Set([
   "deniedTools",
   "timezone",
   "approval",
+  "gateSpec",
 ]);
 const STEP_KEYS = new Set([
   "id",
@@ -196,6 +202,7 @@ const STEP_KEYS = new Set([
   "retryCount",
   "retryDelay",
   "qualityGate",
+  "gateSpec",
   "beforeScript",
   "afterScript",
   "guards",
@@ -476,6 +483,7 @@ export function validatePipelineSpec(input: unknown): PipelineValidationResult {
     validateOptionalString(raw.workingDirectory, `${path}.workingDirectory`, err);
     validateOptionalString(raw.workspaceId, `${path}.workspaceId`, err);
     validateOptionalString(raw.qualityGate, `${path}.qualityGate`, err);
+    validateGateSpecField(raw.gateSpec, `${path}.gateSpec`, err);
     validateOptionalString(raw.beforeScript, `${path}.beforeScript`, err);
     validateOptionalString(raw.afterScript, `${path}.afterScript`, err);
     if (raw.guards !== undefined) {
@@ -569,6 +577,15 @@ function validateDefaults(
   }
   if (defaults.approval !== undefined) {
     validateApproval(defaults.approval, "defaults.approval", err, warn);
+  }
+  validateGateSpecField(defaults.gateSpec, "defaults.gateSpec", err);
+}
+
+function validateGateSpecField(value: unknown, path: string, err: (path: string, message: string) => void): void {
+  if (value === undefined) return;
+  const result = normalizeGateSpec(value);
+  if (!result.ok) {
+    for (const error of result.errors) err(path, error);
   }
 }
 
