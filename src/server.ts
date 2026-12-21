@@ -38,6 +38,7 @@ import { buildOtlpExport } from "./core/otel.js";
 import { auditDateFilterError, readAuditLog, recordAudit } from "./core/audit.js";
 import { getLocale, t } from "./i18n.js";
 import { localizeDashboardHtml } from "./dashboard-i18n.js";
+import { validateMissionComment, type MissionBoard } from "./core/mission-board.js";
 
 /**
  * Локальный веб-дашборд (Спринт 5).
@@ -172,6 +173,20 @@ export interface DashboardDeps {
   }>;
   /** Очистка клонов/агрегаторов, чьи матрицы удалены (Спринт 16). */
   cleanupMatrixOrphans?: () => Promise<string[]>;
+  /** PROD-9: доска миссий — карточки одобрений с gate-отчётом, маршрутом и стоимостью. */
+  getMissions?: () => Promise<MissionBoard>;
+  /** PROD-9: approve/reject через общий approval-api (аудит + restart-семантика). */
+  decideMission?: (
+    requestId: string,
+    decision: "approve" | "reject",
+    decidedBy: string,
+  ) => Promise<{ success: boolean; error?: string; restart?: string }>;
+  /** PROD-9: follow-up задача из inline-комментария (создаётся на паузе; auto-merge запрещён). */
+  createMissionFollowUp?: (input: {
+    requestId: string;
+    comment: string;
+    author?: string | null;
+  }) => Promise<{ taskName: string; paused: boolean }>;
 }
 
 /** Метрики конкретной задачи, собранные из history.json. */
@@ -924,6 +939,7 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       pathname === "/api/export-db" ||
       pathname === "/api/workspaces" ||
       pathname === "/api/audit" ||
+      pathname === "/api/missions" ||
       pathname === "/api/health" ||
       pathname === "/api/logs" ||
       pathname === "/metrics" ||
@@ -933,7 +949,8 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       sendJson(res, 405, { error: t("server.methodNotAllowed") });
       return;
     }
-    const knownPost = /^\/api\/(run|delete|hooks|cancel-matrix)\//.test(pathname) || pathname === "/api/matrix-cleanup";
+    const knownPost =
+      /^\/api\/(run|delete|hooks|cancel-matrix|missions)\//.test(pathname) || pathname === "/api/matrix-cleanup";
     if (knownPost && req.method !== "POST") {
       sendJson(res, 405, { error: t("server.methodNotAllowed") });
       return;
@@ -1037,6 +1054,21 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     if (req.method === "GET" && pathname === "/api/tasks") {
       const tasks = await collectTasksWithMetrics(deps);
       sendJson(res, 200, { tasks });
+      return;
+    }
+
+    // PROD-9: доска миссий (карточки одобрений с gate-отчётом/маршрутом/стоимостью).
+    if (req.method === "GET" && pathname === "/api/missions") {
+      if (!deps.getMissions) {
+        sendJson(res, 501, { success: false, error: "Доска миссий не подключена." });
+        return;
+      }
+      try {
+        const board = await deps.getMissions();
+        sendJson(res, 200, { success: true, board });
+      } catch (err: unknown) {
+        sendJson(res, 500, { success: false, error: sanitizeError(err) });
+      }
       return;
     }
 
@@ -1637,6 +1669,121 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       return;
     }
 
+    // PROD-9: решение по одобрению — POST /api/missions/decide/:requestId/:decision.
+    // Идёт через общий approval-api: первое решение фиксируется аудитом и не
+    // перезаписывается; approve с сохранённым планом запускает restart.
+    const missionDecideMatch = req.method === "POST" && /^\/api\/missions\/decide\/([^/]+)\/([^/]+)$/.exec(pathname);
+    if (missionDecideMatch) {
+      const requestId = decodeURIComponent(missionDecideMatch[1]).replace(/\/+$/, "");
+      const decision = decodeURIComponent(missionDecideMatch[2]).replace(/\/+$/, "");
+      if (!requestId) {
+        sendJson(res, 400, { success: false, error: "Не передан requestId одобрения." });
+        return;
+      }
+      if (decision !== "approve" && decision !== "reject") {
+        sendJson(res, 400, { success: false, error: "Решение должно быть approve или reject." });
+        return;
+      }
+      if (!deps.decideMission) {
+        sendJson(res, 501, { success: false, error: "Решения по одобрениям не подключены." });
+        return;
+      }
+      try {
+        const result = await deps.decideMission(requestId, decision, "dashboard");
+        if (!result.success) {
+          const notFound = /не найд|not found/i.test(result.error ?? "");
+          sendJson(res, notFound ? 404 : 409, {
+            success: false,
+            error: result.error ?? "Решение не применено.",
+          });
+          return;
+        }
+        recordAudit({
+          action: "mission.decide",
+          targetType: "approval",
+          target: requestId,
+          actor: "http",
+          source: "POST /api/missions/decide/:requestId/:decision",
+          remote: req.socket.remoteAddress ?? null,
+          details: { decision, restart: result.restart ?? null },
+        });
+        sendJson(res, 200, {
+          success: true,
+          message:
+            decision === "approve"
+              ? "Одобрение принято. Перезапуск: " + (result.restart ?? "manual") + "."
+              : "Одобрение отклонено, выполнение остановлено.",
+          restart: result.restart ?? null,
+        });
+      } catch (err: unknown) {
+        sendJson(res, 500, { success: false, error: sanitizeError(err) });
+      }
+      return;
+    }
+
+    // PROD-9: inline-комментарий → follow-up задача на паузе.
+    // POST /api/missions/comment/:requestId, тело JSON {comment, author?}.
+    // Текст комментария в аудит не пишем — только длину и имя созданной задачи.
+    const missionCommentMatch = req.method === "POST" && /^\/api\/missions\/comment\/([^/]+)$/.exec(pathname);
+    if (missionCommentMatch) {
+      const requestId = decodeURIComponent(missionCommentMatch[1]).replace(/\/+$/, "");
+      if (!requestId) {
+        sendJson(res, 400, { success: false, error: "Не передан requestId одобрения." });
+        return;
+      }
+      if (!deps.createMissionFollowUp) {
+        sendJson(res, 501, { success: false, error: "Создание follow-up задач не подключено." });
+        return;
+      }
+      const bodyResult = await readRequestBody(req, 16384);
+      if (!bodyResult.ok) {
+        sendJson(res, bodyResult.status, { success: false, error: bodyResult.error });
+        return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(bodyResult.body.toString("utf-8"));
+      } catch {
+        sendJson(res, 400, { success: false, error: "Тело запроса должно быть валидным JSON." });
+        return;
+      }
+      const body =
+        parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : {};
+      const validated = validateMissionComment(body.comment);
+      if (!validated.ok) {
+        sendJson(res, 400, { success: false, error: validated.error });
+        return;
+      }
+      const author = typeof body.author === "string" && body.author.trim() ? body.author.trim() : null;
+      try {
+        const result = await deps.createMissionFollowUp({
+          requestId,
+          comment: validated.comment,
+          author,
+        });
+        recordAudit({
+          action: "mission.comment",
+          targetType: "approval",
+          target: requestId,
+          actor: "http",
+          source: "POST /api/missions/comment/:requestId",
+          remote: req.socket.remoteAddress ?? null,
+          details: { followUpTask: result.taskName, commentLength: validated.comment.length },
+        });
+        sendJson(res, 201, {
+          success: true,
+          taskName: result.taskName,
+          paused: result.paused,
+          message: `Follow-up задача "${result.taskName}" создана и поставлена на паузу.`,
+        });
+      } catch (err: unknown) {
+        sendJson(res, 500, { success: false, error: sanitizeError(err) });
+      }
+      return;
+    }
+
     // Любой неизвестный путь — строго JSON, чтобы клиент не пытался
     // разобрать HTML/картинку как JSON.
     sendJson(res, 404, { error: t("server.notFound") });
@@ -2140,6 +2287,11 @@ function renderPage(nonce: string): string {
     <div class="hist">
       <h2>📜 История выполнений</h2>
       <div id="history" aria-live="polite"><div class="empty">Загрузка…</div></div>
+    </div>
+
+    <div class="hist">
+      <h2>🧭 Миссии и ревью</h2>
+      <div id="missions" aria-live="polite"><div class="empty">Загрузка…</div></div>
     </div>
 
     <div class="hist">
@@ -3248,6 +3400,122 @@ function renderPage(nonce: string): string {
   // Без него кросс-сайтовый fetch не пройдёт (нужен CORS-preflight, которого нет).
   var CLIENT_HEADERS = { 'X-Scheduler-Client': 'dashboard' };
 
+  // PROD-9: доска миссий — карточки одобрений с diff/gate/маршрутом/стоимостью,
+  // inline decide и комментарий → follow-up задача. Auto-merge здесь нет и не будет.
+  var lastMissions = [];
+
+  function missionCardHtml(card, idx) {
+    var gate = card.gate;
+    var gateText = gate
+      ? 'gate: ' + esc(gate.verdict || '—') + ' · ' + esc(gate.gateType || '—') +
+        (gate.routeReason ? ' · маршрут: ' + esc(gate.routeReason) : (gate.routeSource ? ' · источник: ' + esc(gate.routeSource) : '')) +
+        (gate.firstPass === true ? ' · с 1-го раза ✅' : gate.firstPass === false ? ' · не с 1-го раза ⚠' : '') +
+        (gate.executor ? ' · ' + esc(gate.executor) : '') +
+        (gate.modelVersion ? ' · ' + esc(gate.modelVersion) : '') +
+        (card.gateMatch === 'taskType' ? ' · (подбор по имени задачи)' : card.gateMatch === 'runRef' ? ' · (подбор по запуску)' : '')
+      : 'gate: нет данных';
+    var costText = card.cost
+      ? (card.cost.tokens != null ? '💭 ' + Number(card.cost.tokens).toLocaleString('ru-RU') : '') +
+        (card.cost.costUsd != null ? ' · $' + Number(card.cost.costUsd).toFixed(4) : '')
+      : '';
+    var wtText = card.worktree
+      ? '<div class="metrics">worktree: ' + esc(card.worktree.branch || '—') +
+        (card.worktree.baseCommit ? ' · база ' + esc(String(card.worktree.baseCommit).slice(0, 12)) : '') +
+        (card.worktree.path ? ' · ' + esc(card.worktree.path) : '') + '</div>'
+      : '';
+    var decidedText = card.status !== 'pending'
+      ? '<div class="metrics">Решение: ' + esc(card.status) +
+        (card.decidedBy ? ' · ' + esc(card.decidedBy) : '') +
+        (card.decidedAt ? ' · ' + esc(new Date(card.decidedAt).toLocaleString('ru-RU')) : '') + '</div>'
+      : '';
+    var actions = card.status === 'pending'
+      ? '<div class="hist-tools">' +
+        '<button type="button" class="btn" data-mission-decide="approve" data-mission-idx="' + idx + '">✅ Одобрить</button>' +
+        '<button type="button" class="btn" data-mission-decide="reject" data-mission-idx="' + idx + '">⛔ Отклонить</button>' +
+        '</div>' +
+        '<div><textarea id="mission-comment-' + idx + '" rows="2" style="width:100%" placeholder="Комментарий ревьюера → follow-up задача (на паузе)" aria-label="Комментарий ревьюера"></textarea>' +
+        '<button type="button" class="btn" data-mission-comment="1" data-mission-idx="' + idx + '">💬 Создать follow-up из комментария</button></div>'
+      : '';
+    var diffHtml = card.diff
+      ? '<details><summary>Diff прогона</summary><pre style="white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto">' + esc(card.diff) + '</pre></details>'
+      : '';
+    return '<div class="hist-row" style="display:block;padding:10px 12px">' +
+      '<div><span class="hist-task">' + esc(card.taskName) + '</span>' +
+      ' <span class="metrics">' + esc(card.riskClass) + '</span>' +
+      ' <span class="metrics" title="Запрос одобрения">' + esc(card.requestId) + '</span>' +
+      ' <span class="metrics">' + esc(new Date(card.createdAt).toLocaleString('ru-RU')) + '</span></div>' +
+      (card.reason ? '<div class="metrics">' + esc(card.reason) + '</div>' : '') +
+      '<div class="metrics">' + gateText + (costText ? ' · ' + costText : '') + '</div>' +
+      wtText + decidedText + diffHtml + actions +
+      '</div>';
+  }
+
+  function renderMissions(board) {
+    var box = document.getElementById('missions');
+    if (!box) return;
+    var cards = (board && board.cards) || [];
+    lastMissions = cards;
+    if (!cards.length) {
+      box.innerHTML = '<div class="empty" style="padding:16px">Одобрений пока нет — карточки появятся после запуска задач с approval-gate или риск-классом R2/R3.</div>';
+      return;
+    }
+    var html = '<div class="metrics" style="padding:4px 0 8px">Всего: ' + cards.length +
+      ' · ожидает решения: ' + ((board && board.pendingCount) || 0) + '</div>';
+    for (var i = 0; i < cards.length; i++) html += missionCardHtml(cards[i], i);
+    box.innerHTML = html;
+  }
+
+  async function loadMissions() {
+    // Не затираем комментарий, который ревьюер сейчас печатает.
+    var active = document.activeElement;
+    if (active && active.id && active.id.indexOf('mission-comment-') === 0 && active.value && active.value.trim()) return;
+    try {
+      var res = await fetch('/api/missions', { cache: 'no-store', headers: CLIENT_HEADERS });
+      var data = await readJson(res);
+      renderMissions(data && data.success ? data.board : null);
+    } catch (err) {
+      console.error('Дашборд: не удалось загрузить миссии', err);
+    }
+  }
+
+  document.addEventListener('click', async function (e) {
+    var decideBtn = e.target && e.target.closest ? e.target.closest('button[data-mission-decide]') : null;
+    var commentBtn = e.target && e.target.closest ? e.target.closest('button[data-mission-comment]') : null;
+    if (!decideBtn && !commentBtn) return;
+    var btn = decideBtn || commentBtn;
+    var idx = Number(btn.getAttribute('data-mission-idx'));
+    var card = lastMissions[idx];
+    if (!card) return;
+    btn.disabled = true;
+    try {
+      if (decideBtn) {
+        var decision = btn.getAttribute('data-mission-decide');
+        var res = await fetch('/api/missions/decide/' + encodeURIComponent(card.requestId) + '/' + encodeURIComponent(decision), { method: 'POST', cache: 'no-store', headers: CLIENT_HEADERS });
+        var data = await readJson(res);
+        toast(data.success ? (data.message || 'Готово') : (data.error || 'Не удалось применить решение'), data.success ? 'ok2' : 'err2');
+      } else {
+        var ta = document.getElementById('mission-comment-' + idx);
+        var text = ta ? ta.value.trim() : '';
+        if (!text) {
+          toast('Комментарий пустой — впишите текст перед созданием follow-up.', 'err2');
+          btn.disabled = false;
+          return;
+        }
+        var res2 = await fetch('/api/missions/comment/' + encodeURIComponent(card.requestId), {
+          method: 'POST', cache: 'no-store',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, CLIENT_HEADERS),
+          body: JSON.stringify({ comment: text })
+        });
+        var data2 = await readJson(res2);
+        toast(data2.success ? (data2.message || 'Follow-up создана') : (data2.error || 'Не удалось создать follow-up'), data2.success ? 'ok2' : 'err2');
+      }
+    } catch (err) {
+      toast('Ошибка: ' + (err.message || err), 'err2');
+    }
+    btn.disabled = false;
+    await loadMissions();
+  });
+
   // P3-29: новогоднее оформление (снежинки и «украсить ёлку») — только по
   // явному флагу ?snow=1, чтобы не крутить 18 анимаций круглый год.
   var FESTIVE = false;
@@ -3808,6 +4076,10 @@ function renderPage(nonce: string): string {
 
   loadAll();
   setInterval(loadAll, 5000);
+  // PROD-9: миссии грузятся отдельно от loadAll, чтобы 5-секундный refresh
+  // не затирал комментарий ревьюера; обновление — раз в минуту (с гардом в loadMissions).
+  loadMissions();
+  setInterval(loadMissions, ANALYTICS_INTERVAL_MS);
   // IM-6: прогресс матрицы обновляется чаще, чем общий список задач.
   setInterval(loadMatrixProgress, 2000);
   loadAnalytics();

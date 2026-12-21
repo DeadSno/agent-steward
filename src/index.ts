@@ -214,6 +214,7 @@ import { getAllMetrics, getDailyMetrics } from "./db/metrics-repo.js";
 import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
 import { listRunPanel, pauseRunPanel, resumeDurableRunExecution } from "./core/run-panel-api.js";
 import { decideApprovalPanel, listApprovalPanel } from "./core/approval-api.js";
+import { createMissionBoardRuntime } from "./core/mission-board.js";
 import {
   createRoutingToolsEnvironment,
   executeDecideApproval,
@@ -5095,6 +5096,10 @@ async function startSchedulerDashboard(): Promise<void> {
     },
     cancelMatrix: (name) => cancelMatrixRun(name),
     cleanupMatrixOrphans: () => cleanupOrphanedMatrixTasks(),
+    // PROD-9: доска миссий; фабрика — в core/mission-board.ts (ST-88.1).
+    ...createMissionBoardRuntime({
+      scheduleTask: (args) => schedulerCreateTask(...(args as Parameters<typeof schedulerCreateTask>)),
+    }),
   });
   if (dashboard) {
     console.log(`[agent-steward] Открыть дашборд в браузере: http://localhost:${dashboard.port}`);

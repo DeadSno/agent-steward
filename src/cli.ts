@@ -25,7 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { closeDb, initDb } from "./db/index.js";
-import { listTasks } from "./db/tasks-repo.js";
+import { getTask, listTasks } from "./db/tasks-repo.js";
 import { loadPipelineFile } from "./core/pipeline-io.js";
 import { toOpenPipelineSpec } from "./core/pipeline-open-spec.js";
 import { buildReliabilityScorecard } from "./core/reliability-scorecard.js";
@@ -103,6 +103,17 @@ import {
 } from "./core/calibration-apply.js";
 import { fetchGithubIssue, parseGithubRef } from "./core/github-sink.js";
 import {
+  buildGithubLoopDraftPrPlan,
+  buildGithubLoopGateComment,
+  deriveGithubLoopReportKey,
+  evaluateGithubLoopTrigger,
+  maskGithubLoopText,
+  publishGithubLoopReport,
+  type GithubLoopConfig,
+  type GithubLoopEvent,
+  type GithubLoopTriggerKind,
+} from "./core/github-loop.js";
+import {
   createDoctorEnvironment,
   formatDoctorReport as formatEnvironmentReport,
   runDoctorChecks,
@@ -148,6 +159,11 @@ import {
   serializeEvalCaseStore,
   type EvalCaseStore,
 } from "./core/eval-suite.js";
+import {
+  buildEvalShadowWinReport,
+  buildLedgerShadowWinRecords,
+  formatEvalShadowWinHuman,
+} from "./core/eval-shadow-win.js";
 
 const USAGE = `agent-steward — планировщик agent jobs
 
@@ -183,6 +199,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward eval promote [--file <store.json>] [--days <n>] [--limit <n>] [--json]
   agent-steward eval run [--file <store.json>] [--records <attempts.jsonl>] [--dir <path>] [--execute] [--timeout <sec>] [--out <report.json>] [--json]
   agent-steward eval compare --baseline <report.json> --current <report.json> [--max-pass-drop <0..1>] [--max-cost-rise <ratio>] [--max-p95-rise <ratio>] [--json]
+  agent-steward eval shadow-win [--distinct-tasks] [--records <attempts.jsonl>] [--days <n>] [--limit <n>] [--min-distinct <n>] [--out <report.json>] [--json]
   agent-steward ab report --input <jsonl> [--doc <md>] [--json]
   agent-steward dataset export [--out <jsonl>] [--days <n>] [--task <name>] [--model <model>] [--limit <n>] [--strict] [--json]
   agent-steward report weekly [--weeks <n>] [--out <md>] [--policy <file.json>] [--json]
@@ -202,6 +219,12 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward secret resolve --name <NAME> [--backend auto|local|env|vault|aws|gcp] [--json]
   agent-steward ledger anchor-write|anchor-verify --path <file.json> [--json]
   agent-steward github-issue <owner/repo#123|URL> [--task-name <name>] [--cwd <dir>]
+  agent-steward github-loop plan|create --kind <issue-label|pr-review-comment|ci-failure> --ref <owner/repo#123|URL>
+                        [--label <l>] [--author <login>] [--body <text>|--body-file <f>|--event <event.json>]
+                        [--comment-id <id>] [--check-name <n>] [--check-run-id <id>] [--conclusion <c>]
+                        [--quality-gate <cmd>] [--fetch] [--cwd <dir>] [--json]
+  agent-steward github-loop report --ref <owner/repo#123|URL> (--outcome-key <k>|--run-id <id>|--latest-for-task <type>)
+                        [--publish] [--publish-pr] [--cwd <dir>] [--json]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward --version|-v|version [--json]
   agent-steward mcp
@@ -237,6 +260,8 @@ const USAGE = `agent-steward — планировщик agent jobs
   dataset   JSONL (prompt, diff, verdict gate) из gate-passed прогонов (ST-121.3)
   report    weekly: временные ряды local success rate, эскалаций и экономии (ST-121.4)
   github-issue создать one-shot задачу из GitHub issue через gh (ST-143.6)
+  github-loop план/создание задачи из GH-триггера (label/PR comment/CI) с worktree и gate;
+              report: gate-report из ledger в комментарий и draft PR, без auto-merge (PROD-10)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
   mcp       поднять 35 инструментов (34 агентских + batch_call) как MCP-сервер на stdio
   serve     поднять локальный дашборд без OpenCode
@@ -1654,6 +1679,272 @@ async function runGithubIssue(args: string[]): Promise<number> {
   }
 }
 
+/**
+ * PROD-10: GitHub loop — план/создание задачи из триггера `gh` (issue label,
+ * PR review comment, failed CI) → задача с worktree и gate; обратная запись —
+ * gate-report из ledger в комментарий и draft PR. Сеть вызывается только при
+ * явных --fetch/--publish; auto-merge запрещён (mergeBack не выставляется).
+ */
+function parseGithubLoopEventArgs(
+  rest: string[],
+  flag: (name: string) => string | undefined,
+): { event: GithubLoopEvent; config: GithubLoopConfig } | null {
+  let fromFile: Record<string, unknown> = {};
+  const eventFile = flag("--event");
+  if (eventFile) {
+    try {
+      fromFile = JSON.parse(readFileSync(eventFile, "utf8")) as Record<string, unknown>;
+    } catch (err) {
+      console.error(
+        `github-loop: не удалось прочитать --event ${eventFile}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+  let bodyFromFile: string | undefined;
+  const bodyFile = flag("--body-file");
+  if (bodyFile) {
+    try {
+      bodyFromFile = readFileSync(bodyFile, "utf8");
+    } catch (err) {
+      console.error(
+        `github-loop: не удалось прочитать --body-file ${bodyFile}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+  const asText = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
+  const kindRaw = flag("--kind") ?? asText(fromFile.kind);
+  const kind = kindRaw as GithubLoopTriggerKind | undefined;
+  if (!kind || (kind !== "issue-label" && kind !== "pr-review-comment" && kind !== "ci-failure")) {
+    console.error("github-loop: нужен --kind issue-label|pr-review-comment|ci-failure");
+    return null;
+  }
+  const ref = flag("--ref") ?? asText(fromFile.ref);
+  if (!ref) {
+    console.error("github-loop: нужен --ref owner/repo#123 или https://github.com/owner/repo/issues/123");
+    return null;
+  }
+  const event: GithubLoopEvent = {
+    kind,
+    ref,
+    label: flag("--label") ?? asText(fromFile.label) ?? null,
+    authorLogin: flag("--author") ?? asText(fromFile.authorLogin) ?? null,
+    body: bodyFromFile ?? flag("--body") ?? asText(fromFile.body) ?? null,
+    commentId: flag("--comment-id") ?? (fromFile.commentId != null ? String(fromFile.commentId) : null),
+    checkName: flag("--check-name") ?? asText(fromFile.checkName) ?? null,
+    checkRunId: flag("--check-run-id") ?? (fromFile.checkRunId != null ? String(fromFile.checkRunId) : null),
+    conclusion: flag("--conclusion") ?? asText(fromFile.conclusion) ?? null,
+    url: flag("--url") ?? asText(fromFile.url) ?? null,
+  };
+  const config: GithubLoopConfig = {
+    label: flag("--label-config"),
+    command: flag("--command"),
+    botLogin: flag("--bot-login"),
+    qualityGate: flag("--quality-gate"),
+  };
+  return { event, config };
+}
+
+async function runGithubLoop(args: string[]): Promise<number> {
+  const [command, ...rest] = args;
+  const json = rest.includes("--json");
+  if (!command || command === "--help" || command === "-h" || command === "help") {
+    console.error(
+      "agent-steward github-loop plan|create|report --kind <issue-label|pr-review-comment|ci-failure> --ref <owner/repo#123|URL> [--json]",
+    );
+    return command ? 0 : 2;
+  }
+  const flag = (name: string): string | undefined => {
+    const index = rest.indexOf(name);
+    if (index === -1) return undefined;
+    const value = rest[index + 1];
+    return value && !value.startsWith("--") ? value : undefined;
+  };
+
+  if (command === "plan") {
+    const built = parseGithubLoopEventArgs(rest, flag);
+    if (!built) return 2;
+    const plan = evaluateGithubLoopTrigger(built.event, built.config);
+    if (json) {
+      console.log(JSON.stringify(plan, null, 2));
+    } else if (plan.action === "create") {
+      console.log(`github-loop: create задача ${plan.task?.name ?? "?"} (marker ${plan.marker ?? "?"})`);
+    } else {
+      console.log(`github-loop: skip (${plan.reason ?? "skip"}) kind=${plan.kind} ref=${plan.refText}`);
+    }
+    return 0;
+  }
+
+  if (command === "create") {
+    const built = parseGithubLoopEventArgs(rest, flag);
+    if (!built) return 2;
+    const plan = evaluateGithubLoopTrigger(built.event, built.config);
+    if (plan.action === "skip" || !plan.task || !plan.ref) {
+      if (json) {
+        console.log(JSON.stringify({ created: false, reason: plan.reason ?? "skip", plan }, null, 2));
+      } else {
+        console.log(`github-loop: skip (${plan.reason ?? "skip"}) — задача не создана`);
+      }
+      return 0;
+    }
+    const cwd = flag("--cwd") ?? process.cwd();
+    let prompt = plan.task.prompt;
+    initDb();
+    try {
+      if (getTask(plan.task.name)) {
+        if (json) {
+          console.log(JSON.stringify({ created: false, reason: "duplicate", taskName: plan.task.name }, null, 2));
+        } else {
+          console.log(`github-loop: задача ${plan.task.name} уже существует (duplicate), новая не создана`);
+        }
+        return 0;
+      }
+      if (rest.includes("--fetch")) {
+        const fetched = await fetchGithubIssue(plan.ref, undefined, cwd);
+        if (!fetched.issue) {
+          console.error(
+            `github-loop: GitHub недоступен для обогащения промпта: ${fetched.reason ?? "неизвестная ошибка"}`,
+          );
+          return 1;
+        }
+        prompt = `${prompt}\n\n---\nIssue/PR (${fetched.issue.url}):\n${maskGithubLoopText(fetched.issue.title)}\n\n${maskGithubLoopText(fetched.issue.body)}`;
+      }
+      const def: TaskDefinition = {
+        name: plan.task.name,
+        schedule: "",
+        triggerType: "once",
+        runAt: new Date(Date.now() + 60_000).toISOString(),
+        prompt,
+        workingDirectory: cwd,
+        worktree: true,
+        qualityGate: plan.task.qualityGate,
+      };
+      await persistDefinition(def);
+      if (json) {
+        console.log(
+          JSON.stringify(
+            { created: true, taskName: def.name, worktree: true, autoMerge: false, marker: plan.marker },
+            null,
+            2,
+          ),
+        );
+      } else {
+        console.log(
+          `Создана задача ${def.name} из триггера ${plan.kind} ${plan.refText} (worktree, запуск once через ~1 мин; auto-merge запрещён)`,
+        );
+      }
+      return 0;
+    } catch (err) {
+      console.error(`github-loop: не удалось создать задачу: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    } finally {
+      closeDb();
+    }
+  }
+
+  if (command === "report") {
+    const refText = flag("--ref");
+    const ref = refText ? parseGithubRef(refText) : null;
+    if (!ref) {
+      console.error("github-loop report: нужен --ref owner/repo#123|URL");
+      return 2;
+    }
+    const outcomeKey = flag("--outcome-key");
+    const runIdSelector = flag("--run-id");
+    const latestForTask = flag("--latest-for-task");
+    const selectors = [outcomeKey, runIdSelector, latestForTask].filter(Boolean);
+    if (selectors.length !== 1) {
+      console.error("github-loop report: укажите ровно один селектор --outcome-key|--run-id|--latest-for-task");
+      return 2;
+    }
+    let gate: ReturnType<typeof listAllGateOutcomes>[number] | undefined;
+    initDb();
+    try {
+      const rows = listAllGateOutcomes();
+      if (outcomeKey) {
+        gate = rows.find((row) => row.outcomeKey === outcomeKey);
+      } else if (runIdSelector) {
+        gate = rows.find((row) => row.runId === runIdSelector);
+      } else {
+        gate = rows
+          .filter((row) => row.taskType === latestForTask)
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+      }
+    } catch (err) {
+      console.error(`github-loop report: ledger недоступен: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    } finally {
+      closeDb();
+    }
+    if (!gate) {
+      console.error("github-loop report: запись gate_outcomes не найдена по селектору");
+      return 1;
+    }
+    const dedupKey = deriveGithubLoopReportKey(ref, gate);
+    const cwd = flag("--cwd") ?? process.cwd();
+    if (!rest.includes("--publish")) {
+      const comment = buildGithubLoopGateComment({ dedupKey, gate });
+      const draftPr = buildGithubLoopDraftPrPlan({ ref, dedupKey, gateComment: comment });
+      if (json) {
+        console.log(
+          JSON.stringify(
+            { ref, dedupKey, marker: `<!-- agent-steward:loop:${dedupKey} -->`, comment, draftPr, published: false },
+            null,
+            2,
+          ),
+        );
+      } else {
+        console.log(comment);
+      }
+      return 0;
+    }
+    const result = await publishGithubLoopReport({
+      ref,
+      gate,
+      dedupKey,
+      cwd,
+      publishPr: rest.includes("--publish-pr"),
+    });
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            ref,
+            dedupKey,
+            posted: result.posted,
+            reason: result.reason ?? null,
+            prPublished: result.prPublished,
+            prReason: result.prReason ?? null,
+            prPlan: result.prPlan,
+            comment: result.comment,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        result.posted
+          ? `github-loop: gate-report опубликован в ${ref.owner}/${ref.repo}#${ref.number}`
+          : `github-loop: комментарий не опубликован (${result.reason ?? "unknown"})`,
+      );
+    }
+    if (!result.posted && result.reason !== "duplicate") {
+      console.error(`github-loop: gh отказал в комментарии: ${result.reason ?? "unknown"}`);
+      return 1;
+    }
+    if (rest.includes("--publish-pr") && !result.prPublished) {
+      console.error(`github-loop: gh отказал в draft PR: ${result.prReason ?? "unknown"}`);
+      return 1;
+    }
+    return 0;
+  }
+
+  console.error(`Неизвестная подкоманда github-loop: ${command}`);
+  return 2;
+}
+
 /** SE-1.3: внешний якорь цепочки gate_outcomes в отдельном файле. */
 async function runLedger(args: string[]): Promise<number> {
   const [command, ...rest] = args;
@@ -2115,6 +2406,7 @@ function runGateCommand(args: string[]): number {
 interface EvalCliOptions {
   json: boolean;
   execute: boolean;
+  distinctTasks: boolean;
   file?: string;
   title?: string;
   task?: string;
@@ -2134,6 +2426,7 @@ interface EvalCliOptions {
   maxPassDrop?: string;
   maxCostRise?: string;
   maxP95Rise?: string;
+  minDistinct?: string;
 }
 
 type EvalStringOptionKey = {
@@ -2159,16 +2452,19 @@ const EVAL_VALUE_FLAGS: Record<string, EvalStringOptionKey> = {
   "--max-pass-drop": "maxPassDrop",
   "--max-cost-rise": "maxCostRise",
   "--max-p95-rise": "maxP95Rise",
+  "--min-distinct": "minDistinct",
 };
 
 function parseEvalCliArgs(args: string[]): EvalCliOptions | null {
-  const result: EvalCliOptions = { json: false, execute: false, tags: [] };
+  const result: EvalCliOptions = { json: false, execute: false, distinctTasks: false, tags: [] };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === "--json") {
       result.json = true;
     } else if (arg === "--execute") {
       result.execute = true;
+    } else if (arg === "--distinct-tasks") {
+      result.distinctTasks = true;
     } else if (arg === "--tag") {
       const value = args[index + 1];
       if (!value || value.startsWith("--")) {
@@ -2488,7 +2784,73 @@ async function runEvalCommand(args: string[]): Promise<number> {
     return report.ok ? 0 : 1;
   }
 
-  console.error(`Неизвестная подкоманда eval «${subcommand ?? ""}». Доступно: add, list, promote, run, compare.\n`);
+  if (subcommand === "shadow-win") {
+    const days = options.days === undefined ? undefined : Math.floor(Number(options.days));
+    if (days !== undefined && (!Number.isFinite(days) || days < 1)) {
+      console.error("eval shadow-win: --days должен быть положительным числом.");
+      return 2;
+    }
+    const limit = options.limit === undefined ? undefined : Math.floor(Number(options.limit));
+    if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
+      console.error("eval shadow-win: --limit должен быть положительным числом.");
+      return 2;
+    }
+    const minDistinct = options.minDistinct === undefined ? undefined : Math.floor(Number(options.minDistinct));
+    if (minDistinct !== undefined && (!Number.isFinite(minDistinct) || minDistinct < 1)) {
+      console.error("eval shadow-win: --min-distinct должен быть положительным числом.");
+      return 2;
+    }
+    let records: ReturnType<typeof parseHybridBenchJsonl>["records"] = [];
+    if (options.records) {
+      let text: string;
+      try {
+        text = readFileSync(options.records, "utf8");
+      } catch (err) {
+        console.error(
+          `eval shadow-win: не удалось прочитать записи ${options.records}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return 2;
+      }
+      const parsed = parseHybridBenchJsonl(text);
+      for (const issue of parsed.errors)
+        console.error(`eval shadow-win: записи строка ${issue.line}: ${issue.message}`);
+      records = parsed.records;
+    } else {
+      let rows: ReturnType<typeof listAllGateOutcomes> = [];
+      let opened = false;
+      try {
+        initDb();
+        opened = true;
+        rows = listAllGateOutcomes();
+      } catch (err) {
+        console.error(`eval shadow-win: не удалось прочитать БД: ${err instanceof Error ? err.message : String(err)}`);
+        return 1;
+      } finally {
+        if (opened) closeDb();
+      }
+      records = buildLedgerShadowWinRecords(rows);
+    }
+    const cutoff = days !== undefined ? new Date(Date.now() - (days - 1) * 24 * 60 * 60 * 1000).toISOString() : null;
+    const scoped = records
+      .filter((r) => !cutoff || !r.recordedAt || r.recordedAt >= cutoff)
+      .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt) || a.taskId.localeCompare(b.taskId));
+    const limited = limit !== undefined && scoped.length > limit ? scoped.slice(scoped.length - limit) : scoped;
+    const report = buildEvalShadowWinReport({
+      records: limited,
+      ...(minDistinct !== undefined ? { minDistinctPerClass: minDistinct } : {}),
+    });
+    if (options.out) {
+      const target = path.resolve(options.out);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+    }
+    print(report, formatEvalShadowWinHuman(report));
+    return report.ok ? 0 : 1;
+  }
+
+  console.error(
+    `Неизвестная подкоманда eval «${subcommand ?? ""}». Доступно: add, list, promote, run, compare, shadow-win.\n`,
+  );
   console.error(USAGE);
   return 2;
 }
@@ -2712,6 +3074,13 @@ async function main(rawArgv: string[]): Promise<number> {
       return 0;
     }
     return runGithubIssue([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "github-loop") {
+    if (command === "--help" || command === "-h" || command === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runGithubLoop([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group !== "pipeline") {
     console.error(`Неизвестная команда «${group}».\n`);
