@@ -58,6 +58,11 @@ import { formatModelProfile, formatModelProfileJson, resolveModelProfile } from 
 import { parseOllamaShow, resolveLocalCtxPolicy } from "./core/local-ctx.js";
 import { formatSetupReport, parseLocalModelSetupArgs, runLocalModelSetup } from "./core/local-model-setup.js";
 import {
+  createLocalModelRecommendationRuntime,
+  formatLocalModelRecommendationHuman,
+  type HardwareProfileInput,
+} from "./core/local-model-recommend.js";
+import {
   formatDoctorReport,
   formatProbeReport,
   parseLocalModelProbeArgs,
@@ -185,6 +190,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward local-model setup [--model <model>] [--ctx <n>] [--dry-run] [--json]
   agent-steward local-model probe [--model <model>] [--no-load] [--force] [--json]
   agent-steward local-model doctor [--model <model>] [--load] [--json]
+  agent-steward local-model recommend [--vram-bytes <n>|--vram-gib <n>] [--ram-gib <n>] [--task-class <class>] [--json]
   agent-steward doctor [--json] [--skip-local-model] [--config <path>] [--gate <cmd>]
   agent-steward status [--json]
   agent-steward quickstart [--json] [--dir <path>] [--serve] [--port <n>]
@@ -253,6 +259,7 @@ const USAGE = `agent-steward — планировщик agent jobs
              run с датированным отчётом и знаменателем, compare как CI-гейт (PROD-8)
   calibration apply: diff weekly-предложений с текущей политикой; dry-run по умолчанию,
               применение только с --apply и аудитом (PROD-21)
+  local-model recommend подбор локальной модели под железо (VRAM/RAM/CPU) с объяснением лимитов (PROD-12)
   local-model профиль возможностей локальной модели: ctx, классы, tool-call (ST-129.10)
              setup: проверка Ollama, pull, ollama create с ctx, GPU/CPU-offload (ST-129.8)
              probe/doctor: канарейка ответа, GPU и ctx с понятной причиной (ST-129.14)
@@ -1155,8 +1162,50 @@ async function runLocalModel(args: string[]): Promise<number> {
     console.log(probeOptions.json ? JSON.stringify(report, null, 2) : formatProbeReport(report));
     return report.status === "ok" || report.status === "not_loaded" ? 0 : 1;
   }
+  if (subcommand === "recommend") {
+    // PROD-12: подбор модели под железо; без сети и без обещаний качества.
+    // VRAM по умолчанию — бюджет политики; флаги задают подставленное железо.
+    const flagOf = (name: string): string | undefined => {
+      const index = rest.indexOf(name);
+      if (index === -1) return undefined;
+      const value = rest[index + 1];
+      return value && !value.startsWith("-") ? value : undefined;
+    };
+    const positiveNumber = (raw: string | undefined): number | null => {
+      if (raw === undefined) return null;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    };
+    const vramBytesFlag = flagOf("--vram-bytes");
+    const vramGibFlag = flagOf("--vram-gib");
+    const ramGibFlag = flagOf("--ram-gib");
+    const vramBytes = vramBytesFlag !== undefined ? positiveNumber(vramBytesFlag) : null;
+    const vramGib = vramGibFlag !== undefined ? positiveNumber(vramGibFlag) : null;
+    const ramGib = ramGibFlag !== undefined ? positiveNumber(ramGibFlag) : null;
+    if (
+      (vramBytesFlag !== undefined && vramBytes === null) ||
+      (vramGibFlag !== undefined && vramGib === null) ||
+      (ramGibFlag !== undefined && ramGib === null)
+    ) {
+      console.error("local-model recommend: --vram-bytes/--vram-gib/--ram-gib требуют положительного числа.\n");
+      console.error(USAGE);
+      return 2;
+    }
+    const input: HardwareProfileInput = {};
+    if (vramBytes !== null) input.vramBytes = Math.floor(vramBytes);
+    else if (vramGib !== null) input.vramBytes = Math.floor(vramGib * 1024 ** 3);
+    if (ramGib !== null) input.totalMemBytes = Math.floor(ramGib * 1024 ** 3);
+    input.taskClass = flagOf("--task-class") ?? null;
+    const report = await createLocalModelRecommendationRuntime({ env: process.env }).getHardwareFit(input);
+    console.log(
+      rest.includes("--json") ? JSON.stringify(report, null, 2) : formatLocalModelRecommendationHuman(report),
+    );
+    return report.recommended ? 0 : 1;
+  }
   if (subcommand !== "profile") {
-    console.error(`Неизвестная подкоманда local-model «${subcommand}». Доступно: profile, setup, probe, doctor.\n`);
+    console.error(
+      `Неизвестная подкоманда local-model «${subcommand}». Доступно: profile, setup, probe, doctor, recommend.\n`,
+    );
     console.error(USAGE);
     return 2;
   }
@@ -1714,6 +1763,8 @@ function parseGithubLoopEventArgs(
     }
   }
   const asText = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
+  const asId = (value: unknown): string | null =>
+    typeof value === "string" || typeof value === "number" ? String(value) : null;
   const kindRaw = flag("--kind") ?? asText(fromFile.kind);
   const kind = kindRaw as GithubLoopTriggerKind | undefined;
   if (!kind || (kind !== "issue-label" && kind !== "pr-review-comment" && kind !== "ci-failure")) {
@@ -1731,9 +1782,9 @@ function parseGithubLoopEventArgs(
     label: flag("--label") ?? asText(fromFile.label) ?? null,
     authorLogin: flag("--author") ?? asText(fromFile.authorLogin) ?? null,
     body: bodyFromFile ?? flag("--body") ?? asText(fromFile.body) ?? null,
-    commentId: flag("--comment-id") ?? (fromFile.commentId != null ? String(fromFile.commentId) : null),
+    commentId: flag("--comment-id") ?? asId(fromFile.commentId),
     checkName: flag("--check-name") ?? asText(fromFile.checkName) ?? null,
-    checkRunId: flag("--check-run-id") ?? (fromFile.checkRunId != null ? String(fromFile.checkRunId) : null),
+    checkRunId: flag("--check-run-id") ?? asId(fromFile.checkRunId),
     conclusion: flag("--conclusion") ?? asText(fromFile.conclusion) ?? null,
     url: flag("--url") ?? asText(fromFile.url) ?? null,
   };

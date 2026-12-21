@@ -215,6 +215,7 @@ import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
 import { listRunPanel, pauseRunPanel, resumeDurableRunExecution } from "./core/run-panel-api.js";
 import { decideApprovalPanel, listApprovalPanel } from "./core/approval-api.js";
 import { createMissionBoardRuntime } from "./core/mission-board.js";
+import { createLocalModelRecommendationRuntime } from "./core/local-model-recommend.js";
 import {
   createRoutingToolsEnvironment,
   executeDecideApproval,
@@ -5100,6 +5101,8 @@ async function startSchedulerDashboard(): Promise<void> {
     ...createMissionBoardRuntime({
       scheduleTask: (args) => schedulerCreateTask(...(args as Parameters<typeof schedulerCreateTask>)),
     }),
+    // PROD-12: hardware-fit; фабрика — в core/local-model-recommend.ts (ST-88.1).
+    getHardwareFit: (input) => createLocalModelRecommendationRuntime().getHardwareFit(input),
   });
   if (dashboard) {
     console.log(`[agent-steward] Открыть дашборд в браузере: http://localhost:${dashboard.port}`);
@@ -6440,7 +6443,7 @@ const v2Plugin = Plugin.define({
         return {
           success: false,
           config: current.config,
-          error: String(result.error ?? "update failed"),
+          error: typeof result.error === "string" ? result.error : "update failed",
         };
       },
       get_templates: async () => {

@@ -17,6 +17,7 @@ import { formatBudgetAlertMessage, type BudgetGateDecision, type InflightBudgetD
 import { getHistory } from "./db/history-repo.js";
 import { getDb, withTransaction } from "./db/index.js";
 import { sendTelegramMessage, buildApprovalKeyboard } from "./core/telegram.js";
+import { buildTelegramDigestActions, formatActionableDigestMessage } from "./core/telegram-digest.js";
 import { sendNativeNotification } from "./core/native-notify.js";
 import { decideTriage } from "./core/triage-chain.js";
 import { recordTriageOutcome } from "./core/triage-shadow.js";
@@ -1649,7 +1650,42 @@ export async function sendDigestNow(
       frequency: digest.frequency,
       now,
     });
-    const text = formatDigestMessage(summary, now);
+    let text = formatDigestMessage(summary, now);
+    // PROD-11: actionable-секция (ожидающие одобрения + review-ссылка, cap
+    // 80/100, последний маршрут/стоимость). Ленивые импорты и fail-open:
+    // недоступность панели/ledger не ломает базовый дайджест.
+    try {
+      const [{ listApprovalPanel }, { listAllGateOutcomes }, cloudSpendCap] = await Promise.all([
+        import("./core/approval-api.js"),
+        import("./db/runs-repo.js"),
+        import("./core/cloud-spend-cap.js"),
+      ]);
+      const panel = listApprovalPanel({ limit: 50 });
+      const rows = listAllGateOutcomes();
+      const spend = cloudSpendCap.sumCloudSpendUsd(rows, now);
+      const capEval = cloudSpendCap.evaluateCloudSpendCap({
+        config: cloudSpendCap.getCloudSpendCapConfig(),
+        spentWeekUsd: spend.spentWeekUsd,
+        spentMonthUsd: spend.spentMonthUsd,
+        knownWeek: spend.knownWeek,
+        knownMonth: spend.knownMonth,
+        unknownWeek: spend.unknownWeek,
+        unknownMonth: spend.unknownMonth,
+        totalWeek: spend.totalWeek,
+        totalMonth: spend.totalMonth,
+      });
+      const latestGate = rows.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+      const reviewUrl = await resolveDashboardUrl(config);
+      const actions = buildTelegramDigestActions({
+        pendingApprovals: panel.success ? panel.approvals : [],
+        cap: capEval.enabled ? capEval : null,
+        reviewUrl,
+        routeCost: latestGate ?? null,
+      });
+      text = formatActionableDigestMessage(text, actions);
+    } catch {
+      // Fail-open: дайджест уходит без actionable-секции.
+    }
     if (!(await deliver(config, text))) {
       return { success: false, message: t("notify.error.digestFailed") };
     }

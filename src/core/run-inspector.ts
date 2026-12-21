@@ -15,7 +15,6 @@ import {
   capabilityConfidence,
   decideCapabilityFallback,
 } from "./router/capability-math.js";
-import type { RoutingDecisionTrace } from "./router/dispatch.js";
 import { evaluateCloudSpendCap, getCloudSpendCapConfig, sumCloudSpendUsd } from "./cloud-spend-cap.js";
 import type { LedgerRouterRow } from "./dataset-export.js";
 import { safeText } from "./routing-spend.js";
@@ -207,7 +206,7 @@ function routeView(raw: unknown, stepName: string | null): RouteExplanationView 
     decision: asText(decision.target, 120)
       ? {
           target: String(decision.target),
-          reason: safeText(String(decision.reason ?? ""), { max: 300 }) ?? "",
+          reason: asText(decision.reason, 300) ?? "",
           effectiveSuccessRate: asNumber(decision.effectiveSuccessRate),
           runsTotal: asNumber(decision.runsTotal) ?? 0,
         }
@@ -215,7 +214,7 @@ function routeView(raw: unknown, stepName: string | null): RouteExplanationView 
     exploreBandit: asText(bandit.target, 120)
       ? {
           target: String(bandit.target),
-          reason: safeText(String(bandit.reason ?? ""), { max: 300 }) ?? "",
+          reason: asText(bandit.reason, 300) ?? "",
           exploration: asBoolean(bandit.exploration) ?? false,
           remainingRuns: asNumber(bandit.remainingRuns) ?? 0,
         }
@@ -416,7 +415,7 @@ export function buildRunExplanation(deps: RunInspectorDeps, runId: string): RunE
     };
   }
 
-  const id = String(run.id ?? runId);
+  const id = asText(run.id) ?? runId;
   const taskName = asText(run.taskName, 200);
   const stepsRaw = deps.listRunSteps(id);
   const gatesRaw = deps.listGateOutcomes(1000).filter((g) => asRecord(g).runId === id);
@@ -431,7 +430,7 @@ export function buildRunExplanation(deps: RunInspectorDeps, runId: string): RunE
   const steps: RunExplanation["steps"] = [];
   for (const rawStep of stepsRaw) {
     const s = asRecord(rawStep);
-    const stepId = String(s.id ?? "");
+    const stepId = asText(s.id) ?? "";
     const stepName = asText(s.stepName, 200) ?? "";
     const metadata = asRecord(s.metadata);
     const trace = metadata.trace ?? metadata.routingTrace ?? metadata;
@@ -452,8 +451,8 @@ export function buildRunExplanation(deps: RunInspectorDeps, runId: string): RunE
   const gates = gatesRaw.map(gateView);
   const taskType = routing[0]?.taskType ?? gates[0]?.taskType ?? taskName ?? "unknown";
   const base = baseFrom(deps, taskType, gatesRaw);
-  const start = Date.parse(String(run.startedAt ?? ""));
-  const finish = Date.parse(String(run.finishedAt ?? ""));
+  const start = Date.parse(asText(run.startedAt, 60) ?? "");
+  const finish = Date.parse(asText(run.finishedAt, 60) ?? "");
   const durationMs = Number.isFinite(start) && Number.isFinite(finish) ? Math.max(0, finish - start) : null;
   const verdicts = gates.map((g) => g.verdict);
   const outcome: RunExplanation["outcome"] =

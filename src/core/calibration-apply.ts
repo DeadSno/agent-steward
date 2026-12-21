@@ -286,9 +286,8 @@ export function executeCalibrationApply(
   if (!validation.ok || !validation.policy) {
     return { ...base, ok: false, errors: validation.errors.length > 0 ? validation.errors : ["политика невалидна"] };
   }
-  let saved: unknown;
   try {
-    saved = (deps.savePolicy ?? saveHybridPolicy)(validation.policy);
+    (deps.savePolicy ?? saveHybridPolicy)(validation.policy);
   } catch (error) {
     return { ...base, ok: false, errors: [`не удалось сохранить политику: ${String(error)}`] };
   }

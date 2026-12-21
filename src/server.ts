@@ -39,6 +39,7 @@ import { auditDateFilterError, readAuditLog, recordAudit } from "./core/audit.js
 import { getLocale, t } from "./i18n.js";
 import { localizeDashboardHtml } from "./dashboard-i18n.js";
 import { validateMissionComment, type MissionBoard } from "./core/mission-board.js";
+import type { HardwareProfileInput, LocalModelRecommendation } from "./core/local-model-recommend.js";
 
 /**
  * Локальный веб-дашборд (Спринт 5).
@@ -187,6 +188,8 @@ export interface DashboardDeps {
     comment: string;
     author?: string | null;
   }) => Promise<{ taskName: string; paused: boolean }>;
+  /** PROD-12: hardware-fit рекомендация локальной модели (без обещаний качества и облачных вызовов). */
+  getHardwareFit?: (input?: HardwareProfileInput) => Promise<LocalModelRecommendation>;
 }
 
 /** Метрики конкретной задачи, собранные из history.json. */
@@ -940,6 +943,7 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       pathname === "/api/workspaces" ||
       pathname === "/api/audit" ||
       pathname === "/api/missions" ||
+      pathname === "/api/hardware-fit" ||
       pathname === "/api/health" ||
       pathname === "/api/logs" ||
       pathname === "/metrics" ||
@@ -1066,6 +1070,21 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       try {
         const board = await deps.getMissions();
         sendJson(res, 200, { success: true, board });
+      } catch (err: unknown) {
+        sendJson(res, 500, { success: false, error: sanitizeError(err) });
+      }
+      return;
+    }
+
+    // PROD-12: hardware-fit рекомендация локальной модели по железу (tier doctor).
+    if (req.method === "GET" && pathname === "/api/hardware-fit") {
+      if (!deps.getHardwareFit) {
+        sendJson(res, 501, { success: false, error: "Hardware-fit не подключено." });
+        return;
+      }
+      try {
+        const fit = await deps.getHardwareFit({});
+        sendJson(res, 200, { success: true, fit });
       } catch (err: unknown) {
         sendJson(res, 500, { success: false, error: sanitizeError(err) });
       }
@@ -2295,6 +2314,11 @@ function renderPage(nonce: string): string {
     </div>
 
     <div class="hist">
+      <h2>🖥 Железо и локальная модель</h2>
+      <div id="hardware-fit" aria-live="polite"><div class="empty">Загрузка…</div></div>
+    </div>
+
+    <div class="hist">
       <div class="an-head">
         <h2>📊 Аналитика за период</h2>
         <div class="an-actions">
@@ -3478,6 +3502,31 @@ function renderPage(nonce: string): string {
     }
   }
 
+  // PROD-12: hardware-fit карточка. Железо статично — грузится один раз при init.
+  function renderHardwareFit(fit) {
+    var box = document.getElementById('hardware-fit');
+    if (!box) return;
+    if (!fit) { box.innerHTML = '<div class="empty">Hardware-fit недоступен</div>'; return; }
+    var html = '<div>';
+    if (fit.recommended && fit.recommended.model) {
+      html += '<div><strong>' + esc(fit.recommended.model) + '</strong> · tier ' + esc(fit.tier) + '</div>';
+    } else {
+      html += '<div><strong>Рекомендации нет</strong> · tier ' + esc(fit.tier) + '</div>';
+    }
+    (fit.limits || []).forEach(function (line) { html += '<div>' + esc(line) + '</div>'; });
+    html += '</div>';
+    box.innerHTML = html;
+  }
+  async function loadHardwareFit() {
+    try {
+      var res = await fetch('/api/hardware-fit', { cache: 'no-store', headers: CLIENT_HEADERS });
+      var data = await readJson(res);
+      renderHardwareFit(data && data.success ? data.fit : null);
+    } catch (err) {
+      console.error('Дашборд: не удалось загрузить hardware-fit', err);
+    }
+  }
+
   document.addEventListener('click', async function (e) {
     var decideBtn = e.target && e.target.closest ? e.target.closest('button[data-mission-decide]') : null;
     var commentBtn = e.target && e.target.closest ? e.target.closest('button[data-mission-comment]') : null;
@@ -4080,6 +4129,8 @@ function renderPage(nonce: string): string {
   // не затирал комментарий ревьюера; обновление — раз в минуту (с гардом в loadMissions).
   loadMissions();
   setInterval(loadMissions, ANALYTICS_INTERVAL_MS);
+  // PROD-12: hardware-fit статичен — одна загрузка при старте страницы.
+  loadHardwareFit();
   // IM-6: прогресс матрицы обновляется чаще, чем общий список задач.
   setInterval(loadMatrixProgress, 2000);
   loadAnalytics();

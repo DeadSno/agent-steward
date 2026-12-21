@@ -43,7 +43,7 @@
 ```powershell
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
-npm test               # 190 файлов test-*.mjs (178 npm-скриптов), полный регресс
+npm test               # 192 файлов test-*.mjs (180 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -52,7 +52,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 - MCP: 37 инструментов доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`).
-- Актуальная ветка плана: `dev` (37 инструментов, 178 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (37 инструментов, 180 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
@@ -62,9 +62,9 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 37 | Приложение B |
 | RPC-методов | 65 | Приложение A |
 | HTTP-эндпоинтов | 23 | Приложение C |
-| Файлов test-*.mjs | 190 | test/unit, test/integration |
-| npm-скриптов test* | 178 | package.json |
-| Покрытие в §5 | 190 | TEST-PLAN §5 |
+| Файлов test-*.mjs | 192 | test/unit, test/integration |
+| npm-скриптов test* | 180 | package.json |
+| Покрытие в §5 | 192 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 22 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -527,7 +527,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 Экспорты | `package.json.exports` | Точки входа `.` , `./rpc`, `./core`, `./router`, `./mcp`, `./dsh` валидны (экспортов дашборде/TUI нет — CUT-1) |
 | S16.1.3 | 🧪 Пакет | `npm pack --dry-run` | Тарбол содержит `dist/`, нет `dist/**/*.test.*` |
-| S16.1.4 | 🧪 Тесты | `npm test` | 190 файлов `test-*.mjs` (178 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 192 файлов `test-*.mjs` (180 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, дашборд открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -704,6 +704,8 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-eval-shadow-win.mjs` | D16 (PROD-22: eval shadow-win --distinct-tasks, distinct-task CI-гейт HYB-1.6) |
 | `test/unit/test-mission-board.mjs` | D16 (PROD-9: Missions board + review, карточки одобрений с diff/gate, decide и follow-up из комментария) |
 | `test/unit/test-github-loop.mjs` | D16 (PROD-10: GitHub loop, gh-триггеры → задача worktree+gate, gate-report/draft PR без auto-merge) |
+| `test/unit/test-telegram-digest.mjs` | D16 (PROD-11: actionable Telegram-дайджест, единое состояние одобрений с PROD-9/board, cap 80/100, fake-transport) |
+| `test/unit/test-local-model-recommend.mjs` | D16 (PROD-12: local-model recommend + hardware-fit по RAM/VRAM/CPU, tier doctor, TI-30, без обещаний качества) |
 | `test/unit/test-verified-chat.mjs` | D18 (ответ только с гейтом/источником) |
 | `test/unit/test-scaffold.mjs` | D18 (scaffolding из gate-passed рецептов одной командой) |
 | `test/integration/test-windows-list-dedup.mjs` | D01 (дедупликация вывода schtasks /list) |
