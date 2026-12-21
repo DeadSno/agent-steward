@@ -116,7 +116,7 @@ function isLoopbackHostname(hostname: string): boolean {
   const host = hostname.toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return true;
   const octets = ipv4Octets(host);
-  return octets !== null && octets[0] === 127;
+  return octets?.[0] === 127;
 }
 
 function isPrivateOrReservedHostname(hostname: string): boolean {
