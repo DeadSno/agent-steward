@@ -9,7 +9,7 @@
  *   agent-steward pipeline export --pipeline <name> [--out <file>]
  *   agent-steward apply -f <file> [--dry-run] [--json]   # алиас pipeline apply
  *   agent-steward scorecard <file.json> [--json]          # S-3 метрика надёжности
- *   agent-steward recipes list [--task-type <type>] [--json]  # S-4 библиотека рецептов
+ *   agent-steward recipes list [--task-type <type>] [--tag <tag>] [--json]  # S-4 библиотека рецептов
  *   agent-steward recipes verify [id] [--json]            # S-4 проверка доказательств гейтов
  *   agent-steward chat verify <file.json> [--json]        # S-5 ответ только с проверкой
  *   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]  # S-6 scaffolding из рецепта
@@ -77,21 +77,9 @@ import {
   replaceAbTable,
   summarizeAbRecords,
 } from "./core/ab-local.js";
-import {
-  listAllGateOutcomes,
-  listRuns,
-  verifyGateOutcomeAnchor,
-  writeGateOutcomeAnchor,
-  getRun,
-  computeGateOutcomeAnchor,
-  verifyGateOutcomeChain,
-} from "./db/runs-repo.js";
-import {
-  buildRunReceipt,
-  buildRunReceiptMarkdown,
-  createRunReceiptEnvironment,
-  type RunReceiptQuery,
-} from "./core/run-receipt.js";
+import { listAllGateOutcomes, listRuns, verifyGateOutcomeAnchor, writeGateOutcomeAnchor } from "./db/runs-repo.js";
+import { buildRunReceipt, buildRunReceiptMarkdown, createRunReceiptEnvironment } from "./core/run-receipt.js";
+import { createInitEnvironment, initProject } from "./core/init-command.js";
 import { listColdCapabilityClasses, listDisputedCapabilityClasses } from "./db/capability-repo.js";
 import {
   clearHybridPolicy,
@@ -227,7 +215,8 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward pipeline export --pipeline <name> [--out <file>]
   agent-steward apply -f <file> [--dry-run] [--json]
   agent-steward scorecard <file.json> [--json]
-  agent-steward recipes list [--task-type <type>] [--json]
+  agent-steward init [--dir <path>] [--force] [--json]        # PROD-17: детект стека + рецепт, scaffold без перезаписи
+  agent-steward recipes list [--task-type <type>] [--tag <tag>] [--json]
   agent-steward recipes verify [id] [--json]
   agent-steward chat verify <file.json> [--json]
   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]
@@ -634,15 +623,21 @@ async function runRecipes(args: string[]): Promise<number> {
 
   if (subcommand === "list") {
     const taskType = flagValue(rest, "--task-type");
+    const tag = flagValue(rest, "--tag");
     const library = getRecipeLibrary();
-    const recipes = taskType ? library.recipes.filter((recipe) => recipe.taskType === taskType) : library.recipes;
+    const recipes = library.recipes.filter(
+      (recipe) =>
+        (!taskType || recipe.taskType === taskType) &&
+        (!tag || recipe.tags.some((item) => item.toLowerCase() === tag.toLowerCase())),
+    );
     if (json) {
       console.log(JSON.stringify({ ...library, recipeCount: recipes.length, recipes }, null, 2));
       return 0;
     }
     console.log(`${library.format} v${library.version}: ${recipes.length} рецептов`);
     for (const recipe of recipes) {
-      console.log(`  ${recipe.id} [${recipe.taskType}] — ${recipe.title} (гейтов: ${recipe.gates.length})`);
+      const tags = recipe.tags.length > 0 ? ` теги: ${recipe.tags.join(", ")}` : "";
+      console.log(`  ${recipe.id} [${recipe.taskType}] — ${recipe.title} (гейтов: ${recipe.gates.length};${tags})`);
     }
     console.log(`Методика: ${library.methodologyUrl}`);
     return 0;
@@ -689,6 +684,57 @@ async function runRecipes(args: string[]): Promise<number> {
   console.error(`Неизвестная подкоманда recipes «${subcommand}».\n`);
   console.error(USAGE);
   return 2;
+}
+
+/** PROD-17: `agent-steward init` — детект стека, подбор рецепта, запись pipeline без перезаписи. */
+async function runInit(args: string[]): Promise<number> {
+  const json = args.includes("--json");
+  const force = args.includes("--force");
+  const dir = flagValue(args, "--dir");
+
+  if (args.includes("--help") || args.includes("-h") || args.includes("help")) {
+    console.log(USAGE);
+    return 0;
+  }
+
+  const deps = createInitEnvironment();
+  const report = initProject(deps, { dir, force });
+
+  if (!report.available) {
+    if (json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.error(`init: ${report.error ?? "неизвестная ошибка"}`);
+      console.error(`Стек: ${report.stack.stack} (${report.stack.confidence}); ${report.stack.reason}`);
+    }
+    return 1;
+  }
+
+  if (json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(`init: стек ${report.stack.stack} (${report.stack.confidence}) — ${report.stack.reason}`);
+    console.log(`Тип задачи: ${report.task.taskType} (${report.task.taskName})`);
+    console.log(`Гейт: ${report.task.qualityGate}`);
+    if (report.recipe.recipe) {
+      console.log(
+        `Рецепт: ${report.recipe.recipe.id} [${report.recipe.recipe.taskType}] — ${report.recipe.recipe.title}`,
+      );
+      console.log(`  ${report.recipe.matchReason}`);
+      if (report.scaffold) {
+        console.log(`Записано файлов: ${report.scaffold.files.join(", ")}`);
+      } else if (report.skipped.length > 0) {
+        for (const s of report.skipped) console.error(`  - ${s}`);
+      }
+    } else {
+      console.error(`  - ${report.error}`);
+    }
+    for (const alt of report.recipe.alternativeRecipes) {
+      console.log(`  альтернатива: ${alt.id} [${alt.taskType}] — ${alt.title}`);
+    }
+    if (report.error) return 1;
+  }
+  return 0;
 }
 
 /** S-5: печатает ответ чата только если он подтверждён гейтом/источником. */
@@ -3748,6 +3794,9 @@ async function main(rawArgv: string[]): Promise<number> {
       return 0;
     }
     return runQuickstartCommand(args, group);
+  }
+  if (group === "init") {
+    return await runInit([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group === "ab") {
     return runAb([command, ...rest].filter((value): value is string => Boolean(value)));

@@ -43,7 +43,7 @@
 ```powershell
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
-npm test               # 197 файлов test-*.mjs (185 npm-скриптов), полный регресс
+npm test               # 198 файлов test-*.mjs (186 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
@@ -52,7 +52,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 - MCP: 37 инструментов доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`).
-- Актуальная ветка плана: `dev` (37 инструментов, 185 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (37 инструментов, 186 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
@@ -62,9 +62,9 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 37 | Приложение B |
 | RPC-методов | 65 | Приложение A |
 | HTTP-эндпоинтов | 25 | Приложение C |
-| Файлов test-*.mjs | 197 | test/unit, test/integration |
-| npm-скриптов test* | 185 | package.json |
-| Покрытие в §5 | 197 | TEST-PLAN §5 |
+| Файлов test-*.mjs | 198 | test/unit, test/integration |
+| npm-скриптов test* | 186 | package.json |
+| Покрытие в §5 | 198 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 22 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -527,7 +527,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 Экспорты | `package.json.exports` | Точки входа `.` , `./rpc`, `./core`, `./router`, `./mcp`, `./dsh` валидны (экспортов дашборде/TUI нет — CUT-1) |
 | S16.1.3 | 🧪 Пакет | `npm pack --dry-run` | Тарбол содержит `dist/`, нет `dist/**/*.test.*` |
-| S16.1.4 | 🧪 Тесты | `npm test` | 197 файлов `test-*.mjs` (185 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 198 файлов `test-*.mjs` (186 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, дашборд открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -711,6 +711,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-host-automation-interop.mjs` | D16 (PROD-14: interop с automations хоста — detect/plan/adopt/evidence, расписание принадлежит хосту без дублирования (paused receiver + overlay shadow), gate/ledger поверх существующих механизмов, маскировка секретов, физическая проверка на temp-БД) |
 | `test/unit/test-memory-browser.mjs` | D16 (PROD-16: read-only браузер cross-run памяти — источник/дата/hits/gatePassed/вес, порог и знаменатель, инъекция-превью не факт, fail-closed повреждённое хранилище, физическая проверка CLI на temp HOME без vector-DB) |
 | `test/unit/test-run-receipt.mjs` | D16 (PROD-19: квитанция прогона/verify ledger — gate-вердикты, route/reason, cost/tokens, timestamp, anchor, целостность цепочки, JSON/Markdown без секретов, физическая проверка CLI на temp-БД) |
+| `test/unit/test-init-command.mjs` | D16 (PROD-17: init/reцепт-галерея — detectStack (package.json/go.mod/pyproject.toml/Cargo.toml/pom.xml), taskType mapping к существующим рецептам, scaffoldFromRecipeId, коллизии без force=честный skipped, CLI init exit 0/1/2, витрина рецептов с тегами) |
 | `test/unit/test-verified-chat.mjs` | D18 (ответ только с гейтом/источником) |
 | `test/unit/test-scaffold.mjs` | D18 (scaffolding из gate-passed рецептов одной командой) |
 | `test/integration/test-windows-list-dedup.mjs` | D01 (дедупликация вывода schtasks /list) |
