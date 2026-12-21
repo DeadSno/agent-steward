@@ -77,7 +77,21 @@ import {
   replaceAbTable,
   summarizeAbRecords,
 } from "./core/ab-local.js";
-import { listAllGateOutcomes, listRuns, verifyGateOutcomeAnchor, writeGateOutcomeAnchor } from "./db/runs-repo.js";
+import {
+  listAllGateOutcomes,
+  listRuns,
+  verifyGateOutcomeAnchor,
+  writeGateOutcomeAnchor,
+  getRun,
+  computeGateOutcomeAnchor,
+  verifyGateOutcomeChain,
+} from "./db/runs-repo.js";
+import {
+  buildRunReceipt,
+  buildRunReceiptMarkdown,
+  createRunReceiptEnvironment,
+  type RunReceiptQuery,
+} from "./core/run-receipt.js";
 import { listColdCapabilityClasses, listDisputedCapabilityClasses } from "./db/capability-repo.js";
 import {
   clearHybridPolicy,
@@ -219,6 +233,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]
   agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--runner-sandbox] [--json]
   agent-steward run show <runId> [--json]
+  agent-steward run receipt <runId> [--verify] [--anchor <path>] [--json|--markdown]
   agent-steward route explain --task-type <type> [--json]
   agent-steward local-model profile <model> [--json]
   agent-steward local-model setup [--model <model>] [--ctx <n>] [--dry-run] [--json]
@@ -2786,6 +2801,47 @@ async function runInspectorCommand(args: string[], mode: "show" | "explain"): Pr
   }
 }
 
+/** PROD-19: `run receipt <runId>` — компактная квитанция прогона для CI/PR/владельца. */
+async function runRunReceipt(args: string[]): Promise<number> {
+  const json = args.includes("--json");
+  const markdown = args.includes("--markdown");
+  const verify = args.includes("--verify");
+  const anchorPath = flagValue(args, "--anchor");
+
+  const runId = args.find((a) => a && !a.startsWith("--"));
+  if (!runId) {
+    console.error("agent-steward run receipt <runId> [--verify] [--anchor <path>] [--json|--markdown]");
+    return 2;
+  }
+
+  initDb();
+  try {
+    const deps = createRunReceiptEnvironment();
+    const receipt = buildRunReceipt(deps, { runId, anchorPath });
+
+    if (json) {
+      console.log(JSON.stringify(receipt, null, 2));
+    } else if (markdown) {
+      console.log(buildRunReceiptMarkdown(receipt));
+    } else {
+      console.log(JSON.stringify(receipt, null, 2));
+    }
+
+    if (!receipt.available) {
+      return 1;
+    }
+    if (verify && !receipt.integrity.ok) {
+      return 1;
+    }
+    return 0;
+  } catch (err) {
+    console.error(`run receipt: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    closeDb();
+  }
+}
+
 interface QuickstartCliOptions {
   json: boolean;
   dir?: string;
@@ -3576,6 +3632,14 @@ async function main(rawArgv: string[]): Promise<number> {
       return 0;
     }
     return runInspectorCommand(args, "show");
+  }
+  if (group === "run" && command === "receipt") {
+    const args = rest.filter((value): value is string => Boolean(value));
+    if (args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return runRunReceipt(args);
   }
   if (group === "route") {
     const args = [command, ...rest].filter((value): value is string => Boolean(value));
