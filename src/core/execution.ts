@@ -2598,7 +2598,9 @@ async function executeStepWithEscalation(
             });
             // TI-29/PROD-20: уведомляем о 80%/100% или неизвестной стоимости
             // (дедуп 24ч, fail-open).
-            void import("../notifications.js").then((mod) => mod.notifyCloudSpendCap(capEvaluation)).catch(() => {});
+            void import("../notifications.js")
+              .then((mod) => mod.notifyCloudSpendCap(capEvaluation))
+              .catch(() => undefined);
           }
           if (capEvaluation.holdUnknown) {
             throw new Error(
