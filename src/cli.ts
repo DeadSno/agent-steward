@@ -98,6 +98,28 @@ import {
 } from "./core/dataset-export.js";
 import { evaluateHybridRouterV2Calibration } from "./core/hybrid-router-v2.js";
 import { clearCloudSpendCapConfig, getCloudSpendCapConfig, setCloudSpendCapConfig } from "./core/cloud-spend-cap.js";
+import {
+  buildProviderBudgetReport,
+  clearProviderBudgetsConfig,
+  createProviderBudgetEnvironment,
+  removeScopedLimit,
+  upsertScopedLimit,
+  PROVIDER_BUDGETS_SCHEMA_VERSION,
+  type ProviderBudgetIdentity,
+  type ScopedBudgetScope,
+} from "./core/provider-budgets.js";
+import {
+  buildWatchdogReport,
+  createWatchdogEnvironment,
+  clearWatchdogConfig,
+  clearWatchdogHeartbeats,
+  getWatchdogConfig,
+  getWatchdogHeartbeats,
+  setWatchdogHeartbeats,
+  recordWatchdogHeartbeat,
+  setWatchdogConfig,
+  WATCHDOG_SCHEMA_VERSION,
+} from "./core/dead-man-watchdog.js";
 import { clearRoutingConfig, getRoutingConfig, updateRoutingConfig } from "./core/routing-config.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
 import {
@@ -215,6 +237,18 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward hybrid-policy clear [--json]
   agent-steward hybrid-policy router-v2 [--enable|--disable] [--json]
   agent-steward hybrid-policy cloud-spend-cap [--weekly <usd>] [--monthly <usd>] [--unknown-share-max <0..1|none>] [--clear] [--json]
+  agent-steward provider-budget status [--task <name>] [--step <name>] [--task-class <cls>] [--workspace <id>] [--repo-hash <hash>] [--provider <id>] [--json]
+  agent-steward provider-budget set --scope task|workspace|taskClass --key <k> --usd <n> [--window-days <1..90>] [--json]
+  agent-steward provider-budget clear [--scope task|workspace|taskClass --key <k>] [--json]
+  agent-steward provider-budget estimate [--task <name>] [--step <name>] [--task-class <cls>] [--workspace <id>] [--repo-hash <hash>] [--provider <id>] [--window-days <n>] [--json]
+  agent-steward provider-budget health [--json]
+
+  agent-steward watchdog status [--json]
+  agent-steward watchdog beat --key <name> [--json]
+  agent-steward watchdog set --key <name> [--task <name>] [--workspace <id>] [--enabled on|off] [--heartbeat-timeout <min>] [--window <min>] [--min-items <n>] [--json]
+  agent-steward watchdog remove --key <name> [--json]
+  agent-steward watchdog clear [--json]
+  agent-steward watchdog check [--notify] [--json]
   agent-steward hybrid-policy routing [--json] [--clear] [--explore on|off] [--explore-policy epsilon-greedy|thompson]
       [--epsilon <0..1>] [--max-runs <n>] [--window-runs <n>] [--max-tokens <n>] [--near-limit-runs <n>]
       [--max-cost-usd <usd|none>] [--deadline-aware on|off] [--abstain on|off]
@@ -1387,6 +1421,298 @@ function runDataset(args: string[]): number {
     console.error(summary);
   }
   return 0;
+}
+
+/** PROD-13: scoped USD-бюджеты, оценка и provider health (CLI). */
+function runProviderBudget(args: string[]): number {
+  const command = args[0];
+  const rest = args.slice(1);
+  if (command === "--help" || command === "-h" || command === "help" || command === undefined) {
+    console.log(USAGE);
+    return command === undefined ? 2 : 0;
+  }
+  if (!["status", "set", "clear", "estimate", "health"].includes(command)) {
+    console.error(`provider-budget: неизвестная подкоманда «${command}».`);
+    console.error(USAGE);
+    return 2;
+  }
+  const json = rest.includes("--json");
+  const identity = (): ProviderBudgetIdentity => ({
+    taskName: flagValue(rest, "--task") ?? null,
+    stepName: flagValue(rest, "--step") ?? null,
+    taskClass: flagValue(rest, "--task-class") ?? null,
+    workspaceId: flagValue(rest, "--workspace") ?? null,
+    repoHash: flagValue(rest, "--repo-hash") ?? null,
+    providerId: flagValue(rest, "--provider") ?? null,
+  });
+  let opened = false;
+  try {
+    initDb();
+    opened = true;
+    if (command === "set") {
+      const scopeRaw = flagValue(rest, "--scope");
+      const key = flagValue(rest, "--key");
+      const usdRaw = flagValue(rest, "--usd");
+      const windowRaw = flagValue(rest, "--window-days");
+      if (!scopeRaw || !key || usdRaw === undefined) {
+        console.error("provider-budget set: нужны --scope, --key и --usd.");
+        return 2;
+      }
+      if (scopeRaw !== "task" && scopeRaw !== "workspace" && scopeRaw !== "taskClass") {
+        console.error("provider-budget set: --scope должен быть task|workspace|taskClass.");
+        return 2;
+      }
+      const usdCap = Number(usdRaw);
+      if (!Number.isFinite(usdCap) || usdCap < 0) {
+        console.error("provider-budget set: --usd должно быть числом ≥0.");
+        return 2;
+      }
+      const windowDays = windowRaw === undefined ? 30 : Number(windowRaw);
+      if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 90) {
+        console.error("provider-budget set: --window-days должно быть целым 1..90.");
+        return 2;
+      }
+      let config;
+      try {
+        config = upsertScopedLimit({ scope: scopeRaw, key, usdCap, windowDays });
+      } catch (err) {
+        console.error(`provider-budget set: ${err instanceof Error ? err.message : String(err)}`);
+        return 2;
+      }
+      if (json) console.log(JSON.stringify({ schemaVersion: PROVIDER_BUDGETS_SCHEMA_VERSION, config }, null, 2));
+      else console.log(`Scoped USD-лимит задан: ${scopeRaw} ${key} ≤ ${usdCap} USD за ${windowDays} дн.`);
+      return 0;
+    }
+    if (command === "clear") {
+      const scopeRaw = flagValue(rest, "--scope");
+      const key = flagValue(rest, "--key");
+      if ((scopeRaw && !key) || (key && !scopeRaw)) {
+        console.error("provider-budget clear: --scope и --key указываются вместе (или ничего).");
+        return 2;
+      }
+      if (scopeRaw && scopeRaw !== "task" && scopeRaw !== "workspace" && scopeRaw !== "taskClass") {
+        console.error("provider-budget clear: --scope должен быть task|workspace|taskClass.");
+        return 2;
+      }
+      const config =
+        scopeRaw && key ? removeScopedLimit(scopeRaw as ScopedBudgetScope, key) : clearProviderBudgetsConfig();
+      if (json) console.log(JSON.stringify({ schemaVersion: PROVIDER_BUDGETS_SCHEMA_VERSION, config }, null, 2));
+      else console.log(`Scoped USD-лимиты очищены${scopeRaw && key ? `: ${scopeRaw} ${key}` : ""}.`);
+      return 0;
+    }
+    if (command === "health") {
+      const report = buildProviderBudgetReport(createProviderBudgetEnvironment());
+      if (json) {
+        console.log(
+          JSON.stringify(
+            {
+              schemaVersion: PROVIDER_BUDGETS_SCHEMA_VERSION,
+              providers: report.providers,
+              available: report.available,
+              error: report.error,
+            },
+            null,
+            2,
+          ),
+        );
+      } else if (report.providers.length === 0) {
+        console.log("Provider health: провайдеров в ledger/cooldown нет.");
+      } else {
+        for (const p of report.providers) {
+          console.log(
+            `${p.providerId}: ${p.status} · ошибок подряд ${p.consecutiveErrors}` +
+              `${p.cooldownUntil ? ` · cooldown до ${p.cooldownUntil}` : ""}` +
+              `${p.lastError ? ` · последняя ошибка: ${p.lastError}` : ""}`,
+          );
+        }
+      }
+      return report.providers.some((p) => p.status === "cooldown") ? 1 : 0;
+    }
+    if (command === "estimate") {
+      const report = buildProviderBudgetReport(createProviderBudgetEnvironment(), identity());
+      const est = report.estimate;
+      if (!est) {
+        console.error("provider-budget estimate: укажите хотя бы один фильтр (--task/--task-class/--workspace/…).");
+        return 2;
+      }
+      if (json) console.log(JSON.stringify(est, null, 2));
+      else {
+        const iv = est.intervalUsd;
+        console.log(
+          `Оценка (${est.status}, уверенность ${est.confidence}, окно ${est.windowDays} дн.): ` +
+            (iv ? `$${iv.min}…$${iv.max} (медиана $${iv.median}, p75 $${iv.p75})` : "данных нет") +
+            ` · знаменатель: cloud ${est.denominator.cloudRowsInWindow}, с ценой ${est.denominator.knownCostRows}, без цены ${est.denominator.unknownCostRows}, выборка ${est.denominator.sampleCount}. Оценка — не факт.`,
+        );
+      }
+      return est.status === "estimated" ? 0 : 1;
+    }
+    // status
+    const report = buildProviderBudgetReport(createProviderBudgetEnvironment(), identity());
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else {
+      console.log(
+        `Scoped-лимитов: ${report.config.limits.length} · global: неделя ${report.global.summary?.spentWeekUsd ?? "—"}/${report.global.config.weeklyUsdCap ?? "—"} USD, месяц ${report.global.summary?.spentMonthUsd ?? "—"}/${report.global.config.monthlyUsdCap ?? "—"} USD` +
+          `${report.global.evaluation?.holdCloud ? " (удержание)" : ""}`,
+      );
+      for (const c of report.scopedChecks) {
+        console.log(
+          `${c.scope} ${c.key}: ${c.totalUsd}/${c.usdCap} USD за ${c.windowDays} дн.` +
+            `${c.reason ? ` · ${c.reason}` : ""}${c.unverifiable ? ` · непроверяемо: ${c.unknownCount} строк без цены` : ""}`,
+        );
+      }
+      for (const p of report.providers) {
+        if (p.status === "cooldown" || p.status === "half-open") {
+          console.log(`Provider ${p.providerId}: ${p.status}${p.lastError ? ` · ${p.lastError}` : ""}`);
+        }
+      }
+      console.log(
+        `Знаменатель: gate-строк ${report.denominator.gateRows}, cloud ${report.denominator.cloudRows}, joined с run ${report.denominator.runJoinedRows}.`,
+      );
+      if (report.error) console.log(`Ошибка источника: ${report.error}`);
+    }
+    const held =
+      report.global.evaluation?.holdCloud === true || report.scopedChecks.some((c) => c.hold || c.holdUnknown);
+    return report.available && !held ? 0 : 1;
+  } catch (err) {
+    console.error(`provider-budget ${command}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    if (opened) closeDb();
+  }
+}
+
+/** PROD-23: watchdog «dead man's switch» (heartbeat/ноль элементов). */
+async function runWatchdog(args: string[]): Promise<number> {
+  const command = args[0];
+  const rest = args.slice(1);
+  if (command === "--help" || command === "-h" || command === "help" || command === undefined) {
+    console.log(USAGE);
+    return command === undefined ? 2 : 0;
+  }
+  if (!["status", "beat", "set", "remove", "clear", "check"].includes(command)) {
+    console.error(`watchdog: неизвестная подкоманда «${command}».`);
+    console.error(USAGE);
+    return 2;
+  }
+  const json = rest.includes("--json");
+  let opened = false;
+  try {
+    initDb();
+    opened = true;
+    if (command === "beat") {
+      const key = flagValue(rest, "--key");
+      if (!key) {
+        console.error("watchdog beat: нужен --key.");
+        return 2;
+      }
+      const state = recordWatchdogHeartbeat(key);
+      if (json) console.log(JSON.stringify({ schemaVersion: WATCHDOG_SCHEMA_VERSION, key, state }, null, 2));
+      else console.log(`Heartbeat записан: ${key} (всего ${state.beats}).`);
+      return 0;
+    }
+    if (command === "set") {
+      const key = flagValue(rest, "--key");
+      if (!key) {
+        console.error("watchdog set: нужен --key.");
+        return 2;
+      }
+      const current = getWatchdogConfig();
+      const enabledRaw = flagValue(rest, "--enabled");
+      if (enabledRaw !== undefined && enabledRaw !== "on" && enabledRaw !== "off") {
+        console.error("watchdog set: --enabled должен быть on|off.");
+        return 2;
+      }
+      const watcher = {
+        key,
+        taskName: flagValue(rest, "--task") ?? null,
+        workspaceId: flagValue(rest, "--workspace") ?? null,
+      };
+      const existing = current.watchers.filter((w) => w.key !== key);
+      existing.push(watcher);
+      const config = setWatchdogConfig({
+        enabled: enabledRaw === undefined ? true : enabledRaw === "on",
+        heartbeatTimeoutMinutes: Number(flagValue(rest, "--heartbeat-timeout") ?? current.heartbeatTimeoutMinutes),
+        zeroItemsWindowMinutes: Number(flagValue(rest, "--window") ?? current.zeroItemsWindowMinutes),
+        minProcessedItems: Number(flagValue(rest, "--min-items") ?? current.minProcessedItems),
+        watchers: existing,
+      });
+      if (json) console.log(JSON.stringify({ schemaVersion: WATCHDOG_SCHEMA_VERSION, config }, null, 2));
+      else console.log(`Watchdog: задача «${key}» под наблюдением (включено: ${config.enabled}).`);
+      return 0;
+    }
+    if (command === "remove") {
+      const key = flagValue(rest, "--key");
+      if (!key) {
+        console.error("watchdog remove: нужен --key.");
+        return 2;
+      }
+      const current = getWatchdogConfig();
+      const config = setWatchdogConfig({ ...current, watchers: current.watchers.filter((w) => w.key !== key) });
+      const states = getWatchdogHeartbeats();
+      if (states[key]) {
+        delete states[key];
+        setWatchdogHeartbeats(states);
+      }
+      if (json) console.log(JSON.stringify({ schemaVersion: WATCHDOG_SCHEMA_VERSION, config }, null, 2));
+      else console.log(`Watchdog: задача «${key}» снята с наблюдения.`);
+      return 0;
+    }
+    if (command === "clear") {
+      const config = clearWatchdogConfig();
+      clearWatchdogHeartbeats();
+      if (json) console.log(JSON.stringify({ schemaVersion: WATCHDOG_SCHEMA_VERSION, config }, null, 2));
+      else console.log("Watchdog: конфиг и heartbeat очищены.");
+      return 0;
+    }
+    // status / check
+    const report = buildWatchdogReport(createWatchdogEnvironment());
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else {
+      console.log(
+        `Watchdog: ${report.enabled ? (report.healthy ? "здорово" : "ТРЕВОГА") : "выключен"} · ` +
+          `heartbeat ${report.config.heartbeatTimeoutMinutes} мин · окно ${report.config.zeroItemsWindowMinutes} мин · ` +
+          `минимум ${report.config.minProcessedItems} элементов.`,
+      );
+      for (const w of report.watchers) {
+        console.log(
+          `  ${w.key}: ${w.healthy ? "жив" : "алерт"} · heartbeat ` +
+            `${w.secondsSinceBeat === null ? "никогда" : `${w.secondsSinceBeat} с назад`}` +
+            ` · обработано ${w.processedCount}/${w.minProcessedItems}` +
+            `${w.primaryReason ? ` · ${w.primaryReason}` : ""}`,
+        );
+      }
+      if (report.error) console.log(`Ошибка источника: ${report.error}`);
+    }
+    if (command === "check" && rest.includes("--notify") && report.alertNeeded) {
+      try {
+        const { notifyWatchdog } = await import("./notifications.js");
+        await Promise.all(
+          report.watchers
+            .filter((w) => w.alertNeeded)
+            .map((w) =>
+              notifyWatchdog({
+                primaryReason: w.primaryReason,
+                reasons: w.reasons,
+                key: w.key,
+                secondsSinceBeat: w.secondsSinceBeat,
+                processedCount: w.processedCount,
+                minProcessedItems: w.minProcessedItems,
+                zeroItemsWindowMinutes: w.zeroItemsWindowMinutes,
+              }),
+            ),
+        );
+      } catch (err) {
+        // fail-open: недоступность канала уведомлений не ломает проверку.
+        console.error(`watchdog check: алерт не доставлен: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return report.available && !report.alertNeeded ? 0 : 1;
+  } catch (err) {
+    console.error(`watchdog ${command}: ${err instanceof Error ? err.message : String(err)}`);
+    return 2;
+  } finally {
+    if (opened) closeDb();
+  }
 }
 
 /** HYB-4.2: persisted hybrid-политика (show/set/clear) в SQLite settings. */
@@ -3112,6 +3438,12 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "hybrid-policy") {
     return runHybridPolicy([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "provider-budget") {
+    return runProviderBudget([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "watchdog") {
+    return await runWatchdog([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group === "secret") {
     return runSecret([command, ...rest].filter((value): value is string => Boolean(value)));

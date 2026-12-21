@@ -21,12 +21,14 @@ import {
   finishStep,
   getStep,
   listAllGateOutcomes,
+  listRuns,
   recordGateOutcome,
   startRun,
   type GateOutcomeRecord,
   type GateVerdictValue,
 } from "../db/runs-repo.js";
 import { runStepStatefullyAsync } from "../db/run-journal.js";
+import { getWatchdogConfig, recordWatchdogHeartbeat } from "./dead-man-watchdog.js";
 import { verifyExampleReuse } from "../db/run-context.js";
 import type { CompiledContext, CompileContextOptions } from "../db/run-context.js";
 import {
@@ -121,7 +123,20 @@ import {
   type HybridPriorAttemptSummaryInput,
 } from "./hybrid-bundle.js";
 import { classifyEscalationReason } from "./hybrid-bench.js";
-import { buildHybridFeatureSnapshot, type HybridFeatureInput, type HybridFeatureSnapshot } from "./hybrid-features.js";
+import {
+  buildHybridFeatureSnapshot,
+  hashRepoIdentity,
+  type HybridFeatureInput,
+  type HybridFeatureSnapshot,
+} from "./hybrid-features.js";
+import {
+  buildPreRunEstimate,
+  enrichRowsWithRuns,
+  evaluateScopedBudgets,
+  getProviderBudgetsConfig,
+  type ProviderBudgetIdentity,
+  type ScopedBudgetEvaluation,
+} from "./provider-budgets.js";
 import { classifyExecutionPlace } from "./analytics.js";
 import { hybridDegradationEnabled, resolveHybridStepPreset } from "./hybrid-presets.js";
 import {
@@ -1024,6 +1039,38 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
       planCloudCap = null;
     }
   }
+  // PROD-13: scoped USD-лимиты (task/workspace/taskClass) поверх global cap.
+  // Приоритет task > workspace > taskClass > global; без лимитов — no-op.
+  const scopedBudgetConfig = (() => {
+    try {
+      return getProviderBudgetsConfig();
+    } catch {
+      return { limits: [] };
+    }
+  })();
+  let scopedLedgerRows: ReturnType<typeof enrichRowsWithRuns>["rows"] | null = null;
+  if (scopedBudgetConfig.limits.length > 0) {
+    try {
+      scopedLedgerRows = enrichRowsWithRuns(listAllGateOutcomes(), listRuns(null, 10000)).rows;
+    } catch {
+      scopedLedgerRows = null;
+    }
+  }
+  const scopedEvaluationFor = (identity: ProviderBudgetIdentity): ScopedBudgetEvaluation | null => {
+    if (!scopedLedgerRows || scopedBudgetConfig.limits.length === 0) return null;
+    try {
+      const estimate = buildPreRunEstimate(scopedLedgerRows, identity);
+      const estimatedCostUsd = estimate.intervalUsd?.p75 ?? estimate.intervalUsd?.median ?? 0;
+      return evaluateScopedBudgets({
+        config: scopedBudgetConfig,
+        rows: scopedLedgerRows,
+        identity,
+        estimatedCostUsd,
+      });
+    } catch {
+      return null;
+    }
+  };
   const steps = planned.steps.map((step, order) => {
     const baseRoute = routeStep(step.taskType, effectiveThresholds, {
       exploreBudget: effectiveExploreBudget,
@@ -1051,16 +1098,31 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
         deadlineRoute = { ...cloudRoute, reason: `deadline-aware-cloud-first:${deadlineDecision.reasons.join(",")}` };
       }
     }
+    const scopedIdentity: ProviderBudgetIdentity = {
+      taskName: context.taskName,
+      stepName: step.stepName,
+      taskClass: step.taskType,
+      workspaceId: context.profile.workspaceId ?? null,
+      repoHash: hashRepoIdentity(context.cwd),
+    };
+    const scopedEval: ScopedBudgetEvaluation | null =
+      !quarantined && deadlineRoute.target === "cloud" ? scopedEvaluationFor(scopedIdentity) : null;
     const cappedRoute: StepRoute =
-      !quarantined && deadlineRoute.target === "cloud" && planCloudCap?.holdCloud === true
+      !quarantined &&
+      deadlineRoute.target === "cloud" &&
+      (scopedEval?.holdCloud === true || planCloudCap?.holdCloud === true)
         ? {
             ...deadlineRoute,
             target: "review",
             executor: null,
             transport: null,
-            reason: planCloudCap.holdUnknown
-              ? `cloud-cost-unknown:${planCloudCap.unknownShare}`
-              : `cloud-spend-cap:${planCloudCap.reasons.join(",")}`,
+            // PROD-13: scoped-удержание приоритетнее global (task>workspace>class>global).
+            reason:
+              scopedEval?.holdCloud === true
+                ? `provider-budget:${scopedEval.primaryReason ?? "cap-reached"}`
+                : planCloudCap && planCloudCap.holdUnknown
+                  ? `cloud-cost-unknown:${planCloudCap.unknownShare}`
+                  : `cloud-spend-cap:${planCloudCap?.reasons.join(",")}`,
           }
         : deadlineRoute;
     const route: StepRoute = quarantined
@@ -1120,6 +1182,18 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
         totalWeek: planCloudCap.totalWeek,
         totalMonth: planCloudCap.totalMonth,
         reasons: planCloudCap.reasons,
+      };
+    }
+    if (scopedEval && deadlineRoute.target === "cloud") {
+      trace.routerV2.providerBudgets = {
+        enabled: scopedEval.enabled,
+        holdCloud: scopedEval.holdCloud,
+        holdUnknown: scopedEval.holdUnknown,
+        alert80: scopedEval.alert80,
+        alert100: scopedEval.alert100,
+        primaryReason: scopedEval.primaryReason,
+        reasons: scopedEval.reasons,
+        checks: scopedEval.checks,
       };
     }
     if (deadlineDecision) {
@@ -2616,6 +2690,69 @@ async function executeStepWithEscalation(
           }
         }
       }
+      // PROD-13: scoped USD-лимиты поверх global cap (приоритет выше global).
+      if (canEscalate && nextExecutor && decision.next === "cloud") {
+        const scopedConfigEsc = (() => {
+          try {
+            return getProviderBudgetsConfig();
+          } catch {
+            return { limits: [] };
+          }
+        })();
+        if (scopedConfigEsc.limits.length > 0) {
+          try {
+            const enrichedEsc = enrichRowsWithRuns(listAllGateOutcomes(), listRuns(null, 10000)).rows;
+            const identityEsc: ProviderBudgetIdentity = {
+              taskName: plan.context.taskName,
+              stepName: step.stepName,
+              taskClass: step.route.taskType,
+              workspaceId: plan.context.profile.workspaceId ?? null,
+              repoHash: hashRepoIdentity(plan.context.cwd),
+            };
+            const estimateEsc = buildPreRunEstimate(enrichedEsc, identityEsc);
+            const scopedEvalEsc = evaluateScopedBudgets({
+              config: scopedConfigEsc,
+              rows: enrichedEsc,
+              identity: identityEsc,
+              estimatedCostUsd: estimateEsc.intervalUsd?.p75 ?? estimateEsc.intervalUsd?.median ?? 0,
+            });
+            if (scopedEvalEsc.holdCloud || scopedEvalEsc.alert80) {
+              recordAudit({
+                action: scopedEvalEsc.holdCloud
+                  ? "execution.escalation.provider_budget_blocked"
+                  : "execution.escalation.provider_budget_alert",
+                targetType: "run",
+                target: runId,
+                actor: "execution-loop",
+                source: "executeStepWithEscalation",
+                details: {
+                  step: step.stepName,
+                  from: target,
+                  to: decision.next,
+                  primaryReason: scopedEvalEsc.primaryReason,
+                  reasons: scopedEvalEsc.reasons,
+                  checks: scopedEvalEsc.checks,
+                  nextExecutorId: nextExecutor.id,
+                },
+              });
+              void import("../notifications.js")
+                .then((mod) => mod.notifyProviderBudget(scopedEvalEsc))
+                .catch(() => undefined);
+            }
+            if (scopedEvalEsc.holdCloud) {
+              const first = scopedEvalEsc.checks.find((c) => c.hold || c.holdUnknown);
+              throw new Error(
+                `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
+                  `(PROD-13: эскалация на cloud удержана scoped USD-бюджетом ${scopedEvalEsc.primaryReason ?? "cap-reached"}: ` +
+                  `${first ? `${first.totalUsd}/${first.usdCap} USD (${first.scope} ${first.key})` : ""})`,
+              );
+            }
+          } catch (err) {
+            if (err instanceof Error && err.message.startsWith("GATE:")) throw err;
+            // Fail-soft: ошибка scoped-оценки не ломает эскалацию без лимитов.
+          }
+        }
+      }
       // ST-143.3: approval-гейт облачной ступени (зеркало budget_blocked выше,
       // но решение запрашивается у человека/канала, а не считается локально).
       // Pending/rejected → шаг падает GATE-ошибкой, облачный исполнитель не
@@ -3175,6 +3312,20 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
             attempt: workerHandoffExpected.attempt,
           })
         : undefined;
+
+    // PROD-23: heartbeat «признак жизни» для наблюдаемых задач. Fail-open и
+    // только при включённом watchdog — без конфига поведение не меняется.
+    try {
+      const watchdogConfig = getWatchdogConfig();
+      if (watchdogConfig.enabled && watchdogConfig.watchers.length > 0) {
+        const watched = watchdogConfig.watchers.find(
+          (w) => (w.taskName ?? w.key) === plan.context.taskName || w.key === plan.context.taskName,
+        );
+        if (watched) recordWatchdogHeartbeat(watched.key);
+      }
+    } catch {
+      //heartbeat не должен ломать шаг.
+    }
 
     try {
       const execution = await runStepStatefullyAsync(run.id, step.stepName, async () => {

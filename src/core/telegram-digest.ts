@@ -61,11 +61,22 @@ export interface TelegramDigestActions {
   dedupKey: string;
 }
 
+/** PROD-13: scoped-бюджеты (task/workspace/taskClass) и cooldown провайдеров. */
+export interface ProviderBudgetDigestStatus {
+  primaryReason: string | null;
+  alert80: boolean;
+  alert100: boolean;
+  holdCloud: boolean;
+  holdUnknown: boolean;
+  providersInCooldown?: readonly string[];
+}
+
 export interface TelegramDigestActionsInput {
   pendingApprovals?: readonly PendingApprovalDigestItem[];
   cap?: CloudCapDigestStatus | null;
   reviewUrl?: string | null;
   routeCost?: LastRouteCostDigest | null;
+  providerBudget?: ProviderBudgetDigestStatus | null;
 }
 
 function maskDigestText(value: string): string {
@@ -128,6 +139,18 @@ export function buildTelegramDigestActions(input: TelegramDigestActionsInput = {
     );
   }
 
+  const providerBudget = input.providerBudget ?? null;
+  if (providerBudget && (providerBudget.holdCloud || providerBudget.alert100 || providerBudget.alert80)) {
+    const level = providerBudget.holdCloud || providerBudget.alert100 ? "🔴" : "🟠";
+    const reason = providerBudget.primaryReason ? ` (${maskDigestText(providerBudget.primaryReason)})` : "";
+    lines.push(`${level} Scoped USD-бюджет: удержание/алерт${reason}.`);
+  }
+  if (providerBudget && providerBudget.providersInCooldown && providerBudget.providersInCooldown.length > 0) {
+    lines.push(
+      `Provider cooldown: ${providerBudget.providersInCooldown.map((p) => maskDigestText(p)).join(", ")} (последняя ошибка — в Routing & Spend).`,
+    );
+  }
+
   const route = input.routeCost ?? null;
   if (route && (route.routeReason || route.routeSource || route.executor)) {
     const routeText = route.routeReason || route.routeSource || route.executor || "—";
@@ -145,6 +168,9 @@ export function buildTelegramDigestActions(input: TelegramDigestActionsInput = {
     pending: pending.map((item) => item.requestId).sort(),
     cap: cap ? [cap.alert80, cap.alert100, cap.holdCloud, cap.spentWeekUsd, cap.spentMonthUsd] : null,
     route: route ? [route.routeReason ?? null, route.costUsd ?? null] : null,
+    providerBudget: providerBudget
+      ? [providerBudget.primaryReason, providerBudget.alert80, providerBudget.alert100, providerBudget.holdCloud]
+      : null,
     reviewUrl,
   });
   const dedupKey = createHash("sha256").update(dedupSource).digest("hex").slice(0, 16);

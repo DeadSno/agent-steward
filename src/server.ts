@@ -12,6 +12,8 @@ import { buildLocalModelsEconomics } from "./core/local-models-economics.js";
 import { buildLedgerConsistency, ledgerSavingsRecords } from "./core/savings-ledger.js";
 import { buildAnalytics, historyToCsv } from "./core/analytics.js";
 import { buildRoutingReport, buildSpendReport, createRoutingSpendEnvironment } from "./core/routing-spend.js";
+import { buildProviderBudgetReport, createProviderBudgetEnvironment } from "./core/provider-budgets.js";
+import { buildWatchdogReport, createWatchdogEnvironment } from "./core/dead-man-watchdog.js";
 import { buildRouteExplanation, buildRunExplanation, createRunInspectorEnvironment } from "./core/run-inspector.js";
 import { getContextCacheStats } from "./core/context-cache.js";
 import { decideWorktreeSnapshot } from "./core/execution.js";
@@ -936,6 +938,8 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       pathname === "/api/analytics/local-models" ||
       pathname === "/api/routing" ||
       pathname === "/api/spend" ||
+      pathname === "/api/provider-budgets" ||
+      pathname === "/api/watchdog" ||
       pathname === "/api/run" ||
       pathname === "/api/route" ||
       pathname === "/api/history/export" ||
@@ -1324,6 +1328,44 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
         sendJson(res, report.available ? 200 : 500, report);
       } catch (err: unknown) {
         sendJson(res, 500, { error: `Не удалось собрать отчёт: ${sanitizeError(err)}` });
+      }
+      return;
+    }
+
+    // PROD-13: scoped USD-бюджеты, оценка и provider health (read-only).
+    if (req.method === "GET" && pathname === "/api/provider-budgets") {
+      const query: Record<string, string> = {};
+      for (const name of ["task", "step", "taskClass", "workspace", "repoHash", "provider"] as const) {
+        const value = (url.searchParams.get(name) ?? "").trim();
+        if (value.length > 120) {
+          sendJson(res, 400, { error: `Параметр ${name} длиннее 120 символов.` });
+          return;
+        }
+        if (value) query[name] = value;
+      }
+      try {
+        const report = buildProviderBudgetReport(createProviderBudgetEnvironment(), {
+          taskName: query.task ?? null,
+          stepName: query.step ?? null,
+          taskClass: query.taskClass ?? null,
+          workspaceId: query.workspace ?? null,
+          repoHash: query.repoHash ?? null,
+          providerId: query.provider ?? null,
+        });
+        sendJson(res, report.available ? 200 : 500, report);
+      } catch (err: unknown) {
+        sendJson(res, 500, { error: `Не удалось собрать бюджеты провайдеров: ${sanitizeError(err)}` });
+      }
+      return;
+    }
+
+    // PROD-23: watchdog «dead man's switch» (read-only, без сети).
+    if (req.method === "GET" && pathname === "/api/watchdog") {
+      try {
+        const report = buildWatchdogReport(createWatchdogEnvironment());
+        sendJson(res, report.available ? 200 : 500, report);
+      } catch (err: unknown) {
+        sendJson(res, 500, { error: `Не удалось собрать watchdog: ${sanitizeError(err)}` });
       }
       return;
     }
@@ -2345,6 +2387,19 @@ function renderPage(nonce: string): string {
         <div><h3>Последние решения маршрутизации</h3><div id="rs-decisions"></div></div>
         <div><h3>Расход облака и лимиты</h3><div id="rs-spend"></div></div>
         <div><h3>Недельные предложения калибровки</h3><div id="rs-calibration"></div></div>
+        <div><h3>Scoped USD-бюджеты (PROD-13)</h3><div id="rs-scoped-budgets"></div></div>
+        <div><h3>Здоровье провайдеров</h3><div id="rs-provider-health"></div></div>
+        <div><h3>Watchdog «dead man's switch» (PROD-23)</h3><div id="rs-watchdog"></div></div>
+      </div>
+      <div class="an-grid">
+        <div>
+          <h3>Предварительная оценка стоимости</h3>
+          <input id="rs-est-task" type="text" maxlength="120" placeholder="задача" aria-label="задача для оценки" />
+          <input id="rs-est-class" type="text" maxlength="120" placeholder="класс задачи" aria-label="класс задачи для оценки" />
+          <input id="rs-est-workspace" type="text" maxlength="120" placeholder="workspace / repoHash" aria-label="workspace для оценки" />
+          <button id="rs-estimate-btn" class="btn" type="button">Оценить</button>
+          <div id="rs-estimate" aria-live="polite"><div class="empty">Оценка строится из ledger и всегда показывает знаменатель.</div></div>
+        </div>
       </div>
     </div>
 
@@ -3817,6 +3872,123 @@ function renderPage(nonce: string): string {
       (spend.error ? '<div class="empty">Ошибка источника: ' + esc(spend.error) + '</div>' : '');
   }
 
+  function renderScopedBudgets(report) {
+    var box = document.getElementById('rs-scoped-budgets');
+    if (!box) return;
+    if (!report || report.schemaVersion !== 1) {
+      box.innerHTML = '<div class="empty">Scoped-бюджеты недоступны.</div>';
+      return;
+    }
+    var checks = report.scopedChecks || [];
+    if (!checks.length) {
+      box.innerHTML = '<div class="empty">Scoped-лимитов не задано (глобальный cap выше — в «Расход облака»).</div>';
+      return;
+    }
+    box.innerHTML = checks.map(function (c) {
+      var flags = [];
+      if (c.alert100 || c.hold) flags.push('100%/hld');
+      else if (c.alert80) flags.push('80%');
+      if (c.holdUnknown) flags.push('unknown-cost hold');
+      if (c.unverifiable) flags.push('непроверяемо (строки без цены: ' + Number(c.unknownCount || 0) + ')');
+      return '<div>' + esc(c.scope) + ' <b>' + esc(c.key) + '</b>: ' +
+        money(c.spentUsd || 0) + ' / $' + esc(String(c.usdCap)) +
+        ' · окно ' + Number(c.windowDays || 0) + ' дн.' +
+        (c.reason ? ' · ' + esc(c.reason) : '') +
+        (flags.length ? ' · <span class="an-partial">' + esc(flags.join(', ')) + '</span>' : '') + '</div>';
+    }).join('');
+  }
+
+  function renderProviderHealth(report) {
+    var box = document.getElementById('rs-provider-health');
+    if (!box) return;
+    if (!report || report.schemaVersion !== 1) {
+      box.innerHTML = '<div class="empty">Provider health недоступен.</div>';
+      return;
+    }
+    var providers = report.providers || [];
+    if (!providers.length) {
+      box.innerHTML = '<div class="empty">Провайдеров в ledger/cooldown нет.</div>';
+      return;
+    }
+    box.innerHTML = providers.map(function (p) {
+      return '<div><b>' + esc(p.providerId) + '</b>: ' + esc(p.status) +
+        ' · ошибок подряд: ' + Number(p.consecutiveErrors || 0) +
+        (p.cooldownUntil ? ' · до ' + esc(p.cooldownUntil) : '') +
+        (p.lastError ? ' · последняя ошибка: ' + esc(p.lastError) : '') + '</div>';
+    }).join('');
+  }
+
+  function renderWatchdog(report) {
+    var box = document.getElementById('rs-watchdog');
+    if (!box) return;
+    if (!report || report.schemaVersion !== 1 || !report.available) {
+      box.innerHTML = '<div class="empty">Watchdog недоступен.</div>';
+      return;
+    }
+    if (!report.enabled) {
+      box.innerHTML = '<div class="empty">Watchdog выключен (наблюдаемых задач нет).</div>';
+      return;
+    }
+    var watchers = report.watchers || [];
+    box.innerHTML = '<div>Состояние: <b>' + (report.healthy ? 'здорово' : 'ТРЕВОГА') + '</b> · ' +
+      'heartbeat ' + Number(report.config.heartbeatTimeoutMinutes || 0) + ' мин · окно ' +
+      Number(report.config.zeroItemsWindowMinutes || 0) + ' мин · минимум ' +
+      Number(report.config.minProcessedItems || 0) + ' элементов</div>' +
+      watchers.map(function (w) {
+        return '<div><b>' + esc(w.key) + '</b>: ' + (w.healthy ? 'жив' : '<span class="an-partial">алерт</span>') +
+          ' · heartbeat ' + (w.secondsSinceBeat === null ? 'никогда' : Number(w.secondsSinceBeat) + ' с назад') +
+          ' · обработано ' + Number(w.processedCount || 0) + '/' + Number(w.minProcessedItems || 0) +
+          (w.primaryReason ? ' · ' + esc(w.primaryReason) : '') + '</div>';
+      }).join('');
+  }
+
+  function renderEstimate(report) {
+    var box = document.getElementById('rs-estimate');
+    if (!box) return;
+    var est = report && report.estimate;
+    if (!est) {
+      box.innerHTML = '<div class="empty">Оценка недоступна.</div>';
+      return;
+    }
+    var d = est.denominator || {};
+    var iv = est.intervalUsd;
+    var interval = iv
+      ? 'интервал $' + esc(String(iv.min)) + '…$' + esc(String(iv.max)) +
+        ' (p25 $' + esc(String(iv.p25)) + ', медиана $' + esc(String(iv.median)) +
+        ', p75 $' + esc(String(iv.p75)) + ', среднее $' + esc(String(iv.mean)) + ')'
+      : 'интервала нет';
+    box.innerHTML = '<div>Статус: <b>' + esc(est.status) + '</b> · уверенность ' + esc(est.confidence || 'none') +
+      ' · окно ' + Number(est.windowDays || 0) + ' дн.</div>' +
+      '<div>' + interval + '</div>' +
+      '<div class="empty">Знаменатель: cloud-строк ' + Number(d.cloudRowsInWindow || 0) +
+      ', с известной ценой ' + Number(d.knownCostRows || 0) +
+      ', без цены ' + Number(d.unknownCostRows || 0) +
+      ', выборка ' + Number(d.sampleCount || 0) +
+      ', различных задач (promptHash) ' + Number(d.distinctTasks || 0) + '. Оценка — не факт.</div>';
+  }
+
+  async function loadProviderBudgetEstimate() {
+    var taskEl = document.getElementById('rs-est-task');
+    var classEl = document.getElementById('rs-est-class');
+    var wsEl = document.getElementById('rs-est-workspace');
+    var params = new URLSearchParams();
+    if (taskEl && taskEl.value.trim()) params.set('task', taskEl.value.trim());
+    if (classEl && classEl.value.trim()) params.set('taskClass', classEl.value.trim());
+    if (wsEl && wsEl.value.trim()) params.set('workspace', wsEl.value.trim());
+    try {
+      var res = await fetch('/api/provider-budgets?' + params.toString(), {
+        cache: 'no-store', headers: { 'X-Scheduler-Client': 'dashboard' }
+      });
+      var report = await readJson(res);
+      renderEstimate(report);
+      renderScopedBudgets(report);
+      renderProviderHealth(report);
+    } catch (err) {
+      console.error('Оценка PROD-13 недоступна:', err);
+      renderEstimate(null);
+    }
+  }
+
   async function loadRoutingSpend() {
     try {
       var routingRes = await fetch('/api/routing', {
@@ -3837,6 +4009,29 @@ function renderPage(nonce: string): string {
     } catch (err) {
       console.error('Расход недоступен:', err);
       renderSpend(null);
+    }
+    try {
+      var budgetsRes = await fetch('/api/provider-budgets', {
+        cache: 'no-store',
+        headers: { 'X-Scheduler-Client': 'dashboard' }
+      });
+      var budgetsReport = await readJson(budgetsRes);
+      renderScopedBudgets(budgetsReport);
+      renderProviderHealth(budgetsReport);
+    } catch (err) {
+      console.error('PROD-13 бюджеты недоступны:', err);
+      renderScopedBudgets(null);
+      renderProviderHealth(null);
+    }
+    try {
+      var watchdogRes = await fetch('/api/watchdog', {
+        cache: 'no-store',
+        headers: { 'X-Scheduler-Client': 'dashboard' }
+      });
+      renderWatchdog(await readJson(watchdogRes));
+    } catch (err) {
+      console.error('PROD-23 watchdog недоступен:', err);
+      renderWatchdog(null);
     }
   }
 
@@ -3924,6 +4119,9 @@ function renderPage(nonce: string): string {
       var typeInput = document.getElementById('ri-task-type');
       var type = typeInput ? typeInput.value.trim() : '';
       if (type) loadRouteExplanation(type);
+    }
+    if (e.target && e.target.id === 'rs-estimate-btn') {
+      loadProviderBudgetEstimate();
     }
     var matrixBtn = e.target && e.target.closest ? e.target.closest('button[data-matrix]') : null;
     if (!matrixBtn) return;

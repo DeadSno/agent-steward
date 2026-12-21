@@ -714,6 +714,61 @@ export async function notifyCloudSpendCap(evaluation: {
   return deliverBudgetAlert("cloud-spend-cap", reason, message);
 }
 
+/**
+ * PROD-13: алерт scoped USD-бюджета (task/workspace/taskClass) на 80%/100%
+ * или неизвестной стоимости. Тот же суточный дедуп, fail-open.
+ */
+export async function notifyProviderBudget(evaluation: {
+  primaryReason: string | null;
+  alert80: boolean;
+  alert100: boolean;
+  holdCloud: boolean;
+  holdUnknown?: boolean;
+  checks?: readonly { scope: string; key: string; totalUsd: number; usdCap: number; reason: string | null }[];
+  reasons?: readonly string[];
+}): Promise<boolean> {
+  if (!evaluation.alert80 && !evaluation.alert100 && !evaluation.holdCloud && !evaluation.holdUnknown) return false;
+  const reason = evaluation.primaryReason ?? evaluation.reasons?.join(",") ?? "provider-budget";
+  const details = (evaluation.checks ?? [])
+    .filter((c) => c.reason)
+    .map((c) => `${c.scope} ${c.key}: ${c.totalUsd}/${c.usdCap} USD (${c.reason})`)
+    .join("; ");
+  const message =
+    `PROD-13: scoped USD-бюджет ${evaluation.holdCloud ? "удержан" : "приближается к лимиту"}: ` +
+    `${evaluation.primaryReason ?? reason}${details ? `; ${details}` : ""}.`;
+  return deliverBudgetAlert("provider-budget", reason, message);
+}
+
+/**
+ * PROD-23: мгновенный алерт watchdog «dead man's switch» (пропущенное
+ * сердце/ноль обработанных элементов). Тот же 24-часовой дедуп по причине
+ * и fail-open: отключённые уведомления/ошибка доставки не ломают задачу.
+ */
+export async function notifyWatchdog(evaluation: {
+  primaryReason: string | null;
+  reasons?: readonly string[];
+  key?: string;
+  secondsSinceBeat?: number | null;
+  processedCount?: number;
+  minProcessedItems?: number;
+  zeroItemsWindowMinutes?: number;
+}): Promise<boolean> {
+  const reason = evaluation.primaryReason ?? evaluation.reasons?.join(",") ?? "dead-man-watchdog";
+  if (!evaluation.primaryReason && !(evaluation.reasons && evaluation.reasons.length > 0)) return false;
+  const since =
+    evaluation.secondsSinceBeat === null || evaluation.secondsSinceBeat === undefined
+      ? "никогда"
+      : `${evaluation.secondsSinceBeat} с`;
+  const items =
+    evaluation.processedCount === undefined
+      ? ""
+      : `; обработано ${evaluation.processedCount}/${evaluation.minProcessedItems ?? 1} за ${evaluation.zeroItemsWindowMinutes ?? 60} мин`;
+  const message =
+    `PROD-23: watchdog «dead man's switch» сработал для «${evaluation.key ?? "задача"}»: ` +
+    `${reason}; последний heartbeat ${since}${items}.`;
+  return deliverBudgetAlert("dead-man-watchdog", reason, message);
+}
+
 /** Общая доставка бюджетного алерта с суточным дедупом. */
 async function deliverBudgetAlert(scope: string, reason: string, message: string): Promise<boolean> {
   try {
@@ -1655,11 +1710,14 @@ export async function sendDigestNow(
     // 80/100, последний маршрут/стоимость). Ленивые импорты и fail-open:
     // недоступность панели/ledger не ломает базовый дайджест.
     try {
-      const [{ listApprovalPanel }, { listAllGateOutcomes }, cloudSpendCap] = await Promise.all([
-        import("./core/approval-api.js"),
-        import("./db/runs-repo.js"),
-        import("./core/cloud-spend-cap.js"),
-      ]);
+      const [{ listApprovalPanel }, { listAllGateOutcomes, listRuns }, cloudSpendCap, providerBudgets, cooldownLedger] =
+        await Promise.all([
+          import("./core/approval-api.js"),
+          import("./db/runs-repo.js"),
+          import("./core/cloud-spend-cap.js"),
+          import("./core/provider-budgets.js"),
+          import("./db/cooldown-ledger.js"),
+        ]);
       const panel = listApprovalPanel({ limit: 50 });
       const rows = listAllGateOutcomes();
       const spend = cloudSpendCap.sumCloudSpendUsd(rows, now);
@@ -1675,12 +1733,46 @@ export async function sendDigestNow(
         totalMonth: spend.totalMonth,
       });
       const latestGate = rows.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+      // PROD-13: scoped-бюджеты и cooldown в дайджест (fail-open внутри try).
+      let providerBudget: {
+        primaryReason: string | null;
+        alert80: boolean;
+        alert100: boolean;
+        holdCloud: boolean;
+        holdUnknown: boolean;
+        providersInCooldown: string[];
+      } | null = null;
+      try {
+        const budgetsConfig = providerBudgets.getProviderBudgetsConfig();
+        const enriched = providerBudgets.enrichRowsWithRuns(rows, listRuns(null, 10000));
+        const scopedChecks = budgetsConfig.limits.map((limit) =>
+          providerBudgets.evaluateSingleLimit(enriched.rows, limit, now),
+        );
+        const health = providerBudgets.buildProviderHealthView(
+          cooldownLedger.listHybridProviderCooldowns(),
+          enriched.rows,
+          now,
+        );
+        const firstHold = scopedChecks.find((c) => c.hold || c.holdUnknown);
+        const firstAlert = scopedChecks.find((c) => c.alert80);
+        providerBudget = {
+          primaryReason: firstHold?.reason ?? firstAlert?.reason ?? null,
+          alert80: scopedChecks.some((c) => c.alert80),
+          alert100: scopedChecks.some((c) => c.alert100),
+          holdCloud: scopedChecks.some((c) => c.hold || c.holdUnknown),
+          holdUnknown: scopedChecks.some((c) => c.holdUnknown),
+          providersInCooldown: health.filter((p) => p.status === "cooldown").map((p) => p.providerId),
+        };
+      } catch {
+        providerBudget = null;
+      }
       const reviewUrl = await resolveDashboardUrl(config);
       const actions = buildTelegramDigestActions({
         pendingApprovals: panel.success ? panel.approvals : [],
         cap: capEval.enabled ? capEval : null,
         reviewUrl,
         routeCost: latestGate ?? null,
+        providerBudget,
       });
       text = formatActionableDigestMessage(text, actions);
     } catch {
