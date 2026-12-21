@@ -120,6 +120,13 @@ import {
   setWatchdogConfig,
   WATCHDOG_SCHEMA_VERSION,
 } from "./core/dead-man-watchdog.js";
+import {
+  adoptHostAutomations,
+  buildHostAutomationInteropReport,
+  HOST_AUTOMATION_INTEROP_SCHEMA_VERSION,
+} from "./core/host-automation-interop.js";
+import { listOverlayBindings, upsertOverlayBinding } from "./db/automations-overlay-repo.js";
+import type { OverlayBinding } from "./core/automations-overlay.js";
 import { clearRoutingConfig, getRoutingConfig, updateRoutingConfig } from "./core/routing-config.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
 import {
@@ -249,6 +256,11 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward watchdog remove --key <name> [--json]
   agent-steward watchdog clear [--json]
   agent-steward watchdog check [--notify] [--json]
+
+  agent-steward host-automation detect --from <automation-list.json> [--json]
+  agent-steward host-automation plan --from <automation-list.json> [--gate-shell <cmd>] [--json]
+  agent-steward host-automation adopt --from <automation-list.json> --gate-shell <cmd> [--json]
+  agent-steward host-automation evidence --from <automation-list.json> [--json]
   agent-steward hybrid-policy routing [--json] [--clear] [--explore on|off] [--explore-policy epsilon-greedy|thompson]
       [--epsilon <0..1>] [--max-runs <n>] [--window-runs <n>] [--max-tokens <n>] [--near-limit-runs <n>]
       [--max-cost-usd <usd|none>] [--deadline-aware on|off] [--abstain on|off]
@@ -1575,6 +1587,104 @@ function runProviderBudget(args: string[]): number {
     return report.available && !held ? 0 : 1;
   } catch (err) {
     console.error(`provider-budget ${command}: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  } finally {
+    if (opened) closeDb();
+  }
+}
+
+/** PROD-14: минимальная проверка shell-строки гейта — незакрытые кавычки не должны попадать в задачу. */
+function gateShellHasBalancedQuotes(shell: string): boolean {
+  let single = 0;
+  let double = 0;
+  for (let i = 0; i < shell.length; i += 1) {
+    if (shell[i] === "\\") {
+      i += 1;
+    } else if (shell[i] === "'") {
+      single += 1;
+    } else if (shell[i] === '"') {
+      double += 1;
+    }
+  }
+  return single % 2 === 0 && double % 2 === 0;
+}
+
+/** PROD-14: interop с automations хоста — расписание остаётся у хоста. */
+async function runHostAutomation(args: string[]): Promise<number> {
+  const command = args[0];
+  const rest = args.slice(1);
+  if (command === "--help" || command === "-h" || command === "help" || command === undefined) {
+    console.log(USAGE);
+    return command === undefined ? 2 : 0;
+  }
+  if (!["detect", "plan", "adopt", "evidence"].includes(command)) {
+    console.error(`host-automation: неизвестная подкоманда «${command}».`);
+    return 2;
+  }
+  const json = rest.includes("--json");
+  const from = flagValue(rest, "--from");
+  if (!from) {
+    console.error("host-automation: нужен --from <automation-list.json> (снимок automation.list хоста).");
+    return 2;
+  }
+  let snapshot: unknown;
+  try {
+    snapshot = JSON.parse(readFileSync(from, "utf8"));
+  } catch (err) {
+    console.error(`host-automation: не удалось прочитать ${from}: ${err instanceof Error ? err.message : String(err)}`);
+    return 2;
+  }
+  const gateShell = flagValue(rest, "--gate-shell") ?? null;
+  if ((command === "plan" || command === "adopt") && gateShell) {
+    const gate = normalizeGateSpec({ shell: gateShell });
+    if (!gate.ok || !gateShellHasBalancedQuotes(gateShell)) {
+      const details = "errors" in gate ? gate.errors.join("; ") : "";
+      console.error(`host-automation: неверный --gate-shell: ${details || "незакрытая кавычка"}`);
+      return 2;
+    }
+  }
+  if (command === "adopt" && !gateShell) {
+    console.error("host-automation adopt: нужен --gate-shell (иначе verified-статус невозможен).");
+    return 2;
+  }
+  let opened = false;
+  try {
+    initDb();
+    opened = true;
+    const deps = {
+      now: () => new Date(),
+      listTaskNames: () => listTasks().map((task) => task.name),
+      listGateOutcomes: () => listAllGateOutcomes(),
+      listOverlayBindings,
+      saveAdoptedTask: (definition: TaskDefinition): boolean => {
+        if (getTask(definition.name)) return false;
+        void saveTaskDefinition(definition);
+        return true;
+      },
+      saveOverlayBinding: (binding: OverlayBinding): void => upsertOverlayBinding(binding),
+    };
+    const report =
+      command === "adopt"
+        ? adoptHostAutomations(deps, snapshot, gateShell)
+        : buildHostAutomationInteropReport(deps, snapshot, from, gateShell);
+    if (json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `host-automation ${command}: schemaVersion=${HOST_AUTOMATION_INTEROP_SCHEMA_VERSION} хостов=${report.hostAutomationCount} готово=${report.readyCount} дублей=${report.duplicateCount}${report.available ? "" : ` ошибка=${report.error ?? "неизвестно"}`}`,
+      );
+      for (const entry of report.entries) {
+        const a = entry.adoption;
+        const evidence = entry.evidence ? `${entry.evidence.verdict}/${entry.evidence.outcomeKey}` : "нет";
+        console.log(
+          `  ${entry.automation.id} ${entry.automation.name} → ${a.taskName} [расписание: хост, ${a.scheduleOwner}] [gate: ${a.gate ? "есть" : "нет"}] [adopt: ${a.alreadyAdopted ? "есть" : "нет"}] [ledger: ${evidence}]`,
+        );
+      }
+      console.log("Расписание принадлежит хосту: steward не создаёт scheduler-задачи и не дублирует триггеры.");
+    }
+    return report.available ? 0 : 1;
+  } catch (err) {
+    console.error(`host-automation ${command}: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   } finally {
     if (opened) closeDb();
@@ -3444,6 +3554,9 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "watchdog") {
     return await runWatchdog([command, ...rest].filter((value): value is string => Boolean(value)));
+  }
+  if (group === "host-automation") {
+    return await runHostAutomation([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group === "secret") {
     return runSecret([command, ...rest].filter((value): value is string => Boolean(value)));
