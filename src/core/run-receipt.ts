@@ -11,26 +11,19 @@
  * в БД не производит.
  */
 
-import { createHash } from "node:crypto";
 import {
   computeGateOutcomeAnchor,
   getRun,
   listGateOutcomes,
-  listRuns,
-  recordGateOutcome,
   type GateOutcomeRecord,
   type RunRecord,
   verifyGateOutcomeChain,
   verifyGateOutcomeAnchor,
   writeGateOutcomeAnchor,
 } from "../db/runs-repo.js";
-import { initDb, closeDb, type SqliteDatabase } from "../db/index.js";
 import { safeText } from "./routing-spend.js";
 
 export const RUN_RECEIPT_SCHEMA_VERSION = 1;
-
-/** Пустой genesis-хэш цепочки gate_outcomes (из runs-repo, дублируется здесь для честной декомпозиции). */
-const GATE_OUTCOME_GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
 
 export interface RunReceiptQuery {
   runId: string;

@@ -1715,7 +1715,7 @@ async function runMemoryBrowser(args: string[]): Promise<number> {
     console.error("memory-browser: --key должен быть непустой строкой до 64 символов.");
     return 2;
   }
-  if ((command === "search" || command === "inject") && (!query || !query.trim())) {
+  if ((command === "search" || command === "inject") && !query?.trim()) {
     console.error(`memory-browser ${command}: нужен --query <text>.`);
     return 2;
   }

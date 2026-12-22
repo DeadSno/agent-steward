@@ -167,7 +167,7 @@ export function parseHostAutomationSnapshot(
     const name = asText(row.name);
     const trigger = parseHostTrigger(row.trigger);
     const status = asText(row.status);
-    if (!id || !id.startsWith("aut_")) errors.push(`automation[${index}]: неверный id`);
+    if (!id?.startsWith("aut_")) errors.push(`automation[${index}]: неверный id`);
     if (!name) errors.push(`automation[${index}]: пустое имя`);
     if (!trigger) errors.push(`automation[${index}]: неизвестный trigger`);
     if (!status || !["active", "paused", "done"].includes(status)) errors.push(`automation[${index}]: неверный status`);
@@ -274,22 +274,13 @@ export function buildAdoptionPlan(
 ): HostAutomationAdoption {
   const gateShell = options.gateShell ?? null;
   const gateResult = gateShell ? normalizeGateSpec({ shell: gateShell }) : null;
-  const gate = gateResult && gateResult.ok ? gateResult.spec : null;
+  const gate = gateResult?.ok ? gateResult.spec : null;
   const taskName = adoptedTaskName(record.id);
   const alreadyAdopted =
     (options.existingTaskNames ?? []).includes(taskName) ||
     (options.existingBindings ?? []).some((b) => b.hostId === record.id && !b.tombstone);
   const overlayRecord = toOverlayAutomation(record);
   const triggerHash = overlayTriggerHash(overlayRecord.trigger);
-  const binding = createOverlayBinding(
-    {
-      taskName,
-      trigger: overlayRecord.trigger,
-      mode: "shadow",
-      owner: "host",
-    },
-    { hostId: record.id, now: new Date(0) },
-  );
   return {
     automationId: record.id,
     automationName: record.name,

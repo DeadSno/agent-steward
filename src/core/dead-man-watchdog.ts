@@ -308,7 +308,7 @@ export function buildWatchdogReport(deps: WatchdogDeps = {}): WatchdogReport {
         processedCount: count(watcher, sinceISO, now),
         now,
       });
-    } catch (err) {
+    } catch {
       // Неизвестное состояние не превращается в «сердце остановилось».
       return evaluateWatchdog({
         config: { ...config, enabled: false },

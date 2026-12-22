@@ -194,7 +194,7 @@ export function rowProviderId(row: ProviderBudgetLedgerRow): string | null {
   const fromSnap = textValue(snap.providerId);
   if (fromSnap) return fromSnap;
   const model = textValue(row.modelVersion) ?? textValue(snap.modelId);
-  if (model && model.includes("/")) return model.slice(0, model.indexOf("/"));
+  if (model?.includes("/")) return model.slice(0, model.indexOf("/"));
   return null;
 }
 

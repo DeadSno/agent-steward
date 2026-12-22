@@ -145,9 +145,10 @@ export function buildTelegramDigestActions(input: TelegramDigestActionsInput = {
     const reason = providerBudget.primaryReason ? ` (${maskDigestText(providerBudget.primaryReason)})` : "";
     lines.push(`${level} Scoped USD-бюджет: удержание/алерт${reason}.`);
   }
-  if (providerBudget && providerBudget.providersInCooldown && providerBudget.providersInCooldown.length > 0) {
+  const providersInCooldown = providerBudget?.providersInCooldown;
+  if (providersInCooldown?.length) {
     lines.push(
-      `Provider cooldown: ${providerBudget.providersInCooldown.map((p) => maskDigestText(p)).join(", ")} (последняя ошибка — в Routing & Spend).`,
+      `Provider cooldown: ${providersInCooldown.map((p) => maskDigestText(p)).join(", ")} (последняя ошибка — в Routing & Spend).`,
     );
   }
 

@@ -1120,7 +1120,7 @@ export async function buildExecutionPlan(context: RunContext, options: BuildPlan
             reason:
               scopedEval?.holdCloud === true
                 ? `provider-budget:${scopedEval.primaryReason ?? "cap-reached"}`
-                : planCloudCap && planCloudCap.holdUnknown
+                : planCloudCap?.holdUnknown
                   ? `cloud-cost-unknown:${planCloudCap.unknownShare}`
                   : `cloud-spend-cap:${planCloudCap?.reasons.join(",")}`,
           }

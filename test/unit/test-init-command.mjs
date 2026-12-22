@@ -213,7 +213,12 @@ const cli = path.join(root, "dist", "cli.js");
   const res = spawnSync(process.execPath, [cli, "init", "--json"], { encoding: "utf8", timeout: 15000, cwd: tmpDir });
   assert("CLI init no-dir: exit 0 or 1", res.status === 0 || res.status === 1, `status=${res.status}`);
   const out = JSON.parse(res.stdout);
-  assert("CLI init no-dir: cwd in report", out.cwd === tmpDir);
+  // macOS: os.tmpdir() отдаёт /var/..., а getcwd() ребёнка — физический /private/var/...; сравниваем с realpath.
+  assert(
+    "CLI init no-dir: cwd in report",
+    out.cwd === tmpDir || out.cwd === fs.realpathSync(tmpDir),
+    `cwd=${out.cwd} tmp=${tmpDir}`,
+  );
 }
 
 cleanup();
