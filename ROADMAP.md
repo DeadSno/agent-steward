@@ -134,7 +134,7 @@ Legacy: `opencode-windows-scheduler@1.5.10`.
 
 #### Ф1 — Router v2 (решение по признакам исхода, не по одному task_type)
 
-- [ ] HYB-1.6 ⬜ **P2** — Shadow-win на различных задачах: накопление production/shadow-выборок разных задач (≥3 на класс), перепрогон shadow+calibrate; только такой win открывает гейт enforce и разблокирует HYB-4.2. До него `HYBRID_ROUTER_V2_CURRENT_GATE.shadowVerdict` остаётся `insufficient-data`.
+- [ ] HYB-1.6 ⬜ **P2** — Shadow-win на различных задачах: накопление production/shadow-выборок разных задач (≥3 на класс), перепрогон shadow+calibrate; только такой win открывает гейт enforce и разблокирует HYB-4.2. До него `HYBRID_ROUTER_V2_CURRENT_GATE.shadowVerdict` остаётся `insufficient-data`. Замер 22.12.2026 по production-ledger (`eval shadow-win --distinct-tasks`, `docs/hybrid-1.6-shadowwin-2026-12-22.json`): записей 502, различных задач 298, применимых выборок 35 — вердикт **no-win** на различных задачах (предиктор не лучше базы ни в одном применимом классе); строка остаётся открытой до накопления различных задач на класс и доказанного выигрыша предиктора.
 
 #### Ф4 — Flywheel и LoRA (только после доказанного Pareto)
 

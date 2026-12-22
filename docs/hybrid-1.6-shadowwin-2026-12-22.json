@@ -1,0 +1,6240 @@
+{
+  "schemaVersion": 1,
+  "format": "agent-steward.eval-shadow-win",
+  "generatedAt": "2026-12-22T05:56:59.188Z",
+  "window": {
+    "from": "2026-11-21T04:34:25.170Z",
+    "to": "2026-12-15T15:03:50.936Z"
+  },
+  "distinctTasks": true,
+  "minDistinctPerClass": 3,
+  "denominator": {
+    "records": 502,
+    "samples": 502,
+    "distinctTasks": 298,
+    "applicableSamples": 35,
+    "classes": 280,
+    "applicableClasses": 4
+  },
+  "classes": [
+    {
+      "taskClass": "Задача QA-A2 - Полная типизация плагина эпик",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:2a167d51f15090dc7ec7683a369d7d1025856eb330478d90cf28d2a061f73fc6"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "проверка-статуса-10-утра",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:2fb62344aab0fd137d2cf00aaa25ade6e5132daad4fd165db89f60fc5c2b5bd9"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "AB01-4B",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a6d94130e3871c3b5e2898357f40a4c6c1b089e4c82ca20f0154117a681989c8"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "AB01-9B",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a6d94130e3871c3b5e2898357f40a4c6c1b089e4c82ca20f0154117a681989c8"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "AB02-4B",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5676f9e05dd07747b9c0eca02091de1a93c3f00963fb8169ef31e3100d3ec143"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "AB02-9B",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5676f9e05dd07747b9c0eca02091de1a93c3f00963fb8169ef31e3100d3ec143"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ARCH-1 - Durable ledger and provenance",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:12bd60f1247ba4167d3b4f638ab361bf8548fbb1b1f5af95a47f1f12c5aad423"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ARCH-2 - Risk class and policy compiler",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:8efaa20f778e02b351036a00915bfbd405bd7ff9a6a479ce0db8107e981350dd"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ARCH-3 - Flake aware gate verdict",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4741075b0b5294a065be3d2ef9ed008c1e7ab1a027d924b728fb7706d8428980"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ARCH-4 - Deferred external effects",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:6f1a44df60a152237d8b71936bed157e0742902588fef5e0280d1de5312f0fe1"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ARCH-5 - Context compilation",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:52e275df653e52117b3bd39d3eaac8b3399322877404f6d462cd3a64a949508d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ARCH-6 - Egress control",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5c8632d30447556af9ecb0c5cca92208590e69c7f2db508240b626efeefd1d85"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ARCH-7 - Approval queue",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f948fbff3425ef7bedb0872f4b553f3a82fcdb40e587825d86e00c1051400e5b"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "B-1 - Budget gate registered path",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:7011e74486462b608d7f5963efa6d8773f658d01337d5569cf8aa807eb213c43"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "BL-PL-67-log-lookup",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f845d644f907060d6fb48452593465968287f2fe49ce3907fb00e8b932231a83"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "BL-QA-A2.7-lint-zero",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 3,
+      "distinctTaskIds": [
+        "prompt:42e1a0d3e939cae22af45f9ca3cc5c61191955c05878072a918e2659b8d5eb8a",
+        "prompt:89fdd58487ecb00a7ef7e1c464f264c95f18c9f24df9c2228076ede86c122601",
+        "prompt:e71b19e7f7966bfe2cd46e65cd67afa369a08c7348b0491cb27f9d79e1f83564"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": true,
+      "baselineBrier": 0.0625,
+      "predictorBrier": 0.0625,
+      "win": false
+    },
+    {
+      "taskClass": "BN-PROBE-OS",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ec80892cda1bd5045b070eb362568457072dbd14b1a132bd6af5b481ccce6b5d"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "D316-TPS1-close-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:00ae6389846799abc12c7b4bf494c4b2f95f97eded3af47e9cafd089c7009b96"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "D316-verify-FILE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:d1dd746043ebb9ca3a28029f5e5fbff632796de138d9722bf03ef5bd8772eb34"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "day-gate",
+      "records": 29,
+      "samples": 29,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:03baa7d95903042333f47e1eb37a32991d0ec4e6ee6d7424a0900c7cf34f8c91"
+      ],
+      "duplicatesCollapsed": 28,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "day-gate-escalate",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:3694865e23e09fdcdd6a9a231ad452613ea3500a61060d5f7cdb8033923c6286"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DOC-1A - Docs audit OS bound",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0cbb203b27c88749e88214821b0303b25f3a8568bafa5692de4130e971a5a063"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DOC-1B - Docs audit event driven",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:59d09faac8aafd1618e337b98a572ca796d304b85cf701cd8d344a8da06deba1"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DOC-2A - Architecture diagrams OS bound",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:e0724752c7019fda895d1bdcfb71f151af3f399798143f19a240dadf8ab6114d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DOC-2B - Architecture diagrams event",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:e0724752c7019fda895d1bdcfb71f151af3f399798143f19a240dadf8ab6114d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DOC-D316-1-close-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c4ea76780d6321331abc3d5ef75cbb609f89673f5671cbe5c05291934492dd66"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DOCS-AUDIT-008",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f0ef86b8ef396938f0662897b263b5d2da0e99489fc700bdef2d07559e0257e3"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DOCS-FINAL-GATE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:9cb767b1f7d61c6b762fb231162c52fa5001d29a0d877d4363296424f1c12d35"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DS313-FILE-PROBE",
+      "records": 14,
+      "samples": 14,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f7930655699f904dcee099b1930d173d3514dec07b02492cb9f138c1e5a111f6"
+      ],
+      "duplicatesCollapsed": 13,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "DS313-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4d896686c76711be34036eca287a0ea97647b64a47bb59925c77abe70bdd029a"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "EV-2 QA plugin smoke",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c17e04345a683713ee860d9d142a851620e49817d8ff0a1fee1a584f08cde571"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL54 - Escape quoted prompt args",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c44a3a494692866f8b4036554cf70e7beac2439092614d6f9cf44e22c681f0f1"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL55 - Narrow dry-run self-check warning",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:7e75449859d4b4095cf401404ed3e9883ccaf03a4f8818e56521f08ab79420f2"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL56 - Numeric month for localized schtasks",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:81479a12545a1884d2b82508823e89900a92d654945510b072377dace0cca25d"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL57 - MONTHLY start boundary",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:87d6dff76139ed9a2f9ab03f3441ec8cec22c0c2e4906c2991d1529bef08d384"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL58 - Isolate parallel commit files",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c17519f5cb13719ba86763bc24c09d3c8de339e0371229a3fac9979ac0b9c167"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL59 - Log skipped preflight reason",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:eec4df50f8ca24c2e91f6785cdba827f1c2292c6fab03d41da2567f5e3062df0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL60 - Fix false tool.blocked records",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:dd6c3d374b89894b3d8a96f99b507558deec12e78f4f089d26e329ddb3d79dbf"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL61 - Count only finished runs",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:05f0b5b1307d98a4fa828a312db633af1c1fcb3b1843889946f54e88b0e59214"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL62 - Separate agent exit from gate",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:616396323a6a1b47224c4f49007c2bc3a6ffd4ca953273c7df1dd6703ad29685"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL63 - Close interrupted runs",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5d0698949ef0032f140061aaec14d4cb94172e637af60d3a179dc954747dbdb9"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL64 - Detect mixed CJK in prompts",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b5e49fb74085830e89fc8f2f48b42be58012b2278b748c66c9e690e16375f059"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL65 - Require touched-module suites",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:bc2fac9029cc5a883fe44d47d6ac82371ff43e7f2b56a383434f13edab1622a6"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL66 - Require lint in quality gate",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:08a3c3847eb0426552c7dd35a3e8946b92ee9131e8c731ab226efa7d895c91c4"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-PL67 - Resolve log by task prefix",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:37032c7f5a3726736afe7bdded657a3c4145d4d488a0896d02a5d8ef073e0317"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "F38-UX382 - Opt-in repeated error reports",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:41765ecdb40b560e81e313e205457b3a930cd2e95b505e9b1903043dc1df86cd"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "github-ci-check",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:2fa0464899b08f90597315ce94b7410dc31558e94f2bea6b299935314e889265"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "LP-1 - Plugin probe ISO",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:122b07fcd4287a70b22d33c3b25b05d29739ed4848723f29f52d1f34ae968c6d"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "LP-1.1 - Dataset criteria",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:94ec0d05a2bc9dbe3f7bdbd59acaa3114fb9999249e7ab7a1ca25c6fd49a26b9"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "LP-1.2 - Offline adapter eval",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:622769633c14d8475fc92e92070ac27dd2e549db169e919035aa0f9d4b216c0d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "mission",
+      "records": 6,
+      "samples": 6,
+      "distinctTasks": 6,
+      "distinctTaskIds": [
+        "mission|ad-hoc-mx7evuve-107bd9d2",
+        "mission|ad-hoc-mxhhk6pg-436b63c9",
+        "mission|wave3b-f1-probe",
+        "prompt:61adf3a95370b48921e68dd7dea91454cdfdcd3a7e974bebf45a9f9e87c4ffe0",
+        "prompt:7dc0ae753cf97b4c7f2c51a3a923544d360f65660fbd4d3fb27950604a6b87a4",
+        "prompt:f642ccc1e92a09b9209c97c40be374cf749e408b1260e549142a62bce0781ac0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": true,
+      "baselineBrier": 0.02040816326530612,
+      "predictorBrier": 0.02040816326530612,
+      "win": false
+    },
+    {
+      "taskClass": "P-1 - Core isolation",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:1097e0603506dbf96747bace7b1bb8ee039b5ef31a727df64163ba439d099505"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "patch",
+      "records": 57,
+      "samples": 57,
+      "distinctTasks": 23,
+      "distinctTaskIds": [
+        "prompt:00d8de1a30e5328235cdaea14f14fd597ebfdac302533192bc91442978c27f25",
+        "prompt:02a7f3d183a1741d3b77810cd85e8ce22e4e6c6d541ffb502c677988c8e0be75",
+        "prompt:08c7eb2292989f200345f51620974b02040536a0233ae354411dd8c0a320931c",
+        "prompt:09d8c52febf683bb29f3037eb7d2831a0f127ca80fd07377e5499e28831e25ca",
+        "prompt:124fc586b1c67e87107bed42ce82c82f180ab34c5c6d79b6845e55fbcd8324b0",
+        "prompt:136a6edba876672f3dc0c9161326cbbad2d00987480074fbd7b20f522aec15db",
+        "prompt:166a1efda48da1be2e4918c69b1c5add15e2e52970caa58498bf8ef0f3d79856",
+        "prompt:48c6a60311946552df6e31a62bb293112190d4a320ed00fe58a5a0bbe9616cd5",
+        "prompt:573de7da11a4eedb6cbcb86d7a18f10d682d78d1b41bfcfc87567718d992aa89",
+        "prompt:57aac3064c88c85c9ed3e315ba50e09acfb6184508c727afabeec800864d10a6",
+        "prompt:5c846e1bb50adb1e72f2321a47e61dce120a3918bd33db0e60e80d08a50ca169",
+        "prompt:72c4c13da92aa32a5bf3d9a29bd144ca01d1a302c2d2b297c928978d11a23a4c",
+        "prompt:800b434a77dc59d638aaf80e7e20ebae74cd4bbf46da9e5057ceac7f4bcedaa2",
+        "prompt:891e8d9241c36134d9561dad5bbce6810b264dc21b4e46e95a08a65a6d97dca2",
+        "prompt:93a76f4bbb04fb592faf86419e9d77cef1523ed27695ec447e2dc3d483adc33c",
+        "prompt:9bf8e5ad05272f637f7bd5b652f65c441ae7dec50b0dd9820724a70addad4110",
+        "prompt:9cfceb05b540dcb2f8cd5c15aec61bf8fcc76bbb8f142af283402f4fbe575e2d",
+        "prompt:a3c4116e27a6da1732ce21e2e01b302ba331b975b01fc071dab7474da3658e74",
+        "prompt:b440dec19630c80652370c82ceeac20170de2e35d92ccadc9a87fa4d8dfb478b",
+        "prompt:bbe15fb9f1b332a317424a782765097752cfe4096570cc57b12138b2b0727c35",
+        "prompt:d185ab99c779f44854ba85e621becb7f06c41ec46ab135b8dce30abdc5070f25",
+        "prompt:d8adb66f9915732364edb6bad6a36db633ed580ae32a4edfa75d17ae3c1801e2",
+        "prompt:fc4035318f87b2a4936d5096c489ed68d4b1f1703e77af1f644b67ec6fab0087"
+      ],
+      "duplicatesCollapsed": 34,
+      "applicable": true,
+      "baselineBrier": 0.20961654589371995,
+      "predictorBrier": 0.20961654589371995,
+      "win": false
+    },
+    {
+      "taskClass": "PL-140-GATE-REASON-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0fe3cff8d750c4c0e77fa250feaf6c39ef61f1402b152bd34b9727803d09e7ce"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "PL-141-STRICT-ALLOWLIST-FILE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f4118c70de93acd3586b14c9b6ee370f053aa3cb914ed2f48b97819a3ba412a0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "PL-142-COMMIT-VERIFY-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:2ac605ae36ac37ce26c1058b59b0bbd897dfc12688e8e95650f6469ba0587b6a"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "PL-143-SUPPRESS-LOG-FILE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:89185ad76d6d248674f5e6d53b517e917c9f9f0d3fafe89df343141dcbc872dc"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "PORT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5b1f268105824df273d909cbd18beef87d0d0f88dbaa8ba9a1552171eb4f6f41"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-2411-B31-Profiles",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:32c08918e3dc214847f66a67670a1dad15e0a21eba1449399d1bff19ac0e4c01"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2-alert",
+      "records": 8,
+      "samples": 8,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:93bfc5efe3c8a1accd2a52983049345c97900cb84f7d8dc235514cb9a0defd5e"
+      ],
+      "duplicatesCollapsed": 7,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2-T3-history-os",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:55bd559bc5c70076265309d03a95895eb02cafa5f9640436bc20a4cbba63645f"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2-T5-verify",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b51cc81550976c1dc8ab65a3d751fad6953ea9fc398ba556e224607ad3c673f4"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2.3-notifications",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:867c84bce9cd5aa2a538c93841a4fc6faf4d1adfc0350215a4c4401231edf533"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2.4-migrate",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:980d02b94a69fd1345145ffcde6f74b7e1b09f04585809dbb699b8cfab81bf04"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2.5-small",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:8fcd3f0bb085225c575d45e9c2fc1ce7180c970631cd02cce9fe37a8df2f290b"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2.6-gui-tui",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:9e82cbe5747ca00bb98985a79a60df24cd44acb2618c66e87be32ab66d09695d"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2.7-final",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:af2f5452c03309b863c6e3c25a64323d25d8fdc56c2a6e625876a85ab8eb8e32"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-A2.7-verify-os",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a9f0b470b4b9bc95dbc894ed35e66e8b4124f0d0eaccff82acadc9f08eafb41b"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-CLOSE-D315-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:63a19939d2c3e5aab1a8265efdaf86d85a7321945cd71c9e92d2aefa6f2a889a"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-1-Lint-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:62b6c28663d26a6a7783fd8a18a55a56637873c92fa635a7033d8c6615f7316d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-2-chain-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:07d3c39dccc14da67916e17b57e853951273822b8d19baa6ca6d232876b75cb6"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-2-probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:817b766d32511dcecc396ae301df1c03a37809aa5a4377e6ac7ba505d6a40812"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-21 cron retry",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:9312318ae86294821a09851cd5bdc628769c019ebf00950fc3daf3623877a841"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-21 flaky cleanup OS",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b5557a0161853a38f54053d6870dad87c9b26312b2121b8106ed5eb2ef4b0fbb"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-22 skill sync OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:346c72760cfef6b9f20cfb4786e9e94f9ba4d28d1acede17c01e7c2c25b510dd"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-23 vite outdir OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:de2d40e731ed5cbcb9de89a2974965c6de97de6ad282166aa0194b7342f6af06"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-24 direct retry",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:336711150e6349c519f6ec0388721b230b6cd47c6fb226fbefa90fdc57192ce5"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-24 worktree cleanup OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:137cf5a1a9a6a5a6c3930539a11a1690a75cbf0ee15b72b2d40fc6df1c973195"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-3-scope-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:453dfa06eae6fb70c59641f05de033d587da57caaeb40084d33de25e6f33c976"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-4-hooks-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:191528f09b3ef531631f437b8f02ff12be8864f3ddc8b63e9b64f752aabe1bb5"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-5-idle-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:209195e5edc4444e6fd6afdb355c8339434fbda6fb457032cc7b1db1ef9e6174"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-6-gateoutput-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:90918c209e150a8d624caf6d7e8c2fe38fb4a2afa6aabab1d1d62e1bf6cf1cf2"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D316-7-once-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:17afac6cf4020892352c464ce0a17ef178428f3eb84657088e6008d95c702f6d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-D319-2-packaging-OS",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 2,
+      "distinctTaskIds": [
+        "prompt:2bf1b2394e64db1961fa2167024ae7827e8ec4fe3ed6e57cd2d053b8d09ef67f",
+        "prompt:5cc6f0f3d5e37206a91679d5b7edbb4dc9e5666978656b78c83aa98eae03e9f3"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": 0.4444444444444445,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL109 - Worktree setup docs",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:8fb6f0f494516c38d3c2f84e05603c99ca770d5e7ef0d603369c59a564de0e35"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL110 - Cron numeric month",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4e715514dd663fe8f6d8ef20f5460d64abf5e0a71131f1ac8914fb9de542521c"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL117 - Gate scope preflight",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a6f892a126a9e4340b6e733fbb174e3e1ed92209b9ee68e267638754e290dc59"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL118-CLIXML",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:fd23d888bb020f72e5e74b3c049123dcb5041e1cd8ff36738d6554b8274e4e60"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL119-CREATE-SCOPE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:08bd1962449f9872a18a3dc0e43e675a072ecea7046ba80f150506bd79329857"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL120-SCOPE-PARSE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:45c01306f7b6ed68a07e1ee0b0306529acb76376cfc1f090a8a35fc2231f4ac8"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL121-CHECKOUT-LOCK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:dab3b9bb4ae8e9d5c7b8d274f78cbed66bdd74988ee3f2c7905d6c936d4a5c46"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL122-DRYRUN-SCOPE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:214b408bb7083c035207830401d0b31122cb57a1f9e060176b11664f01450884"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL123-GLOBAL-HISTORY",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:df4d3d9cfcd3a6ee8c28c20f4a00407e26bd26f41b9c9121a1ad183979e206f7"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL129-CORE-PROFILE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f92d9d8268df5014b779c4a995729eb393e1787acb7fa221f7024fab8cbf80e8"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL130-FILE-TRIGGER",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:edd8fcdfb90da0dd1efb2a29232542f53115f18232fc59ce39c3a95d64f68cd1"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL133-ROLE-POLICY",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:6252030b0b2d232bcef7c594998e1ebb57152c7341cb25f9b506305402c0d368"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL134-138-STALE-RUN",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:d4bf2dda34a611a791e0e09c61a373eeddfdfd632461d255b7927b491bfec23c"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PL139-PROMPT-UTF8",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ce61ec42338cc920e76533ece76a29b4690d7b855d49be3ea3a6ee3ca66cbf9f"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-PLUGIN-DIAG-recheck",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:d09be03993619e62f593a67232397a221068fe763db961b01f36d37cb97241f5"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "qa-probe-event-code",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:391de06cdf2779c3aff66f66520699cd5416aca19f9e3d1a1c33d83cca2f4043"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "qa-probe-event2-21420",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:47180a860b3c06a73ed5a6b54eaf010db992baa99fa6f7cb305b8aba953a9317"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "qa-probe-os-code",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:391de06cdf2779c3aff66f66520699cd5416aca19f9e3d1a1c33d83cca2f4043"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-STEW-PROBE-FILE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:6b65a846b5bf435d7d9a2d000708cea5d1a7c407741ce1230230129449c415b6"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-STEW-PROBE-OS",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:6b65a846b5bf435d7d9a2d000708cea5d1a7c407741ce1230230129449c415b6"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-SUB-cron",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:13e7412e9be6f5d46951122fc85949f2019e45fa3912d73075f7d85f67b9cce8"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "QA-SUB-once",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:265e9b4d11eb21064ac87318cffc7d48a2d24ef73626a29b69a39630f05afd24"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "read_only",
+      "records": 17,
+      "samples": 17,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:83a312a4cc746957b5a2dc6f759cdabe75865dfdfbecb72cf222e6bfe357901a"
+      ],
+      "duplicatesCollapsed": 16,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "read-only",
+      "records": 4,
+      "samples": 4,
+      "distinctTasks": 2,
+      "distinctTaskIds": [
+        "prompt:271459181a2a768eead9c2a6c93084a06a276e9952297eec32fdd09ee819e33a",
+        "prompt:d8adb66f9915732364edb6bad6a36db633ed580ae32a4edfa75d17ae3c1801e2"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": 0.4444444444444445,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "S0A - OS bound probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:9f5b51f22d07743410607eef481e13c6d49f93e4b1d71ec64cdd60a47eb68a6b"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "S0B - File probe",
+      "records": 4,
+      "samples": 4,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c66ecc63cb7b0e6b628e7755c9f4233612b90efa1d98660bcd6c11dc780f86de"
+      ],
+      "duplicatesCollapsed": 3,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "S3-D34 - Runner local docker ssh",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:86a94c87ed4f97b09b3206a94e7a5620a948fd54aeeea1c07575f793a3a7a323"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "S3-D35 - Docs site and Turkish locale",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c160e0b45c686181e697e12ed7f6644331ccf77943f150c85ba70087bc730888"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "S3-D35 - Environments and artifacts",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:553d57b532d056980627b267665ba2368e60712af77bd1017464f45d55db4729"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "S3-D36 - Orchestration advanced",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:7cc92a76a476596441888d85f290a47c442956eb08c3b8fbde0faa0979495f56"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "S3-D36 - Orchestration core",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:2805542a6607dfa93f5a294918c650598be5d064f391733aae4efb7fa6394b7f"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "S3-D37 - External release runbook",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a9489e82675eb4939d5daf69fac8f3447ef089c68138273b066fe569bcc4b217"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "SC-1 Unclosed risks 12",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:27d0ebb237a4f2093fbb8c2ee190a73d2e4fe21dbde1686c9c29bd716082dd60"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "SEC3-1 - Economy v2 E-3 E-4 E-5",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:52916fdd3987008206f093a7d73bee5bf782252b8eb6f53d3559ca85a60a84c7"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "SEC3-2 - Feedback validation PL-74 PL-88 PL-89",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:d23e7ef204711f6797699ed1dea15a3a7cdde9b1a3aa469bf681b9da38e390e5"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "SEC3-2C - Model validation cron",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:812a49b7a883cbb16c1a6a0ae6c72acec37175347ed3da5e6280b3975d5f70f0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "SEC3-FIX-PROBE - free model",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ef7e7ff96d04cdcdb9a405d5319bdc1b52adabc168eea9179dfc1352aad79231"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "SEC3-PROBE - minimal",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:74c5953e04e074cbdfed764c7d5989f319fcd9f87102214ffeba5ecb46a071a7"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "SEC3-PROBE2 - line1",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:eed13de8e1797c3c215d8888405dd4eacd9044248f2964e0a12bf2671f3fe494"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "SEC3-PROBE3 - short",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:93e3bc3bd80ff2838fb07c7eee76ecb85334dca0e7efdbeb82be23fa80741a28"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST-120.2 - telegram approval review",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:abf553bb99ac850fb160aedfb5f5cc320f8a5e4cff1710828ac78d23bbae7329"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1001-EVENT-LOCAL",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:05e0b1b4bfa569d0a43704c4d431c22dab9715b85c49ca4f8d1f6512c3b81b1d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1002-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:82a2727843b132f066cf9320eb214f93e300afd6e2ca1e5f6e7e37b934ccb5db"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1002-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:82a2727843b132f066cf9320eb214f93e300afd6e2ca1e5f6e7e37b934ccb5db"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST101-NONOS-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:3662f65eadb328d54ff4b8251c6fbe1ed9f81e1fcf03759dcdcf819fec6d8d84"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST101-OS-PROBE",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:3662f65eadb328d54ff4b8251c6fbe1ed9f81e1fcf03759dcdcf819fec6d8d84"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1015-LOCAL-PROBE",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:963310fedbc8b61f335856b880fe7854a5e2afddbfa9323e6452fe0421177d1e"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1023-VFY-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5b17b67a29c03f30646618960e9186e89349fc766e67ba7de664b525206d1de8"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1041-GATE-CHECK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a107c7fbe8db81bff9450f43e91cb3a50053fd931e463d82aaf4fc4ef6ae4961"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1041-LIVE-SCOPE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b2f77f01b2cf345c08a76a8fc05b0995b4575fa783a9c2fb514feb8eb3e7ddd3"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1061-local-audit",
+      "records": 4,
+      "samples": 4,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0715dd0c42b398ea7bd49994dacc704a8944f70c22317305056e080e734a9606"
+      ],
+      "duplicatesCollapsed": 3,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1071-SUB-E",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0e5707a7e1682376f9a9dc3eafaea68bd7a1805fab6c3b047fea756d5843ff5c"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1071-SUB-F",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:63f7adc6b12da85a7f9875df00fae16f00c71d66b87d79371a7d7f2def7f66a8"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1073-LIVE-KICK",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1081-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a7eb5bfb18d0100ea97020521c4ee814d09569e3dfbc775a712d523daba93f34"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1081-LOCAL-MIN",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0659c8c0fc8eb9c79dda355c6a2dfe691c4512c1af9b1e53eb226df918ccd055"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1101 event probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:75a624d3141728b6f457f0b8bc6026a3679e6b25718af09dc863ce5b4c44d5c1"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1101 OS probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:317c81a0217d13fc2d0c833a92b2dec210703781478e138230313e5e6c6bcfb6"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1111-EVENT-CHECK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:997c12596ddfec2e2eb4e3a60a5f2c983ac81b7978745cfdb99ba1e1feb9fcdf"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1111-OS-CHECK",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:09f927e5f68c12deef7f32cef36401a6f5431356c3f17a206f5a05892334b683"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST113-NONOS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:90127f2bb4aa866368f1fd64f741a53ee2dd6ce8c4049f09d17f3d44037c8562"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1132-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:74ff4de8f9de357f707f29a0a98d6edaeb0fdbf1d251ae12c23632804d205992"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1132-OS-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:2c4507df3de771735677e1ab31ed81fab9a31913dd5543324ff1a9bb2557dac3"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1152-EVENT-CHECK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1153-LIVE-EVENT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ba72d672804c3197478425d2dfe1aa86a509cfaf91c98420fd203b5b8cf58fd6"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1153-LIVE-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a4c811de4269b66b92be8d8ebcde2a1d90004eb1555d7c044562c91d36aaf9cb"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1164-EVENT-FAILFAST",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:64e8e8264c593240dede52dfb586a3a2540aa63f799255449a2665ead5f5441c"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1164-OS-FAILFAST",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:64e8e8264c593240dede52dfb586a3a2540aa63f799255449a2665ead5f5441c"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1171-EVENT-VERIFY",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b1b1f16cfc536184fc283ba31f2bbeacb777a7d3c942d6dff73a26bec036fb39"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1181-EVENT-LOCAL",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4ae4bae0beead303d876901fea002937f8a10de40e63b60289a1d9e8e958f198"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1181-OS-FAILCLOSED",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4ae4bae0beead303d876901fea002937f8a10de40e63b60289a1d9e8e958f198"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1182-OS-VERIFY",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4303209c7401d7559038b2fd590fa10addad3b97760d8bccca17be9127c1d165"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1183-EVENT-VERIFY",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0b2c6ef142f489b382b364e1947e3ee1b050b5de3dabcc8a93adeb9edf41f321"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1212-LOCAL-ROUTER",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f6c8772a445e82f2686c8b4dda1abbbabf035b2135028ad2d73466d68a4f29fc"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1221-listings-os",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:03301be7f764f8b5decbf161bb1d9af13b055100b375010dac7eb07a2c2c2cec"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1253-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0ea70c631161aeccd030e813e8cac1c325977ae526bd348a057a594d0b4a4cee"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1253-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0ea70c631161aeccd030e813e8cac1c325977ae526bd348a057a594d0b4a4cee"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1271-event-diag",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:713e33a6527a8d1393fd78c0019c10aa1a4fca1fc6d84b2ce930da4de456cf8d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST1281-OS-RECHECK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:d4edff47aa6188ae00bd6b9e27d68cc1aa361279d3dd5d4bec59ca9502281240"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST40-NonOS-Probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:06017ba147f48a47551aa85c5df79fccfec40cc31d17205c99c7f3a124bf2f7d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST40-OS-Probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:93f2ff03ce8b2fe2524dbc82853e23496d8bad08b87ba5c0e903b47a4f49d837"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST41-EVENT-CHECK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:9416480f25e965686889474faa2cea208131c7d35fe51e4c81dfe89ebca31de2"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST42-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a891a575a3c30574a93f62d828e8a7167ca775fe1a220098424b114bcba72dee"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST42-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:3edf59e174e4cbec8350797d7a3e622e7a74a247e4bd53aae3e11eb8e9c884d4"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST45-EVENT-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:8da5058f76190034e697fd596fc40f58e9f5854815251decd15c83241442e7a9"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST45-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0c6556bc957e9ca7cebdf5266f9b0569f1cd795458882458ee361e36a6f16f20"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST46-EVENT-CHECK",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 2,
+      "distinctTaskIds": [
+        "prompt:ba6e7f22e455aaa3869903f4eac98fbfe6262e4923e89edd8425c5447b884e02",
+        "prompt:be1db2b3355bcf22776e4734300187acdcbff53566f1ac71ed36f80c9e3f91fa"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": 0.4444444444444445,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST46-OS-CHECK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f6ac5919492ec6bcbd4d1974da9a4fc7590389ef162311cda3d0769663357c5b"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST47-EVENT-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:8bdc54a5c466596e72f3676430b21c591fa8cc685b06d70aa1077eb4bd1a34c6"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST47-LOCAL-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:712214148b7030e26f2dd86847f9131d6a874bfa853e88deeb37e184734d3596"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST50-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:d4f4406dcafff79f4bb0ca04d28124901db9515260d7da8f452d93cda25bb995"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST50-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:da43edf484a5c31c77cf5a22ef753ba0b971b131702d96a497e65f99a7c6ae47"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST51-PROBE-EVENT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c118741156c06ab976384dc8c8ef2b07be3cb4a5ffe90b6bb52414e6c15fcbef"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST51-PROBE-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c118741156c06ab976384dc8c8ef2b07be3cb4a5ffe90b6bb52414e6c15fcbef"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST52-PROBE-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:8f19fc5019bc100118a266db88603be095748cae6219ac453435af3508173f4a"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST53 Event Probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:15ebd2a289d0f72a2d3e78af76d3c6dbdac87717f4ac42a77e63f334cdcdc79f"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST53 OS Probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0014efdc3ed488842afbe4716cbab742acd9a2dcf80d05a017e6155efa1b4bc1"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST53-2-AUDIT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:46fb542542b3f9436eabbfdcffa4e771462131945ea81092c55d0941697651a6"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST53V-Event-Local",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:7c70205a012a580106e20cc0d93749a5e1f3ee6a79d3415d0d26237ea7a05b00"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST53V-OS-Local",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:7c70205a012a580106e20cc0d93749a5e1f3ee6a79d3415d0d26237ea7a05b00"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST56-1-LOCAL-DOC",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:38bfd8eef354a05fbc6f61a9b052f7415f1d297fe09a6e20e4b85e5183377521"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST56-2-CONTRACT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f89a3fef653cb0426d8a0b880d4e61c65029e41728893026814fa0299893ef82"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST57-CWD-CHECK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:bf1150e6daaf47db239dcd3c909564914fd94bb068be7be3d73159f8a55a43c3"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST58-DONE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:7e91797031a471c84af70c4f6546c64fba3da12e83e2dc4b0f535e9979953c8d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST58-EVENT-VERIFY",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ec583d9e450ff32d95c54c7493d00fc1f0400fb3833d9db4353b7080a82ca455"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST58-GATE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:1f8a1f745df48c11eaea721ef7b62cc667842c2123382aad32f6093d6207e7d9"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST58-LOCAL-DOC",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:cf7978a984da6a9d79ff2c1bcfeaec75d9ec7e0f8ee3807988c501511b1e9f0e"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST58-LOCAL-LIGHT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5d12ed62cfda7283a86fdb314a965056c6342a28eba0d09ad16564ada6984c5f"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST59-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:de47f0b261aa2486e27092f8a0e32adc652e92f0ac02e52d8ef444a49cc808fc"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST59-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f93fdb2889a2f2128ebc9465a1f315aed71d28922704d2c607b91f2aebf1e734"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST60-EVENT-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a661b85f03d152ff6078120ee7281e40b3627b6999c2553abf3d5e7df853445d"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST60-OS-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 2,
+      "distinctTaskIds": [
+        "prompt:6736424b898afc2671a02a80532fcbc3bcd2406626381ee634a57aea7b3d07ec",
+        "prompt:a661b85f03d152ff6078120ee7281e40b3627b6999c2553abf3d5e7df853445d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": 0.4444444444444445,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST61-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:add0405d01ac3789aa6155f40dec701c344c431f241434f34f844792ab2b3877"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST61-LOCALRUNNER-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4bf2250e33f88efddbed59e16d15b920d1f15760a7eb225aeed7919639fb0204"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST62-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:207faa6ddb82fa19438738d322d40c94e34cd4bcfcb82fe329b3059fd5eeee2b"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST62-OS-PROBE-2",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:3a8cd89b45d8bcbc4c13f081b7b51af5b90723d7cf4df204ca505c20f6313c57"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63-EVENT-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 2,
+      "distinctTaskIds": [
+        "prompt:02768a7f2bfcf9a0f45f6801b316295c9482d340e58f13d040f3a4344b26e1b4",
+        "prompt:0328188abe49278615f4baec707805658d7d72f9aade6e00cf7c9fcbfdbfc7ed"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": 0.4444444444444445,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c1bde06e3cf88f8a2b6117b2647f1c31d6682a3fb0bc41b1abd4e67ffb58d95a"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63E-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:417dd8c45f13c4710f0ecead6ba1465075a00cb003a014eb0df437e61a950897"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63E-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ec6cdefa49a9a2440b9d7686a188efba0504bcc188c24e0a0ea08e3faa7cb75d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63F-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:08d47465ebe97fdf5ffe7d74b8b16a8bbf5fc76b881100f69a80c42a76d6f014"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63F-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:08d47465ebe97fdf5ffe7d74b8b16a8bbf5fc76b881100f69a80c42a76d6f014"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63R-ALIAS-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b6e26aad6bd7c5a883661041b168949e6236b452cb0d651664624a004327f252"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63R-ANSWER-GATE-OS2",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b5e33d25c76c933c5ffa8165f18af23e8e59e4293691befcd9b60c95b3fb5d1d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63R-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c9386babad0602a7987bd8255fc5b5e091dd4c7c7f1f563bb7f2f06b5c745315"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST63R-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:1e45292b682502298819d3ecb7bd9517f20f3922fb70121288f4dc4effc43bb1"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST64-COLD-EVENT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:232841c4f973255c5a27967869de55e515e887c40e9e02d2433da717cf3ba699"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST64-COLD-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:232841c4f973255c5a27967869de55e515e887c40e9e02d2433da717cf3ba699"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST64H-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:560c1c22cc7c26099e03180c8ec049475060c2f3cf41afbfc1e503af5b1f4c89"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST65-29-PROBE",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 3,
+      "distinctTaskIds": [
+        "prompt:b6b3b3a5dba120380f3ddbd4de6e08ff881d603072672e0f7b59a200d75bdf71",
+        "prompt:cdc3f3433712dda2acf9a9fe4da5a6fac0e0899d2c5ef26bbd868c0f11a9aba8",
+        "prompt:e0026e89ac9e75fe22009a4cba33fd41d4d30a4d1c5f49e25ec81c690e0f48d4"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": true,
+      "baselineBrier": 0.3541666666666667,
+      "predictorBrier": 0.3541666666666667,
+      "win": false
+    },
+    {
+      "taskClass": "ST65-EVENT-PROBE",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 2,
+      "distinctTaskIds": [
+        "prompt:1f5e8ea77846fec2d404d762f217dfc8de62ef2d01a495a7fcdd6e19696c4609",
+        "prompt:88fafcd89dd4a033677e6334c950aed835ad245ac0eb77550a8ec50d6fef4415"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": 0.1111111111111111,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST65-PROBE-OS",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:fe2dcc6f05a14b39c8a62c342c309e05a8e84e788d474bc9b81dfafc83d26ea5"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST66-PROBE-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:d5b8edf579c16c00164c5c961b8d02233807327695142d320b18fad3dae1f3aa"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST67-1-WORK",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c7ad097536a57c2fa8c8ca140d641e72fc633bd815b5e377a980a2bf186f5dbe"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST68-NOOS-EVENT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b77bc35c80507724ba28731cf8334ab5a2f18c85c5a89d80e1ca04313848a3f5"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST68-OS-LOCAL",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0c65cef117d9c0649bc5d6696f6db1ad9de819ef5cc302396486f7dcfc7a787c"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST69-LOCAL-LIGHT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a9e35914e295ef9b2b7bd45dc74332c7560d2cc6ea6265dfcbf601ffb98f13dc"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST70-LOCAL-CANON",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:aab5584c36d8bdc11c2d913afe04f12bd40752c7e922663050f896b87da86ecd"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST70-PR-BODIES",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:7e3f777ace6c49db0bce0af1171a05a7e276811a8a1f4e3df3dd40b6747cedcd"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST70-PR-PING",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:905760969309b3bb226d907257435d35cace694a831699de91df0b37e665ab2f"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST71-BLOCKERS-EVENT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:3278a0053df572287ded07f8bbd6296ff181263c1fdfd30acf2bdce15d7bfb54"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST71-DOCS-VERIFY",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:afa73860226c7dc8389b2bd654938fc4b673e163cf5e30fa01e8e265f13645ef"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST73-DOCS-EVENT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:6fc709336027b9650eafabda3beb43cdee7249eabfc308571e251e79f5918c22"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST73-DOCS-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5c7a3b3ab2297cb6355496d8540499507207824184e5c39edb1b51413ac10fb4"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST76-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:8410f04d12c764df17d51f76a244e5ebec22f0d584e5224d7316dd6b7e4c3461"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST76-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ee3b6c5594f3663c4324b6bce03daf3e6b35efe1ad2f3b45189da6d168af6fd7"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST78-PROBE-OS-CRON",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5d9420d420ba10888c345ce15acb6bbb5f5a58969f3b173f67721961ee654333"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST79-LIGHT-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:634bb2f99354a3fb5903918564a2b0aefee30ee9a6691092edc9bb7bd75dbeba"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST803-DEFER-PROBE",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4a2c0db3a50a12e035d7d013fd6db22fe4d6184ac4826562aa96ced0a2c01b53"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST803-OS-ONCE",
+      "records": 3,
+      "samples": 3,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:07394344a43185df2fcf40c71cfb850c6343aad813fec56b0447002ed20c5f6d"
+      ],
+      "duplicatesCollapsed": 2,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST83-LOCAL-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:1bc065266a60ca932d1fd93a94a05190bbb1a60b0d6b0285449510195ec9b0d6"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST84-1-DEPS-NONOS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:14c3169c8f213220084e6ad23355559b4486d3082b45a4bc175cfb51d91c7ae3"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST84-1-DOCS-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:e7297b8e282f4c45137f2a2317ef02a54d82db537b5c88fa3a5a4e8c28ac107e"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST84-2-CORE-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:db934b1f19535354e3d10e881058a362d6b39857a71e9930994f9e999c99b36b"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST84-2-LIGHT-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5e8741c47c9dee29cebd54be8545d98bdba5b60a4017fc13b7f8daf3ab275316"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST85-1-RECON-NONOS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:e0cd49819028165404ba74115ca673c6853a736364b1fc9e9992716a05712165"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST85-1-RECON-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:e0cd49819028165404ba74115ca673c6853a736364b1fc9e9992716a05712165"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST85.2-EVENT-LOCAL",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:22274eef0342718b30e2bad454f69e48889382d7fa50811e2119636a47517b96"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST85.2-OS-CACHE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5e550fbcdf782a93bb53efdcd55616a3462df77f08d24f382be5f1f760e32432"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST86-1-LOCAL",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:740c02e9719767d368d4b4ed77f2cc8e8e64e92d2556b5f23dff2dab59632cc2"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST86-1-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:23617338b19d440c7b3625395cf00f2b73ceb72623681d5cbdf1404b9726c66f"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST862-LINT-NONOS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:66b483c27b5e16d882104580253c2228a9e9a563f93f9201cdf6c8292521f2e7"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST862-LINT-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:4c663a52001fd0b8073ae89b7f0ed3afb71507252cb1d516e3f1e601cddfe808"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST87-1-EVENT-VERIFY",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:8e18b5201a4a5ac69edd524023d61684edddfffeabce34b3fe91bf70e51d5575"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST88-1-DECOMP-NONOS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ab3145b90976eceec6917ec056f4d0c9d9a37a9f949f4b2db302481d5a78c7a3"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST88-1-DECOMP-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ab3145b90976eceec6917ec056f4d0c9d9a37a9f949f4b2db302481d5a78c7a3"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST96-4-OS-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:6c3659dbb8d849395211112953961c7c091baf16c314506469cdf498ccb7295b"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST96-4-REPRO-SERVER",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:a2cff4742a11c218bc5325c82726642d23a23e5e34ea499e4e7165714fe4e78a"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST96-AUTO-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:af4c6fef2b1147f95ed4ce88c41642cadcbfc19a9893dab0f5fd2693ab45f32d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST96-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:9b5e7b54c3d0a081a57102985ac0ae0fe58f42960e8337f8ff409bd38b618db0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST98-1-EVENT-FREE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:14e86805f5df49468add67b6bbf4f4147cb61c50d8bd425fcdd87eab743788ae"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST98-1-LIVE-FREE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:327d1d2c9af0ca86eb4bd829148808e73e90d6026cc7da7d2eb3f79f58d6c802"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST982-966-NONOS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:3b73fe2596a2359dd3770fba9d48466566fcfa99c8995916a591b56a9a02a07d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST982-966-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:3b73fe2596a2359dd3770fba9d48466566fcfa99c8995916a591b56a9a02a07d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "ST992-EVENT-PROBE",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c35f92b514df97b13c35b063a98e212371e83fcb06033603f7a2c9bd64deef56"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "stew-Timeout-Probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:1195fcb67dadeb381e67c01451f1ac5bf7149c93f0952e671975f95e1c58e0c9"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "STEWARD-B1 - Feedback and docs gates",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:516796c2b45f7f2f5eb8490badcfd6119f4226d47ea55e17fdd568830e769fb5"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "STEWARD-B4 - Commit helper semantics",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:e0c7460ac00fdc066d2a4ca15ea7b03f99e13fc833d1a26f0dd4b845d99db078"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "STEWARD-B5 - Escalation and context wiring",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:563751721caa6a42945cdca619c894683da752ebb1298b0a504c83529200e6f4"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "STEWARD-SMOKE-EVENT",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:53cf14929340817bdfb743ff2dbf90d5aa7f799e1083f1592c48cf028e32dc2e"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "STEWARD-SMOKE-OS",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:d0247eef735196047144aa02a455748e68a5706aca2f20b5c8923216a20cbe81"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "TOK-PROBE-EVENT - Surface measurement",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:b8842f4170edbe0b764efb2a30b992e86ae761d65fa5faa63cc7cfdbef182e94"
+      ],
+      "duplicatesCollapsed": 1,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "TOK-PROBE-OS - Surface measurement",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:ad87a750e80976224939261b1e475a56d94bc1a913be208072dbe759fc7349ee"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "TPAUDIT-FILE-WatchProbe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:9bb9495f5d5c47299827b5084b330498d1e4c6f042ebd3eb1185c781423341b0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "TPAUDIT-OS-CronProbe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:9bb9495f5d5c47299827b5084b330498d1e4c6f042ebd3eb1185c781423341b0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "TPS-1.1 - Reconcile section 7.4",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:1a8cd0a05e9c10be4027fccde23df37115465bbaf23816f994d860fd0c74a035"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "TPS-1.2 - Update statuses in TEST-PLAN",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:17909245a58fe5e0c559d9eb8ddffe7fdcd2679332be37a5a0d548485aad9b70"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "TPS-1.3 - Guard closed IDs in test",
+      "records": 2,
+      "samples": 2,
+      "distinctTasks": 2,
+      "distinctTaskIds": [
+        "prompt:1790bb774ef3717fbedf56745349ccabda5526166d488bdd08b0977703fdee78",
+        "prompt:a8997701e34124d1f16b1c48ddcd892d76d92fe1e87ae348362aa0e0d07eb934"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": 0.4444444444444445,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "triage",
+      "records": 18,
+      "samples": 18,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:5f0adedf85ed86f13896240111d7dcb596f19e113a9670f1a378661fbc17a443"
+      ],
+      "duplicatesCollapsed": 17,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "V009-OS-Local-Probe",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:0d7c13b47cd5294a11712a781dcde7b3297bd7d79eb6835cc530b0adf924d3f0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "W2B1284 PROBE mxeurymh",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:1ee00c46bcb4ee2faae980f8338f045cf8b21a02f22e32bceccde2cf2a74711d"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "WH3-RU-Audit-Final",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:201b8075fa62ecb96e3adf55b0e42de3171483aef36e2814d310f105960cb4b0"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "WH3-RU-Audit-Final2",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:20ae1d54fa2b8f4e7cf3683a8dc5ea6659efd0eaa4d883d3f8e61e71577ce83b"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "WH3-RU-Audit-Final3",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:f9b334206994ef67160fa42a7a38c5dc7931fe3b7e1b0a5fee5be0f184e70d38"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "WH3-RU-Audit-Final5",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:1b169f245ebc0a3eca9320a66a73f89f6ed0303d72609301310b2e12680276ad"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    },
+    {
+      "taskClass": "WH3-RU-Audit-Final6",
+      "records": 1,
+      "samples": 1,
+      "distinctTasks": 1,
+      "distinctTaskIds": [
+        "prompt:c7f6304c9be8e5737fa01df18608081e1ca6314cd56172cc006608282e1c1e1f"
+      ],
+      "duplicatesCollapsed": 0,
+      "applicable": false,
+      "baselineBrier": null,
+      "predictorBrier": null,
+      "win": false
+    }
+  ],
+  "shadow": {
+    "verdict": "no-win",
+    "samples": 318,
+    "applicableSamples": 35,
+    "cloudMeanCostUsd": null,
+    "classes": [
+      {
+        "taskClass": "Задача QA-A2 - Полная типизация плагина эпик",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "проверка-статуса-10-утра",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "AB01-4B",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "AB01-9B",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "AB02-4B",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "AB02-9B",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ARCH-1 - Durable ledger and provenance",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ARCH-2 - Risk class and policy compiler",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ARCH-3 - Flake aware gate verdict",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ARCH-4 - Deferred external effects",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ARCH-5 - Context compilation",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ARCH-6 - Egress control",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ARCH-7 - Approval queue",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "B-1 - Budget gate registered path",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "BL-PL-67-log-lookup",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "BL-QA-A2.7-lint-zero",
+        "samples": 3,
+        "baselineBrier": 0.0625,
+        "predictorBrier": 0.0625,
+        "win": false,
+        "applicable": true
+      },
+      {
+        "taskClass": "BN-PROBE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "D316-TPS1-close-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "D316-verify-FILE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "day-gate",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "day-gate-escalate",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DOC-1A - Docs audit OS bound",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DOC-1B - Docs audit event driven",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DOC-2A - Architecture diagrams OS bound",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DOC-2B - Architecture diagrams event",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DOC-D316-1-close-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DOCS-AUDIT-008",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DOCS-FINAL-GATE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DS313-FILE-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "DS313-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "EV-2 QA plugin smoke",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL54 - Escape quoted prompt args",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL55 - Narrow dry-run self-check warning",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL56 - Numeric month for localized schtasks",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL57 - MONTHLY start boundary",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL58 - Isolate parallel commit files",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL59 - Log skipped preflight reason",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL60 - Fix false tool.blocked records",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL61 - Count only finished runs",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL62 - Separate agent exit from gate",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL63 - Close interrupted runs",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL64 - Detect mixed CJK in prompts",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL65 - Require touched-module suites",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL66 - Require lint in quality gate",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-PL67 - Resolve log by task prefix",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "F38-UX382 - Opt-in repeated error reports",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "github-ci-check",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "LP-1 - Plugin probe ISO",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "LP-1.1 - Dataset criteria",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "LP-1.2 - Offline adapter eval",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "mission",
+        "samples": 6,
+        "baselineBrier": 0.02040816326530612,
+        "predictorBrier": 0.02040816326530612,
+        "win": false,
+        "applicable": true
+      },
+      {
+        "taskClass": "P-1 - Core isolation",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "patch",
+        "samples": 23,
+        "baselineBrier": 0.20961654589371995,
+        "predictorBrier": 0.20961654589371995,
+        "win": false,
+        "applicable": true
+      },
+      {
+        "taskClass": "PL-140-GATE-REASON-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "PL-141-STRICT-ALLOWLIST-FILE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "PL-142-COMMIT-VERIFY-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "PL-143-SUPPRESS-LOG-FILE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "PORT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-2411-B31-Profiles",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2-alert",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2-T3-history-os",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2-T5-verify",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2.3-notifications",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2.4-migrate",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2.5-small",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2.6-gui-tui",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2.7-final",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-A2.7-verify-os",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-CLOSE-D315-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-1-Lint-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-2-chain-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-2-probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-21 cron retry",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-21 flaky cleanup OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-22 skill sync OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-23 vite outdir OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-24 direct retry",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-24 worktree cleanup OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-3-scope-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-4-hooks-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-5-idle-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-6-gateoutput-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D316-7-once-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-D319-2-packaging-OS",
+        "samples": 2,
+        "baselineBrier": 0.4444444444444445,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL109 - Worktree setup docs",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL110 - Cron numeric month",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL117 - Gate scope preflight",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL118-CLIXML",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL119-CREATE-SCOPE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL120-SCOPE-PARSE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL121-CHECKOUT-LOCK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL122-DRYRUN-SCOPE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL123-GLOBAL-HISTORY",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL129-CORE-PROFILE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL130-FILE-TRIGGER",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL133-ROLE-POLICY",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL134-138-STALE-RUN",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PL139-PROMPT-UTF8",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-PLUGIN-DIAG-recheck",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "qa-probe-event-code",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "qa-probe-event2-21420",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "qa-probe-os-code",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-STEW-PROBE-FILE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-STEW-PROBE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-SUB-cron",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "QA-SUB-once",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "read_only",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "read-only",
+        "samples": 2,
+        "baselineBrier": 0.4444444444444445,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "S0A - OS bound probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "S0B - File probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "S3-D34 - Runner local docker ssh",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "S3-D35 - Docs site and Turkish locale",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "S3-D35 - Environments and artifacts",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "S3-D36 - Orchestration advanced",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "S3-D36 - Orchestration core",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "S3-D37 - External release runbook",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "SC-1 Unclosed risks 12",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "SEC3-1 - Economy v2 E-3 E-4 E-5",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "SEC3-2 - Feedback validation PL-74 PL-88 PL-89",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "SEC3-2C - Model validation cron",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "SEC3-FIX-PROBE - free model",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "SEC3-PROBE - minimal",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "SEC3-PROBE2 - line1",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "SEC3-PROBE3 - short",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST-120.2 - telegram approval review",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1001-EVENT-LOCAL",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1002-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1002-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST101-NONOS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST101-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1015-LOCAL-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1023-VFY-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1041-GATE-CHECK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1041-LIVE-SCOPE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1061-local-audit",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1071-SUB-E",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1071-SUB-F",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1073-LIVE-KICK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1081-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1081-LOCAL-MIN",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1101 event probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1101 OS probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1111-EVENT-CHECK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1111-OS-CHECK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST113-NONOS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1132-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1132-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1152-EVENT-CHECK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1153-LIVE-EVENT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1153-LIVE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1164-EVENT-FAILFAST",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1164-OS-FAILFAST",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1171-EVENT-VERIFY",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1181-EVENT-LOCAL",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1181-OS-FAILCLOSED",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1182-OS-VERIFY",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1183-EVENT-VERIFY",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1212-LOCAL-ROUTER",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1221-listings-os",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1253-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1253-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1271-event-diag",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST1281-OS-RECHECK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST40-NonOS-Probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST40-OS-Probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST41-EVENT-CHECK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST42-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST42-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST45-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST45-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST46-EVENT-CHECK",
+        "samples": 2,
+        "baselineBrier": 0.4444444444444445,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST46-OS-CHECK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST47-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST47-LOCAL-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST50-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST50-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST51-PROBE-EVENT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST51-PROBE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST52-PROBE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST53 Event Probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST53 OS Probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST53-2-AUDIT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST53V-Event-Local",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST53V-OS-Local",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST56-1-LOCAL-DOC",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST56-2-CONTRACT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST57-CWD-CHECK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST58-DONE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST58-EVENT-VERIFY",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST58-GATE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST58-LOCAL-DOC",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST58-LOCAL-LIGHT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST59-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST59-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST60-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST60-OS-PROBE",
+        "samples": 2,
+        "baselineBrier": 0.4444444444444445,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST61-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST61-LOCALRUNNER-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST62-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST62-OS-PROBE-2",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63-EVENT-PROBE",
+        "samples": 2,
+        "baselineBrier": 0.4444444444444445,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63E-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63E-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63F-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63F-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63R-ALIAS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63R-ANSWER-GATE-OS2",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63R-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST63R-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST64-COLD-EVENT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST64-COLD-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST64H-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST65-29-PROBE",
+        "samples": 3,
+        "baselineBrier": 0.3541666666666667,
+        "predictorBrier": 0.3541666666666667,
+        "win": false,
+        "applicable": true
+      },
+      {
+        "taskClass": "ST65-EVENT-PROBE",
+        "samples": 2,
+        "baselineBrier": 0.1111111111111111,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST65-PROBE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST66-PROBE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST67-1-WORK",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST68-NOOS-EVENT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST68-OS-LOCAL",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST69-LOCAL-LIGHT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST70-LOCAL-CANON",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST70-PR-BODIES",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST70-PR-PING",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST71-BLOCKERS-EVENT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST71-DOCS-VERIFY",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST73-DOCS-EVENT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST73-DOCS-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST76-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST76-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST78-PROBE-OS-CRON",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST79-LIGHT-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST803-DEFER-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST803-OS-ONCE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST83-LOCAL-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST84-1-DEPS-NONOS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST84-1-DOCS-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST84-2-CORE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST84-2-LIGHT-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST85-1-RECON-NONOS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST85-1-RECON-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST85.2-EVENT-LOCAL",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST85.2-OS-CACHE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST86-1-LOCAL",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST86-1-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST862-LINT-NONOS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST862-LINT-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST87-1-EVENT-VERIFY",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST88-1-DECOMP-NONOS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST88-1-DECOMP-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST96-4-OS-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST96-4-REPRO-SERVER",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST96-AUTO-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST96-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST98-1-EVENT-FREE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST98-1-LIVE-FREE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST982-966-NONOS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST982-966-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "ST992-EVENT-PROBE",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "stew-Timeout-Probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "STEWARD-B1 - Feedback and docs gates",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "STEWARD-B4 - Commit helper semantics",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "STEWARD-B5 - Escalation and context wiring",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "STEWARD-SMOKE-EVENT",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "STEWARD-SMOKE-OS",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "TOK-PROBE-EVENT - Surface measurement",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "TOK-PROBE-OS - Surface measurement",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "TPAUDIT-FILE-WatchProbe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "TPAUDIT-OS-CronProbe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "TPS-1.1 - Reconcile section 7.4",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "TPS-1.2 - Update statuses in TEST-PLAN",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "TPS-1.3 - Guard closed IDs in test",
+        "samples": 2,
+        "baselineBrier": 0.4444444444444445,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "triage",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "V009-OS-Local-Probe",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "W2B1284 PROBE mxeurymh",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "WH3-RU-Audit-Final",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "WH3-RU-Audit-Final2",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "WH3-RU-Audit-Final3",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "WH3-RU-Audit-Final5",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      },
+      {
+        "taskClass": "WH3-RU-Audit-Final6",
+        "samples": 1,
+        "baselineBrier": null,
+        "predictorBrier": null,
+        "win": false,
+        "applicable": false
+      }
+    ]
+  },
+  "advisory": {
+    "kind": "advisory-blind-judge",
+    "blind": true,
+    "affectsVerdict": false,
+    "scoredSamples": 0,
+    "totalSamples": 318,
+    "meanScore": null,
+    "minScore": null,
+    "maxScore": null
+  },
+  "verdict": "no-win",
+  "ok": false,
+  "enforceRouterV2": false
+}
