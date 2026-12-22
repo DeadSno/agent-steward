@@ -2,9 +2,12 @@
 
 Translations: [English](PIPELINE.md) · [Русский](PIPELINE.ru.md) · [中文](PIPELINE.zh.md) · [Türkçe](PIPELINE.tr.md).
 
-`opencode.pipeline.yaml` describes a whole workflow — triggers, DAG dependencies,
-defaults and matrix fan-out — as one reviewable file. The scheduler validates it,
-turns every step into a task, and applies it idempotently.
+> **Target boundary (pivot 2026-12-22, shipped 0.1.5).** Pipeline-as-code, DAG dependencies, matrix fan-out, quality gates, artifact freshness and idempotent apply are **kept** as core delegation/orchestration primitives. OS-owned time (`cron` / `once` registration), `file` / `git` / `mcp-event` triggers and scheduler tasks are **0.1.5 legacy periphery**: hidden in SCOPE-2 and removed in SCOPE-3/4. In the target, pipelines describe ad-hoc/DAG/matrix attempts launched explicitly (CLI/MCP or `run_task_now`), not OS schedules; `pipeline_validate`, `pipeline_apply` and `pipeline_export` stay in the 13–15 tool surface (`pipeline_export` is folded into the lightweight CLI/report surface if needed). See [VISION-SCOPE.md](../VISION-SCOPE.md) §11.
+
+`opencode.pipeline.yaml` describes a whole workflow — steps, DAG dependencies,
+defaults and matrix fan-out — as one reviewable file. In 0.1.5 the scheduler validates it,
+turns every step into a task, and applies it idempotently; target pipelines keep the same
+pure validation/apply format without an OS scheduler backend.
 
 - [File format](#file-format)
 - [Steps and dependencies](#steps-and-dependencies)
@@ -126,7 +129,9 @@ steps:
 
 The wrapper exports `AGENT_STEWARD_RUN_ID` and `AGENT_STEWARD_RUN_STARTED_AT` to both the agent and the gate. The verifier (`src/core/artifact-freshness.ts`, CLI in `src/core/artifact-freshness-cli.ts`) checks that the file exists, its mtime is not older than the run start, the stamp equals the current run ID, and — when configured — that the period matches. A SHA-256 ledger in `artifact-ledger/` also blocks a byte-identical copy of the previous run's file; set `allowUnchangedHash: true` if a legitimate report may be identical. Exit 3 is treated as a suspicious pass (partial run/quarantine), exit 2 fails closed. Without the field the behavior is unchanged.
 
-## Triggers
+## Triggers (0.1.5 legacy boundary)
+
+> In the target, OS-time and event triggers are removed. Keep `dag` (`needs`) semantics for explicit DAG runs; `schedule_task` / `update_task`, cron/once registration, file/git/mcp-event watches and launch windows are 0.1.5 legacy and disappear in SCOPE-3/4. The table documents shipped 0.1.5 behavior for migration.
 
 | `trigger` | Requires | Behaviour |
 | --- | --- | --- |
@@ -303,6 +308,8 @@ warnings do not.
 | Unknown keys | Reported as warnings at the root, in `defaults`, in a step and in `matrix`. |
 
 ## Limitations
+
+> Target split: `pipeline_validate` and `pipeline_apply` stay in the 13–15 tool surface; `pipeline_export` is optional via CLI. `schedule_task` / `update_task` are 0.1.5 legacy tools removed in SCOPE-3/4.
 
 - **File, git and MCP-event triggers have no watch details in the format yet.**
   The YAML grammar accepts `file` / `git` / `mcp-event` / `once` / `dag` trigger

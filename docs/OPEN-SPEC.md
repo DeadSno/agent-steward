@@ -6,6 +6,12 @@ Translations: [English](OPEN-SPEC.md) · [Русский](OPEN-SPEC.ru.md) · [�
 vendor-neutral projection of that file: a description of the DAG, the objective
 gates and the budgets, readable without knowing the scheduler internals.
 
+> **Release boundary (0.1.5, pivot 2026-12-22).** The projection and the kept
+> target fields (DAG `needs`, `qualityGate`, budgets, tools) stay. `trigger: cron`
+> and the human `approval` gate belong to the 0.1.5 OS scheduler / approvals
+> periphery removed in SCOPE-3/4; the target entries are ad-hoc calls, DAG steps
+> and internal orchestration.
+
 ```bash
 agent-steward pipeline describe opencode.pipeline.yaml --json
 ```
@@ -69,18 +75,18 @@ Rules of the projection:
 - `budgets.totalTimeoutSeconds` sums resolved per-step timeouts; it is a budget
   description, not a guarantee that a run stays inside it.
 - `approval` is `null` for ordinary steps and an object for a human-approval
-  gate: `{ channel: "telegram" | "dashboard", timeoutSeconds, onTimeout:
-  "wait" | "reject", includeDiff }`. Step values win over `defaults.approval`;
-  the shorthand `approval: telegram` expands to `channel: telegram`,
-  `timeoutSeconds: 3600`, `onTimeout: wait`, `includeDiff: true`. A timeout of
-  `0` or more than `604800` seconds (one week) is rejected. `budgets.approvals`
-  counts nodes that carry an approval gate.
-- With `channel: telegram`, an enabled Telegram notification channel receives the
-  plan, the optional diff and inline **Approve/Reject** buttons (`reply_markup`).
-  Only the configured `notifications.telegram.chatId` may decide; the decision is
-  written to the audit with source `telegram`, and an approve resumes the saved
-  pending plan through `decideApproval` (or reports manual restart when the plan
-  cannot be replayed).
+  gate (legacy 0.1.5, removed in SCOPE-3/4): `{ channel: "telegram" | "dashboard",
+  timeoutSeconds, onTimeout: "wait" | "reject", includeDiff }`. Step values win
+  over `defaults.approval`; the shorthand `approval: telegram` expands to
+  `channel: telegram`, `timeoutSeconds: 3600`, `onTimeout: wait`,
+  `includeDiff: true`. A timeout of `0` or more than `604800` seconds (one week)
+  is rejected. `budgets.approvals` counts nodes that carry an approval gate.
+- In 0.1.5, with `channel: telegram`, an enabled Telegram notification channel
+  receives the plan, the optional diff and inline **Approve/Reject** buttons
+  (`reply_markup`). Only the configured `notifications.telegram.chatId` may
+  decide; the decision is written to the audit with source `telegram`, and an
+  approve resumes the saved pending plan through `decideApproval` (or reports
+  manual restart when the plan cannot be replayed).
 - Output is deterministic (YAML step order) and suitable for diffs in PRs.
 
 <a id="methodology"></a>

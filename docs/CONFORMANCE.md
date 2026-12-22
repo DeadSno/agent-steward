@@ -7,6 +7,12 @@ contract is structurally conformant. It complements the
 `src/core/external-contract.ts`: official entries (MCP / API / pipeline /
 scheduler), the SQLite ledger, and the single shared execution loop.
 
+> **Release boundary (0.1.5, pivot 2026-12-22).** The descriptor and kit remain
+> kept evidence primitives. In the target the primary entry is MCP with CLI and
+> `./core`; the `api`/`scheduler` entries and the `approval` invariant describe
+> the 0.1.5 legacy surface removed in SCOPE-3/4. The checker stays structural:
+> it proves descriptor shape, not runtime behavior.
+
 ## Usage
 
 ```bash

@@ -116,7 +116,7 @@ agent-steward — локально-первый слой **верифициро�
    и `test/integration/test-invokers.mjs` (контракт обоих режимов).
 4. Тег `v0.1.0` создан; `.github/workflows/release.yml` публикует пакет (OIDC/provenance);
    npm `latest` = 0.1.0; MCP Registry `isLatest` = 0.1.0.
-5. Сабмиты листингов из [docs/LISTINGS.md](./docs/LISTINGS.md) фактически отправлены
+5. Сабмиты листингов из docs/LISTINGS.md (документ удалён пивотом 22.12.2026) фактически отправлены
    (статусы с датами в том же файле).
 6. Посты о релизе содержат цифры со знаменателями и датами (gate pass rate, токены,
    CI-матрица) — без цифр «голым числом».

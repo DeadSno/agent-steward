@@ -2,6 +2,8 @@
 
 Translations: [English](CONCEPT.md) · [Русский](CONCEPT.ru.md) · [中文](CONCEPT.zh.md) · [Türkçe](CONCEPT.tr.md).
 
+> **Frozen translation (pivot 2026-12-22).** Target documentation languages are EN + RU; zh/tr are frozen and no longer developed. Read §13.6 of [CONCEPT.md](CONCEPT.md) (EN) / [CONCEPT.ru.md](CONCEPT.ru.md) for the current verified-delegation scope.
+
 > Status: **agent-steward** projesinin north star'ı. Her özellik kararı buna göre doğrulanır.
 > Sistem hibrit: kullanıcıya göre tetikleyiciyle **veya ad-hoc** misyonlar.
 

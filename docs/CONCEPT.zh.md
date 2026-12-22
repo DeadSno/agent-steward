@@ -2,6 +2,8 @@
 
 Translations: [English](CONCEPT.md) · [Русский](CONCEPT.ru.md) · [中文](CONCEPT.zh.md) · [Türkçe](CONCEPT.tr.md).
 
+> **Frozen translation (pivot 2026-12-22).** Target documentation languages are EN + RU; zh/tr are frozen and no longer developed. Read §13.6 of [CONCEPT.md](CONCEPT.md) (EN) / [CONCEPT.ru.md](CONCEPT.ru.md) for the current verified-delegation scope.
+
 > 状态：项目 **agent-steward** 的北极星。任何功能决策都以它为准则。
 > 系统采用混合模式：任务由触发器发起**或 ad-hoc**，由用户自行决定。
 

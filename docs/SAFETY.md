@@ -5,6 +5,7 @@ Translations: [English](SAFETY.md) · [Русский](SAFETY.ru.md) · [中文]
 > Step 1 of the v2.1 cycle. Principle: **product for humans** — don't break the repo, don't merge
 > data, don't ruin it. Pillar order: reliable > private > cheap > features.
 > The contract is the same for **ad-hoc**, internal, and registered launches.
+> **Target boundary (pivot 2026-12-22, shipped 0.1.5).** Kept in the target: risk classes, compiled tool policy, per-step capability/secrets, worktree + write-scope guard, objective Quality Gates with gate-integrity checks, budget/circuit-breaker, artifact escalation (diff + gate log + failing tests, fix-not-redo), durable audit/ledger and kill switch for ad-hoc/delegated attempts. Legacy 0.1.5 periphery removed in SCOPE-3/4: OS scheduler/registered launches, `approval` gate/channels/notifications (`§8`), GUI/dashboard views, Docker/SSH runners (frozen). Approvals and deferred-effect intents below describe the shipped contract until their removal; the target relies on bounded worktree scope + objective gates + human review through the calling agent, not a notification center.
 
 ## 1. Risk classes
 
@@ -46,7 +47,7 @@ risk R2 → allowedTools:  [read, edit, glob, grep, webfetch, websearch, write, 
 |---------|----------|-------|
 | 1 (opt-in: `worktree: true`) | git worktree | R0/R1, when enabled for the task |
 | 2 | OS-jail: filesystem/process limits | R1 with untrusted content |
-| 3 | Docker runner (opt-in, sprint 46) | R2/R3, untrusted dependencies |
+| 3 | Docker runner (0.1.5 opt-in, frozen) | R2/R3, untrusted dependencies; Docker/SSH runners are frozen in the target (HYB/SCOPE) |
 
 **Worktree does not protect against network/API/database** — therefore the next section is mandatory.
 
@@ -65,7 +66,7 @@ So "locality" really limits damage, not just file conflicts.
 - A one-off worktree is deleted after the run; leftovers older than a day are purged, the sidecar without a working copy is cleaned, other people's directories and fresh runs are not touched.
 - Push to protected branches is forbidden; limits on the number of files and diff size.
 - Opt-in guards (W-3): shell `command` and/or `semantic` conditions (`filesExist`/`filesMissing`, `branch` glob, `changedPaths` in `changedSince..HEAD`); any error or unmet condition — the run is skipped (fail-closed), visible status `skipped` — in W-4.
-- The reason for the skip (e.g., `PL-121: another task is already running in the checkout`) is preserved in history as `skipReason` and available via `get_history` (filter `skipReason`), the dashboard `/api/history?skipReason=PL-121` and a badge in the runs table. Fail-open-lock remains unchanged: a skip remains a skip, not a lock error.
+- The reason for the skip (e.g., `PL-121: another task is already running in the checkout`) is preserved in durable history as `skipReason` and available via the run/history API and CLI report (`get_history` / `/api/history?skipReason=PL-121` and the dashboard badge are 0.1.5 legacy views). Fail-open-lock remains unchanged: a skip remains a skip, not a lock error.
 - Egress only via an explicit allowlist; everything goes to the audit log.
 - Destructive commands are forbidden without explicit permission in the contract.
 
@@ -80,9 +81,11 @@ budget:
 ```
 
 The counter is maintained in durable-run and accounts for **verification and escalations**. When approaching the limit, routing offers a cheaper model or `review`;
-exceedance → circuit-breaker, status `review`, notification.
+exceedance → circuit-breaker, status `review`, escalation artifact (0.1.5 also sent a notification; notifications are legacy and removed in SCOPE-3/4).
 
-## 8. Approval matrix
+## 8. Approval matrix (0.1.5 legacy boundary)
+
+> Target note: interactive approvals, pause/resume human comments and notification channels are **0.1.5 legacy** and removed in SCOPE-3/4. In the target, delegation is bounded by write-scope/worktree, objective Quality Gates and budget; stable failures escalate back to the main agent/caller with an artifact (diff + gate log + failing tests) instead of waiting on a notification approval. The table documents shipped 0.1.5 behavior for migration and for the still-supported legacy R2/R3 paths until removal.
 
 | Condition | Required |
 |-----------|----------|
@@ -105,14 +108,14 @@ a paused mission **does not consume compute**, the human's comment is delivered 
 ## 10. Kill switch
 
 - Mission stop at any time; the worktree rollback is clean, intents are discarded.
-- A global scheduler pause stops new **registered** launches;
-  ad-hoc missions can be launched even during a scheduler pause (these are different subsystems).
+- A global scheduler pause stops new **registered** launches (0.1.5 legacy scheduler subsystem; removed in SCOPE-3/4);
+  ad-hoc missions can be launched even during a scheduler pause (these are different subsystems) and are the only target launch path.
 
 ## 11. Ad-hoc missions (AB-8)
 
-An ad-hoc launch (`run_mission`, CLI `agent-steward run`, GUI, RPC) builds the same `RunContext` as a registered task: the `hybrid` policy by default,
+An ad-hoc/delegated launch (`run_mission` / target `run_task_now`, CLI `agent-steward run`, MCP primary; 0.1.5 also GUI/RPC) builds the same `RunContext` as a registered task: the `hybrid` policy by default,
 `allowedTools` / `deniedTools`, Quality Gate, and timeout are passed to the wrapper,
-and the result is written to `runs` / `run_steps` with `metadata.adHoc = true`. No entries are created in Task Scheduler, launchd, or crontab. One workspace — one active mission: a parallel launch in the same directory is rejected. `dryRun` shows the plan and route without creating a run.
+and the result is written to `runs` / `run_steps` with `metadata.adHoc = true`. No entries are created in Task Scheduler, launchd, or crontab. One workspace — one active mission: a parallel launch in the same directory is rejected. `dryRun` shows the plan and route without creating a run. Stable objective failure returns an escalation artifact to the caller for a scoped fix pass instead of a blind redo.
 
 ## 12. Write-scope guard (SC-1.2)
 

@@ -3,7 +3,7 @@
 Translations: [English](CONCEPT.md) · [Русский](CONCEPT.ru.md) · [中文](CONCEPT.zh.md) · [Türkçe](CONCEPT.tr.md).
 
 > Status: the north star of the **agent-steward** project. Any feature decision is checked against it.
-> The system is hybrid: missions by trigger **or ad-hoc**, at the user's discretion.
+> Target since the 2026-12-22 pivot (§13.6): **verified subagent delegation** on top of the Hybrid Gate Router. Schedules, triggers and dashboards exist only in the 0.1.5 legacy surface and are removed in stages.
 
 ## TL;DR
 
@@ -15,7 +15,7 @@ system — routing becomes more accurate, and local models become more capable
 specifically for your tasks. Over time, the local setup becomes personal, private,
 cheap, and increasingly intelligent labor.
 
-This is the product. Everything else is peripheral, including the scheduler.
+This is the product. Everything else is peripheral, including the scheduler, dashboard and notifications.
 
 ---
 
@@ -58,11 +58,12 @@ Verification is not supervision, but an **economic and learning engine**.
 
 ## 3. What this is
 
-**Framework-supervisor on top of OpenCode**: a local control plane that accepts
-missions — **ad-hoc at the user's discretion or on a trigger/schedule** — breaks
+**Framework-supervisor for coding agents**: a local control plane that accepts
+bounded delegated tasks from the main agent, breaks
 them into steps with roles, assigns each step to **the cheapest capable executor**
-(local → cloud only on gate failure), objectively verifies the result, honestly
-accounts for savings, and compounds.
+(local → cloud only on gate failure or an explicit route), objectively verifies the result,
+accounts for the full cost, and compounds. MCP is the primary universal entry; the
+OpenCode plugin is the current thin adapter, not the home.
 
 Metaphor: a foreman of a mixed crew. Cheap local apprentices do limited work under
 inspection; expensive cloud specialists are called in only when the inspection
@@ -91,15 +92,16 @@ short-term features are deferred. `explore` is a controlled investment of
 | **Cheap** | local covers the maximum gate-able tasks | net savings (minus verification/escalation/overhead), local share, escalation rate |
 | **Compounds** | success rate and savings grow under the user | local success_rate and first_pass_rate trend ↑, adapter eval-lift, scaffolding growth |
 
-One-sentence goal: **the developer hands AI agents their routine — cheaply, privately, reliably, whenever they want or on a schedule — and their local setup works better and cheaper each week, specifically for their tasks.**
+One-sentence goal: **the developer delegates bounded, verifiable tasks to AI agents — cheaply, privately and reliably, whenever they want — and their local setup works better and cheaper each week, specifically for their tasks.**
 
 ## 5. Capabilities (what it does)
 
 - **Mission** = goal + scope + explicit acceptance criterion (gate). Without a criterion —
   not a mission, but a lottery.
-- **Hybrid inputs**: ad-hoc (tool/CLI/GUI/RPC), internal (chain, DAG,
-  retry, escalation), registered (cron, once, file, git, mcp-event, webhook).
-  Registration in the OS scheduler is **optional**.
+- **Delegation inputs**: from the main agent via MCP/CLI/plugin/core, internal (chain, DAG,
+  retry, escalation) and artifact-driven escalation. Legacy registered triggers (cron, once,
+  file, git, mcp-event, webhook) belong to the 0.1.5 surface and are removed in SCOPE-3/4.
+  No OS scheduler is required by the target core.
 - **Decomposition** into steps/roles (planner → implementer → reviewer …).
 - **Capability-aware routing (3 layers)**:
   - **Layer 1 — static rules (0 tokens, instant):**
@@ -140,15 +142,18 @@ One-sentence goal: **the developer hands AI agents their routine — cheaply, pr
   verification, and overhead), tokens/cost per step and model.
 - **Full audit**: who, which tool, which file, when, why escalated. Ledger — tamper-evident (hash chain), not a security boundary.
 - **Learning loop**: capability map → scaffolding/few-shot from successful decisions →
-  eval-harness → shadow → canary → (staged) LoRA on a gate-passed dataset.
-- **Autonomy by choice**: ad-hoc or scheduled; survives a reboot; doesn't fork;
-  doesn't hang; leases/locks/timeouts/budgets.
+  eval-harness → shadow → canary; LoRA weight training is frozen after the pivot and is not
+  on the default path.
+- **Autonomy by choice**: the main agent or a pipeline starts work explicitly (ad-hoc,
+  no OS registration); the durable layer survives a reboot, doesn't fork, doesn't hang;
+  leases/locks/timeouts/budgets protect each attempt. Legacy scheduled starts exist only
+  in 0.1.5 until SCOPE-3/4.
 
 ## 6. Execution loop (its tasks)
 
-1. Accept the mission: goal + scope + gate spec + **security contract**;
+1. Accept the bounded delegated task: goal + scope + gate spec + **security contract**;
    compile the policy (risk class → allow/deny + egress + mandatory
-   gates + budget); approval, if the risk class requires it.
+   gates + budget); a human gate is optional when the risk class requires it.
 2. Break down into steps, assign roles (local model — only here).
 3. **Step routing**: static rules → capability map accounting for reliability
    (first_pass_rate, attempts, decay), local-first, explore capped.
@@ -160,12 +165,13 @@ One-sentence goal: **the developer hands AI agents their routine — cheaply, pr
 6. Run a **hard, independent, tamper-evident, flake-aware** gate.
    - Pass → apply the intents → ledger (savings + example + provenance) →
      update the map.
-   - Fail → escalation / retry / rollback within the live budget; escalation
-     returns to step 3.
-7. Assemble the mission artifact (diff/PR from worktree, report, audit trail).
-8. Report honestly: net savings, success rate, first_pass_rate, escalation
-   rate, overhead.
-9. Update routing/eval; periodically — fine-tune the adapter (staged, opt-in).
+   - Fail → escalation with the artifact (bounded diff, gate log, failing tests)
+     and a fix-not-redo next attempt within the live budget; re-gate after the fix.
+7. Assemble the attempt artifact (diff/PR from worktree, report, audit trail).
+8. Report honestly: full cost, net savings, success rate, first_pass_rate,
+   escalation rate, overhead.
+9. Update routing/eval under the capability map; LoRA fine-tuning is frozen and
+   not part of the default loop.
 
 Steps 3–6 — an internal loop for each step of the mission.
 Cross-cutting layers: telemetry (span per step), live budget, audit, durable state.
@@ -175,43 +181,43 @@ does not consume compute.
 ## 7. Architecture (layers)
 
 ```
-[ ВХОДЫ-АДАПТЕРЫ ]
-  ad-hoc:      run_mission / CLI / GUI / RPC        ← без регистрации в ОС
-  внутренние:  chain / DAG / retry / escalation     ← без регистрации в ОС
-  registered:  cron / once / file / git / mcp / webhook
+[ ENTRY / ADAPTERS ]
+  main agent:  MCP / CLI / thin OpenCode adapter / core
+  internal:    chain / DAG / matrix / retry / escalation
         │
         ▼
-[ MISSION RUNTIME — ядро ]
-  intake: цель + scope + gate-спека + safety → компиляция политики + бюджет
+[ DELEGATION RUNTIME — core ]
+  intake: goal + scope + gate-spec + safety → compile policy + budget
         │
-  createRun (durable, trigger_kind)
+  createRun (durable journal, leases, idempotency)
         │
-  planner: декомпозиция на шаги/роли
+  planner: steps / roles (or direct bounded task)
         │
-  router: capability-карта + reliability → локаль first; explore capped
-        │        │ эскалация → возврат к router
+  router: capability map + reliability → local-first; explore capped
+        │        │ escalation → artifact-driven retry
         │        ▼
-        │   [ облачные модели (fallback) ]
+        │   [ cloud / generic HTTP / other harnesses ]
         ▼
-  context compilation: окно модели + бюджет токенов (scaffolding + repo-map)
+  context compilation: model window + token budget (scaffolding + repo-map)
         │
-  executor: OpenCode-агенты, capability issuance (TTL), worktree/sandbox
-            внешние эффекты → intents (не применяются)
+  executor: coding-agent executor (thin OpenCode, Claude Code, Codex, HTTP, local)
+            capability issuance (TTL), worktree/sandbox; effects → intents
         │
-  GATE: hard, независимый, tamper-evident, flake-aware   ← keystone
-        │ pass                          │ fail
+  GATE: hard, independent, tamper-evident, flake-aware   ← keystone
+        │ pass                          │ stable fail
         ▼                               ▼
-  применить intents → ledger      escalate / retry / rollback
+  apply intents → ledger          escalate with artifact
+        │                         (diff + gate log + failing tests)
+        │                               │
+        │                         fix-not-redo → re-gate
+        ▼
+  learning: capability map → scaffolding → eval → shadow (LoRA frozen)
         │
-  learning: карта → scaffolding → eval → shadow/canary → LoRA (staged)
-        │
-  control plane: локальный, приватный, аудит, dashboard
-
-[ РЕГИСТРАЦИЯ ТРИГГЕРА — опционально ]
-  Task Scheduler / crontab / launchd — только для registered-входа
+  control plane: local, private, audit, durable ledger
 ```
 
-Objects: **mission** — a unit of work; **task** — a mission template + trigger (optional); **launch** — a durable execution of a mission.
+Objects: **mission** — a unit of work; **task** — a mission template; **run/attempt** — a durable execution of a mission.
+The 0.1.5 legacy surface also carries an optional trigger on a task; it is not part of the target core.
 
 The same lifecycle as an event storm — actors, domain events from `MissionRequested` to `MissionPassed`/`MissionFailed`, and the escalation/budget hotspots — is mapped in [EVENT-STORMING](./EVENT-STORMING.md).
 
@@ -224,9 +230,8 @@ Privacy = data/audit/management are local, not "no cloud tokens at all."
 - Not a replacement for a capable cloud model on hard problems: the cloud is an escalation.
 - Not a cancellation of human review of critical work: the gate raises the floor, not the ceiling.
 - Not cloud SaaS and not multi-machine: a local control plane, one machine.
-- Not a "planner plugin": scheduler/notifications/analytics are triggers and plumbing.
-- **Not "just a planner"**: an ad-hoc mission without a schedule is a full-fledged entry.
-  Registration in the scheduler OS is optional; its unavailability does not block the core.
+- Not a "planner plugin": the OS scheduler, notifications and dashboards are 0.1.5 legacy periphery, removed in SCOPE-3/4.
+- **Not "just a planner"**: a delegated task started explicitly by the main agent is a full-fledged entry. No OS scheduler is required by the target core.
 
 ## 9. Soul: flywheel
 
@@ -261,12 +266,12 @@ both weak and strong local machines; only the share of tasks that local handles 
 
 The vertical slice works end-to-end and is measurable:
 
-1. **ad-hoc** mission with an explicit gate and safety contract is accepted, the policy is compiled, and the mission is decomposed — **without registering in the OS scheduler**;
+1. **delegated** mission with an explicit gate and safety contract is accepted from the main agent (MCP/CLI/core), the policy is compiled, and the mission is decomposed — **without any OS scheduler registration**;
 2. steps are routed locally-first via the capability map, taking reliability into account;
-3. the gate objectively verified; a failure was escalated/rolled back without silent failures; irreversible did not occur before pass;
+3. the gate objectively verified; a failure was escalated with the artifact and fixed instead of redone, without silent failures; irreversible effects did not occur before pass;
 4. the ledger showed honest net-economics and escalation rate;
 5. the learning-loop updated the capability map, stored an example, and **reused** it;
-6. parity: the same spec through the registered entry yields the same route and verdict;
+6. repeatability: the same spec through another kept adapter yields the same route and verdict;
 7. over a fixed set of tasks over N weeks: local success_rate and first_pass_rate ↑, net-economics ↑ with unchanged quality (eval did not degrade).
 
 When 1–7 is reproducible — the concept is achieved; everything further = scale.
@@ -342,13 +347,15 @@ Role-based decomposition of missions into steps. Each step goes to the cheapest 
 
 ### 13.3 Continuous improvement of the Control Plane
 
-Existing functionality (scheduler, DAG, matrices, Quality Gates, GUI, audit) — a foundation of trust, not a separate product. It is developed alongside the core.
+Delegation, DAG/matrix, worktree isolation, durable state, objective gates, artifact escalation and audit are the foundation of trust. Scheduling, dashboard, notifications and analytics were 0.1.5 periphery and are removed in SCOPE-3/4.
 
 ### 13.4 Path to universality
 
-- **Stage 1 (current):** deep integration with OpenCode V1 and V2 — one package, dual export, shared core.
-- **Stage 2:** extraction of the mission runtime, independent of the OS scheduler, and an execution layer abstraction (Agent Executor Interface).
-- **Stage 3:** a universal orchestration framework, compatible with any agent via MCP or standard APIs; interoperability — through stable formats (pipeline YAML, SQLite ledger) and MCP, not through conformance to others' layer schemas.
+- **Current (0.1.5):** broad legacy surface built around the OpenCode plugin; the target pivot is documented in §13.6, [VISION-SCOPE.md](../VISION-SCOPE.md) §11 and [ROADMAP.md](../ROADMAP.md) §1.5.
+- **SCOPE-2 (hide):** put the periphery behind a legacy flag/profile without deleting it; keep the target core on the default path.
+- **SCOPE-3/4 (delete):** mechanically remove scheduler/triggers, dashboard/RPC/i18n/site, notifications/approvals/triage, side products and analytics periphery; shrink the tool surface from 37 to 13–15; drop zh/tr from the mandatory locale gate.
+- **SCOPE-5 (prove):** verified delegation proof loop on an expanded corpus, semantic gates, stronger delegation contract, and first verified delegation in under 10 minutes via MCP/CLI.
+- **Later:** universal orchestration through MCP and stable formats (pipeline YAML, SQLite ledger) with any compatible agent or harness, without depending on a single vendor.
 
 The 1.0.0 scope horizon and the v0.1.0 release definition of done are fixed in [VISION-SCOPE.md](../VISION-SCOPE.md);
 the current-state snapshot against that scope is recorded in [CHANGELOG.md](../CHANGELOG.md).
@@ -364,15 +371,29 @@ The product bet, accepted by the owner on 2026-12-12, is a **hybrid gate router*
 
 Success is a Pareto claim against the always-cloud baseline on the owner's own task corpus: retain ≥95% of the always-cloud gate-pass quality at lower **full cost** — tokens plus gate compute plus retries plus the double-pay of escalated attempts. Measuring that curve is phase HYB-0 of the roadmap; if it does not converge, the hybrid thesis is narrowed to the task classes where it does, or paused. Scheduling, notifications and dashboards are triggers and plumbing around this loop (§8), and their expansion is frozen until the HYB-0.2 baseline exists. The flywheel (replayable gate-passed dataset, staged offline LoRA with shadow → canary → rollback) is phase HYB-4 and is gated on the measured Pareto result — never on benchmark marketing. Executors are universal: OpenCode is one harness among CLI harnesses (claude-code/codex/gemini/cursor), dsh/ACP, local Ollama/LM Studio and generic HTTP providers (DeepSeek, GigaChat, any compatible endpoint via HYB-3.5); no HYB task may hard-depend on a single vendor.
 
+### 13.6 Verified subagent delegation — scope pivot (2026-12-22)
+
+On 2026-12-22 the owner narrowed the product focus to **verified subagent delegation** on top of the Hybrid Gate Router (§13.5). The main agent delegates a bounded task with an explicit acceptance gate; the steward chooses an executor/model (local, cloud, CLI harness, generic HTTP), runs an isolated attempt, verifies it with an objective gate, and on stable failure escalates with the artifact — bounded diff, gate log, failing tests — so the next executor fixes the artifact (fix-not-redo) and the same gate re-verifies it. The verdict and the full cost go to the ledger and teach the capability map.
+
+**Product formula:** delegate → route → isolated attempt → objective gate → artifact escalation → re-gate → ledger + learning.
+
+Scope guardrails (details: [VISION-SCOPE.md](../VISION-SCOPE.md) §11; queue: [ROADMAP.md](../ROADMAP.md) §1.5 and §3.7):
+
+- **Keep and prove:** delegation contract, orchestration/DAG/matrix, worktree isolation and the durable layer (journal, leases, idempotency, DLQ, recovery), invokers and adapters (thin OpenCode, Claude Code, Codex, generic HTTP DeepSeek/GigaChat/OpenAI-compatible, local Ollama/LM Studio), objective gates and gate integrity, artifact escalation, router L1/L2/L3 (Router v2 shadow only), budgets/spend caps/savings ledger, Local Lab (routing part), MCP as the primary universal entry, thin CLI/core/OpenCode adapter, docs EN+RU, 3-OS CI and chaos.
+- **Freeze:** Router v2 enforce and flywheel/LoRA, docker/ssh runners, cursor/acp/dsh adapters, cross-run memory; replay/inspector only as optional CLI-lite.
+- **Remove in stages (SCOPE-2 hide, SCOPE-3/4 delete):** OS scheduler and triggers, dashboard/RPC/i18n/site/locales, notifications/approvals/triage, side products (recipes/verified-chat/scaffold), analytics periphery; tools shrink from 37 to 13–15 core tools (`run_task_now`, history/logs merged into `get_run`/`list_runs`, `dry_run`, pipeline validate/apply, matrix/workspaces, routing, local AI probe/setup/status, secrets, `get_usage`, optional `list_executors`).
+
+The cut is staged: hide the periphery behind a legacy profile first, then delete it mechanically with additive DB migrations; release 0.1.5 still ships the broader surface. Routing, gates, durable state and honest economics are not cut — they are the moat. Success is measured by the KPI in VISION-SCOPE §11.6: Pareto retention/full cost, share of runs with a gate + routing trace, share of empty subagent successes (0), time-to-first-verified-delegation (<10 min) and active harnesses/providers.
+
 ## 14. Product for people (not for sale)
 
 - **User sovereignty.** Data is local and exportable; routing is overridable; training is disableable; no accounts, SaaS, or telemetry.
-- **Scenario freedom.** You can live without schedules, you can live with schedules, you can mix. One-off work does not require task registration.
+- **Scenario freedom.** Delegated work is the normal path and never requires a schedule or task registration. Legacy scheduled workflows remain only in 0.1.5 until removal.
 - **Honesty.** "Saved $X" — a conservative estimate with methodology alongside; metrics are reproducible from the ledger. The term is tamper-evident, not tamper-proof.
-- **Low barrier.** Runs on modest hardware, safe by default, understandable defaults, documentation in several languages.
+- **Low barrier.** Runs on modest hardware, safe by default, understandable defaults; documentation target is English + Russian (zh/tr frozen).
 - **Durability.** Boring technologies, few dependencies, stable formats, migration discipline: after years it still runs.
-- **Openness.** Open pipeline and ledger formats, a recipe library, a skill ecosystem — the community expands without a maintainer.
-- **A floor, not a ceiling.** The gate and approval raise the minimum bar of quality and security; critical decisions remain with a human.
+- **Openness.** Open pipeline and ledger formats and a skill ecosystem — the community expands without a maintainer.
+- **A floor, not a ceiling.** The gate raises the minimum bar of quality and security; critical decisions remain with a human.
 
 ---
 

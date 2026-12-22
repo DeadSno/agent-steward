@@ -8,6 +8,8 @@ Translations: [English](RECIPES.md) · [Русский](RECIPES.ru.md) · [中�
 `qualityGate` на шаге и соответствующая запись `objective: true` / `passed: true`
 с датой и коммитом.
 
+> **Граница релиза (0.1.5).** Рецепты конвейеров с доказательствами гейтов остаются частью целевой поверхности pipeline-as-code. В 0.1.5 библиотека также несёт legacy-записи, привязанные к удаляемой периферии (budget guard, docs-drift, notifications sink), и умный выбор/генерацию рецептов ST-47; они готовятся к удалению в SCOPE-3/4. Четыре строки `hybrid-*` ниже — целевые записи доказательств для сохраняемых generic-HTTP и conformance-адаптеров.
+
 `agent-steward/core` экспортирует `listRecipes()`, `getRecipe()`, `verifyRecipe()`,
 `verifyRecipeById()` и `verifyAllRecipes()`. CLI предоставляет доступ к той же библиотеке:
 
@@ -36,15 +38,38 @@ agent-steward recipes verify open-spec
 
 ## Включённые рецепты
 
+Целевые рецепты с доказательствами (есть и в 0.1.5):
+
 | id | Тип задачи | Объективный гейт | Коммит доказательства |
 |---|---|---|---|
-| `open-spec` | `pipeline-spec` | `node test-open-spec.mjs` | `9db0d75` (S-1) |
-| `capability-router` | `routing` | `node test-router.mjs` | `bb9f567` (S-2) |
-| `reliability-scorecard` | `metrics` | `node test-scorecard.mjs` | `16e5606` (S-3) |
+| `hybrid-deepseek-generic-http` | `hybrid-provider` | `node test/unit/test-hybrid.mjs` | `6756090` (HYB-3.5) |
+| `hybrid-gigachat-generic-http` | `hybrid-provider` | `node test/unit/test-hybrid.mjs` | `6756090` (HYB-3.5) |
+| `hybrid-ru-docs-gate` | `hybrid-provider` | `node test/unit/test-docs.mjs` | `af8cece` (HYB-5.1) |
+| `hybrid-dsh-conformance` | `hybrid-provider` | `node test/integration/test-invokers.mjs` | `4b2e768` (HYB-3.7) |
 
-Пример `opencode.pipeline.yaml` для ночных запусков намеренно **не** включён в
-библиотеку: его гейт `npm test` сейчас падает из-за несвязанных базовых значений
-профилей (B-3.1), поэтому называть его прошедшим гейт было бы нечестно.
+В 0.1.5 библиотека дополнительно содержит `open-spec`, `capability-router`,
+`reliability-scorecard`, `budget-guard-nightly`, `docs-drift-guard`,
+`external-conformance-kit`, `github-result-sink`, `hybrid-escalation-mission`
+и `matrix-fanout-update`. Записи удаляемой периферии уходят вместе с ней;
+контракт методологии ниже относится к каждой оставшейся записи.
+
+Заметки честности HYB-5.2 (записаны 2026-12-12): четыре строки `hybrid-*` выше
+фиксируют прохождение гейта **локального плеча** — библиотека требует доказательства
+`passed: true`, а облачные плечи пока не могут честно заявить прохождение. DeepSeek
+напрямую и GigaChat (generic-http, HYB-3.5) — **pending-auth**: ключей/OAuth-токенов
+на машине разработчика нет, поэтому тестами доказана только проводка fake-HTTP;
+живой вызов описан в YAML-промпте каждого рецепта. Для сценария `dsh` живой запуск
+ожидает по другой причине — бинаря нет на машине разработчика (вердикт `missing` в
+`docs/harness-matrix.json`); его conformance-пин (0.1.x, shape-check, честный
+`known-incompatible`) доказан на фейковых бинарях в test-invokers. Реестр провайдеров
+(`src/core/hybrid-providers.ts`) не регистрирует **датированных эталонных цен**
+(`referencePrices: []` by design), поэтому эти рецепты не делают никаких ценовых
+утверждений — когда датированные цены появятся, они будут цитироваться только из
+реестра.
+
+Пример ночного `opencode.pipeline.yaml` намеренно **не** включён в библиотеку: его
+гейт `npm test` сейчас падает из-за несвязанных базовых значений профилей (B-3.1),
+поэтому называть его прошедшим гейт было бы нечестно.
 
 <a id="methodology"></a>
 
@@ -74,33 +99,13 @@ agent-steward recipes verify open-spec
 тестом в `test-recipes.mjs`, который проверяет и обычный путь, и подменённую копию.
 `test-docs.mjs` поддерживает синхронизацию счётчиков набора тестов и списков модулей.
 
-## Умные рецепты / само настраиваемые конвейеры (ST-47)
+## Legacy-умные рецепты 0.1.5 (ST-47)
 
-Выбор и генерация — чистые операции с явным включением. Ничего не записывается в
-планировщик, базу данных или ОС: результат `generateSmartRecipePipeline()` — это
-`PipelineApplyPlan` из `planPipelineApply()`, поэтому вызывающая сторона видит,
-какие задачи **были бы** созданы/обновлены, до того как решит их применить.
-
-- `recipeSelectionCriteria(history)` выводит `first_pass_rate` только из запусков
-  с явным признаком первой попытки (`firstPass` или `success` вместе с
-  `attempts`/`retries`). Без таких данных поле равно `null` (не нулю), а честные
-  причины объясняют откат. Функция принимает обычный массив или `RunMemory`.
-- `smartRecipeConfig(history)` адаптирует `RecipeConfig`: высокий процент
-  прохождения с первой попытки (`>= 0.9`, выборка `>= 3`) выбирает `fast`, низкий
-  (`< 0.5`) — `thorough`. Выбранная стратегия определяет таймаут, повторы и
-  приоритет в `defaults`.
-- `selectSmartRecipe(history, { taskType })` рассматривает только рецепты,
-  прошедшие гейт, и разрешает коллизии по id, поэтому результат детерминирован.
-  Неизвестные типы задач возвращают `ok: false` с причиной вместо молчаливого
-  выдумывания рецепта.
-- `buildPipelineFromRecipe(recipe, config)` повторно сериализует YAML рецепта с
-  новыми значениями по умолчанию и **оставляет каждый `qualityGate` без изменений**,
-  поэтому зафиксированное доказательство гейта остаётся применимым. Сгенерированный
-  YAML перед возвратом проходит проверку через `parsePipelineYaml()`.
-- `generateSmartRecipePipeline()` связывает выбор → сборку → dry_run и возвращает
-  `reasons` для каждого этапа. Он никогда не вызывает `executePipelineApply()`.
-
-Проверено тестом `test-recipes.mjs` (60 проверок): корректность YAML, идентичность
-гейта и команды, поля доказательств, неизменяемость, детерминированный вывод,
-случаи подмены, контракт CLI, выбор по первой попытке и идемпотентный повтор
-dry-run.
+В сборке 0.1.5 также есть opt-in выбор и генерация умных рецептов
+(`recipeSelectionCriteria`, `smartRecipeConfig`, `selectSmartRecipe`,
+`buildPipelineFromRecipe`, `generateSmartRecipePipeline`). Они чистые и никогда не
+пишут в планировщик/базу: результат — `PipelineApplyPlan` из `planPipelineApply()`,
+а `executePipelineApply()` не вызывается. Сгенерированные конвейеры сохраняют каждый
+`qualityGate`, поэтому записанные доказательства остаются применимыми. Эта
+самонастраиваемая генерация — legacy-периферия, запланированная к удалению вместе с
+планировщиком в SCOPE-3/4; она описана здесь только для честности поверхности 0.1.5.

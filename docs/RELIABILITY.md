@@ -6,6 +6,11 @@ A public, machine-readable metric built **only from verifiable facts**: outcomes
 of objective gates and the run history (tokens and recorded cost). A model's own
 claim that it succeeded never raises the score.
 
+> **Kept evidence primitive (target loop).** The scorecard stays in the delegated
+> agent loop: it reports gate outcomes, first-pass rate, escalation rate and cost
+> ledger facts for each executor/model capability map. Dashboard consumers are
+> legacy 0.1.5 and are removed in SCOPE-3/4; the CLI/library metric remains.
+
 `agent-steward/core` exports `buildReliabilityScorecard()`. The CLI exposes the
 same metric without writing code:
 

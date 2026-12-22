@@ -2,7 +2,9 @@
 
 Translations: [English](ROUTER.md) · [Русский](ROUTER.ru.md) · [中文](ROUTER.zh.md) · [Türkçe](ROUTER.tr.md).
 
-Публичный сабпат с маршрутизацией шагов и flywheel-обучением. Само решение **не вызывает модель и не открывает БД**: это чистые функции над accumulated gate-исходами, поэтому cost роутинга равен 0 токенов.
+Публичный сабпат с маршрутизацией шагов и обучением карты способностей. Само решение **не вызывает модель и не открывает БД**: это чистые функции над accumulated gate-исходами, поэтому cost роутинга равен 0 токенов.
+
+> **Целевая граница (пивот 22.12.2026, поставлен 0.1.5).** Сохраняются: L1-статические правила → L2-карта способностей (durable-исходы гейтов) → L3-декомпозиция планировщиком, при этом Router v2 — **только shadow** (`HYBRID_ROUTER_V2_CURRENT_GATE.shadowVerdict` остаётся `insufficient-data` до distinct-task shadow-win, HYB-1.6). Заморожены: enforce Router v2, flywheel/LoRA-обучение и canary-промоушн (`dataset-export.ts`, `lora-capability.ts`, `ab-local.ts`, `agents-advanced.ts`, `calibration-apply.ts`) — HYB-4.2 заблокирован до доказанного Pareto (HYB-0.2) **и** distinct-task win. Датированные HYB-разделы доказательств ниже (2026-12-12…2026-12-20) — снимки со знаменателями, а не живые утверждения; публичная витрина/посты, которые они упоминают, — периферия 0.1.5, удаляемая в SCOPE-3/4.
 
 ```js
 import { createCapabilityRouter } from "agent-steward/router";
@@ -482,7 +484,7 @@ Conformance-probe (`probeHarnessConformance`) запускает `--version` (fa
 (`scripts/build-site.mjs`, ST-122.2) показывает датированные pooled-цифры и
 таблицу по повторам — retention vs always-cloud, полную экономию или `null` с
 причиной, first-pass по классам, методику — в секции `evidence-hybrid-pareto`;
-тексты постов запуска (docs/POSTS.md, §3.5/ST-72.3) несут те же датированные
+тексты постов запуска (docs/POSTS.md, удалён пивотом 22.12.2026) несли те же датированные
 цифры вместо обещаний, а 30-дневный замер ST-77.1 (ориентир ~2027-01-09)
 теперь включает свежий Pareto-снимок в другой день. Сама публикация остаётся
 ручным хвостом §3.5.

@@ -6,6 +6,15 @@ A single contract across OpenCode versions that the package targets. The source 
 for README, CI, and tests: if numbers here and in code diverge — fix them here and
 sync the rest.
 
+> **Target boundary (pivot 2026-12-22, shipped 0.1.5).** Kept: V1/V2 dual entry
+> (`plugin` / `plugins`, SDK pins below), MCP primary + CLI + `./core`, thin OpenCode
+> adapter, DAG/matrix/gates/worktree/durable ledger, router/local-lab routing, additive
+> SQLite migrations (`SCHEMA_VERSION=22`). Legacy 0.1.5 periphery removed in SCOPE-3/4:
+> OS scheduler/triggers, HTTP dashboard and RPC/i18n surface, notifications/approvals/
+> triage, automations overlay and elicitation approvals. Until then the pins, state
+> invariants and harness matrix below stay authoritative for shipped 0.1.5; the target
+> tool surface narrows 37 → 13–15 in SCOPE-4 (see [TOOLS.md](TOOLS.md)).
+
 ## Version Matrix
 
 | Line | Minimum | Verified | Status | Entry point |
@@ -23,8 +32,8 @@ sync the rest.
 | Sidebar TUI/GUI | removed in 0.0.13 (CUT-1) | removed | removed |
 | GUI panel | removed in 0.0.13 (CUT-1) | removed | removed |
 | RPC methods (`get_platform` and others) | **no** | yes | the `@opencode/plugin/rpc` subpath is absent in V1 |
-| HTTP dashboard | yes | yes | does not depend on the plugin API |
-| DAG, matrix, gates, history, notifications | yes | yes | shared core |
+| HTTP dashboard | yes (0.1.5 legacy) | yes (0.1.5 legacy) | does not depend on the plugin API; removed in SCOPE-3/4 |
+| DAG, matrix, gates, history, notifications | yes | yes | shared core; notifications/dashboard/RPC are 0.1.5 legacy removed in SCOPE-3/4 |
 | SQLite state | yes | yes | `<PLUGIN_DIR>/scheduler.db` |
 | Config key | `plugin` | `plugins` | your line's key; see "Configuration by line" |
 
@@ -52,11 +61,13 @@ Implication for D3: the V1 adapter does not need hooks — the common handlers a
 
 **Unified shutdown.** Both lines use a single `createShutdownHandler(runtime, registrations)`: `shutdownGate.begin()` → releasing the registrations → `runtime.dispose()` → closing the dashboard → waiting for active in-process operations → `closeDb()`. V2 provides this cleanup from `setup(ctx)`, V1 from `server()` (З3.1); the ordering and the `15_000` ms timeout are common.
 
-**Dual export.** In `src/index.ts`:
+**Dual export.** In `src/index.ts` the default export spreads the V2 plugin and adds
+the V1-compatible `server()` entry, so one package serves both lines:
 
-- `const v2Plugin = Plugin.define({ id, setup
+- `const v2Plugin = Plugin.define({ id, setup });` — V2 calls `setup(ctx)`;
+- the same export also provides `async server(input, options?)` — V1 calls `server()`.
 
-**Tools in V1.** `createV1Tools(runtime)` returns all 34 specifications.
+**Tools in V1.** `createV1Tools(runtime)` returns all 37 agent tool specifications
 `args` is a `z.ZodRawShape` (`z.object(...).shape`), as V1's `tool()` requires;
 the schemas are assembled with the root `zod@4.6.7`, while a copy of `zod@4.1.8`
 from the V1 SDK validates them — major-version compatibility is checked in
@@ -231,7 +242,7 @@ Lifetime configuration is done in OpenCode's configuration, not in the plugin:
 for Claude behind an OpenAI-compatible proxy — `compatibility.cacheFormat:
 "anthropic"`. Details: <https://opencode.ai/docs/models.md#prompt-caching>.
 
-## Host automations overlay (ST-134.4, WAVE-3c)
+## Host automations overlay (ST-134.4, WAVE-3c; 0.1.5 legacy, removed in SCOPE-3/4)
 
 The optional automations overlay (`src/core/automations-overlay.ts`, binding map in
 `steward_automations_overlay`, schema migration 18) reflects steward tasks onto host
@@ -254,7 +265,7 @@ automations without widening the plugin API surface:
 
 HYB-3.4 (OpenCode 2.4+ automations): the host's built-in automations are enabled by default in 2.4+ and are disabled with the top-level `"automations": false` config key; older keys (`experimental.schedules` and friends) are legacy and produce a host warning. In host overlay mode the hybrid keeps the steward side — quality gate, ledger/history and routing — while the host owns schedule execution; payloads the plugin hands to the planner never duplicate the schedule (one registration, no double firing). When the built-in automations are disabled, steward-registered `cron`/`once` tasks still run through the native OS scheduler exactly as before.
 
-## MCP Tasks and elicitation (PROD-18, 2026-12-21)
+## MCP Tasks and elicitation (PROD-18, 2026-12-21; elicitation approvals are 0.1.5 legacy, removed in SCOPE-3/4)
 
 Long missions over MCP are presented as tasks, and approvals can be answered
 through elicitation. The surface is additive: tool/RPC counts (37/65) and the

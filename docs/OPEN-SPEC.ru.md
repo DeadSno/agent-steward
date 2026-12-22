@@ -6,6 +6,12 @@ Translations: [English](OPEN-SPEC.md) · [Русский](OPEN-SPEC.ru.md) · [�
 вендор-нейтральная проекция этого файла: описание DAG, объективных гейтов и бюджетов,
 читаемое без знания внутренностей планировщика.
 
+> **Граница релиза (0.1.5, пивот 2026-12-22).** Проекция и сохраняемые целевые поля
+> (DAG `needs`, `qualityGate`, бюджеты, инструменты) остаются. `trigger: cron` и
+> человеческий `approval`-гейт относятся к legacy-периферии OS-планировщика/одобрений
+> 0.1.5, удаляемой в SCOPE-3/4; целевые входы — ad-hoc вызовы, шаги DAG и внутренняя
+> оркестрация.
+
 ```bash
 agent-steward pipeline describe opencode.pipeline.yaml --json
 ```
@@ -66,6 +72,9 @@ if (parsed.ok && parsed.spec) {
   объективной верификации.
 - `budgets.totalTimeoutSeconds` суммирует разрешённые тайм-ауты по шагам; это
   описание бюджета, а не гарантия, что запуск останется в его пределах.
+- В 0.1.5 объект `approval` (канал `telegram`/`dashboard`, `timeoutSeconds`,
+  `onTimeout`, `includeDiff`) и `budgets.approvals` описывают ручное одобрение;
+  это legacy-периферия, удаляемая в SCOPE-3/4.
 - Вывод детерминирован (порядок шагов YAML) и подходит для diff в PR.
 
 <a id="methodology"></a>

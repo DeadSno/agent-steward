@@ -1,53 +1,93 @@
-# Agent tools
+# Tools — current surface and target
 
-Translations: [English](TOOLS.md) · [Русский](TOOLS.ru.md) · [中文](TOOLS.zh.md) · [Türkçe](TOOLS.tr.md).
+Translations: [English](TOOLS.md) · [Русский](TOOLS.ru.md) · [中文](TOOLS.zh.md) · [Türkçe](TOOLS.tr.md)
 
-The agent gets the full feature set — 37 tools covering scheduling, pipelines, operations, observability and administration. The table below is the complete public contract; the same names are registered in the OpenCode plugin, the MCP server and the CLI bridge.
+The current **0.1.5** package registers **37 tools covering** the broad legacy product: scheduling, operations, dashboard, notifications and the delegation core. The **2026-12-22 pivot** narrows the target surface to **13–15 focused tools**; the removal is staged in SCOPE-2…SCOPE-4 (see [VISION-SCOPE.md](../VISION-SCOPE.md) §11.4 and [ROADMAP.md](../ROADMAP.md) §1.5). This file is the migration map: nothing below is presented as already removed from 0.1.5.
 
-| Tool | Arguments | What it does |
-|---|---|---|
-| `schedule_task` | `name`, `prompt`, `schedule` for cron or `runAt` / `delaySeconds` for one-shot, optional `session` / `sessionMaxRuns`, `timeoutSeconds`, `model`, `priority`, `beforeScript`, `afterScript`, `qualityGate`, `dependsOn`, `retryCount`, `retryDelay`, `nextTaskOnSuccess`, `nextTaskOnError`, `triggerType` (`cron`/`file`/`git`/`mcp-event`/`once`), `mcpEvent`, `watchPath`, `watchGlobs`, `watchIgnore`, `gitBranch`, `gitPaths`, `gitIgnore`, `gitPollSeconds`, `activeDays`, `windowPolicy` (`skip`/`postpone`/`run`), `workingDirectory`, `workspaceId`, `allowedTools`, `deniedTools`, `legacyShell`, `matrix` | Registers a job with the OS scheduler (cron, one-shot, file, git or MCP-event trigger) |
-| `schedule_advanced` | full `schedule_task` schema: matrix, DAG, retry, launch windows and all trigger types | Advanced scheduling in the admin profile |
-| `list_tasks` | — | Returns jobs with schedule, status, next run, chains, workspace and matrix summary |
-| `update_task` | `name` + any field to change | Partial update; omitted fields keep their values, empty values clear them, `matrix: null` removes the matrix |
-| `update_advanced` | full `update_task` schema | Advanced task updates in the admin profile |
-| `delete_task` | `name` | Deletes a job (a matrix parent deletes clones and aggregator) |
-| `run_task_now` | `name` | Runs a job immediately (matrix parent starts the fan-out). Over MCP this tool is task-capable (`execution.taskSupport: "optional"`): clients may pass a `task` creation parameter and poll `tasks/get` / `tasks/result`; pending approvals for the launched run can be answered via elicitation when the client declares `elicitation.form` (default answer `reject`; decline leaves the approval pending) |
-| `pause_task` | `name` | Pauses a job (matrix parent pauses every clone) |
-| `resume_task` | `name` | Resumes a paused job |
-| `get_history` | `taskName?`, `status?`, `limit?` | Recent runs with duration, tokens, cost, model, quality gate and hooks |
-| `get_task_logs` | `name` or `taskName`, `lines?` | Tail of the run log |
-| `dry_run` | `name?` | Simulates a pipeline (or every task): order, DAG, matrix fan-out, estimates |
-| `backup_db` | `file?` | Online SQLite snapshot to `<db>.backup` with SHA-256 checksum and size |
-| `restore_db` | `file`, `sha256?` | Restores a verified snapshot in place without closing the dashboard connection |
-| `manage_workspaces` | `action`, `id?`, `name?`, `path?`, `color?` | Multi-repo workspaces: list, add, update, delete |
-| `matrix_control` | `action`, `name?` | Matrix results, cancel pending clones, clean up orphans, preview clones |
-| `get_metrics` | — | Aggregate runs, successes and failures |
-| `get_analytics` | `days?`, `topLimit?` | Period report: counts, success rate, duration, tokens, cost, top tasks |
-| `self_analysis` | `days?`, `topLimit?`, `includeAnomalies?` | Self-analysis report over a period: health score, anomaly detection, trends and optimisation recommendations |
-| `manage_settings` | `action`, `maxConcurrent?`, `winterMode?`, `notifications?`, `history?` | Read/update global settings (concurrency, notifications, retention) |
-| `manage_local_ai` | `action` (`get`/`update`/`test`), `mode?`, `baseUrl?`, `model?`, `timeoutMs?`, `fallback?`, `confidenceThreshold?`, `shadow?` | Read, update or test the local triage assistant; `test` sends one synthetic notification and reports latency and verdict |
-| `manage_templates` | `action`, template fields | List, save or delete reusable task templates |
-| `manage_profiles` | `action`, `name?`, `port?` | List, create, switch or delete isolated profiles |
-| `manage_routing` | `action` (`get`/`status`/`update`/`clear`), `exploreBudget?`, `deadlineAware?`, `uncertaintyAbstain?`, `betaCiWidthMax?`, `providerCacheMark?`, `vramProbe?` | Read or update the persisted routing configuration (admin profile); `providerCacheMark` is write-only and never returned; `status` also reports the cloud-spend cap evaluation. Mutations are audited |
-| `list_approvals` | `limit?` | Pending approval queue for review (admin profile) |
-| `decide_approval` | `requestId`, `decision` (`approve`/`reject`), `decidedBy?` | Approve or reject a pending approval request (admin profile); audited |
-| `transfer_tasks` | `action`, `data?` | Export all tasks to JSON or import them back |
-| `send_notification` | `action` (`test`/`digest`), `channel?` (`all`/`webhook`/`telegram`/`native`) | Test the notification channels or send the digest |
-| `get_dashboard_info` | — | Dashboard port/URL, platform, title, active profile |
-| `cleanup_history` | `retentionDays?`, `maxRecords?` | Delete old history by age and/or record cap |
-| `manage_secrets` | `action`, `name?`, `value?` | Create, list or delete AES-256-GCM encrypted secrets used in task `env` |
-| `get_audit_log` | `action?`, `target?`, `actor?`, `since?`, `until?`, `limit?` | Mutation audit journal: who changed what, when and via which interface |
-| `emit_event` | `eventName`, `payload?` | Start tasks subscribed to an MCP event |
-| `pipeline_validate` | `path?`, `source?` | Validates `opencode.pipeline.yaml` without changing tasks |
-| `pipeline_apply` | `path?`, `source?`, `dryRun?` | Idempotently creates or updates pipeline tasks; `dryRun` only reports the diff |
-| `pipeline_export` | `pipeline` | Exports a pipeline's tasks back to YAML |
-| `report_bug` | `description`, `taskName?`, `includeLogs?`, `includeAnalytics?`, `channel?` | Reports an agent-steward issue with diagnostics and optional reproduction context |
+## Target tool surface (13–15)
 
-`schedule_task` also accepts the full matrix configuration (`workspaceIds`, `strategy`, `failureMode`, `aggregation`, `concurrency`, `overrides`, `createAggregator`).
+| Target tool | Purpose | Replaces / source |
+| --- | --- | --- |
+| `run_task_now` | start a bounded delegation or kept pipeline immediately, without an OS scheduler | `run_task_now` |
+| `get_run` | one run with verdict, gate log, artifact and full cost | `get_history`, `get_task_logs` |
+| `list_runs` | filter/list recent runs and outcomes | `get_history` |
+| `dry_run` | validate a delegation/pipeline and preview routing without executing | `dry_run` |
+| `pipeline_validate` | validate a pipeline-as-code definition | `pipeline_validate` |
+| `pipeline_apply` | apply a validated pipeline definition | `pipeline_apply` |
+| `matrix_control` | create/control matrix runs | `matrix_control` |
+| `manage_workspaces` | isolated worktree/workspace lifecycle | `manage_workspaces` |
+| `manage_routing` | inspect capability map and L1/L2/L3 routing | `manage_routing` |
+| `manage_local_ai` | probe/setup/status for Local Lab routing | `manage_local_ai` |
+| `manage_secrets` | manage secret references safely | `manage_secrets` |
+| `get_usage` | token, money, verification and savings ledger | `get_metrics`, `get_analytics` |
+| `list_executors` (optional) | list kept executor adapters and availability | new / slimmed |
 
-The MCP server exposes the same 37 tools plus the `batch_call` transport helper. See [README.md](../README.md) for client setup and the resource/prompt contract.
+Removed from the target: `schedule_task`, `list_tasks`, `update_task`, `schedule_advanced`, `update_advanced`, `delete_task`, `pause_task`, `resume_task`, `emit_event`, `list_approvals`, `decide_approval`, `manage_templates`, `manage_profiles`, `transfer_tasks`, `send_notification`, `report_bug`, `manage_settings`, `backup_db`, `restore_db`, `cleanup_history`, `get_dashboard_info`, `get_audit_log`, `self_analysis`, `pipeline_export`.
 
-PROD-18: over MCP, `run_task_now` additionally supports the experimental MCP Tasks API — with a `task` creation parameter the call returns a task immediately (`tasks/get`, `tasks/result`, `tasks/list`, `tasks/cancel`); without it, the call stays synchronous. Pending approvals of the launched mission can be decided through an elicitation form when the client supports it; the dashboard/Telegram approval channels remain available regardless. See the "MCP Tasks and elicitation" section of [COMPATIBILITY.md](COMPATIBILITY.md).
+## Current 0.1.5 tools (37 registered)
 
-Tool descriptions and JSON schemas stay English by design, even when the interface locale is Russian, Chinese or Turkish.
+Lifecycle/removal status refers to the target plan, not to code that has already changed.
+
+### Scheduling and triggers (legacy; remove SCOPE-3/4)
+
+| Tool | Role |
+| --- | --- |
+| `schedule_task` | register a scheduled, once, file, git or event task in the legacy OS scheduler |
+| `schedule_advanced` | extended legacy scheduling (admin profile) |
+| `update_task` | update a legacy task |
+| `update_advanced` | extended update |
+| `delete_task` | delete a legacy task |
+| `pause_task` | pause a legacy task |
+| `resume_task` | resume a legacy task |
+| `list_tasks` | list legacy tasks |
+| `emit_event` | emit an MCP event for legacy triggers |
+
+### Run inspection and operations
+
+| Tool | Role | Target |
+| --- | --- | --- |
+| `run_task_now` | execute a task/run immediately | keep |
+| `get_history` | run history (legacy name) | merge into `get_run` / `list_runs` |
+| `get_task_logs` | task logs (legacy name) | merge into `get_run` |
+| `dry_run` | preview/validate without running | keep |
+| `pipeline_validate` | validate a pipeline | keep |
+| `pipeline_apply` | apply a pipeline | keep |
+| `pipeline_export` | export a pipeline | remove (target uses pipeline-as-code directly) |
+| `matrix_control` | create/control matrix runs | keep |
+| `manage_workspaces` | manage isolated workspaces | keep |
+| `manage_routing` | inspect/control hybrid routing | keep |
+| `manage_local_ai` | Local Lab probe/setup/status and legacy triage controls | keep Local Lab; triage removed |
+| `manage_secrets` | manage secrets | keep |
+
+### Notifications, approvals and side products (remove SCOPE-3/4)
+
+| Tool | Role |
+| --- | --- |
+| `list_approvals` | list approval requests |
+| `decide_approval` | approve/reject |
+| `send_notification` | send notification via configured channels |
+| `manage_templates` | manage task templates |
+| `manage_profiles` | manage profiles |
+| `transfer_tasks` | export/import task bundles |
+| `report_bug` | feedback wrapper |
+
+### Analytics, dashboard, settings and maintenance (remove or merge)
+
+| Tool | Role | Target |
+| --- | --- | --- |
+| `get_metrics` | metrics snapshot | merge into `get_usage` |
+| `get_analytics` | analytics breakdown | merge into `get_usage` |
+| `get_usage` (target name) | full cost/usage ledger | replaces both above |
+| `self_analysis` | self-analysis report | remove |
+| `manage_settings` | settings | remove (core config only) |
+| `get_dashboard_info` | dashboard URL/port/title | remove with dashboard |
+| `cleanup_history` | prune history | remove / replace by retention policy |
+| `get_audit_log` | audit log read | remove from tool surface; ledger remains |
+| `backup_db` | full DB backup | remove from tool surface |
+| `restore_db` | DB restore | remove from tool surface |
+
+## Notes
+
+- Kept core surfaces are the delegation contract, worktree + guard + durable layer, objective gates, artifact escalation, the L1/L2/L3 router with Router v2 shadow only, budgets/ledger, Local Lab routing, MCP primary entry, thin CLI/`./core` and thin adapters.
+- Frozen adapters/runners (`cursor-cli`, `acp`, `dsh-headless`, docker, ssh) and frozen Router v2 enforce/flywheel/LoRA are not part of the target default path.
+- The actual table of names is verified against `src/index.ts` by the docs gate until SCOPE-3/4 removes the legacy registrations.

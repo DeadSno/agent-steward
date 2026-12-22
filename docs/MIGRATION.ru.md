@@ -2,6 +2,8 @@
 
 Translations: [English](MIGRATION.md) · [Русский](MIGRATION.ru.md) · [中文](MIGRATION.zh.md) · [Türkçe](MIGRATION.tr.md).
 
+> **Целевая граница (пивот 22.12.2026, поставлен 0.1.5).** Это руководство описывает **legacy-планировщик ОС в 0.1.5** (совместимость с cron/systemd/launchd/Windows Task Scheduler, `schedule_task`, импорт/экспорт). Цель удаляет время ОС, триггеры планировщика и дашборд в SCOPE-3/4; делегированные/ad-hoc-запуски (`run_task_now`, pipeline/DAG, матрица, worktrees, quality gates) не требуют миграции расписаний ОС. Сохраняйте руководство для пользователей 0.1.5 до удаления периферии; целевые точки входа — в [README.md](../README.md) и [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Как перенести существующую автоматизацию в `agent-steward` (идентификатор плагина
 `opencode-windows-scheduler`) из cron, systemd
 таймеров, launchd, Windows Task Scheduler или другого плагина планировщика.

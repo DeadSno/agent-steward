@@ -8,6 +8,8 @@ contains recipes that survived `verifyRecipe()`: valid YAML, a declared
 `qualityGate` on a step, and a matching `objective: true` / `passed: true`
 record with a date and a commit.
 
+> **Release boundary (0.1.5).** Gate-passed pipeline recipes and their evidence remain part of the target pipeline-as-code surface. The 0.1.5 build also carries legacy entries tied to removed periphery (budget guard, docs-drift, notifications sink) and ST-47 smart recipe selection/generation; those are staged for removal in SCOPE-3/4. The four `hybrid-*` rows below are the target evidence records for the kept generic-HTTP and conformance adapters.
+
 `agent-steward/core` exports `listRecipes()`, `getRecipe()`, `verifyRecipe()`,
 `verifyRecipeById()` and `verifyAllRecipes()`. The CLI exposes the same library:
 
@@ -36,21 +38,20 @@ It exits 1 for an unknown id, a mutated gate or an uncovered `qualityGate`, and
 
 ## Included recipes
 
+Target evidence recipes (also present in 0.1.5):
+
 | id | Task type | Objective gate | Evidence commit |
 |---|---|---|---|
-| `open-spec` | `pipeline-spec` | `node test-open-spec.mjs` | `9db0d75` (S-1) |
-| `capability-router` | `routing` | `node test-router.mjs` | `bb9f567` (S-2) |
-| `reliability-scorecard` | `metrics` | `node test-scorecard.mjs` | `16e5606` (S-3) |
-| `budget-guard-nightly` | `budget-guard` | `node test/integration/test-budget.mjs` | `9ab6cd2` (ST-143.9) |
-| `docs-drift-guard` | `docs-guard` | `node test/unit/test-docs.mjs` | `9ab6cd2` (ST-143.9) |
-| `external-conformance-kit` | `conformance` | `node scripts/conformance-external.mjs --self` | `9ab6cd2` (ST-143.9) |
-| `github-result-sink` | `github-sink` | `node test/unit/test-notifications-dedup.mjs` | `9ab6cd2` (ST-143.9) |
-| `hybrid-escalation-mission` | `hybrid-escalation` | `node test/integration/test-mission-run.mjs` | `9ab6cd2` (ST-143.9) |
-| `matrix-fanout-update` | `matrix` | `node test/integration/test-matrix.mjs` | `9ab6cd2` (ST-143.9) |
 | `hybrid-deepseek-generic-http` | `hybrid-provider` | `node test/unit/test-hybrid.mjs` | `6756090` (HYB-3.5) |
-| `hybrid-dsh-conformance` | `hybrid-provider` | `node test/integration/test-invokers.mjs` | `4b2e768` (HYB-3.7) |
 | `hybrid-gigachat-generic-http` | `hybrid-provider` | `node test/unit/test-hybrid.mjs` | `6756090` (HYB-3.5) |
 | `hybrid-ru-docs-gate` | `hybrid-provider` | `node test/unit/test-docs.mjs` | `af8cece` (HYB-5.1) |
+| `hybrid-dsh-conformance` | `hybrid-provider` | `node test/integration/test-invokers.mjs` | `4b2e768` (HYB-3.7) |
+
+In 0.1.5 the library additionally lists `open-spec`, `capability-router`,
+`reliability-scorecard`, `budget-guard-nightly`, `docs-drift-guard`,
+`external-conformance-kit`, `github-result-sink`, `hybrid-escalation-mission`
+and `matrix-fanout-update`. Entries for removed periphery disappear with it; the
+methodology contract below applies to every retained entry.
 
 HYB-5.2 honesty notes (recorded 2026-12-12): the four `hybrid-*` rows above
 record the **local leg** gate passes — the library requires `passed: true`
@@ -96,30 +97,14 @@ New recipes are added with a real gate result from a merged change, plus a test
 in `test-recipes.mjs` that exercises both the happy path and a tampered copy.
 `test-docs.mjs` keeps the suite counters and module lists in sync.
 
-## Smart recipes / self-configuring pipelines (ST-47)
+## Legacy 0.1.5 smart recipes (ST-47)
 
-Selection and generation are pure and opt-in. Nothing is written to the
-scheduler, database or OS: the result of `generateSmartRecipePipeline()` is a
-`PipelineApplyPlan` from `planPipelineApply()`, so the caller sees exactly which
-tasks **would** be created/updated before deciding to apply them.
-
-- `recipeSelectionCriteria(history)` derives `first_pass_rate` only from runs
-  with an explicit first-attempt signal (`firstPass`, or `success` plus
-  `attempts`/`retries`). With no such data the field is `null` (not zero) and
-  honest reasons explain the fallback. It accepts a plain array or `RunMemory`.
-- `smartRecipeConfig(history)` adapts `RecipeConfig`: high first-pass rate
-  (`>= 0.9`, sample `>= 3`) selects `fast`, low (`< 0.5`) selects `thorough`.
-  The chosen strategy drives timeout, retries and priority in `defaults`.
-- `selectSmartRecipe(history, { taskType })` considers only gate-passed recipes
-  and breaks ties by id, so the result is deterministic. Unknown task types
-  return `ok: false` with a reason instead of silently inventing a recipe.
-- `buildPipelineFromRecipe(recipe, config)` re-serializes the recipe YAML with
-  the new defaults and **keeps every `qualityGate` untouched**, so the recorded
-  gate evidence remains applicable. The generated YAML is round-tripped through
-  `parsePipelineYaml()` before it is returned.
-- `generateSmartRecipePipeline()` chains selection → build → dry_run and
-  returns `reasons` for every stage. It never calls `executePipelineApply()`.
-
-Verified by `test-recipes.mjs` (60 checks): YAML validity, gate/command
-identity, evidence fields, immutability, deterministic output, tamper cases,
-the CLI contract, first-pass selection and idempotent dry-run replay.
+The 0.1.5 build also ships opt-in smart recipe selection/generation
+(`recipeSelectionCriteria`, `smartRecipeConfig`, `selectSmartRecipe`,
+`buildPipelineFromRecipe`, `generateSmartRecipePipeline`). It is pure and never
+writes scheduler/database state: the result is a `PipelineApplyPlan` from
+`planPipelineApply()`, and it never calls `executePipelineApply()`. Generated
+pipelines preserve every `qualityGate` so recorded evidence remains applicable.
+This self-configuring recipe generation is legacy periphery scheduled for
+removal with the scheduler in SCOPE-3/4; it is documented here only so the 0.1.5
+surface stays honest.

@@ -2,6 +2,8 @@
 
 Translations: [English](MIGRATION.md) · [Русский](MIGRATION.ru.md) · [中文](MIGRATION.zh.md) · [Türkçe](MIGRATION.tr.md).
 
+> **Target boundary (pivot 2026-12-22, shipped 0.1.5).** This migration guide covers the **0.1.5 legacy OS scheduler** (cron/systemd/launchd/Windows Task Scheduler compatibility, `schedule_task`, imports/exports). The target removes OS-owned time, scheduler triggers and the dashboard in SCOPE-3/4; delegated/ad-hoc runs (`run_task_now`, pipeline/DAG, matrix, worktrees, quality gates) need no OS schedule migration. Keep this guide for 0.1.5 users until those peripherals are deleted; the target entry points are described in [README.md](../README.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+
 How to move existing automation into `agent-steward` (plugin id
 `opencode-windows-scheduler`) from cron, systemd
 timers, launchd, Windows Task Scheduler, or another scheduler plugin.

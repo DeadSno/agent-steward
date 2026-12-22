@@ -2,8 +2,14 @@
 
 Translations: [English](SAVINGS.md) · [Русский](SAVINGS.ru.md) · [中文](SAVINGS.zh.md) · [Türkçe](SAVINGS.tr.md).
 
-Дашборд и `get_analytics` показывают KPI **«Saved»**. Это **оценка**,
+Дашборд и `get_analytics` в 0.1.5 показывают KPI **«Saved»**. Это **оценка**,
 а не факт учёта: сумма помечена как оценка и ведёт на эту страницу.
+
+> **Граница релиза (0.1.5).** Целевая поверхность сохраняет оценку по ledger как
+> лёгкий CLI/usage-отчёт (`get_usage`) для журнала стоимости делегированных попыток.
+> Дашборд, `get_analytics`, What-If-блок дашборда и `self_analysis` — legacy-потребители
+> 0.1.5, удаляемые в SCOPE-3/4; формулы и правила честности ниже остаются
+> обязательными для каждого сохранённого потребителя.
 
 ## Методология
 
@@ -67,7 +73,11 @@ buildLedgerConsistency({ runs, gateOutcomes, history, days }) → report
 
 ## Модели и цены What-If
 
-Блок дашборда "что если бы каждый run использовал модель X" больше не опирается на фиксированный список моделей. И список, и цены теперь приходят непосредственно из OpenCode:
+> **Legacy 0.1.5.** Блок дашборда «что если бы каждый run использовал модель X» и
+> его payload `get_analytics` удаляются вместе с дашбордом в SCOPE-3/4. Поиск цен
+> ниже сохранён как справка для журнала стоимости и сравнений при роутинге.
+
+Блок дашборда "что если бы каждый run использовал модель X" в 0.1.5 больше не опирается на фиксированный список моделей. И список, и цены теперь приходят непосредственно из OpenCode:
 
 1. **Доступные модели** — `opencode models`, то есть ровно те модели, которые
    настроены на этой машине (провайдеры, ключи, локальные модели Ollama). Модели,
@@ -92,7 +102,9 @@ buildLedgerConsistency({ runs, gateOutcomes, history, days }) → report
 
 ## API
 
-`get_analytics` возвращает `report.savings`:
+В 0.1.5 `get_analytics` возвращает `report.savings`; целевой `get_usage`/CLI-отчёт
+использует ту же форму объекта. Целевой API — `get_usage`; `get_analytics` — legacy-имя
+RPC в 0.1.5.
 
 | Поле | Значение |
 | --- | --- |
@@ -105,6 +117,9 @@ buildLedgerConsistency({ runs, gateOutcomes, history, days }) → report
 | `verificationCostUsd` | стоимость уникальных проверок gate/eval в окне |
 | `verificationCache` | `{ checks, unique, hits, misses, evicted, costUsd, receipts, costPerCheckUsd, maxEntries }` |
 | `netEconomyUsd` | `savedUsd - totalCostUsd - verificationCostUsd` |
+| `referenceCostPer1kTokensUsd` | reference price |
+| `methodologyUrl` | ссылка на эту страницу |
+| `byTask` | разбивка `{ taskName, runs, tokens, savedUsd }` |
 
 ### Аудитируемые чеки (DEEP-1)
 
@@ -114,8 +129,5 @@ buildLedgerConsistency({ runs, gateOutcomes, history, days }) → report
 `evictedKey` для случая изъятия. И `verificationCache`, и `netEconomyUsd`
 воспроизводятся из этих чеков через `recomputeSavingsFromReceipts()`;
 `test-budget.mjs` проверяет, что `recompute(receipts) === report.savings` на фиксированном fixture, и что подделанный чек нарушает инвариант.
-| `referenceCostPer1kTokensUsd` | reference price |
-| `methodologyUrl` | ссылка на эту страницу |
-| `byTask` | разбивка `{ taskName, runs, tokens, savedUsd }` |
 
-Методология проверяется на фиксированных данных в `test-savings.mjs` (включая кэш проверки и регрессии net-economy) и `test-budget.mjs` (экспозиция ANALYTICS и подключение MCP/RPC).
+Методология проверяется на фиксированных данных в `test-savings.mjs` (включая кэш проверки и регрессии net-economy) и `test-budget.mjs` (экспозиция ANALYTICS и подключение MCP/RPC в 0.1.5).

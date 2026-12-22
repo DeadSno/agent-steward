@@ -2,9 +2,15 @@
 
 Translations: [English](SAVINGS.md) · [Русский](SAVINGS.ru.md) · [中文](SAVINGS.zh.md) · [Türkçe](SAVINGS.tr.md).
 
-The dashboard and `get_analytics` show a **"Saved"** KPI. It is an **estimate**,
+The dashboard and `get_analytics` in 0.1.5 show a **"Saved"** KPI. It is an **estimate**,
 not an accounting fact: the amount is labelled as an estimate and links to this
 page.
+
+> **Release boundary (0.1.5).** The target surface keeps the ledger-based estimate as
+> a lightweight CLI/usage report (`get_usage`) for the cost ledger of delegated
+> attempts. Dashboard, `get_analytics`, the dashboard What-If block and `self_analysis`
+> are legacy 0.1.5 consumers removed in SCOPE-3/4; the formulas and honesty rules
+> below stay authoritative for every kept consumer.
 
 ## Methodology
 
@@ -82,7 +88,11 @@ price", not "how much money came back to the account".
 
 ## What-If models and prices
 
-The dashboard block "what if every run used model X" does not rely on a fixed
+> **Legacy 0.1.5.** The dashboard "what if every run used model X" block and its
+> `get_analytics` payload are removed with the dashboard in SCOPE-3/4. The price
+> lookup below is kept as reference for the cost ledger and routing comparisons.
+
+The dashboard block "what if every run used model X" in 0.1.5 does not rely on a fixed
 model list any more. Both the list and the prices come from OpenCode itself:
 
 1. **Available models** — `opencode models`, i.e. exactly the models configured
@@ -111,7 +121,9 @@ prices, so the dashboard keeps working.
 
 ## API
 
-`get_analytics` returns `report.savings`:
+In 0.1.5 `get_analytics` returns `report.savings`; the target `get_usage`/CLI report
+reuses the same object shape. The target API is `get_usage`; `get_analytics` is the
+0.1.5 legacy RPC name.
 
 | Field | Value |
 | --- | --- |
@@ -124,6 +136,9 @@ prices, so the dashboard keeps working.
 | `verificationCostUsd` | cost of unique gate/eval checks in the window |
 | `verificationCache` | `{ checks, unique, hits, misses, evicted, costUsd, receipts, costPerCheckUsd, maxEntries }` |
 | `netEconomyUsd` | `savedUsd - totalCostUsd - verificationCostUsd` |
+| `referenceCostPer1kTokensUsd` | reference price |
+| `methodologyUrl` | link to this page |
+| `byTask` | breakdown `{ taskName, runs, tokens, savedUsd }` |
 
 ### Auditable receipts (DEEP-1)
 
@@ -134,10 +149,7 @@ Every check produces a `VerificationReceipt` in `verificationCache.receipts`:
 are reproducible from these receipts via `recomputeSavingsFromReceipts()`;
 `test-budget.mjs` asserts `recompute(receipts) === report.savings` on a fixed
 fixture and that a tampered receipt breaks the invariant.
-| `referenceCostPer1kTokensUsd` | reference price |
-| `methodologyUrl` | link to this page |
-| `byTask` | breakdown `{ taskName, runs, tokens, savedUsd }` |
 
 The methodology is verified against fixed data in `test-savings.mjs` (including
 the verification cache and net-economy regressions) and `test-budget.mjs`
-(ANALYTICS exposure and MCP/RPC wiring).
+(ANALYTICS exposure and MCP/RPC wiring in 0.1.5).

@@ -2304,22 +2304,14 @@ check(
       body.includes("Per-repeat results"),
   );
   check(
-    "HYB-5.1: посты §3.5 и замер ST-77.1 несут датированные цифры HYB-0.2",
+    "HYB-5.1: ROADMAP ST-77.1 несёт гибридные метрики свежего Pareto-снапшота",
     (() => {
-      const posts = fs.readFileSync(path.join(root, "docs/POSTS.md"), "utf8");
       const roadmapText = fs.readFileSync(path.join(root, "ROADMAP.md"), "utf8");
       const st771 =
         roadmapText.split("\n").find((line) => line.startsWith("- [ ] ST-77.1")) ??
         roadmapText.split("\n").find((line) => line.includes("ST-77.1")) ??
         "";
-      return (
-        posts.includes("reports/hybrid-pareto-0.2.json") &&
-        posts.includes("24/24") &&
-        posts.includes("46.6") &&
-        posts.includes("PASSED") &&
-        !/\bhold\b/i.test(posts) &&
-        st771.includes("гибрид")
-      );
+      return st771.includes("гибрид");
     })(),
   );
 }
@@ -2426,7 +2418,8 @@ check(
   );
 }
 
-// ST-136.3: good-first-issues черновики, лейблы, pin-пост и SITE-OPS runbook в .github.
+// ST-136.3: шаблон good-first-issue и labels.yml остаются; promo-документы
+// (GOOD_FIRST_ISSUES.md, DISCUSSIONS_PIN.md, SITE-OPS.md) удалены пивотом.
 {
   const ghDir = path.join(root, ".github");
   const gfiTemplate = fs.readFileSync(
@@ -2440,18 +2433,6 @@ check(
       gfiTemplate.includes("Критерии готовности") &&
       gfiTemplate.includes("Воспроизведение"),
   );
-  const drafts = fs.readFileSync(path.join(ghDir, "GOOD_FIRST_ISSUES.md"), "utf8");
-  const draftCount = (drafts.match(/^## \d+\./gm) ?? []).length;
-  check(
-    "ST-136.3: 3–5 черновиков good first issues с repro и критериями готовности",
-    draftCount >= 3 &&
-      draftCount <= 5 &&
-      (drafts.match(/Критерии готовности/g) ?? []).length >= draftCount &&
-      (drafts.match(/Воспроизведение/g) ?? []).length >= draftCount &&
-      drafts.includes("area:dashboard") &&
-      drafts.includes("area:site") &&
-      drafts.includes("area:install"),
-  );
   const labels = fs.readFileSync(path.join(ghDir, "labels.yml"), "utf8");
   check(
     "ST-136.3: labels.yml объявляет area:-лейблы и команды gh label create",
@@ -2459,147 +2440,6 @@ check(
       labels.includes('name: "area:site"') &&
       labels.includes('name: "area:install"') &&
       labels.includes("gh label create"),
-  );
-  const pin = fs.readFileSync(path.join(ghDir, "DISCUSSIONS_PIN.md"), "utf8");
-  check(
-    "ST-136.3: pin-пост Discussions — текст готов, публикация отмечена как ручная",
-    pin.includes("публикуется мейнтейнером вручную") &&
-      pin.includes("good first issue") &&
-      pin.includes("evidence.html"),
-  );
-  const siteOps = fs.readFileSync(path.join(ghDir, "SITE-OPS.md"), "utf8");
-  check(
-    "ST-69.7: SITE-OPS runbook покрывает DNS/GSC/IndexNow и переменные vars",
-    siteOps.includes("SITE_GSC_VERIFICATION") &&
-      siteOps.includes("SITE_INDEXNOW_KEY") &&
-      siteOps.includes("SITE_BASE") &&
-      siteOps.includes("SITE_CNAME") &&
-      siteOps.includes("indexnow.org/api/indexnow") &&
-      siteOps.includes("punycode"),
-  );
-}
-
-// PROMO-0.1.1 (WAVE-3g): витрина 0.1.1 — посты/листинги/pin цитируют wave3g-артефакты
-// с generatedAt, окном и знаменателями; устаревших WAVE-3b/3d-цитат нет;
-// hold-утверждений нет; PR-пакеты и SITE-OPS финальны.
-{
-  const posts = fs.readFileSync(path.join(docs, "POSTS.md"), "utf8");
-  const listings = fs.readFileSync(path.join(docs, "LISTINGS.md"), "utf8");
-  const weekly = JSON.parse(fs.readFileSync(path.join(root, "reports/wave3g-weekly-compounding.json"), "utf8"));
-  const routing = JSON.parse(fs.readFileSync(path.join(root, "reports/wave3g-routing-lift.json"), "utf8"));
-  const mission = JSON.parse(fs.readFileSync(path.join(root, "reports/wave3g-stall-cloud-mission.json"), "utf8"));
-  const wt = weekly.report.totals;
-  const money = (n) => `$${Number(n).toFixed(4)}`;
-  const escDen = routing.escalation.denominator;
-  const showcaseTexts = [posts, listings];
-  const staleCitations = [
-    "reports/weekly-compounding.json",
-    "reports/wave3d-routing-lift.json",
-    "2026-12-10T12:47:22.050Z",
-    "2026-12-11T04:50:00.820Z",
-    "$2.2842",
-    "$0.6720",
-    "336 misses",
-    "54/459",
-    "54 of 459",
-    "35/72",
-    "mission 0/6",
-    "0/459",
-  ];
-  // 2026-12-20 (docs 0.1.5): целевой релиз витрины сдвинут 0.1.4 → 0.1.5, пин следует за ним.
-  check(
-    "PROMO-0.1.1: POSTS/LISTINGS без hold-утверждений и под 0.1.5; цитируемые пути существуют",
-    !/\bhold\b/i.test(posts) &&
-      !/\bhold\b/i.test(listings) &&
-      posts.includes("0.1.5") &&
-      listings.includes("0.1.5") &&
-      ["reports/wave3g-weekly-compounding.json", "reports/wave3g-routing-lift.json", "reports/wave3g-stall-cloud-mission.json", "reports/waves/WAVE-3g-report.md"].every((p) =>
-        fs.existsSync(path.join(root, p)),
-      ),
-  );
-  check(
-    "PROMO-0.1.1: POSTS/LISTINGS без устаревших WAVE-3b/3d-цитат (пути, generatedAt, деньги, знаменатели)",
-    showcaseTexts.every((t) => staleCitations.every((s) => !t.includes(s))),
-  );
-  check(
-    "PROMO-0.1.1: net цитируется через wave3g-артефакт + generatedAt + окно + знаменатель 54/462",
-    weekly.generatedAt === "2026-12-11T11:48:15.856Z" &&
-      Math.abs(wt.savedUsd - wt.verificationCostUsd - wt.netEconomyUsd) < 1e-9 &&
-      posts.includes("reports/wave3g-weekly-compounding.json") &&
-      posts.includes(weekly.generatedAt) &&
-      posts.includes("2026-10-19…2026-12-14") &&
-      posts.includes(money(wt.netEconomyUsd)) &&
-      posts.includes(money(wt.savedUsd)) &&
-      posts.includes(money(wt.verificationCostUsd)) &&
-      posts.includes(`${wt.verificationCacheHits} hits / ${wt.verificationCacheMisses} misses`) &&
-      posts.includes(`54 of ${weekly.report.sources.gateOutcomes}`) &&
-      listings.includes("reports/wave3g-weekly-compounding.json") &&
-      listings.includes(weekly.generatedAt),
-  );
-  check(
-    "PROMO-0.1.1: routing-proof цифры совпадают с wave3g-routing-lift.json (недели/классы, escalation 1/462, без lift-процента)",
-    posts.includes("reports/wave3g-routing-lift.json") &&
-      posts.includes(routing.generatedAt) &&
-      posts.includes(routing.source.window.from) &&
-      posts.includes(routing.source.window.to) &&
-      routing.weeklySeries.every((w) =>
-        posts.includes(`${w.firstPass}/${w.outcomes}`),
-      ) &&
-      routing.perClass
-        .filter((c) => c.taskType !== "(null: pre-ST-135 legacy)")
-        .every((c) => posts.includes(`${c.firstPass}/${c.outcomes}`)) &&
-      posts.includes(`${routing.escalation.attemptsToPassGt1}/${escDen}`) &&
-      posts.includes(`${routing.escalation.auditDecisionRowsInCopy}/${escDen}`) &&
-      posts.includes("no lift percentage is claimed until lift is remeasured on funded cloud") &&
-      listings.includes("reports/wave3g-routing-lift.json") &&
-      listings.includes(routing.generatedAt) &&
-      listings.includes(`${routing.escalation.auditDecisionRowsInCopy}/${escDen}`),
-  );
-  check(
-    "PROMO-0.1.1: mission end-to-end (run e3ef6b2a, cloud-ступень, hard-гейт) + нарратив «гейт ловит баги облака» (попытки 1–6)",
-    mission.success === true &&
-      mission.gatePassed === true &&
-      mission.cloudReached === true &&
-      posts.includes(mission.runId) &&
-      posts.includes("reports/wave3g-stall-cloud-mission.json") &&
-      posts.includes("reports/waves/WAVE-3g-report.md") &&
-      posts.includes("attempts 1–6") &&
-      posts.includes("The gate catches cloud bugs") &&
-      listings.includes(mission.runId) &&
-      listings.includes("attempts 1–6") &&
-      listings.includes("The gate catches cloud bugs"),
-  );
-  check(
-    "PROMO-0.1.1: PR-пакеты листингов с ветками/заголовками; openorchestrators-блокеры названы (live API 2026-12-11: 5 звёзд)",
-    (listings.match(/add-agent-steward/g) ?? []).length >= 3 &&
-      listings.includes("Add agent-steward to Autonomous Task Runners") &&
-      listings.includes("At least 10 GitHub stars") &&
-      listings.includes("custom domain") &&
-      listings.includes("5 stars") &&
-      listings.includes("glama.json") &&
-      listings.includes("backlink"),
-  );
-  const pinText = fs.readFileSync(path.join(root, ".github/DISCUSSIONS_PIN.md"), "utf8");
-  const gfiText = fs.readFileSync(path.join(root, ".github/GOOD_FIRST_ISSUES.md"), "utf8");
-  const siteOpsText = fs.readFileSync(path.join(root, ".github/SITE-OPS.md"), "utf8");
-  check(
-    "PROMO-0.1.1: pin/GFI/SITE-OPS финальны (wave3g-цитаты, escalation 1/462, нарратив гейта, 4 gh issue create, DNS-проверки)",
-    pinText.includes("0.1.1") &&
-      pinText.includes(weekly.generatedAt) &&
-      pinText.includes(routing.generatedAt) &&
-      pinText.includes(mission.runId) &&
-      pinText.includes(`${routing.escalation.attemptsToPassGt1}/${escDen}`) &&
-      pinText.includes(`${routing.escalation.auditDecisionRowsInCopy}/${escDen}`) &&
-      pinText.includes("Гейт ловит баги") &&
-      pinText.includes("попытках 1–6") &&
-      staleCitations.every((s) => !pinText.includes(s)) &&
-      (gfiText.match(/gh issue create/g) ?? []).length >= 4 &&
-      gfiText.includes("0.1.1") &&
-      gfiText.includes("PROMO-0.1.1") &&
-      gfiText.includes(weekly.generatedAt) &&
-      siteOpsText.includes("Resolve-DnsName") &&
-      siteOpsText.includes("Enforce HTTPS") &&
-      siteOpsText.includes("Request indexing"),
   );
 }
 

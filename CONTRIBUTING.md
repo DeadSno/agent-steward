@@ -1,12 +1,12 @@
 # Contributing
 
-Thanks for taking the time to contribute! This project is MIT-licensed and free forever; contributions of code, docs, bug reports and recipes are welcome.
+Thanks for taking the time to contribute! This project is MIT-licensed and free forever; contributions of code, docs, bug reports and evidence-backed pipelines are welcome.
 
 ## Ways to help
 
 - **Bug reports** — open an issue with OS, Node version, plugin version, steps to reproduce and the relevant log excerpt.
-- **Feature requests** — describe the workflow you want to automate, not only the feature. See [ROADMAP-STRATEGY.md](ROADMAP-STRATEGY.md) for the direction.
-- **Docs and recipes** — English docs are primary; Russian docs live in `docs/README.ru.md` and must stay in sync.
+- **Feature requests** — describe the workflow you want to automate, not only the feature. See [ROADMAP-STRATEGY.md](ROADMAP-STRATEGY.md) and [VISION-SCOPE.md](VISION-SCOPE.md) for the target direction (verified subagent delegation, 13–15 tools).
+- **Docs and recipes** — English docs are primary; Russian docs (`docs/*.ru.md`, `docs/README.ru.md`) must stay in sync. Chinese and Turkish docs are frozen until the pivot's locale-gate stage (SCOPE-3); do not expand them.
 - **Code** — see below.
 
 ## Maintainers
@@ -21,7 +21,7 @@ one of those issues.
 git clone https://github.com/DeadSno/agent-steward.git
 cd agent-steward
 npm install
-npm run build        # tsc (dashboard is built by tsc into dist/; no separate GUI bundle since CUT-1)
+npm run build        # tsc into dist/; no separate GUI bundle since CUT-1
 npm test             # all test suites
 ```
 
@@ -29,17 +29,25 @@ Requirements: Node.js >=22.22 (CI matrix: 22.22/24/26), npm 10+.
 
 ## Project layout
 
+Target surface (kept and sharpened):
+
 | Path | Purpose |
 |---|---|
-| `src/index.ts` | plugin lifecycle, agent tools, RPC handlers |
-| `src/rpc.ts` | RPC contract schemas |
-| `src/invokers/` | agent invokers (opencode, ACP, CLI harnesses) |
-| `src/server.ts` | local web dashboard |
-| `src/core/scheduler/` | OS scheduler backends (Windows, Linux, macOS) |
-| `src/core/matrix.ts` | matrix fan-out, aggregation, sync, cancel |
+| `src/index.ts` | plugin lifecycle, 37 agent tools in 0.1.5, RPC registration |
+| `src/mcp.ts` | MCP adapter — primary target surface |
+| `src/core/*` | orchestration core: worktree, write-scope guard, matrix, execution, recovery, durable layer, router, local-lab, invokers |
+| `src/db/` | SQLite schema and additive migrations (`SCHEMA_VERSION=22`): durable runs, DLQ, gate outcomes, audit journal |
+| `src/invokers/` | agent invokers (kept: OpenCode, Claude Code, Codex, generic HTTP, local runtimes; frozen adapters remain gated) |
+| `src/task-transfer.ts` | export, import, validation of task definitions |
+
+Legacy 0.1.5 periphery, removed in SCOPE-3/4 (still present and tested in 0.1.5):
+
+| Path | Purpose |
+|---|---|
+| `src/core/scheduler/` | OS scheduler backends (Windows Task Scheduler, Linux crontab, macOS launchd, `at` fallback) |
+| `src/server.ts` | local web dashboard HTTP server |
+| `src/rpc.ts` | RPC contract between server and legacy GUI |
 | `src/core/record-history.ts` | history, retries, chains, matrix continuation |
-| `src/db/` | SQLite storage (tasks, history, metrics, settings, templates) |
-| `src/task-transfer.ts` | export, import, validation |
 
 ## Tests
 
@@ -53,14 +61,14 @@ Individual suites: `npm run test:sqlite`, `test:crash`, `test:workspaces`, `test
 
 Tests run against `dist/`, so build first. They point `OPENCODE_SCHEDULER_HOME` (and legacy `APPDATA`) at a temporary directory, so they never touch your real jobs on any platform.
 
-New behavior needs a test. Matrix sync and DAG logic are the most sensitive areas — cover both the happy path and the "running clone must not be touched" path.
+New behavior needs a test. Durable-layer, matrix and worktree logic are the most sensitive areas — cover both the happy path and the "running clone must not be touched" path.
 
 ## Code style
 
 - TypeScript strict mode; no `any` unless there is no alternative.
-- Keep platform-specific code inside `src/core/scheduler/` — everything else must stay cross-platform.
+- Keep platform-specific wrapper/scheduler code isolated in its layer — the target core (gates, worktree, durable ledger, router, invokers) must stay cross-platform.
 - No new runtime dependencies without an issue and a rationale (the project values a small dependency tree).
-- User-facing strings live in `locales/{ru,en,zh,tr}.json` — all four locales must stay in sync; agent-tool descriptions and docs are English-first.
+- User-facing strings live in `locales/{ru,en,zh,tr}.json` until the pivot removes the locale surface; all four locales must stay in sync while the gate exists. Target docs are English-first with Russian sync; agent-tool descriptions are English-first.
 - Follow the existing naming and file structure instead of introducing parallel abstractions.
 
 ## Pull requests
@@ -75,7 +83,7 @@ CI runs build and tests on Windows, Ubuntu and macOS for every pull request.
 
 ## Release process
 
-**Do NOT run `npm publish` locally.** Releases are published exclusively by pushing a version tag (for example, `git tag v0.1.3 && git push origin v0.1.3`), which triggers `.github/workflows/release.yml`. The release workflow:
+**Do NOT run `npm publish` locally.** Releases are published exclusively by pushing a version tag (for example, `git tag v0.1.5 && git push origin v0.1.5`), which triggers `.github/workflows/release.yml`. The release workflow:
 
 1. Verifies `package.json` version matches the tag.
 2. Runs `npm run build` and `npm test`.

@@ -9,6 +9,13 @@ Use this skill for automation on a schedule, on a file change, on an MCP event,
 or as a multi-step pipeline. The goal is automation that is safe, cheap,
 idempotent and debuggable a month later.
 
+> **Target boundary (pivot 2026-12-22, shipped 0.1.5).** This skill documents the
+> 0.1.5 scheduler tools below. In the target the OS scheduler, triggers and
+> dashboard are removed in SCOPE-3/4; prefer bounded ad-hoc delegation
+> (`run_task_now`, `dry_run`, pipeline/DAG/matrix, worktree + objective Quality
+> Gate, artifact escalation) via MCP/CLI. Keep using the scheduler shapes in
+> this file only for the shipped 0.1.5 surface until those stages land.
+
 Respond in the user's language. This document is in English for portability.
 T-5: long tables and recipes moved to `references/`; this file keeps only
 triggers and a short checklist.

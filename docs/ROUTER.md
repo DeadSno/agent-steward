@@ -2,9 +2,21 @@
 
 Translations: [English](ROUTER.md) · [Русский](ROUTER.ru.md) · [中文](ROUTER.zh.md) · [Türkçe](ROUTER.tr.md).
 
-Public subpath with step routing and flywheel learning. The solution itself
+Public subpath with step routing and capability learning. The solution itself
 **does not call a model and does not open a database**: it is pure functions over
 accumulated gate outcomes, so the routing cost is 0 tokens.
+
+> **Target boundary (pivot 2026-12-22, shipped 0.1.5).** Kept: L1 static rules →
+> L2 capability map (durable gate outcomes) → L3 planner decomposition, with
+> Router v2 **shadow only** (`HYBRID_ROUTER_V2_CURRENT_GATE.shadowVerdict` stays
+> `insufficient-data` until a distinct-task shadow-win, HYB-1.6). Frozen: Router
+> v2 enforce, flywheel/LoRA training and canary promotion (`dataset-export.ts`,
+> `lora-capability.ts`, `ab-local.ts`, `agents-advanced.ts`,
+> `calibration-apply.ts`) — HYB-4.2 stays blocked until proven Pareto (HYB-0.2)
+> **and** that distinct-task win. The dated HYB evidence sections below
+> (2026-12-12…2026-12-20) are snapshots with denominators, not live claims; the
+> public showcase page/posts they mention are 0.1.5 periphery removed in
+> SCOPE-3/4.
 
 ```js
 import { createCapabilityRouter } from "agent-steward/router";
@@ -568,8 +580,8 @@ the paid repeats; the dated snapshot artifacts themselves are unchanged. The
 evidence page (`scripts/build-site.mjs`, ST-122.2) renders the dated pooled
 numbers plus a per-repeat table — retention vs always-cloud, full-cost saving
 or `null` with the reason, first-pass by class, methodology — in an
-`evidence-hybrid-pareto` section; launch post texts (docs/POSTS.md,
-§3.5/ST-72.3) carry the same dated figures instead of promises, and the
+`evidence-hybrid-pareto` section; launch post texts (docs/POSTS.md, deleted by
+the 2026-12-22 pivot) carried the same dated figures instead of promises, and the
 ST-77.1 30-day re-measurement (~2027-01-09) now includes a fresh Pareto
 snapshot on a new day. Publication itself remains the manual §3.5 tail.
 

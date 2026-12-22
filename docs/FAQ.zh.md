@@ -1,43 +1,37 @@
 # 常见问题
 
-Translations: [English](FAQ.md) · [Русский](FAQ.ru.md) · [中文](FAQ.zh.md) · [Türkçe](FAQ.tr.md).
+翻译：[English](FAQ.md) · [Русский](FAQ.ru.md) · [中文](FAQ.zh.md) · [Türkçe](FAQ.tr.md)
 
-常见问题与恢复场景。
+> 本译文随 zh/tr 冻结（2026-12-22）；权威内容为英文和俄文。以下为与 0.1.5 现状及范围转向对齐的简明摘要。
 
-## 目录
+## 什么是 agent-steward？
 
-- [`.corrupt-*` 隔离后如何恢复密钥](#隔离后如何恢复密钥)
-- [Webhook 触发器：请求会被重放吗？](#webhook-触发器请求会被重放吗)
+本地优先的经证实的子代理委派与编排框架，建立在 Hybrid Gate Router 之上。主 agent 交出有界任务，steward 路由隔离尝试，客观门判定，结果教会能力地图。
 
-## 隔离后如何恢复密钥
+## 什么是经证实的子代理委派？
 
-当 `secrets.json` 无法解析（写入被中断或手工编辑）时触发隔离。文件**不会被删除**，
-而是重命名为同目录下的 `secrets.json.corrupt-<时间戳>`。这是读取操作的副作用；
-恢复**按设计是手工的**，以免任何自动重写破坏数据。
+主 agent 委派有界任务；编排器选择执行器与模型；尝试在带 write-scope guard 与 durable 日志的隔离 worktree 中运行；客观 Quality Gate 决定；稳定失败携带产物（有界 diff、gate 日志、失败测试）升级，使下一次修复而非重做；同一门重新校验；结论与完整成本进入账本。
 
-恢复步骤：
+## 它是调度器、仪表盘或通知服务吗？
 
-1. 在插件目录中找到该文件：`%APPDATA%\opencode\agent-steward\`（Windows）
-   或 `~/.config/opencode/agent-steward/`（macOS/Linux，或 `$XDG_CONFIG_HOME`）。
-2. 用编辑器打开：通常是截断的 JSON，修正语法。
-3. 把修好的文件复制回 `secrets.json`（保留 `.corrupt-*` 副本作为备份），
-   用 `manage_secrets`（`action: "list"`）验证。
-4. 如果文件无法修复，重新设置密钥（`manage_secrets`，`action: "set"`）。
-   用丢失的 `secrets.key` 加密的值无法恢复——请重新输入。
-5. 罕见情况：重命名失败且写入被阻止（"Writing new secrets is blocked"）。
-   手工移走损坏文件，然后重新设置密钥。
+不是。这些是 0.1.5 遗留外围：OS 调度器、触发器、浏览器仪表盘、HTTP RPC、通知、审批和分析将在 SCOPE-2…SCOPE-4 移除。目标核心是 MCP 优先的委派，配薄 CLI、`./core` 与薄 OpenCode 适配器。
 
-## Webhook 触发器：请求会被重放吗？
+## 门与升级如何工作？
 
-会——在两种剩余认证模式下请求都可被重放，因此防重放是发送方的责任：
+门是客观且 fail-closed 的：测试、schema 检查、diff 检查或语义检查。门文件与策略快照做完整性校验；可疑通过变为 `partial` 并隔离。只有稳定失败才升级，升级携带证据，让下一个执行器先修复产物再重新过门。
 
-- **带签名但未设置 `timestampToleranceSeconds`（= 0，旧模式）。** HMAC 只覆盖请求体，
-  被截获的请求可以永远重放。设置非零容忍窗口并发送 `X-Scheduler-Timestamp`：
-  签名随后覆盖 `<timestamp>.<body>`，窗口之外的请求会被拒绝。
-- **仅 Token 模式。** Token 同样可被重放——调度器无法区分重复请求和攻击。
-  如果无法切换到签名：把 Token 放在 CI secrets 中，定期轮换，每个任务单独签发，
-  并让任务幂等。
-- **GitHub Actions** 自己不发送 `X-Scheduler-Timestamp`，因此
-  `X-Hub-Signature-256` 以旧模式运行。可在单独的 workflow 步骤中用共享密钥
-  对 `<timestamp>.<body>` 签名。
-- 调度器不保留重放缓存——对唯一请求去重是发送方的责任。
+## 可以不用 OpenCode 吗？
+
+可以。OpenCode 是保留的执行器之一，也是 0.1.5 的当前入口，而不是产品之家。同一核心可通过 MCP stdio（目标主入口）、CLI、`./core` 与 standalone 使用，并保留 Claude Code、Codex、generic HTTP 与本地 Ollama/LM Studio 等适配器。
+
+## 默认自动化（automations by default）如何处理？
+
+0.1.5 安装插件时，宽 surface 运行时默认启用遗留自动化；评估委派核心时可在宿主配置中设置 `"automations": false` 阻止注册。目标移除定时触发，让显式委派成为正常路径；目标没有可选的调度器模型，遗留调度器在 SCOPE-3/4 移除。
+
+## 成本、密钥与语言呢？
+
+成本记在单一账本：令牌、金额与验证成本；缺失 usage 保持未知而非零，节省是带方法学的估算。密钥只通过引用传递，不复制到日志或产物。目标文档为英文和俄文；中文与土耳其文冻结，并在 SCOPE-3 退出的强制 locale 门。
+
+## 0.1.5 当前状态如何？
+
+0.1.5 在 `SCHEMA_VERSION=22` 上注册 **37 个工具** 和 **65 个 RPC 方法**，仍交付广泛遗留表面（包括 `backup_db`、`restore_db`、`report_bug`、仪表盘、通知与调度器）。目标是 **13–15 个工具**；在对应 SCOPE 阶段落地前，不会把任何东西描述为已移除。

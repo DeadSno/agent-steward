@@ -634,7 +634,7 @@ göstermelidir; görevi sessizce bırakmaz. Yerel ajanın değiştirilmesi açı
 `report_bug`, yapılandırılmış bir rapor gönderir plugin yazarına **yalnızca yazılabilir**
 bir alıcı üzerinden (GitHub Issue açan bir Cloudflare Worker, `DeadSno/agent-steward`). npm
 paketinde **hiçbir token yoktur**: ince ayarlı PAT (`issues: write` yalnızca) alıcının
-sırlarında tutulur. Dağıtım için [infra/feedback-worker/README.md](../infra/feedback-worker/README.md)
+sırlarında tutulur. Dağıtım için `infra/feedback-worker/README.md` kullanılır
 bakın.
 
 Argümanlar: `description` (zorunlu), `destination: "author" | "local" | "both"`

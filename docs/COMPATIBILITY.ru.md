@@ -6,6 +6,15 @@ Translations: [English](COMPATIBILITY.md) · [Русский](COMPATIBILITY.ru.m
 для README, CI и тестов: если числа здесь и в коде расходятся — правим здесь и
 синхронизируем остальное.
 
+> **Целевая граница (пивот 22.12.2026, поставлен 0.1.5).** Сохраняются: dual-entry
+> V1/V2 (`plugin` / `plugins`, пины SDK ниже), MCP основной + CLI + `./core`, тонкий
+> адаптер OpenCode, DAG/matrix/gates/worktree/durable ledger, роутинг router/local-lab,
+> аддитивные миграции SQLite (`SCHEMA_VERSION=22`). Legacy-периферия 0.1.5 удаляется
+> в SCOPE-3/4: OS-планировщик/триггеры, HTTP-дашборд и RPC/i18n-поверхность,
+> уведомления/одобрения/триаж, automations overlay и elicitation-одобрения. До этого
+> пины, инварианты состояния и матрица харнессов обязательны для 0.1.5; целевая
+> поверхность инструментов сужается 37 → 13–15 в SCOPE-4 (см. [TOOLS.md](TOOLS.md)).
+
 ## Матрица версий
 
 | Линия | Минимум | Проверяем | Статус | Точка входа |
@@ -17,14 +26,14 @@ Translations: [English](COMPATIBILITY.md) · [Русский](COMPATIBILITY.ru.m
 
 | Возможность | V1 (`>=1.18.29`) | V2 (`>=2.2.7`) | Комментарий |
 |---|---|---|---|
-| 34 инструментов агента | да, `tool()`; без `options.codemode` | да, `ctx.tool.transform`; `options: { codemode: true }` | имена, схемы и обработчики совпадают |
-| Каталог Code Mode раннера | 8 из 34 инструментов | 8 из 34 инструментов | ограничение моста/раннера, а не реестра: остальные 26 вызываются по имени через MCP, CLI и HTTP RPC (QA-D316-19) |
+| 37 инструментов агента | да, `tool()`; без `options.codemode` | да, `ctx.tool.transform`; `options: { codemode: true }` | имена, схемы и обработчики совпадают |
+| Каталог Code Mode раннера | 8 из 37 инструментов | 8 из 37 инструментов | ограничение моста/раннера, а не реестра: остальные 29 вызываются по имени через MCP, CLI и HTTP RPC (QA-D316-19) |
 | Хуки (tool / session / event / config) | да, строковые ключи в `Hooks` | да, типизированные домены `ctx.*` | API есть, но плагин его **не использует** — см. ниже |
 | TUI-панель «Планировщик» | удалена в 0.0.13 (CUT-1) | удалена | удалена |
 | GUI-панель | удалена в 0.0.13 (CUT-1) | удалена | удалена |
 | RPC-методы (`get_platform` и др.) | **нет** | да | subpath `@opencode/plugin/rpc` в V1 отсутствует |
-| HTTP-dashboard | да | да | не зависит от plugin API |
-| DAG, matrix, gates, история, уведомления | да | да | общее ядро |
+| HTTP-dashboard | да (legacy 0.1.5) | да (legacy 0.1.5) | не зависит от plugin API; удаляется в SCOPE-3/4 |
+| DAG, matrix, gates, история, уведомления | да | да | общее ядро; уведомления/дашборд/RPC — legacy 0.1.5, удаляются в SCOPE-3/4 |
 | SQLite-состояние | да | да | `<PLUGIN_DIR>/scheduler.db` |
 | Ключ конфига | `plugin` | `plugins` | ключ своей линии; см. «Конфигурация по линиям» |
 
@@ -77,7 +86,7 @@ V1 `ToolResult` (`{ output, metadata }`) и возвращает `Hooks` с `too
 `dispose`. Дашборд общий — `startSchedulerDashboard()`; GUI, RPC и скиллы в V1
 не регистрируются, потому что их API там нет.
 
-**Инструменты в V1.** `createV1Tools(runtime)` отдаёт все 34 спецификации.
+**Инструменты в V1.** `createV1Tools(runtime)` отдаёт все 37 спецификаций инструментов агента.
 `args` — это `z.ZodRawShape` (`z.object(...).shape`), как требует V1 `tool()`;
 схемы собраны корневым `zod@4.6.7`, а валидирует их копия `zod@4.1.8` из V1
 SDK — совместимость мажора проверяется в `test-dual-entry.mjs`. У V1 `tool()`
@@ -90,7 +99,7 @@ SDK — совместимость мажора проверяется в `test-
 
 | Проверка | Что покрывает |
 |---|---|
-| `test-dual-entry.mjs` | форму default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 34 инструмента, совпадение имён с V2-реестром `createToolHandlers`, кросс-версию zod |
+| `test-dual-entry.mjs` | форму default export (`id`, `setup`, `server`), `createV1Hooks` → `tool` + `dispose`, 37 инструментов, совпадение имён с V2-реестром `createToolHandlers`, кросс-версию zod |
 | `test-v1-integration.mjs` | реальный V1-путь: `server({ directory })`, изолированные `OPENCODE_SCHEDULER_HOME` и порт дашборда, три read-only инструмента, повторный `dispose` |
 | `test-docs.mjs` | контракт в документации и коде: публичные `exports`, ключи `plugin`/`plugins`, инварианты состояния |
 | `test-surface-contract.mjs` | единый guard поверхности: 37 инструментов и 65 RPC (счётчик + SHA-256 имён), `SCHEMA_VERSION`, внешний контракт и версии Node/OpenCode V1/V2/MCP в `package.json`, этом файле и CI; allowlist subpath-импортов OpenCode/MCP |

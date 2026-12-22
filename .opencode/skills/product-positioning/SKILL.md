@@ -15,13 +15,10 @@ project: agent-steward
 - `server.json` (MCP Registry, имя `io.github.DeadSno/agent-steward`) и
   `glama.json` — включены в npm-тарбол; версии и имя сверяет test-docs
   (MCP-REGISTRY) с `package.json`: рассинхрон ловится гейтом.
-- README: корневой и локализованные (`docs/README.ru.md`, `docs/README.zh.md`, `docs/README.tr.md`);
-  описание в `package.json` — канон ST-66, синхронизацию стережёт test-docs.
-- Сайт: `scripts/build-site.mjs` собирает `site/` из docs/ и README,
-  публикация — `.github/workflows/pages.yml`; сгенерированное не правится руками.
-- Листинги и посты: `docs/LISTINGS.md`, `docs/POSTS.md`, `docs/GLAMA.md` —
-  PR-пакеты и черновики; версии в них следуют релизам (гейт PROMO-*),
-  устаревшие цитаты wave-артефактов недопустимы.
+- Публичная поверхность цели — README EN/RU, `server.json`/`glama.json` и метаданные npm;
+  листинги, посты запуска и сайт из docs удалены пивотом 22.12.2026 (SCOPE-2…SCOPE-4).
+- README: корневой (`README.md`) и русский (`docs/README.ru.md`) — целевые языки;
+  zh/tr заморожены. Описание в `package.json` — канон ST-66, синхронизацию стережёт test-docs.
 
 ## Правила утверждений
 
