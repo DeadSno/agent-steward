@@ -125,6 +125,7 @@ checkPackage("root", root);
   }
 }
 
+const rootManifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 // 4. ST-137: npx-shim на Windows (`npx -y agent-steward --version`).
 //    npm создаёт шимы только для bin-цели, присутствующей в тарболе, и только
 //    если у неё есть shebang; а сама команда `--version` обязана завершаться 0.

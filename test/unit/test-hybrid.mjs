@@ -19,7 +19,6 @@ const v2 = await import("../../dist/core/hybrid-router-v2.js");
 const hb2 = await import("../../dist/core/hybrid-bundle.js");
 const esc = await import("../../dist/core/escalation-context.js");
 const hp = await import("../../dist/core/hybrid-policy.js");
-const ri = await import("../../dist/rpc.js");
 const hw = await import("../../dist/core/hybrid-weekly.js");
 const hp2 = await import("../../dist/core/hybrid-providers.js");
 const ghi = await import("../../dist/invokers/generic-http-invoker.js");
@@ -1207,9 +1206,6 @@ check("HYB-3.1: approval-флаг и retention-gap (null честно пробр
   assert.equal(hp.meetsRetentionTarget(policy, null), null);
 });
 
-check("HYB-3.1: паритет схемы ядро ↔ RPC (один источник)", () => {
-  assert.deepEqual(ri.HybridPolicySchema, hp.HYBRID_POLICY_JSON_SCHEMA);
-});
 
 await checkAsync("HYB-3.1: CLI policy режим физически валидирует файл политики", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hyb-policy-"));

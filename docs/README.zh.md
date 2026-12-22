@@ -64,7 +64,7 @@ agent-steward mcp        # 通用 MCP stdio 主入口（目标）
 ```bash
 npm ci
 npm run build
-npm test                 # 187 test suites（含 docs 门）
+npm test                 # 175 test suites（含 docs 门）
 npm run lint
 ```
 

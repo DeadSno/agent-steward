@@ -97,7 +97,7 @@ const EXPECTED_HASHES = {
   manage_profiles: "ffe6782eed04c22f44b4a023511b302326cb8d076915b4af0112ca22a52f039f",
   manage_routing: "b0024875143cc29400f3964537132ac8365e6d998368c7b8b3b18302e16373d8",
   manage_secrets: "6e2f507bcc3183532b5b8df28e3162a540dbd0b2e400f7afe5ff2deda3638673",
-  manage_settings: "eb9cd62e562ac48ced6c95cc95cd0a38f7db8602ecba018ae6d4ec12c05ca1a1",
+  manage_settings: "be5cba192d3938a24f6ab764ec5b352b81027552daaedafefb4c67e112ea7437",
   manage_templates: "d087fb8336a100b4ea7f4c2ba70abaac01905f0b3f5b466c9111393a48f08ab1",
   manage_workspaces: "2a926ad681c50d609d5c2aeb647c4fe5a0bc54849f9399de4951004046749d78",
   matrix_control: "fd759c49ea39fd334fa036664e608a04469accae922dc2bf58c7f9463ccf074e",

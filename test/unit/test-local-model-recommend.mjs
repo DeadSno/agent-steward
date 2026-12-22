@@ -45,7 +45,6 @@ const {
   LOCAL_MODEL_DOCTOR_CANDIDATES,
   recommendedTierForVramDoctor,
 } = await import("../../dist/core/local-model-probe.js");
-const { startDashboardServer, closeDashboardServer } = await import("../../dist/server.js");
 
 // ---------- 1) подбор по stubbed-железу ----------
 const large = buildLocalModelRecommendation({
@@ -179,46 +178,6 @@ const cliHuman = runCli(["local-model", "recommend", "--vram-gib", "16"]);
 eq("cli: human 16GiB exit 0", cliHuman.status, 0);
 check("cli: human содержит mimo-v2.6:9b", cliHuman.stdout.includes("mimo-v2.6:9b"));
 
-// ---------- 7) HTTP-smoke hardware-fit ----------
-const fakeFit = buildLocalModelRecommendation({
-  hardware: { vramBytes: 32 * GIB, totalMemBytes: 64 * GIB },
-  generatedAt: FIXED_AT,
-});
-const started = await startDashboardServer(
-  {
-    getTasks: async () => [],
-    runTask: async () => ({}),
-    deleteTask: async () => {},
-    getHardwareFit: async () => fakeFit,
-  },
-  { preferred: 4341, fallback: 4342 },
-);
-check("http: сервер стартовал", Boolean(started?.port));
-const base = `http://localhost:${started.port}`;
-const origin = { Origin: `http://localhost:${started.port}` };
-
-const fitRes = await fetch(`${base}/api/hardware-fit`, { headers: origin });
-const fitJson = await fitRes.json();
-check("http: GET /api/hardware-fit 200", fitRes.status === 200 && fitJson.success === true);
-check("http: fit.recommended.model", fitJson.fit?.recommended?.model === "qwen3:32b");
-check("http: fit.qualityPromise false", fitJson.fit?.qualityPromise === false);
-
-const pageRes = await fetch(`${base}/`, { headers: origin });
-const pageHtml = await pageRes.text();
-check("http: HTML содержит секцию hardware-fit", pageHtml.includes('id="hardware-fit"'));
-check("http: HTML грузит /api/hardware-fit", pageHtml.includes("/api/hardware-fit"));
-await closeDashboardServer();
-
-// Сервер без hardware-fit dep: честный 501.
-const started2 = await startDashboardServer(
-  { getTasks: async () => [], runTask: async () => ({}), deleteTask: async () => {} },
-  { preferred: 4343, fallback: 4344 },
-);
-check("http: второй сервер (без deps) стартовал", Boolean(started2?.port));
-const base2 = `http://localhost:${started2.port}`;
-const noDepsRes = await fetch(`${base2}/api/hardware-fit`, { headers: { Origin: `http://localhost:${started2.port}` } });
-check("http: GET /api/hardware-fit без deps → 501", noDepsRes.status === 501);
-await closeDashboardServer();
 
 removeTestHomeSync(tempRoot);
 

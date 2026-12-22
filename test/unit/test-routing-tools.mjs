@@ -295,12 +295,6 @@ check(
 );
 check("SCOPE-2 profile core: размер ядра делегирования (12)", coreSpecs.length === 12);
 
-// RPC-контракт: методы маршрутизации присутствуют
-const { SchedulerRpc } = await import("../../dist/rpc.js");
-check(
-  "physical rpc: get_routing_config + update_routing_config в контракте",
-  Boolean(SchedulerRpc.methods.get_routing_config) && Boolean(SchedulerRpc.methods.update_routing_config),
-);
 
 closeDb();
 try {

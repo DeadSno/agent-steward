@@ -1334,14 +1334,6 @@ check(
   );
 }
 const rpcSource = fs.readFileSync(new URL("../../dist/index.js", import.meta.url), "utf8");
-const rpcStart = rpcSource.indexOf("emit_event: async (");
-const rpcHandler = rpcSource.slice(rpcStart, rpcStart + 300);
-check(
-  "PL-35: RPC-хендлер использует общий обработчик emit_event",
-  rpcStart >= 0 &&
-    rpcHandler.includes("emitEventCore") &&
-    !rpcHandler.includes("normalizePriority")
-);
 
 // PL-53: отказ старта по событийному триггеру обязан попадать в историю и
 // структурированный журнал, а не только в console.error хоста.

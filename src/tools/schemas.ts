@@ -1116,7 +1116,7 @@ export const manageSettingsSchema = z.object({
   locale: z
     .enum(["auto", "ru", "en"])
     .optional()
-    .describe("Interface language: auto (default, follows OpenCode), ru, en or zh. Applies without restart."),
+    .describe("Interface language: auto (default, follows OpenCode), ru or en. Applies without restart."),
   winterMode: z.boolean().optional().describe("Winter mode: gentler scheduling of deferred runs."),
   notifications: z
     .any()

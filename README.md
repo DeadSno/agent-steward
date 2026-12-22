@@ -82,7 +82,7 @@ Start with the documents that define the pivot and the core:
 ```bash
 npm ci
 npm run build
-npm test                 # 187 test suites (includes test-docs gate)
+npm test                 # 175 test suites (includes test-docs gate)
 npm run lint
 ```
 

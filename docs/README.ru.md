@@ -74,7 +74,7 @@ agent-steward mcp        # универсальная MCP stdio-точка вх�
 ```bash
 npm ci
 npm run build
-npm test                 # 187 test suites (включая docs-гейт)
+npm test                 # 175 test suites (включая docs-гейт)
 npm run lint
 ```
 

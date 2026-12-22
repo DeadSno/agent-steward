@@ -452,62 +452,8 @@ assert(tasksRepo.countTasks() === 0, "после ошибки БД остала�
 assert(fs.existsSync(path.join(badDir, "tasks.json")), "после ошибки JSON-файл не переименован");
 assert(!fs.existsSync(path.join(badDir, "tasks.json.bak")), "после ошибки .bak не создан");
 
-// Возвращаемся к основной БД для проверки дашборда.
-initDb(dbPath);
-closeDb();
 initDb(dbPath);
 
-// --- 7. Экспорт БД и индикатор в дашборде ------------------------------
-const { startDashboardServer, closeDashboardServer, getDashboardPort } = await import(
-  "../../dist/server.js"
-);
-const started = await startDashboardServer(
-  {
-    getTasks: async () => [],
-    runTask: async () => ({}),
-    deleteTask: async () => {},
-  },
-  { preferred: 0, fallback: 0 }
-);
-assert(Boolean(started), "дашборд запущен на свободном порту");
-const base = "http://127.0.0.1:" + getDashboardPort();
-
-const page = await (await fetch(base + "/")).text();
-// Дашборд локализуется во всех четырёх локалях (ru/en/zh/tr —
-// dashboard-i18n*.ts), принимаем любой вариант; раньше здесь было
-// предположение «zh/tr → EN», из-за которого zh-прогон падал на этих
-// двух проверках (на CI маскировалось падением lint раньше по потоку).
-assert(
-  page.includes("💾 Скачать БД") ||
-    page.includes("💾 Download DB") ||
-    page.includes("💾 下载数据库") ||
-    page.includes("💾 Veritabanını indir"),
-  "в дашборде есть кнопка «Скачать БД»"
-);
-assert(
-  page.includes("БД: ✅ SQLite (WAL)") ||
-    page.includes("DB: ✅ SQLite (WAL)") ||
-    page.includes("数据库：✅ SQLite (WAL)") ||
-    page.includes("Veritabanı: ✅ SQLite (WAL)"),
-  "в футере индикатор SQLite (WAL)"
-);
-
-const health = await (await fetch(base + "/api/health")).json();
-assert(health.db && health.db.engine === "sqlite", "/api/health сообщает о SQLite");
-assert(health.db.journalMode.toLowerCase() === "wal", "journal_mode = WAL");
-
-const exportRes = await fetch(base + "/api/export-db");
-assert(exportRes.status === 200, "GET /api/export-db отвечает 200");
-assert(
-  (exportRes.headers.get("content-disposition") || "").includes(".db"),
-  "ответ содержит Content-Disposition с .db"
-);
-const dbBytes = Buffer.from(await exportRes.arrayBuffer());
-assert(
-  dbBytes.subarray(0, 16).toString("utf8") === "SQLite format 3\u0000",
-  "скачанный файл — настоящая SQLite БД"
-);
-assert(dbBytes.byteLength > 0, "размер экспортированной БД больше нуля");
 
 // QA-B.3: выборка для бюджетов по учётному моменту завершения (finished_at),
 // а не по started_at — иначе запуски, перешедшие через полуночь, теряются.
@@ -660,13 +606,6 @@ assert(
   "BN-7: restore_db отклоняет файл с неверной контрольной суммой"
 );
 
-const healthAfterRestore = await (await fetch(base + "/api/health")).json();
-assert(
-  healthAfterRestore.db && healthAfterRestore.db.engine === "sqlite",
-  "BN-7: дашборд отвечает после restore — соединение не закрывалось"
-);
-
-await closeDashboardServer();
 closeDb();
 
 // Убираем временную директорию.

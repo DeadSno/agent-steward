@@ -230,7 +230,6 @@ assert(byProvider["prov-ledger"]?.status === "unknown", "health: провайд�
 const { initDb, closeDb } = await import("../../dist/db/index.js");
 const { createRun, recordGateOutcome } = await import("../../dist/db/runs-repo.js");
 const { upsertHybridProviderCooldown } = await import("../../dist/db/cooldown-ledger.js");
-const { startDashboardServer, closeDashboardServer } = await import("../../dist/server.js");
 const execution = await import("../../dist/core/execution.js");
 
 const recent = (msAgo) => new Date(Date.now() - msAgo).toISOString();
@@ -291,31 +290,6 @@ assert(
   "физика: workspace-лимит 0.02 при расходе 0.10 → hold",
 );
 
-// HTTP
-const started = await startDashboardServer(
-  { getTasks: async () => [], runTask: async () => ({}), deleteTask: async () => {} },
-  { preferred: 4692, fallback: 4693 },
-);
-assert(started && started.port === 4692, "физический дашборд поднят на temp-БД");
-const base = `http://127.0.0.1:${started.port}`;
-const header = { "X-Scheduler-Client": "dashboard" };
-const apiRes = await fetch(`${base}/api/provider-budgets?task=my-task`, { headers: header });
-const apiJson = await apiRes.json();
-assert(apiRes.status === 200 && apiJson.schemaVersion === 1, "GET /api/provider-budgets: 200 + схема");
-assert(apiJson.estimate?.denominator?.sampleCount === 4, "GET /api/provider-budgets: оценка со знаменателем");
-assert(apiJson.providers?.some((p) => p.providerId === "prov-phys"), "GET /api/provider-budgets: providers видны");
-assert(!JSON.stringify(apiJson).includes("sk-phys-secret"), "GET /api/provider-budgets: секрет не утекает");
-const badRes = await fetch(`${base}/api/provider-budgets?task=${"x".repeat(121)}`, { headers: header });
-assert(badRes.status === 400, "GET /api/provider-budgets: длинный параметр → 400");
-const forbidden = await fetch(`${base}/api/provider-budgets`, { headers: { Origin: "http://evil.example" } });
-assert(forbidden.status === 403, "GET /api/provider-budgets с чужим Origin: 403");
-const html = await (await fetch(`${base}/`)).text();
-assert(
-  html.includes('id="rs-scoped-budgets"') && html.includes('id="rs-provider-health"') && html.includes('id="rs-estimate-btn"'),
-  "HTML содержит панели PROD-13",
-);
-assert(html.includes("esc(c.key)"), "UI экранирует ключ лимита через esc()");
-await closeDashboardServer();
 
 // План исполнения: scoped-лимит удерживает прямой cloud-маршрут
 const planRun = createRun({ taskName: "prod13-plan-task", workspaceId: "ws-plan", status: "running" });

@@ -8,7 +8,7 @@
 ## Целевая граница (пивот 22.12.2026)
 
 Поставленный релиз — **0.1.5**: в коде сейчас **37 agent tools**, **65 RPC-методов**,
-`SCHEMA_VERSION=22`, **188 сюит** из 200 файлов `test-*.mjs`. Целевой цикл — проверяемое
+`SCHEMA_VERSION=22`, **175 сюит** из 186 файлов `test-*.mjs`. Целевой цикл — проверяемое
 делегирование субагенту: main agent ставит ограниченную задачу → оркестратор выбирает
 исполнителя/модель → изолированная попытка (worktree + write-scope + durable journal) →
 объективный Quality Gate → стабильный отказ эскалируется с артефактом (diff + gate log +
@@ -35,7 +35,7 @@
 - `npm run build` — tsc с declaration-файлами; обязателен после правки TypeScript.
 - `npm run lint` — eslint по `src/` + `test/**/*.mjs` + `scripts/**/*.mjs` (TI-17; mjs-правила только семантические, предупреждения не блокируют CI) и `prettier --check src` (ST-86.1: ESLint за семантикой, Prettier за форматированием); `npm run format` — `prettier --write src`, `npm run format:check` — только проверка.
 - Дашборд 0.1.5 собирается обычным `npm run build` (`src/server.ts` → `dist/`); отдельного GUI-бандла нет — CUT-1 удалил GUI-сборку и Vite, не возвращать без правки этого файла, TEST-PLAN и `test/unit/test-docs.mjs`.
-- `npm test` — полный прогон (188 сюит из 200 файлов `test-*.mjs`, 188 npm-скриптов `test*`, тесты идут против `dist/`); `npm run test:parallel` — быстрее; точечно — `npm run test:<name>`.
+- `npm test` — полный прогон (175 сюит из 186 файлов `test-*.mjs`, 169 npm-скриптов `test*`, тесты идут против `dist/`); `npm run test:parallel` — быстрее; точечно — `npm run test:<name>`.
 - `node test/unit/test-docs.mjs` — мета-гейт: сверка счётчиков tools/RPC, версии схемы, ключей конфига и доков; `node test/integration/test-workflows.mjs` — структура CI-воркфлоу.
 - `npm run test:chaos` — nightly-проверки crash/kill-9; `npm pack --dry-run`, `node test/integration/test-package-exports.mjs` — целостность тарбола и `exports`.
 - Публикация **только** через `git tag vX.Y.Z` → `.github/workflows/release.yml` (OIDC + provenance). Локальный `npm publish` не делать; `workflow_dispatch` = dry-run `npm pack`.

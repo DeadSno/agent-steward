@@ -24,7 +24,7 @@ project: agent-steward
   `legacy/gui-experimental.cjs` — legacy-артефакт (не редактировать руками).
 
 ### 3. Тесты
-- `npm test` или `npm run test:parallel` — зелёный (187 наборов `test-*.mjs`).
+- `npm test` или `npm run test:parallel` — зелёный (175 наборов `test-*.mjs`).
 - zh/tr-гейт снят в SCOPE-3; каталоги `locales/{en,ru}.json` остаются обязательными до удаления i18n.
 - `node test/unit/test-docs.mjs` — счётчики tools/RPC, версия схемы (`SCHEMA_VERSION=22`), ключи конфига.
 - `node test/integration/test-workflows.mjs` — permissions/guards в `.github/workflows`.
@@ -35,7 +35,7 @@ project: agent-steward
 ### 4. Документы и версия
 - `package.json` version, `CHANGELOG.md`, `README.md`, `docs/ARCHITECTURE.md`,
   `docs/FEATURES.md`, `docs/PIPELINE.md`, `ROADMAP*.md` — согласованы.
-- `test-docs` не ругается на счётчики (37 MCP-инструментов / 65 RPC-методов / 187 наборов —
+- `test-docs` не ругается на счётчики (37 MCP-инструментов / 65 RPC-методов / 175 наборов —
   сверять по исходникам: `src/index.ts`, `SchedulerRpc.methods`, `npm test`).
 - `docs/COMPATIBILITY.md` обновлён, если затронут dual V1/V2 path.
 
