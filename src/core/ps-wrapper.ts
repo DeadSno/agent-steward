@@ -12,6 +12,7 @@ import {
   normalizeArtifactExpectations,
   type ArtifactExpectation,
 } from "./artifact-freshness.js";
+import { appendStructuredLog } from "./structured-log.js";
 import {
   MAX_DELEGATION_FINDINGS,
   STRUCTURED_OUTPUT_CONTRACT,
@@ -85,6 +86,13 @@ function Get-LockOwnerPid {
 }`;
 
 export const WRAPPER_SCRIPT = `param(
+    # QA-QWEN-3 (документированное исключение): пустые catch {} в этом скрипте —
+    # намеренная best-effort уборка (снятие lock, Dispose, WaitForExit, taskkill,
+    # запись маркеров). Ошибка уборки не должна ломать обёртку, а логирование
+    # внутри polling-циклов рекурсивно и шумно (сам Write-Log обёрнут в try/catch).
+    # Значимые отказы всплывают через exit code, маркеры, лог задачи и
+    # TypeScript-сторонний structured-log (wrapper.template_stamp_read_failed,
+    # wrapper.gate_snapshot_read_failed).
     [string]$TaskName,
     [string]$PromptFile,
     [int]$TimeoutSeconds,
@@ -3537,7 +3545,17 @@ export async function readWrapperTemplateStamp(sanitizedName: string): Promise<s
   try {
     const stamp = (await fs.readFile(wrapperStampPath(sanitizedName), "utf8")).trim();
     return stamp || null;
-  } catch {
+  } catch (err) {
+    // QA-QWEN-3: ENOENT — штампа ещё нет, норма (тихо). Остальное — деградация:
+    // фиксируем причину, но поведение не меняем (null = «штамп неизвестен»).
+    if ((err as { code?: unknown })?.code !== "ENOENT") {
+      appendStructuredLog({
+        event: "wrapper.template_stamp_read_failed",
+        task: sanitizedName,
+        status: "degraded",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
     return null;
   }
 }
@@ -3660,13 +3678,33 @@ export async function writeWrapperCmd(
     let hook = qualityGate;
     try {
       prompt = await fs.readFile(promptFile, "utf8");
-    } catch {
-      // Промпт мог быть уже удалён — уникальность snapshot от этого не страдает.
+    } catch (err) {
+      // QA-QWEN-3: промпт мог быть уже удалён (ENOENT — норма, тихо); прочее
+      // логируем. Уникальность snapshot от fallback-пустого промпта не страдает.
+      if ((err as { code?: unknown })?.code !== "ENOENT") {
+        appendStructuredLog({
+          event: "wrapper.gate_snapshot_read_failed",
+          task: taskName,
+          status: "degraded",
+          reason: "prompt",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     try {
       hook = await fs.readFile(gateFile, "utf8");
-    } catch {
-      // Используем исходную команду, если прочитать хук не удалось.
+    } catch (err) {
+      // QA-QWEN-3: используем исходную команду, если прочитать хук не удалось;
+      // не-ENOENT причину фиксируем в structured-log, поведение не меняем.
+      if ((err as { code?: unknown })?.code !== "ENOENT") {
+        appendStructuredLog({
+          event: "wrapper.gate_snapshot_read_failed",
+          task: taskName,
+          status: "degraded",
+          reason: "hook",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     const snapshotFile = createGateSnapshot(taskName, {
       gate: hook,

@@ -26,7 +26,13 @@ const {
   ensureWrapper,
   resolveWrapperRecordVerdict,
   resolveCompletionIdleWindow,
+  readWrapperTemplateStamp,
+  wrapperStampPath,
 } = await import("../../dist/core/ps-wrapper.js");
+
+const { clearStructuredLogs, readStructuredLogs } = await import(
+  "../../dist/core/structured-log.js"
+);
 
 const results = [];
 let passed = 0;
@@ -607,6 +613,36 @@ check(
   "ST-129.2: при ctx_overflow afterScript не коммитит старые правки",
   WRAPPER_SCRIPT.includes("if ($AfterScript -and -not $script:ctxOverflow)"),
 );
+
+// QA-QWEN-3: тихие catch в TS-критических путях ps-wrapper больше не молчат
+// молча (не-ENOENT пишется в structured-log), а PS-уровень задокументирован
+// как исключение прямо в WRAPPER_SCRIPT. Fail-open сохранён: везде null/fallback.
+check(
+  "QA-QWEN-3: документированное исключение пустых catch есть в WRAPPER_SCRIPT",
+  WRAPPER_SCRIPT.includes("QA-QWEN-3"),
+);
+clearStructuredLogs();
+const missingStamp = await readWrapperTemplateStamp("qa-qwen3-missing");
+check("QA-QWEN-3: отсутствующий штамп (ENOENT) → null", missingStamp === null);
+check(
+  "QA-QWEN-3: ENOENT не пишет событие template_stamp_read_failed",
+  readStructuredLogs({ event: "wrapper.template_stamp_read_failed" }).records.length === 0,
+);
+const badStampPath = wrapperStampPath("qa-qwen3-bad");
+fs.mkdirSync(path.dirname(badStampPath), { recursive: true });
+fs.mkdirSync(badStampPath, { recursive: true });
+const badStamp = await readWrapperTemplateStamp("qa-qwen3-bad");
+check("QA-QWEN-3: нечитаемый штамп (каталог вместо файла) → null (fail-open)", badStamp === null);
+const stampEvents = readStructuredLogs({ event: "wrapper.template_stamp_read_failed" }).records;
+check(
+  "QA-QWEN-3: не-ENOENT пишет ровно одно событие с задачей и degraded",
+  stampEvents.length === 1 &&
+    stampEvents[0].task === "qa-qwen3-bad" &&
+    stampEvents[0].status === "degraded" &&
+    typeof stampEvents[0].error === "string" &&
+    stampEvents[0].error.length > 0,
+);
+fs.rmSync(badStampPath, { recursive: true, force: true });
 
 console.log(`\n${passed}/${results.length} проверок сторожа пройдено.`);
 process.exit(failed === 0 ? 0 : 1);
