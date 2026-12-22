@@ -19,6 +19,16 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 
 _Panel turu 2026-12-11 tarihinde `scripts/demo-dashboard.mjs` tohum demo verileriyle kaydedildi (gerçek görevlere dokunulmadı)._
 
+## İş akışınızda deneyin
+
+Üç tek-prompt başlangıç noktası — el yazısı yapılandırmaya gerek yok:
+
+1. **Günlük rapor** — “'morning-report' görevini her gün 09:00'da planla: dünkü git commit'lerini özetle ve raporu ~/reports/ adresine yaz.” Görev, yerel OS planlayıcısına kaydedilir ve OpenCode kapalıyken bile çalışır; panel zaman çizgisinden izleyin.
+2. **Kapılı pipeline** — “Yerel model testleri düzeltsin, kapı `npm test` olsun, yalnızca kapı başarısız olursa buluta yükselt.” Yükseltme, modelin görüşüne değil kapı artefaktına göre yapılır; her karar SQLite'a kaydedilir.
+3. **Depolar arası matris** — “Bu kontrolü tüm çalışma alanlarımda paralel çalıştır ve ilk başarısızlıkta dur.” Tek şablon, çalışma alanı başına ayarlar ve tam matris kararına sahip bir toplayıcı görev.
+
+Ekran görüntüsü yerine bayt mı? Kaydedilmiş terminal + HTTP demo transkripti: [demo-dashboard-transcript.md](../reports/demo-dashboard-transcript.md).
+
 ---
 
 ## 60 saniyelik hızlı başlangıç

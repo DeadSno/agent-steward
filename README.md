@@ -19,6 +19,16 @@ Translations: [English](README.md) · [Русский](docs/README.ru.md) · [�
 
 _Dashboard tour captured 2026-12-11 from `scripts/demo-dashboard.mjs` seeded demo data (no real tasks touched)._
 
+## Try it in your workflow
+
+Three one-prompt starting points — no hand-written config:
+
+1. **Daily report** — “Schedule `morning-report` daily at 09:00: summarize yesterday's git commits and write the report to ~/reports/.” The job registers in the native OS scheduler and runs even with OpenCode closed; watch it on the dashboard timeline.
+2. **Gated pipeline** — “Local model fixes the tests, gate `npm test`, escalate to cloud only if the gate fails.” Escalation follows the gate artifact, not the model's opinion; every verdict is recorded in SQLite.
+3. **Matrix over repos** — “Run this check across all my workspaces in parallel and stop on the first failure.” One template, per-workspace overrides, an aggregator task with the full matrix verdict.
+
+Prefer bytes to screenshots? The recorded terminal + HTTP demo transcript is in [reports/demo-dashboard-transcript.md](reports/demo-dashboard-transcript.md).
+
 ## 60-second quickstart
 
 ```bash

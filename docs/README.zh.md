@@ -19,6 +19,16 @@ Translations: [English](../README.md) · [Русский](README.ru.md) · [中�
 
 _仪表板导览于 2026-12-11 使用 `scripts/demo-dashboard.mjs` 的种子演示数据录制（未触及真实任务）。_
 
+## 在你的工作流中试用
+
+三个一句话的起点——无需手写配置文件：
+
+1. **每日报告** ——“创建一个名为 morning-report 的任务，每天 09:00 运行：总结昨天的 git 提交并把报告写入 ~/reports/。”任务会注册到操作系统原生调度器，OpenCode 关闭时也会运行；在仪表盘时间线上查看执行情况。
+2. **带门禁的流水线** ——“本地模型修复测试，门禁是 `npm test`，只有门禁失败才升级到云端。”升级依据门禁产物而非模型自述；每个判定都记入 SQLite。
+3. **多仓库矩阵** ——“并行运行这个检查，覆盖我所有的 workspace，第一次失败即停止。”一个模板、按 workspace 覆盖参数，聚合任务给出完整矩阵判定。
+
+想看字节而非截图？录制的终端 + HTTP 演示记录在 [demo-dashboard-transcript.md](../reports/demo-dashboard-transcript.md)。
+
 ---
 
 ## 快速开始
