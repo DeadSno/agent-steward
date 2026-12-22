@@ -473,13 +473,22 @@ assert(Boolean(started), "дашборд запущен на свободном 
 const base = "http://127.0.0.1:" + getDashboardPort();
 
 const page = await (await fetch(base + "/")).text();
-// Дашборд локализуется (RU/EN, zh/tr → EN), принимаем оба варианта.
+// Дашборд локализуется во всех четырёх локалях (ru/en/zh/tr —
+// dashboard-i18n*.ts), принимаем любой вариант; раньше здесь было
+// предположение «zh/tr → EN», из-за которого zh-прогон падал на этих
+// двух проверках (на CI маскировалось падением lint раньше по потоку).
 assert(
-  page.includes("💾 Скачать БД") || page.includes("💾 Download DB"),
+  page.includes("💾 Скачать БД") ||
+    page.includes("💾 Download DB") ||
+    page.includes("💾 下载数据库") ||
+    page.includes("💾 Veritabanını indir"),
   "в дашборде есть кнопка «Скачать БД»"
 );
 assert(
-  page.includes("БД: ✅ SQLite (WAL)") || page.includes("DB: ✅ SQLite (WAL)"),
+  page.includes("БД: ✅ SQLite (WAL)") ||
+    page.includes("DB: ✅ SQLite (WAL)") ||
+    page.includes("数据库：✅ SQLite (WAL)") ||
+    page.includes("Veritabanı: ✅ SQLite (WAL)"),
   "в футере индикатор SQLite (WAL)"
 );
 
