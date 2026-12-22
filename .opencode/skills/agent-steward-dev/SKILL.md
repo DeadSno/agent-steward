@@ -9,7 +9,7 @@ project: agent-steward
 Репозиторий: плагин OpenCode для шедулинга и оркестрации (V1 ≥1.18.29 + V2). Стек:
 TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chokidar 6 need 22.22+, `@opentui/core` removed in CUT-1), zod 4, yaml, iconv-lite;
 `@opencode/plugin ^2.2.7` + `@opencode/schema` (V2), `@opencode-ai/plugin 1.19.6` (V1-типы);
-дашборд — в `src/server.ts` (рендереры `gui.tsx`/`tui.tsx` и `@opentui/core` удалены в CUT-1/CUT-2); SQLite `scheduler.db`, `SCHEMA_VERSION=22`;
+дашборд — в src/server.ts (удалён в SCOPE-3) (рендереры `gui.tsx`/`tui.tsx` и `@opentui/core` удалены в CUT-1/CUT-2); SQLite `scheduler.db`, `SCHEMA_VERSION=22`;
 бэкенды ОС — `schtasks` / `crontab` / `launchd`; локали `locales/{ru,en,zh,tr}.json`.
 
 ## Что где лежит
@@ -21,7 +21,7 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
   (классы задач, бюджеты контекста, bandit); измеряется bench-скриптами, не мнением.
 - `src/invokers/*` — инвокеры харнессов (opencode, ACP, CLI) и обёртки запуска.
 - `src/db/*` — схема/миграции, durable runs, DLQ, run journal, step idempotency.
-- `src/rpc.ts` — `Rpc.define` контракт сервер↔дашборд; `src/server.ts` — HTTP + дашборд.
+- src/rpc.ts (удалён в SCOPE-3) — `Rpc.define` контракт сервер↔дашборд; src/server.ts (удалён в SCOPE-3) — HTTP + дашборд.
 - `src/skill.ts` — загрузчик встроенного скилла из `skills/scheduled-job-best-practices`.
 
 ## Команды

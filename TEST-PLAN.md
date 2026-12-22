@@ -2,7 +2,7 @@
 
 **Версия плагина:** 0.1.5 · **Платформа прогона:** Windows 11 · **Дата:** 26.11.2026 · **Актуализация:** 20.12.2026
 
-> **Граница плана (пивот 22.12.2026).** Этот план — активный тест-план поставленного **0.1.5** (37 инструментов, 65 RPC-методов, `SCHEMA_VERSION=22`, 188 сюит; см. счётчики в §0.3.1 — они не меняются этой правкой). Целевой продукт после пивота — проверяемое делегирование субагенту (ad-hoc/DAG/matrix, worktree, объективные гейты, durable ledger; цель 13–15 инструментов, MCP основной + CLI + `./core`). Детали про OS-планировщик, дашборд/RPC/i18n, уведомления/одобрения/триаж и прочую периферию ниже — **legacy 0.1.5**: она скрывается в SCOPE-2 и удаляется в SCOPE-3/4 вместе с относящимися к ней разделами плана. До удаления SCOPE-3/4 проверки четырёх локалей и шапка «пользователь через дашборд» остаются в силе для 0.1.5.
+> **Граница плана (пивот 22.12.2026).** Этот план — активный тест-план поставленного **0.1.5** (37 инструментов, 65 RPC-методов, `SCHEMA_VERSION=22`, 187 сюит; см. счётчики в §0.3.1 — они не меняются этой правкой). Целевой продукт после пивота — проверяемое делегирование субагенту (ad-hoc/DAG/matrix, worktree, объективные гейты, durable ledger; цель 13–15 инструментов, MCP основной + CLI + `./core`). Детали про OS-планировщик, дашборд/RPC/i18n, уведомления/одобрения/триаж и прочую периферию ниже — **legacy 0.1.5**: она скрывается в SCOPE-2 и удаляется в SCOPE-3/4 вместе с относящимися к ней разделами плана. До удаления SCOPE-3/4 проверки четырёх локалей и шапка «пользователь через дашборд» остаются в силе для 0.1.5.
 
 **Объект:** весь плагин — ядро, MCP-инструменты, веб-дашборд, БД, интеграции, локальный ассистент триажа, самодиагностика, DLQ, durable-запуски, pipeline-as-code.
 **Цель:** доказать три свойства для каждой детали:
@@ -45,16 +45,16 @@
 ```powershell
 # Выполнять из корня чек-аута agent-steward (например, .steward-dev или tp-audit-dev)
 npm run build          # tsc: dist/ (сервер, RPC, ядро)
-npm test               # 200 файлов test-*.mjs (188 npm-скриптов), полный регресс
+npm test               # 199 файлов test-*.mjs (182 npm-скриптов), полный регресс
 node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с сид-данными
 ```
 
 - Текущая схема БД: `SCHEMA_VERSION = 22` (таблицы обратной связи `feedback_outbox`/`feedback_spam`; миграция с legacy-БД 10 → 14 описана в S15.1.2, шаг 14 → 15 добавляет экономические колонки `gate_outcomes.tokens`/`cost_usd`, шаг 15 → 16 добавляет `gate_duration_ms` в `history` и `gate_outcomes` (ST-129.7), шаг 16 → 17 пересобирает `capability_map` replay-ем из иммутабельного ledger (ST-135, WAVE-3b), шаг 17 → 18 добавляет карту привязки overlay host-автоматизаций `steward_automations_overlay` (ST-134.2, WAVE-3c), шаг 18 → 19 добавляет cooldown-леджер провайдеров `provider_cooldown_ledger` (HYB-3.6), шаг 19 → 20 добавляет аддитивные колонки происхождения `gate_outcomes.prompt_snapshot`/`evidence_snapshot` вне hash-цепочки (CR-33), шаг 20 → 21 добавляет `gate_outcomes.features_snapshot` — feature-snapshot происхождения исхода, tamper-evident через `featuresSnapshotHash` в `row_hash` (legacy-строки с NULL проверяются прежним row_hash; prompt/evidence остаются вне цепочки), плюс явные спорные классы canary (`isDisputedCapabilityClass`/`listDisputedCapabilityClasses`) и `applyCanaryGateToPolicy` (HYB-4.1); HYB-4.2 без смены схемы: legacy row_hash принимается только как префикс цепочки, persisted hybrid-политика (`hybrid.policy`, CLI `hybrid-policy show|set|clear`, `report weekly --policy`), авто-disputed (`isDisputedTaskClass`, `capability` в enforce), безопасный canary-слот, холодные классы вне canary, окно+Wilson LB95 гейта, disputed-сегменты executor×harness); шаг 21 → 22 добавляет `run_steps.metadata_json` — структурированный след маршрутизации (`routing_reason`/`decision_trace`, при включённом флаге `hybrid.routerV2.enforce` также `routerV2`); фоновый reaper работает и в V1, снимает запуски без лога по `startedAt` и делает первый проход сразу при старте (FAZA-A/PL-138). Без смены схемы (security hardening): Docker sandbox `--runner-sandbox`/`buildDockerSandboxArgs`, `rotateSecret` + name-only аудит секретов + backend-resolver (`local`/`env`, честный отказ cloud), внешний якорь ledger `ledger anchor-write|anchor-verify` (`writeGateOutcomeAnchor`/`verifyGateOutcomeAnchor`).
-- Пользовательский контур: веб-дашборд (`src/server.ts`) и RPC; панель GUI и TUI удалены в CUT-1, сборки Vite больше нет.
+- Пользовательский контур: веб-дашборд (src/server.ts (удалён в SCOPE-3)) и RPC; панель GUI и TUI удалены в CUT-1, сборки Vite больше нет.
 - MCP: 37 инструментов доступны агенту после подключения плагина. Каталог Code Mode раннера показывает только 8 (`schedule_task`, `update_task`, `list_tasks`, `run_task_now`, `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); остальные вызываются по имени через MCP/CLI/HTTP RPC — ограничение моста, а не реестра (QA-D316-19).
 - Дашборд: `http://127.0.0.1:3782/` (порт может отличаться, смотреть `get_dashboard_info`).
 - Логи прогона: вывод `npm test` (при необходимости перенаправить в `test-run.log`).
-- Актуальная ветка плана: `dev` (37 инструментов, 188 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
+- Актуальная ветка плана: `dev` (37 инструментов, 182 npm-скриптов). Legacy-чек-аут `steward-work` содержит 30 инструментов и 113 npm-скриптов — его счётчики здесь не используются.
 
 ### 0.3.1 Счётчики (TP-6.2, автогенерация)
 
@@ -64,9 +64,9 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | MCP-инструментов | 37 | Приложение B |
 | RPC-методов | 65 | Приложение A |
 | HTTP-эндпоинтов | 25 | Приложение C |
-| Файлов test-*.mjs | 200 | test/unit, test/integration |
-| npm-скриптов test* | 188 | package.json |
-| Покрытие в §5 | 200 | TEST-PLAN §5 |
+| Файлов test-*.mjs | 199 | test/unit, test/integration |
+| npm-скриптов test* | 182 | package.json |
+| Покрытие в §5 | 199 | TEST-PLAN §5 |
 | SCHEMA_VERSION | 22 | src/db/schema.ts |
 <!-- counters:end -->
 
@@ -98,14 +98,14 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D04 | MCP-слой и скилл для агента | `src/index.ts`, `src/skill.ts`, `skills/` | 37 инструментов (Приложение B); каталог Code Mode — 8 из 37, остальные через MCP/CLI/RPC (QA-D316-19) | — (служебная деталь) | `test-agent-tools`, `test-skill`, `test-env`, `test-tool-specs` |
 | D05 | DAG и цепочки задач | `src/core/dry-run.ts`, `src/index.ts` | `dry_run`, `schedule_task.dependsOn`, `nextTaskOn*` | дашборд (форма, граф) | `test-dag`, `test-dag-latest-history`, `test-dry-run`, `test-dashboard-dag`, `test-retry-counter` |
 | D06 | Matrix (fan-out по workspace) | `src/core/matrix.ts` | `matrix_control`, `schedule_task.matrix` | дашборд (форма) | `test-matrix`, `test-matrix-lifecycle`, `test-matrix-sync` |
-| D07 | Триггеры: cron/file/git/MCP/webhook | `src/core/file-watcher.ts`, `git-trigger.ts`, `glob.ts`, `src/server.ts` | `schedule_task`, `update_task`, `emit_event` | форма дашборда, `POST /api/hooks/:name` | `test-git-trigger`, `test-glob`, `test-integrations`, `test-watch-paths` |
+| D07 | Триггеры: cron/file/git/MCP/webhook | `src/core/file-watcher.ts`, `git-trigger.ts`, `glob.ts`, src/server.ts (удалён в SCOPE-3) | `schedule_task`, `update_task`, `emit_event` | форма дашборда, `POST /api/hooks/:name` | `test-git-trigger`, `test-glob`, `test-integrations`, `test-watch-paths` |
 | D08 | История, метрики, аналитика | `src/db/history-repo.ts`, `src/db/metrics-repo.ts`, `src/core/analytics.ts` | `get_history`, `get_metrics`, `get_analytics`, `cleanup_history` | история дашборда, дашборд | `test-metrics`, `test-retention`, `test-dashboard-json`, `test-usage-from-log` |
 | D09 | Уведомления и локальный ассистент триажа | `src/notifications.ts`, `core/telegram.ts`, `native-notify.ts`, `src/core/local-ai.ts` | `send_notification`, `manage_settings`, `manage_local_ai` | секция дашборда «Уведомления», блок триажа | `test-notifications-v2/v3`, `test-notifications-dedup`, `test-notifications-embedding`, `test-notifications-summary`, `test-local-ai` |
 | D10 | Безопасность и аудит | `src/core/secrets.ts`, `audit.ts`, `src/settings.ts` | `manage_secrets`, `get_audit_log`, `manage_settings` | секреты дашборда и аудит | `test-secrets`, `test-audit`, `test-role-scoped`, `test-permissions-policy` |
 | D11 | Профили и workspace | `src/profiles.ts`, `src/workspaces.ts` | `manage_profiles`, `manage_workspaces` | профили дашборда и workspace | `test-profiles`, `test-workspaces`, `test-profile-isolation`, `test-delete-profile` |
 | D12 | Шаблоны и перенос задач | `src/templates.ts`, `src/task-transfer.ts` | `manage_templates`, `transfer_tasks` | кнопки дашборда «Шаблон/Экспорт/Импорт» | `test-integrations` (частично) |
-| D13 | Наблюдаемость | `src/core/structured-log.ts`, `otel.ts`, `prometheus.ts`, `src/server.ts` | `get_audit_log`, `get_dashboard_info` | аудит дашборда, `/api/health`, `/api/logs` | `test-audit`, `test-integrations`, `test-dashboard-trust` |
-| D14 | Интерфейсы: веб-дашборд и RPC | `src/server.ts`, `src/rpc.ts`, `src/dashboard-i18n.ts` | через RPC/API | веб-дашборд, HTTP API | `test-dashboard*`, `test-jobs-view`, `test-i18n`, `test:en`, `test:zh`, `test:tr` |
+| D13 | Наблюдаемость | `src/core/structured-log.ts`, `otel.ts`, `prometheus.ts`, src/server.ts (удалён в SCOPE-3) | `get_audit_log`, `get_dashboard_info` | аудит дашборда, `/api/health`, `/api/logs` | `test-audit`, `test-integrations`, `test-dashboard-trust` |
+| D14 | Интерфейсы: веб-дашборд и RPC | src/server.ts (удалён в SCOPE-3), src/rpc.ts (удалён в SCOPE-3), src/dashboard-i18n.ts (удалён в SCOPE-3) | через RPC/API | веб-дашборд, HTTP API | `test-dashboard*`, `test-jobs-view` |
 | D15 | Данные: SQLite, миграции, восстановление | `src/db/*`, `core/lock.ts` | косвенно (все tool-вызовы) | «Скачать БД», история | `test-sqlite`, `test-user-version`, `test-run-state`, `test-run-journal`, `test-run-resume`, `test-step-idempotency`, `test-run-dlq`, `test-run-context`, `test-migrate-partial`, `test-crash-recovery` |
 | D16 | Поставка: сборка, пакет, документация | `package.json`, `docs/*`, `CHANGELOG.md` | — (проверка доступности tool-набора) | — | `test-docs`, `npm run build`, `test:package-exports`, `test:prod-install`, `test:registry-resilience`, `test:workflows` |
 | D17 | Обратная связь / `report_bug` | `src/core/feedback.ts`, `src/index.ts`, `src/settings.ts` | `report_bug`, `self_analysis` (диагностика) | кнопка «Сообщить о баге» в отчёте/хуке | `test/integration/test-feedback.mjs` (F-4.1) |
@@ -529,7 +529,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | S16.1.1 | 🧪 tsc | `npm run build` | 0 ошибок |
 | S16.1.2 | 🧪 Экспорты | `package.json.exports` | Точки входа `.` , `./rpc`, `./core`, `./router`, `./mcp`, `./dsh` валидны (экспортов дашборде/TUI нет — CUT-1) |
 | S16.1.3 | 🧪 Пакет | `npm pack --dry-run` | Тарбол содержит `dist/`, нет `dist/**/*.test.*` |
-| S16.1.4 | 🧪 Тесты | `npm test` | 200 файлов `test-*.mjs` (188 npm-скриптов), 0 падений |
+| S16.1.4 | 🧪 Тесты | `npm test` | 199 файлов `test-*.mjs` (182 npm-скриптов), 0 падений |
 | S16.1.5 | 🧪 Docs | `node test/unit/test-docs.mjs` | Команды и ключи в README/CHANGELOG актуальны |
 | S16.1.6 | 🧪 Чистая установка | `npm pack` → установка в пустой проект | Плагин стартует, дашборд открывается |
 | S16.1.7 | 🧪 Версия | `version.ts` / CHANGELOG | Совпадают, дата и раздел Fixed на месте |
@@ -677,7 +677,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D11 | `node test/integration/test-profiles.mjs`, `node test/integration/test-workspaces.mjs`, `node test/integration/test-profile-isolation.mjs`, `node test/integration/test-delete-profile.mjs` | `manage_profiles`, `manage_workspaces` | профили дашборда/workspace; дашборд-табы workspace |
 | D12 | `node test/integration/test-integrations.mjs` (шаблоны и перенос — частично, ограничение §4) | `manage_templates`, `transfer_tasks` | дашборд «Сохранить как шаблон», «Экспорт/Импорт» |
 | D13 | `node test/integration/test-audit.mjs`, `node test/integration/test-dashboard-trust.mjs`, `node test/integration/test-self-analysis.mjs`, `node test/integration/test-integrations.mjs` | `get_audit_log`, `get_dashboard_info`, `self_analysis`; OTel/Prometheus — env процесса | аудит дашборда; дашборд `GET /api/health`, `GET /api/logs` |
-| D14 | `node test/integration/test-dashboard.mjs`, `node test/unit/test-i18n.mjs`, `npm run test:en`, `npm run test:zh`, `npm run test:tr` | RPC/Code Mode мост: `tools.list_tasks`, `get_dashboard_info` | дашборд `get_dashboard_info` → `url` |
+| D14 | `node test/integration/test-dashboard.mjs` | RPC/Code Mode мост: `tools.list_tasks`, `get_dashboard_info` | дашборд `get_dashboard_info` → `url` |
 | D15 | `node test/unit/test-sqlite.mjs`, `node test/unit/test-user-version.mjs`, `node test/integration/test-run-state.mjs`, `node test/integration/test-run-journal.mjs`, `node test/integration/test-run-resume.mjs`, `node test/integration/test-run-dlq.mjs`, `node test/integration/test-migrate-partial.mjs` | `backup_db`, `restore_db`; мутации через все tool-вызовы | дашборд `GET /api/export-db`; история дашборда |
 | D16 | `npm run build`, `node test/unit/test-docs.mjs`, `node test/integration/test-package-exports.mjs`, `node test/integration/test-portability-exports.mjs`, `npm run test:parallel` | `get_dashboard_info` → `plugin.version` / `modulePath`; Code Mode каталог | установка плагина; дашборд; CLI `agent-steward --help` |
 | D17 | `node test/integration/test-feedback.mjs`, `node test/integration/test-feedback-worker.mjs` (подзадачи закрыты, CHANGELOG F-1…F-4) | `report_bug`, `self_analysis` | кнопка дашборда «Сообщить о баге»; дашборд форма отчёта |
@@ -858,7 +858,6 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | `test/unit/test-models-config.mjs` | D14 (What-If: каталог моделей models.dev / `opencode models`) |
 | `test/integration/test-pause-gui.mjs` | D14, D15 (пауза/resume durable-запусков в дашборде) |
 | `test/integration/test-jobs-view.mjs` | D14.3 |
-| `test/unit/test-i18n.mjs` | D14.1 |
 | `test/unit/test-docs.mjs` | D16 |
 | `test/integration/test-dual-entry.mjs` | D16 (dual-export V1/V2: id/setup + server) |
 | `test/integration/test-eslint-baseline.mjs` | D16 (baseline-гейт ESLint, QA-A2.0) |
@@ -992,7 +991,7 @@ node scripts/demo-dashboard.mjs --port 3782   # демо-дашборд с си�
 | D11 | DEEP-4.3 | `node test/integration/test-profiles.mjs` 80/80, `node test/integration/test-workspaces.mjs`, `node test/integration/test-profile-isolation.mjs`, `node test/integration/test-delete-profile.mjs` 14/14 | ✅ |
 | D12 | DEEP-4.3 | `node test/integration/test-integrations.mjs` 139/139 — шаблоны и перенос покрыты частично, отдельного `test-*.mjs` нет (ограничение §4) | ⚠️ |
 | D13 | DEEP-4.4 | `node test/integration/test-audit.mjs` 81/81, `node test/integration/test-dashboard-trust.mjs` 21/21, `node test/integration/test-self-analysis.mjs` 147/147, `node test/integration/test-integrations.mjs` 139/139; OTel/Prometheus — только env процесса | ✅ |
-| D14 | DEEP-4.4 | `node test/integration/test-dashboard.mjs`, `node test/unit/test-i18n.mjs` 100/100, `node test/integration/test-gui-bundle.mjs`, `npm run test:en`, `npm run test:zh`, `npm run test:tr` — 131/131 наборов на каждой локали | ✅ |
+| D14 | DEEP-4.4 | `node test/integration/test-dashboard.mjs` — legacy-наборы, l10n-гейт снят в SCOPE-3 | ✅ |
 | D15 | DEEP-4.4 | `node test/unit/test-sqlite.mjs`, `node test/unit/test-user-version.mjs`, `node test/integration/test-run-state.mjs`, `node test/integration/test-run-journal.mjs`, `node test/integration/test-run-resume.mjs`, `node test/integration/test-run-dlq.mjs`, `node test/integration/test-migrate-partial.mjs` 5/5 | ✅ |
 | D16 | DEEP-4.4 | `npm run build`, `npm run build:gui`, `node test/unit/test-docs.mjs`, `node test/integration/test-package-exports.mjs`, `node test/integration/test-portability-exports.mjs` 9/9, `npm run test:parallel` — 131/131 за 70.5 с; stale-установка зафиксирована как QA-DEEP4-1 в ROADMAP | ✅ |
 | D17 | DEEP-4.4 | `node test/integration/test-feedback.mjs` 30/30, `node test/integration/test-feedback-worker.mjs` 16/16 | ✅ |

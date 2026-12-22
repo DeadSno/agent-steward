@@ -12,39 +12,61 @@ export type ToolProfile = "core" | "admin" | "all";
 
 export const TOOL_PROFILE_ENV = "AGENT_STEWARD_TOOL_PROFILE";
 
-/** Минимальный рабочий набор: планирование, запуск, диагностика. */
+/** SCOPE-2 (2026-12-22): ядро верифицированного делегирования — ad-hoc запуск,
+ * просмотр прогонов, валидация/применение pipeline, матрица, workspace,
+ * роутинг, Local Lab и секреты. `get_dashboard_info` остаётся в core только
+ * временно (до SCOPE-4): его handler несёт подсказку профиля (QA-HYB-10).
+ * Планировщик/триггеры и периферия переехали в ADMIN_EXTRA (legacy). */
 export const CORE_TOOL_NAMES = [
-  "backup_db",
-  // QA-PORT-4: event-driven задачи создаются через schedule_task.mcpEvent и
-  // запускаются этим инструментом — без admin-профиля.
-  "emit_event",
-  "schedule_task",
-  "update_task",
-  "list_tasks",
-  // QA-STALE: уборка осиротевших/просроченных задач доступна без admin-профиля.
-  "delete_task",
   "run_task_now",
   "get_history",
   "get_task_logs",
   "dry_run",
+  "pipeline_validate",
+  "pipeline_apply",
+  "matrix_control",
+  "manage_workspaces",
+  // SCOPE-2: маршрутизация ядра делегирования доступна по умолчанию
+  // (пивот отменяет PROD-6 admin-only для manage_routing; одобрения — admin).
+  "manage_routing",
+  "manage_local_ai",
+  "manage_secrets",
   "get_dashboard_info",
 ] as const;
 
-/** T-3: административные инструменты подключаются только по запросу. */
+/** SCOPE-2: legacy 0.1.5 (OS-планировщик/триггеры, периферия) видна только с
+ * `AGENT_STEWARD_TOOL_PROFILE=admin|all`; полный реестр — только `all`.
+ * Аналитическая троица (get_metrics/get_analytics/self_analysis) остаётся
+ * all-only: на это опирается подсказка профиля QA-HYB-10. */
 export const ADMIN_EXTRA_TOOL_NAMES = [
-  "restore_db",
+  // Legacy OS scheduler и триггеры (удаляются в SCOPE-3).
+  "schedule_task",
+  "update_task",
+  "list_tasks",
+  // QA-STALE: уборка осиротевших/просроченных задач — legacy admin.
+  "delete_task",
+  "pause_task",
+  "resume_task",
   "schedule_advanced",
   "update_advanced",
-  "manage_workspaces",
+  // QA-PORT-4: event-driven задачи создаются через schedule_task.mcpEvent —
+  // legacy admin, пока жив OS-планировщик.
+  "emit_event",
+  "backup_db",
+  "restore_db",
+  // Периферия (удаляется в SCOPE-3): настройки, шаблоны, профили, одобрения,
+  // уведомления, обратная связь, перенос, обслуживание, экспорт pipeline.
   "manage_settings",
-  "manage_local_ai",
   "manage_templates",
   "manage_profiles",
-  "manage_secrets",
-  // PROD-6: маршрутизация и одобрения — admin-only, core не расширяем.
-  "manage_routing",
   "list_approvals",
   "decide_approval",
+  "send_notification",
+  "report_bug",
+  "transfer_tasks",
+  "cleanup_history",
+  "get_audit_log",
+  "pipeline_export",
 ] as const;
 
 /** Неизвестное/пустое значение безопасно даёт самый дешёвый профиль. */

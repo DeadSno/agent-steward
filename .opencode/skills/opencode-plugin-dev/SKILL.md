@@ -30,7 +30,7 @@ project: agent-steward
 
 ## RPC
 
-Контракт описывается `Rpc.define` (`@opencode/plugin/rpc`) в `src/rpc.ts`: `methods` с
+Контракт описывается `Rpc.define` (`@opencode/plugin/rpc`) в src/rpc.ts (удалён в SCOPE-3): `methods` с
 `input`/`output`/`errors` (JSON Schema или Standard Schema), опциональный `events`.
 Сервер: `await ctx.rpc.register(Contract, handlers)`; вызов из того же плагина —
 `ctx.rpc(Contract)`; GUI — `ctx.client.rpc(Contract)`. `ctx.client` читать в момент вызова

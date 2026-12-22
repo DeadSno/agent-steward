@@ -3009,7 +3009,6 @@ async function runQuickstartCommand(args: string[], mode: "demo" | "quickstart")
   const options = parseQuickstartCliArgs(args, mode);
   if (options === null) return 2;
   initDb();
-  let serveStarted = false;
   try {
     const deps = createQuickstartEnvironment();
     const report =
@@ -3017,18 +3016,12 @@ async function runQuickstartCommand(args: string[], mode: "demo" | "quickstart")
         ? await runDemoScenario(deps, { dir: options.dir })
         : await runQuickstartScenario(deps, { dir: options.dir });
     console.log(options.json ? JSON.stringify(report, null, 2) : formatQuickstartHuman(report));
-    if (mode === "quickstart" && options.serve) {
-      serveStarted = true;
-      const { startStandaloneDashboard } = await import("./serve.js");
-      const serveArgs = options.port ? ["--port", String(options.port)] : [];
-      await startStandaloneDashboard(serveArgs);
-    }
     return report.exitCode;
   } catch (err) {
     console.error(`${mode}: ${err instanceof Error ? err.message : String(err)}`);
     return 1;
   } finally {
-    if (!serveStarted) closeDb();
+    closeDb();
   }
 }
 
@@ -3799,13 +3792,6 @@ async function main(rawArgv: string[]): Promise<number> {
   if (group === "mcp") {
     const { startMcpServer } = await import("./mcp.js");
     await startMcpServer();
-    return 0;
-  }
-  if (group === "serve") {
-    const { startStandaloneDashboard } = await import("./serve.js");
-    // P-5.1: `command` — это первый аргумент после `serve` (например, --port),
-    // а не подкоманда; терять его нельзя, иначе --port игнорируется.
-    await startStandaloneDashboard([command, ...rest].filter((value): value is string => Boolean(value)));
     return 0;
   }
   // P-2.3: GitOps-алиас `agent-steward apply -f pipeline.yaml`.

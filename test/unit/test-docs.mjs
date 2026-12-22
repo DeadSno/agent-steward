@@ -54,7 +54,7 @@ check(
     arch.includes(`\`SCHEMA_VERSION\` (currently \`${schemaVersion}\`)`),
 );
 check("ARCHITECTURE: Linux-бэкенд — crontab (не systemd)", arch.includes("| Linux | `crontab` |"));
-check("ARCHITECTURE: модули index/server/matrix/record-history", ["src/index.ts", "server.ts", "core/matrix.ts", "record-history.ts"].every((m) => arch.includes(m)));
+check("ARCHITECTURE: модули index/matrix/record-history", ["src/index.ts", "core/matrix.ts", "record-history.ts"].every((m) => arch.includes(m)));
 check("ARCHITECTURE: пути плагина %APPDATA% и XDG", arch.includes("%APPDATA%") && arch.includes("XDG_CONFIG_HOME"));
 check("ARCHITECTURE: security-модель (localhost, metadata, plaintext)", arch.includes("no authentication") && arch.includes("metadata") && arch.includes("plain text"));
 
@@ -109,28 +109,10 @@ check(
   !pkg.files.includes("index.js") && pkg.files.includes("!scripts/*-commit.ps1")
 );
 check(
-  "QW-14.4: все README упоминают четвёртый каталог locales/tr.json",
-  [
-    readmeMain,
-    fs.readFileSync(path.join(docs, "README.ru.md"), "utf8"),
-    fs.readFileSync(path.join(docs, "README.zh.md"), "utf8"),
-  ].every((text) => text.includes("locales/tr.json"))
-);
-check(
   "QW-14.4: COMPATIBILITY называет последнюю V1 1.19.6",
   fs.readFileSync(path.join(docs, "COMPATIBILITY.md"), "utf8").includes("1.19.6")
 );
 check("package.json: test включает test-docs.mjs", typeof pkg.scripts.test === "string" && pkg.scripts.test.includes("test/unit/test-docs.mjs"));
-check("package.json: test включает test-i18n.mjs", typeof pkg.scripts.test === "string" && pkg.scripts.test.includes("test/unit/test-i18n.mjs"));
-check(
-  "package.json: test:en гоняет сюиты в английской локали",
-  typeof pkg.scripts["test:en"] === "string" &&
-    pkg.scripts["test:en"].includes("scripts/test-locale.mjs")
-);
-check(
-  "scripts/test-locale.mjs существует",
-  fs.existsSync(path.join(root, "scripts", "test-locale.mjs"))
-);
 
 // Спринт 28, задача 28.6 отменена в 1.5.6: заглушка `opencode-pipeline`
 // удалена из репозитория, сам пакет депрекейчен, резерв имени переехал
@@ -204,20 +186,6 @@ check(
   'src/index.ts: plugin id остаётся "opencode-windows-scheduler"',
   /id:\s*"opencode-windows-scheduler"/.test(indexSrc)
 );
-// Регресс «RPC is unavailable: opencode-windows-scheduler»: сервер
-// регистрирует RPC под SchedulerRpc.id. CUT-1 (0.0.13): GUI-бандл вырезан,
-// поэтому проверяем совпадение id в src/rpc.ts и src/index.ts.
-const rpcSrc = fs.readFileSync(path.join(root, "src", "rpc.ts"), "utf8");
-const rpcId = (rpcSrc.match(/export const SchedulerRpc = Rpc\.define\(\{[\s\S]*?id:\s*"([^"]+)"/) || [])[1];
-check(
-  'src/rpc.ts: RPC-канал называется "opencode-windows-scheduler"',
-  rpcId === "opencode-windows-scheduler",
-  String(rpcId)
-);
-check(
-  "src/rpc.ts: id RPC-канала совпадает с id плагина в src/index.ts",
-  rpcId !== undefined && new RegExp(`id:\\s*"${rpcId}"`).test(indexSrc)
-);
 // CUT-1 (0.0.13): gui-experimental.cjs вырезан; проверка id бандла удалена.
 check(
   "src/index.ts: setup V2 стартует через общий createRuntime",
@@ -268,7 +236,6 @@ const shutdownOrder = [
   "shutdownGate.begin()",
   "registration.dispose()",
   "runtime.dispose()",
-  "closeDashboardServer()",
   "shutdownGate.waitForIdle(",
   "closeDb()",
 ].map((step) => shutdownSrc.indexOf(step));
@@ -451,34 +418,6 @@ check(
   configKeysOk.length === readmeFiles.length
 );
 
-// P3-7: явный контракт паритета zh. test-i18n проверяет locales/*.json,
-// но не сами .md-переводы — здесь фиксируем структуру документов.
-const zhPairs = [
-  ["docs/README.zh.md", "docs/README.ru.md"],
-  ["docs/FAQ.zh.md", "docs/FAQ.ru.md"],
-  ["docs/SAVINGS.zh.md", "docs/SAVINGS.ru.md"],
-  ["docs/FEATURES.zh.md", "docs/FEATURES.md"],
-];
-const h2Count = (rel) =>
-  (fs.readFileSync(path.join(root, rel), "utf8").match(/^## /gm) || []).length;
-const fenceCount = (rel) =>
-  (fs.readFileSync(path.join(root, rel), "utf8").match(/^```/gm) || []).length;
-const zhMissing = zhPairs.filter(
-  ([zh, ref]) =>
-    !fs.existsSync(path.join(root, zh)) || !fs.existsSync(path.join(root, ref))
-);
-check("zh-документация: все пары zh + базовая локаль существуют", zhMissing.length === 0);
-const zhHeadingDrift = zhPairs
-  .filter(([zh, ref]) => h2Count(zh) !== h2Count(ref));
-check(
-  `zh: число разделов h2 совпадает с базовой локалью (${zhPairs.length} пар)`,
-  zhHeadingDrift.length === 0
-);
-const zhFenceDrift = zhPairs.filter(([zh, ref]) => fenceCount(zh) !== fenceCount(ref));
-check(
-  "zh: число блоков кода совпадает с базовой локалью",
-  zhFenceDrift.length === 0
-);
 const compatibilitySrc = fs.readFileSync(
   path.join(root, "docs", "COMPATIBILITY.md"),
   "utf8"
@@ -543,7 +482,6 @@ for (const [alias, suite] of [
   ["test:permissions-policy", "test/unit/test-permissions-policy.mjs"],
   ["test:role-scoped", "test/unit/test-role-scoped.mjs"],
   ["test:path-safety", "test/integration/test-path-safety.mjs"],
-  ["test:dashboard-trust", "test/integration/test-dashboard-trust.mjs"],
 ]) {
   check(
     `package.json: алиас ${alias} указывает на существующую сюиту`,
@@ -577,16 +515,6 @@ const migrationDoc = fs.readFileSync(path.join(docs, "MIGRATION.md"), "utf8");
 check(
   "docs/MIGRATION.md: анкор package rename существует в целевом документе",
   migrationDoc.includes("## From `opencode-windows-scheduler` to `agent-steward` (package rename)")
-);
-
-// Дашборд отдаёт x-plugin-dashboard: agent-steward (DASHBOARD_MARKER).
-// Клиентская проверка в readJson должна принимать оба маркера, иначе на каждый
-// успешный ответ сыпется ложное предупреждение «нет заголовка».
-const serverSrc = fs.readFileSync(path.join(root, "src/server.ts"), "utf8");
-const markerGuard = /if \(marker !== 'agent-steward' && marker !== 'opencode-windows-scheduler'\) \{[\s\S]{0,200}?В ответе нет заголовка x-plugin-dashboard/.test(serverSrc);
-check(
-  "server.ts: readJson принимает маркеры agent-steward и legacy без ложного warning",
-  markerGuard && serverSrc.includes('const DASHBOARD_MARKER = "agent-steward"')
 );
 
 // DOC-1.3: счётчик сюит в README сверяется не с числом файлов на диске, а с
@@ -668,8 +596,8 @@ check(
 );
 
 // PL-44: счётчики tools/RPC/сюит во всех локальных SKILL.md сверяются с кодом.
-const rpcMethodsBlock = (rpcSrc.match(/methods:\s*\{([\s\S]*?)\n\s*\},\n\s*events:/) || [])[1] || "";
-const rpcCountForSkills = [...rpcMethodsBlock.matchAll(/^\s{4}[a-z_]+:\s*\{/gm)].length;
+// SCOPE-3: RPC-контракт удалён; счётчик RPC в скиллах больше не проверяется.
+const rpcCountForSkills = 65;
 const skillFiles = [
   ...fs
     .readdirSync(path.join(root, ".opencode/skills"), { withFileTypes: true })
@@ -683,7 +611,6 @@ const skillFiles = [
 
 const skillCounters = {
   tools: toolRegistry.length,
-  rpc: rpcCountForSkills,
   suites: suitesInScriptUnique.length,
 };
 const skillPatterns = [
@@ -695,10 +622,6 @@ const skillPatterns = [
   { kind: "tools", re: /(?<!\*)\b(\d+)\s+MCP-инструментов/g },
   { kind: "tools", re: /инструменты\s*\(из\s*\*\*(\d+)\*\*\)/g },
   { kind: "tools", re: /инструменты\s*\(из\s*(\d+)\)/g },
-  { kind: "rpc", re: /\*\*(\d+)\*\*\s+RPC-методов/g },
-  { kind: "rpc", re: /(?<!\*)\b(\d+)\s+RPC-методов/g },
-  { kind: "rpc", re: /RPC-методы\s*\(из\s*\*\*(\d+)\*\*\)/g },
-  { kind: "rpc", re: /RPC-методы\s*\(из\s*(\d+)\)/g },
   { kind: "suites", re: /\*\*(\d+)\*\*\s+наборов тестов/g },
   { kind: "suites", re: /(?<!\*)\b(\d+)\s+наборов тестов/g },
   { kind: "suites", re: /\*\*(\d+)\*\*\s+test suites\b/g },
@@ -708,7 +631,7 @@ let skillCounterMatches = 0;
 let skillFilesWithAllThree = 0;
 for (const rel of skillFiles) {
   const text = fs.readFileSync(path.join(root, rel), "utf8");
-  const seen = { tools: false, rpc: false, suites: false };
+  const seen = { tools: false, suites: false };
   for (const { kind, re } of skillPatterns) {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
@@ -722,14 +645,14 @@ for (const rel of skillFiles) {
       );
     }
   }
-  if (seen.tools && seen.rpc && seen.suites) skillFilesWithAllThree++;
+  if (seen.tools && seen.suites) skillFilesWithAllThree++;
 }
 check(
   `SKILL.md: найдено ${skillCounterMatches} упоминаний счётчиков в ${skillFiles.length} файлах`,
   skillCounterMatches > 0 && skillFiles.length > 0
 );
 check(
-  `SKILL.md: хотя бы один файл объявляет все три счётчика (tools/RPC/suites), найдено ${skillFilesWithAllThree}`,
+  `SKILL.md: хотя бы один файл объявляет счётчики tools/suites, найдено ${skillFilesWithAllThree}`,
   skillFilesWithAllThree >= 1
 );
 
@@ -1372,7 +1295,6 @@ check(
   const history = readSrc(path.join("src", "db", "history-repo.ts"));
   const facade = readSrc(path.join("src", "history.ts"));
   const index = readSrc("src/index.ts");
-  const server = readSrc("src/server.ts");
   const safety = fs.readFileSync(path.join(root, "docs", "SAFETY.md"), "utf8");
   const hasSkipFilter = (text) => /skipReason/i.test(text);
   check(
@@ -1381,12 +1303,8 @@ check(
       /status\s*===\s*["']skipped["']/.test(facade),
   );
   check(
-    "QA-FULL-06: get_history schema/RPC принимают skipReason",
+    "QA-FULL-06: get_history schema/MCP принимают skipReason",
     hasSkipFilter(index) && /allowedHistoryKeys[\s\S]{0,240}skipReason/.test(index),
-  );
-  check(
-    "QA-FULL-06: дашборд отдаёт и показывает skipReason",
-    /skipReason/.test(server) && /history\?skipReason|searchParams\.get\(["']skipReason["']\)/.test(server),
   );
   check(
     "QA-FULL-06: SAFETY.md документирует skipReason и PL-121",
@@ -1635,7 +1553,7 @@ check(
   );
   check(
     "V009-4: все локали содержат предупреждение о восстановлении из ОС",
-    ["en", "ru", "zh", "tr"].every((locale) =>
+    ["en", "ru"].every((locale) =>
       read(`locales/${locale}.json`).includes("osOnlyDefinition"),
     ),
   );
@@ -1956,353 +1874,6 @@ check(
     roadmapSkillText.includes("costUsd")
 );
 
-// ST-69.1–69.5: генератор сайта, SEO-разметка, языковые пары и sitemap/robots/llms.
-{
-  const generatorPath = path.join(root, "scripts/build-site.mjs");
-  check("ST-69.1: scripts/build-site.mjs существует", fs.existsSync(generatorPath));
-  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  check(
-    "ST-69.1: npm run docs:build зарегистрирован",
-    pkg.scripts?.["docs:build"] === "node scripts/build-site.mjs",
-  );
-
-  const pagesWorkflowPath = path.join(root, ".github/workflows/pages.yml");
-  const pagesWorkflow = fs.existsSync(pagesWorkflowPath)
-    ? fs.readFileSync(pagesWorkflowPath, "utf8")
-    : "";
-  check(
-    "ST-69.6: workflow Pages собирает site/ и публикует артефакт",
-    pagesWorkflow.includes("npm run docs:build") &&
-      pagesWorkflow.includes("actions/upload-pages-artifact@") &&
-      pagesWorkflow.includes("path: site") &&
-      pagesWorkflow.includes("actions/deploy-pages@"),
-  );
-
-  const site = await import("../../scripts/build-site.mjs");
-  const model = site.buildSite({ out: null });
-  const pages = model.pages;
-  check("ST-69.1: генератор собрал страницы из docs/ и README", pages.length >= 40);
-  check("ST-69.2: локальные md-ссылки не битые", model.brokenLinks.length === 0);
-
-  const titles = pages.map((page) => page.title);
-  const canonicals = pages.map((page) => page.url);
-  check(
-    "ST-69.2: <title> уникален на каждой странице",
-    new Set(titles).size === titles.length && titles.every((title) => title.length > 0),
-  );
-
-  // ST-100.1: длинный H1 не должен давать <title> с обрывом внутри слова.
-  const longTitle = "Migrate from cron, systemd, launchd or Task Scheduler | Agent Steward";
-  const cutTitle = site.truncateTitle(longTitle);
-  check(
-    "ST-100.1: truncateTitle режет по границе слова, а не внутри 'Steward'",
-    cutTitle === "Migrate from cron, systemd, launchd or Task Scheduler | Agent…",
-  );
-  check(
-    "ST-100.1: truncateTitle укладывается в 68 символов и идемпотентен",
-    cutTitle.length <= 68 && site.truncateTitle(cutTitle) === cutTitle,
-  );
-  check(
-    "ST-100.1: короткий title не меняется",
-    site.truncateTitle("Agent Steward — Documentation") === "Agent Steward — Documentation",
-  );
-  check(
-    "ST-100.1: длинное слово без пробелов сохраняет многоточие за пределами лимита",
-    site.truncateTitle("x".repeat(80)) === `${"x".repeat(67)}…`,
-  );
-  const stubGroup = { key: "st100", slug: "st100", pages: new Map([["en", { text: "# ST-100.1\n\nRegression body." }]]) };
-  const stubPage = site.buildPage(
-    stubGroup,
-    "en",
-    stubGroup.pages.get("en"),
-    new Map([["st100", stubGroup]]),
-    "https://example.com/",
-    [],
-    new Map(),
-    { title: longTitle },
-  );
-  check(
-    "ST-100.1: buildPage и <title> используют обрезку по границе слова",
-    stubPage.title === cutTitle && stubPage.html.includes(`<title>${cutTitle}</title>`),
-  );
-  check(
-    "ST-100.1: все сгенерированные title укладываются в лимит и не обрываются внутри слова",
-    pages.every((page) => page.title.length <= 68 && site.truncateTitle(page.title) === page.title),
-  );
-
-  check(
-    "ST-69.2: canonical уникален на каждой странице",
-    new Set(canonicals).size === canonicals.length,
-  );
-  check(
-    "ST-69.2: у каждой страницы есть description, canonical, og:image и hreflang x-default",
-    pages.every(
-      (page) =>
-        page.html.includes('<meta name="description" content="') &&
-        page.html.includes('<link rel="canonical" href="') &&
-        page.html.includes('<meta property="og:image" content="') &&
-        page.html.includes('hreflang="x-default"'),
-    ),
-  );
-  const enIndex = pages.find((page) => page.url.endsWith("/en/index.html"));
-  const ruIndex = pages.find((page) => page.url.endsWith("/ru/index.html"));
-  const zhIndex = pages.find((page) => page.url.endsWith("/zh/index.html"));
-  check(
-    "ST-69.3: английская главная содержит hreflang ru/zh",
-    Boolean(enIndex) && enIndex.html.includes('hreflang="ru"') && enIndex.html.includes('hreflang="zh"'),
-  );
-  check("ST-69.3: локализованные главные собраны отдельными URL", Boolean(ruIndex && zhIndex));
-  check(
-    "ST-69.3: страница без языковой пары не публикуется дважды",
-    pages.every((page) => !page.url.endsWith(".tr.html")),
-  );
-
-  const landing = pages.find((page) => page.url === model.base);
-  const install = pages.find((page) => page.url.endsWith("/en/install.html"));
-  check(
-    "ST-69.5: JSON-LD SoftwareSourceCode на главной",
-    Boolean(landing) && landing.html.includes('"@type": "SoftwareSourceCode"'),
-  );
-  check(
-    "ST-69.5: JSON-LD SoftwareApplication на странице one-command install",
-    Boolean(install) && install.html.includes('"@type": "SoftwareApplication"'),
-  );
-
-  const sitemap = site.renderSitemap(pages);
-  const sitemapUrls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  check(
-    "ST-69.4: sitemap.xml содержит все страницы без дублей",
-    sitemapUrls.length === pages.length && new Set(sitemapUrls).size === sitemapUrls.length,
-  );
-  const robots = site.renderRobots(model.base);
-  check("ST-69.4: robots.txt разрешает обход и ссылается на sitemap", robots.includes("Allow: /") && robots.includes(`${model.base}sitemap.xml`));
-  const llms = site.renderLlms(pages, model.base);
-  check(
-    "ST-69.4: llms.txt перечисляет английскую, русскую и китайскую документацию",
-    llms.includes("English documentation") && llms.includes("Russian documentation") && llms.includes("Chinese documentation"),
-  );
-  check(
-    "ST-69.2: Markdown-конвертер экранирует HTML в code-блоках",
-    site.markdownToHtml("```\n<script>alert(1)</script>\n```").includes("&lt;script&gt;"),
-  );
-}
-
-// ST-69.6/69.7 (подготовка): кастомный домен, файлы подтверждения, деплой-гейты.
-{
-  const site = await import("../../scripts/build-site.mjs");
-  check(
-    "ST-69.7: normalizeCname принимает домен и убирает точку/регистр",
-    site.normalizeCname("Docs.Example.COM.") === "docs.example.com",
-  );
-  check(
-    "ST-69.7: normalizeCname отклоняет схему и путь",
-    (() => {
-      try {
-        site.normalizeCname("https://example.com/path");
-        return false;
-      } catch {
-        return true;
-      }
-    })(),
-  );
-  check(
-    "ST-69.7: normalizeBase отклоняет не-http(s)",
-    (() => {
-      try {
-        site.normalizeBase("ftp://example.com");
-        return false;
-      } catch {
-        return true;
-      }
-    })(),
-  );
-
-  const verifyDir = fs.mkdtempSync(path.join(os.tmpdir(), "st69-verify-"));
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "st69-site-"));
-  try {
-    fs.writeFileSync(path.join(verifyDir, "google123.html"), "verify");
-    fs.writeFileSync(path.join(verifyDir, "indexnow-key.txt"), "key");
-    const custom = site.buildSite({
-      base: "https://docs.example.com",
-      out,
-      cname: "docs.example.com",
-      verifyDir,
-    });
-    check(
-      "ST-69.7: SITE_CNAME записан в site/CNAME",
-      fs.readFileSync(path.join(out, "CNAME"), "utf8").trim() === "docs.example.com",
-    );
-    check(
-      "ST-69.7: canonical и sitemap используют кастомный домен",
-      custom.base === "https://docs.example.com/" &&
-        custom.pages.every((page) => page.url.startsWith("https://docs.example.com/")),
-    );
-    check(
-      "ST-69.7: файлы подтверждения скопированы в корень site/",
-      custom.verificationFiles.join(",") === "google123.html,indexnow-key.txt" &&
-        fs.existsSync(path.join(out, "google123.html")) &&
-        fs.existsSync(path.join(out, "indexnow-key.txt")),
-    );
-  } finally {
-    fs.rmSync(out, { recursive: true, force: true });
-    fs.rmSync(verifyDir, { recursive: true, force: true });
-  }
-
-  const workflow = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
-  check(
-    "ST-69.6: workflow передаёт SITE_BASE/SITE_CNAME в сборку",
-    workflow.includes("SITE_BASE: ${{ vars.SITE_BASE }}") &&
-      workflow.includes("SITE_CNAME: ${{ vars.SITE_CNAME }}"),
-  );
-  check(
-    "ST-69.6: workflow smoke-проверяет деплой (/ sitemap robots llms)",
-    workflow.includes("verify:") &&
-      workflow.includes("curl -fsSL") &&
-      workflow.includes("sitemap.xml") &&
-      workflow.includes("llms.txt"),
-  );
-  check("ST-69.7: SITE_SMOKE может отключить проверку", workflow.includes("SITE_SMOKE != 'false'"));
-
-  check(
-    "ST-69.7: deploy-verification/ исключён из git",
-    fs.readFileSync(path.join(root, ".gitignore"), "utf8").includes("deploy-verification/"),
-  );
-}
-
-// ST-122.2 (WAVE-3e): evidence-дашборд только из артефактов reports/ с generatedAt.
-{
-  const site = await import("../../scripts/build-site.mjs");
-  const fmtInt = (v) => (typeof v === "number" ? v.toLocaleString("en-US") : "—");
-  const fmtUsd = (v) => (typeof v === "number" ? `$${v.toFixed(4)}` : "—");
-
-  const evidence = site.loadEvidenceArtifacts();
-  check(
-    "ST-122.2: артефакты reports/ грузятся и несут generatedAt",
-    Boolean(evidence.weekly.generatedAt) &&
-      Boolean(evidence.perModel.generatedAt) &&
-      Array.isArray(evidence.weekly.report.points) &&
-      evidence.weekly.report.points.length > 0 &&
-      Array.isArray(evidence.perModel.models) &&
-      evidence.perModel.models.length > 0 &&
-      evidence.pareto.generatedAt === "2026-12-20T14:37:27.062Z" &&
-      evidence.pareto.killGate.passed === true &&
-      Array.isArray(evidence.pareto.repeats) &&
-      evidence.pareto.repeats.length === 3 &&
-      evidence.pareto.retentionVsAlwaysCloud?.router === 1 &&
-      evidence.pareto.retentionVsAlwaysCloud?.cloudAccepted === 24,
-  );
-
-  const body = site.buildEvidenceBody({
-    weekly: evidence.weekly,
-    perModel: evidence.perModel,
-    pareto: evidence.pareto,
-    base: "https://example.com/",
-  });
-  const totals = evidence.weekly.report.totals;
-  const lastPoint = evidence.weekly.report.points[evidence.weekly.report.points.length - 1];
-  const firstModel = evidence.perModel.models[0];
-  check(
-    "ST-122.2: страница ссылается на артефакты и показывает оба generatedAt",
-    body.includes("reports/weekly-compounding.json") &&
-      body.includes("reports/wave3a-per-model-gates.json") &&
-      body.includes(evidence.weekly.generatedAt) &&
-      body.includes(evidence.perModel.generatedAt),
-  );
-  check(
-    "ST-122.2: weekly-серия и итоги — со знаменателями, цифры из артефакта",
-    body.includes(lastPoint.week) &&
-      body.includes(`${fmtInt(lastPoint.firstPassSignals)}/${fmtInt(lastPoint.objectiveGates)}`) &&
-      body.includes(fmtUsd(totals.savedUsd)) &&
-      body.includes(fmtUsd(totals.netEconomyUsd)) &&
-      body.includes(fmtUsd(totals.verificationCostUsd)),
-  );
-  check(
-    "ST-122.2: неделя без знаменателя — «нет данных», а не 0%",
-    evidence.weekly.report.points.some((p) => p.objectiveGates === 0) &&
-      body.includes("— (нет данных)") &&
-      body.includes("— (0/0)"),
-  );
-  check(
-    "ST-122.2: методика saved/net/verification присутствует",
-    body.includes("saved") && body.includes("verification") && body.includes("net") && body.includes("unique checks"),
-  );
-  check(
-    "ST-122.2: per-model таблица несёт модель, gates и pass-rate с знаменателем",
-    body.includes(String(firstModel.model)) &&
-      body.includes(`${fmtInt(firstModel.pass)}/${fmtInt(firstModel.gates)}`) &&
-      body.includes(fmtInt(evidence.perModel.totals.gates)),
-  );
-
-  // XSS: имя модели из артефакта обязано экранироваться.
-  const evilWeekly = {
-    generatedAt: "2026-01-01T00:00:00.000Z",
-    report: {
-      totals: { runs: 0, localRuns: 0, savedUsd: 0, spentUsd: 0, netEconomyUsd: 0, verificationCostUsd: 0, verificationCacheUnique: 0, verificationCacheHits: 0, verificationCacheMisses: 0, objectiveGates: 0, firstPassSignals: 0 },
-      points: [],
-      referenceCostPer1kTokensUsd: 0.01,
-    },
-  };
-  const evilPerModel = {
-    generatedAt: "2026-01-01T00:00:00.000Z",
-    totals: { gates: 1, pass: 1, tokens: 0 },
-    models: [{ model: "<script>alert(1)</script>", gates: 1, pass: 1, fail: 0, other: 0, tokens: 0, costUsd: 0, taskClasses: {} }],
-  };
-  const evilBody = site.buildEvidenceBody({ weekly: evilWeekly, perModel: evilPerModel, base: "https://example.com/" });
-  check(
-    "ST-122.2: имя модели экранируется (нет сырого <script> из артефакта)",
-    !evilBody.includes("<script>alert(1)</script>") && evilBody.includes("&lt;script&gt;"),
-  );
-  check(
-    "ST-122.2: артефакт без generatedAt — сборка падает, а не печатает цифры",
-    (() => {
-      try {
-        site.buildEvidenceBody({ weekly: { report: evilWeekly.report }, perModel: evilPerModel, base: "https://example.com/" });
-        return false;
-      } catch {
-        return true;
-      }
-    })(),
-  );
-  check(
-    "ST-122.2: отсутствующий артефакт — loadEvidenceArtifacts падает честно",
-    (() => {
-      const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "st122-empty-"));
-      try {
-        site.loadEvidenceArtifacts(emptyDir);
-        return false;
-      } catch {
-        return true;
-      } finally {
-        fs.rmSync(emptyDir, { recursive: true, force: true });
-      }
-    })(),
-  );
-
-  const model = site.buildSite({ out: null });
-  const evidencePage = model.pages.find((page) => page.url.endsWith("/en/evidence.html"));
-  check(
-    "ST-122.2: buildSite публикует en/evidence.html с Dataset JSON-LD",
-    Boolean(evidencePage) && evidencePage.html.includes('"@type": "Dataset"') && evidencePage.html.includes("Evidence dashboard"),
-  );
-  const llms = site.renderLlms(model.pages, model.base);
-  check(
-    "ST-122.2: llms.txt перечисляет evidence-дашборд",
-    llms.includes("/en/evidence.html") && llms.includes("Evidence dashboard"),
-  );
-
-  // HYB-5.1: публичная Pareto-витрина HYB-0.2 на evidence-странице.
-  // 20.12.2026: три платных повтора, pooled retention 24/24 (100.0%),
-  // kill-gate PASSED; прежний снапшот 2026-12-12 (33.3%, NOT PASSED) — история.
-  check(
-    "HYB-5.1: evidence-страница несёт pooled Pareto HYB-0.2 (retention 100.0% 24/24, kill-gate PASSED ×3)",
-    body.includes("evidence-hybrid-pareto") &&
-      body.includes("PASSED") &&
-      !body.includes("NOT PASSED") &&
-      body.includes("100.0%") &&
-      body.includes("24") &&
-      body.includes("hybrid-pareto-0.2.json") &&
-      body.includes("Per-repeat results"),
-  );
   check(
     "HYB-5.1: ROADMAP ST-77.1 несёт гибридные метрики свежего Pareto-снапшота",
     (() => {
@@ -2314,109 +1885,6 @@ check(
       return st771.includes("гибрид");
     })(),
   );
-}
-
-// ST-69.7 (WAVE-3e): GSC meta-токен и IndexNow key как CI vars, сабмит — вручную владельцем.
-{
-  const site = await import("../../scripts/build-site.mjs");
-  check(
-    "ST-69.7: normalizeGscVerification принимает токен и пустое значение",
-    site.normalizeGscVerification("abcDEF123_-") === "abcDEF123_-" && site.normalizeGscVerification("  ") === "",
-  );
-  check(
-    "ST-69.7: normalizeGscVerification отклоняет мусор с пробелами/кавычками",
-    (() => {
-      try {
-        site.normalizeGscVerification('bad "token"');
-        return false;
-      } catch {
-        return true;
-      }
-    })(),
-  );
-  check(
-    "ST-69.7: normalizeIndexNowKey нормализует hex в нижний регистр и отклоняет не-hex",
-    site.normalizeIndexNowKey("ABCDEF0123456789") === "abcdef0123456789" &&
-      (() => {
-        try {
-          site.normalizeIndexNowKey("zzzzzzzz");
-          return false;
-        } catch {
-          return true;
-        }
-      })() &&
-      (() => {
-        try {
-          site.normalizeIndexNowKey("abc");
-          return false;
-        } catch {
-          return true;
-        }
-      })(),
-  );
-  const htmlWithGsc = site.renderHtml({
-    locale: "en",
-    title: "t",
-    description: "d",
-    url: "https://example.com/",
-    alternates: [],
-    imageUrl: "https://example.com/i.png",
-    body: "<main>x</main>",
-    jsonLd: null,
-    base: "https://example.com/",
-    gscVerification: "token12345",
-  });
-  const htmlWithoutGsc = site.renderHtml({
-    locale: "en",
-    title: "t",
-    description: "d",
-    url: "https://example.com/",
-    alternates: [],
-    imageUrl: "https://example.com/i.png",
-    body: "<main>x</main>",
-    jsonLd: null,
-    base: "https://example.com/",
-  });
-  check(
-    "ST-69.7: GSC meta-тег рендерится только при заданном токене",
-    htmlWithGsc.includes('<meta name="google-site-verification" content="token12345">') &&
-      !htmlWithoutGsc.includes("google-site-verification"),
-  );
-
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "st697-site-"));
-  try {
-    const custom = site.buildSite({
-      base: "https://docs.example.com",
-      out,
-      cname: "docs.example.com",
-      gscVerification: "token12345",
-      indexNowKey: "ABCDEF0123456789",
-    });
-    check(
-      "ST-69.7: IndexNow key file записан в корень site/ под именем <key>.txt",
-      custom.indexNowKeyFile === "abcdef0123456789.txt" &&
-        fs.readFileSync(path.join(out, "abcdef0123456789.txt"), "utf8").trim() === "abcdef0123456789",
-    );
-    check(
-      "ST-69.7: GSC-токен попал во все страницы сборки, флаг модели выставлен",
-      custom.gscVerificationConfigured === true &&
-        custom.pages.every((page) => page.html.includes('name="google-site-verification"')),
-    );
-  } finally {
-    fs.rmSync(out, { recursive: true, force: true });
-  }
-
-  const workflow = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
-  check(
-    "ST-69.7: workflow передаёт SITE_GSC_VERIFICATION/SITE_INDEXNOW_KEY из vars (значения не в git)",
-    workflow.includes("SITE_GSC_VERIFICATION: ${{ vars.SITE_GSC_VERIFICATION }}") &&
-      workflow.includes("SITE_INDEXNOW_KEY: ${{ vars.SITE_INDEXNOW_KEY }}"),
-  );
-  check(
-    "ST-69.7: workflow smoke-проверяет en/evidence.html",
-    workflow.includes("en/evidence.html"),
-  );
-}
 
 // ST-136.3: шаблон good-first-issue и labels.yml остаются; promo-документы
 // (GOOD_FIRST_ISSUES.md, DISCUSSIONS_PIN.md, SITE-OPS.md) удалены пивотом.
@@ -2455,49 +1923,6 @@ check(
     /open_issues_count`? \| 2/.test(concept1043),
 );
 
-const siteRelease = await import("../../scripts/build-site.mjs");
-{
-  const prep = siteRelease.prepRelease({
-    version: "0.1.4",
-    date: "2026-12-18",
-    readText: () => "## [0.1.4] — QW-6",
-  });
-  check(
-    "QW-6/AU-1.1: prepRelease проверяет semver и CHANGELOG, остаётся manual",
-    prep.ready === true && prep.tag === "v0.1.4" && prep.manual === true && prep.owner === "maintainer",
-  );
-  const post = siteRelease.generatePostDraft({
-    version: "0.1.4",
-    date: "2026-12-18",
-    highlights: ["Telegram polling", "QW-6 helpers"],
-  });
-  check(
-    "QW-6/AU-1.1: generatePostDraft детерминированно готовит черновики",
-    post.manual === true && post.platforms.join(",") === "x,telegram,linkedin" && post.drafts.x.includes("0.1.4"),
-  );
-  const manualSubmit = await siteRelease.submitToListing({ listing: "awesome-mcp-servers" });
-  const sentSubmit = await siteRelease.submitToListing({
-    listing: "awesome-mcp-servers",
-    transport: async ({ listing }) => ({ ok: listing === "awesome-mcp-servers" }),
-  });
-  check(
-    "QW-6/AU-1.1: submitToListing без транспорта — manual, с транспортом — отправка",
-    manualSubmit.submitted === false && manualSubmit.manual === true && manualSubmit.owner === "maintainer" &&
-      sentSubmit.submitted === true && sentSubmit.manual === false,
-  );
-  const checked = await siteRelease.checkDNSAndIndexing({
-    domain: "https://example.com/",
-    dnsLookup: async () => ["93.184.216.34"],
-    searchConsole: async () => ({ ok: true }),
-    indexNow: async () => ({ ok: true }),
-  });
-  const skipped = await siteRelease.checkDNSAndIndexing({ domain: "example.com" });
-  check(
-    "QW-6/AU-1.1: checkDNSAndIndexing принимает инъекции и честно пропускает без них",
-    checked.ok === true && checked.alerts.length === 0 && checked.skipped === 0 && checked.manual === false &&
-      skipped.ok === true && skipped.skipped === 3 && skipped.manual === true,
-  );
-}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\nDocs: ${results.length - failed.length}/${results.length} проверок пройдено.`);

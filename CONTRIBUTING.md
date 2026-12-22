@@ -6,7 +6,7 @@ Thanks for taking the time to contribute! This project is MIT-licensed and free 
 
 - **Bug reports** — open an issue with OS, Node version, plugin version, steps to reproduce and the relevant log excerpt.
 - **Feature requests** — describe the workflow you want to automate, not only the feature. See [ROADMAP-STRATEGY.md](ROADMAP-STRATEGY.md) and [VISION-SCOPE.md](VISION-SCOPE.md) for the target direction (verified subagent delegation, 13–15 tools).
-- **Docs and recipes** — English docs are primary; Russian docs (`docs/*.ru.md`, `docs/README.ru.md`) must stay in sync. Chinese and Turkish docs are frozen until the pivot's locale-gate stage (SCOPE-3); do not expand them.
+- **Docs and recipes** — English docs are primary; Russian docs (`docs/*.ru.md`, `docs/README.ru.md`) must stay in sync. Chinese and Turkish docs are frozen; their mandatory locale gate was removed in SCOPE-3.
 - **Code** — see below.
 
 ## Maintainers
@@ -68,7 +68,7 @@ New behavior needs a test. Durable-layer, matrix and worktree logic are the most
 - TypeScript strict mode; no `any` unless there is no alternative.
 - Keep platform-specific wrapper/scheduler code isolated in its layer — the target core (gates, worktree, durable ledger, router, invokers) must stay cross-platform.
 - No new runtime dependencies without an issue and a rationale (the project values a small dependency tree).
-- User-facing strings live in `locales/{ru,en,zh,tr}.json` until the pivot removes the locale surface; all four locales must stay in sync while the gate exists. Target docs are English-first with Russian sync; agent-tool descriptions are English-first.
+- User-facing strings live in `locales/{en,ru}.json` while the i18n surface still exists; keep both locales in sync. Target docs are English-first with Russian sync; agent-tool descriptions are English-first.
 - Follow the existing naming and file structure instead of introducing parallel abstractions.
 
 ## Pull requests
@@ -77,7 +77,7 @@ New behavior needs a test. Durable-layer, matrix and worktree logic are the most
 2. Make focused commits with clear messages (`feat: ...`, `fix: ...`, `docs: ...`, `test: ...`).
 3. Run `npm run build && npm test`.
 4. Describe the problem, the solution and how you verified it; include screenshots for UI changes.
-5. Update `CHANGELOG.md` (the next release section) and keep English/Russian docs in sync. New UI strings go to both `locales/ru.json` and `locales/en.json`; run `npm run test:en` when touching text.
+5. Update `CHANGELOG.md` (the next release section) and keep English/Russian docs in sync. New UI strings go to both `locales/ru.json` and `locales/en.json`.
 
 CI runs build and tests on Windows, Ubuntu and macOS for every pull request.
 

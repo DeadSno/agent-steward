@@ -1114,7 +1114,7 @@ export const manageSettingsSchema = z.object({
     .optional()
     .describe("How many task runs may execute at the same time."),
   locale: z
-    .enum(["auto", "ru", "en", "zh"])
+    .enum(["auto", "ru", "en"])
     .optional()
     .describe("Interface language: auto (default, follows OpenCode), ru, en or zh. Applies without restart."),
   winterMode: z.boolean().optional().describe("Winter mode: gentler scheduling of deferred runs."),

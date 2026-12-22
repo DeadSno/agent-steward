@@ -20,12 +20,12 @@ project: agent-steward
 ### 2. Сборка и качество
 - `npm run build` — tsc без ошибок, `dist/` свежий (тесты идут против `dist/`).
 - `npm run lint` — без ошибок.
-- GUI/TUI-рендереров нет (CUT-1/CUT-2): дашборд — `src/server.ts`, скрипта `build:gui` нет;
+- GUI/TUI-рендереров нет (CUT-1/CUT-2): дашборд — src/server.ts (удалён в SCOPE-3), скрипта `build:gui` нет;
   `legacy/gui-experimental.cjs` — legacy-артефакт (не редактировать руками).
 
 ### 3. Тесты
-- `npm test` или `npm run test:parallel` — зелёный (188 наборов `test-*.mjs`).
-- `npm run test:en`, `npm run test:zh`, `npm run test:tr`, `npm run test:i18n` — паритет `ru/en/zh/tr`.
+- `npm test` или `npm run test:parallel` — зелёный (187 наборов `test-*.mjs`).
+- zh/tr-гейт снят в SCOPE-3; каталоги `locales/{en,ru}.json` остаются обязательными до удаления i18n.
 - `node test/unit/test-docs.mjs` — счётчики tools/RPC, версия схемы (`SCHEMA_VERSION=22`), ключи конфига.
 - `node test/integration/test-workflows.mjs` — permissions/guards в `.github/workflows`.
 - `node test/integration/test-package-exports.mjs` + `npm pack --dry-run` — все цели `exports` есть в тарболе,
@@ -35,7 +35,7 @@ project: agent-steward
 ### 4. Документы и версия
 - `package.json` version, `CHANGELOG.md`, `README.md`, `docs/ARCHITECTURE.md`,
   `docs/FEATURES.md`, `docs/PIPELINE.md`, `ROADMAP*.md` — согласованы.
-- `test-docs` не ругается на счётчики (37 MCP-инструментов / 65 RPC-методов / 188 наборов —
+- `test-docs` не ругается на счётчики (37 MCP-инструментов / 65 RPC-методов / 187 наборов —
   сверять по исходникам: `src/index.ts`, `SchedulerRpc.methods`, `npm test`).
 - `docs/COMPATIBILITY.md` обновлён, если затронут dual V1/V2 path.
 
@@ -51,5 +51,5 @@ project: agent-steward
 `<что>: <файл и проверка> — <P0|P1|P2>. Действие: <что сделать>`.
 
 - P0 — сборка/тесты красные, секрет в staged, тарбол битый → чинить до тега.
-- P1 — docs/версии рассинхронизированы, missing тест, дашборд (`src/server.ts`) не пересобран → в этом батче.
+- P1 — docs/версии рассинхронизированы, missing тест, дашборд (src/server.ts (удалён в SCOPE-3)) не пересобран → в этом батче.
 - P2 — косметика README → отдельным ID в бэклог.

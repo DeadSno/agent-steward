@@ -1692,7 +1692,6 @@ try {
     executeExecutionPlan,
   } = await import("../../dist/core/execution.js");
   const { captureWorktreeSnapshot } = await import("../../dist/core/gate-integrity.js");
-  const { annotateHistoryWithSnapshotPolicy } = await import("../../dist/server.js");
 
   // Настоящий git-репозиторий с guarded-путём src/ (как у семи ARCH-задач).
   const repo = path.join(tempRoot, "pl59-worktree");
@@ -1824,32 +1823,6 @@ try {
     JSON.stringify({ status: withSnap.status, snapshot: withSnap.snapshot })
   );
 
-  // История: причина пропуска доступна потребителям /api/history и дашборду.
-  const annotated = annotateHistoryWithSnapshotPolicy(
-    [
-      { taskName: taskName.toLowerCase(), status: "success", preFlightStatus: "skipped" },
-      { taskName: "pl59-no-definition", status: "success", preFlightStatus: "skipped" },
-      { taskName: taskName.toLowerCase(), status: "success", preFlightStatus: "success" },
-    ],
-    [{ name: taskName, qualityGate: "node -e \"process.exit(0)\"", workingDirectory: repo }],
-    env
-  );
-  check(
-    "PL-59: skipped-запись истории несёт причину пропуска",
-    /qualityGate|снимок/.test(annotated[0].preFlightReason) &&
-      annotated[0].gateSnapshotRequired === true,
-    JSON.stringify(annotated[0])
-  );
-  check(
-    "PL-59: запись без definition объясняет неизвестную причину",
-    /definition задачи не найден/.test(annotated[1].preFlightReason),
-    annotated[1].preFlightReason
-  );
-  check(
-    "PL-59: успешный pre-flight не получает лишней причины",
-    annotated[2].preFlightReason === "",
-    annotated[2].preFlightReason
-  );
 } catch (err) {
   console.log("[diag] PL-59 section THREW:", err instanceof Error ? err.stack : String(err));
   check("PL-59: секция не выбросила исключение", false, "section threw");

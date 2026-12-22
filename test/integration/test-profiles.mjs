@@ -245,10 +245,18 @@ const B31_BASELINE = {
   // ADVANCED_SCHEMA_KEYS, иначе core-поверхность — 7864 > 6200, T-1.2);
   // поверхность admin — 21590 токенов; потолок поднят 19900 → 21700
   // (прецеденты ST-ART-1, ST-65.16).
-  adminTokens: 21700,
+  // (описания + карта), поверхность admin — 16623 токенов, потолок поднят
+  // SCOPE-2 (2026-12-22): дефолтный core-профиль переопределён под ядро
+  // делегирования (12 инструментов: run_task_now, история/логи, dry_run,
+  // pipeline_validate/apply, matrix, workspaces/routing/local_ai/secrets,
+  // get_dashboard_info транзитно до SCOPE-4), legacy scheduling+периферия —
+  // в ADMIN_EXTRA (22), all-only остались get_metrics/get_analytics/
+  // self_analysis. Admin вырос 23 → 34 инструмента, поверхность — 24003
+  // токенов; потолок поднят 21700 → 24200, coreDigest пересчитан на core-12.
+  adminTokens: 24200,
   manageTokens: 4650,
   manageChars: 2859,
-  coreDigest: "f969e0f9d35f2f134b923470b661d2245868f72fe325c55dce72798c40cb7b81",
+  coreDigest: "9edbc94a7b3edf474924cfe7a20b926d479e84943695591fa05cb809a7e3639b",
 };
 const MANAGE_NAMES = [
   "manage_workspaces",
@@ -316,12 +324,12 @@ check(
   adminSurface.estimatedTokens < B31_BASELINE.adminTokens
 );
 check(
-  "B-3.1: остальные профили не_changed — core описания/имена побайтово прежние",
-  coreSpecs.length === 11 && digestSpecs(coreSpecs) === B31_BASELINE.coreDigest
+  "B-3.1/SCOPE-2: core-профиль (12 инструментов делегирования) зафиксирован дайджестом описаний/имён",
+  coreSpecs.length === 12 && digestSpecs(coreSpecs) === B31_BASELINE.coreDigest
 );
 check(
   "B-3.1: остальные профили не_changed — состав admin/all прежний",
-  adminSpecs.length === 23 &&
+  adminSpecs.length === 34 &&
     allSpecs.length === 37 &&
     MANAGE_NAMES.every((name) =>
       adminSpecs.some((s) => s.name === name) && allSpecs.some((s) => s.name === name)

@@ -16,8 +16,9 @@ project: agent-steward
   `src/core/model-profile.ts` — профили моделей и их бюджеты.
 - Контекст локальных моделей: `src/core/local-ctx.ts`, prompt-budget стратегии.
 - Bench: `npm run bench:hybrid` (`scripts/hybrid-bench.mjs`),
-  `npm run bench:local` (`scripts/bench-local.mjs`),
-  showcase `scripts/hybrid-pareto-showcase.mjs`.
+  `npm run bench:local` (`scripts/bench-local.mjs`). Публичная витрина Pareto
+  удалена пивотом 22.12.2026 (SCOPE-3);
+  актуальные доказательства — датированные артефакты `docs/hybrid-*`.
 - Снапшоты измерений: датированные `docs/hybrid-*.json`. Прошлые цифры —
   исторический факт: новый замер = новый датированный артефакт, старые не переписывать.
 

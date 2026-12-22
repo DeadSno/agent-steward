@@ -41,14 +41,7 @@ const {
   authenticateHookRequest,
   timingSafeStringEqual,
 } = await import("../../dist/integrations.js");
-const { renderPrometheusMetrics } = await import("../../dist/core/prometheus.js");
 const { selectImportTasks, parseImportNames } = await import("../../dist/shared/task-import-select.js");
-const { buildOtlpExport } = await import("../../dist/core/otel.js");
-const {
-  startDashboardServer,
-  closeDashboardServer,
-  getDashboardPort,
-} = await import("../../dist/server.js");
 
 let passed = 0;
 let failed = 0;
@@ -552,28 +545,9 @@ assert(
 const badFormat = await fetch(`${base}/api/history/export?format=xml`);
 assert(badFormat.status === 400, "неизвестный формат экспорта -> 400");
 
-const health = await fetch(`${base}/api/health`).then((res) => res.json());
-assert(health.ok === true, "/api/health продолжает работать");
-
-await closeDashboardServer();
-
-// --- 8. Выключенный канал ----------------------------------------------
-await saveSettings({ integrations: { hooks: { enabled: false } } });
-const startedDisabled = await startDashboardServer(deps, { preferred: 4370, fallback: 4371 });
-assert(!!startedDisabled, "сервер стартовал с выключенными hooks");
-const disabledBase = `http://127.0.0.1:${getDashboardPort()}`;
-const disabled = await fetch(`${disabledBase}/api/hooks/hook-task?token=${encodeURIComponent(token)}`, {
-  method: "POST",
-  headers: { "content-type": "application/json", "x-scheduler-signature": hookSignature },
-  body: hookBody,
-});
-assert(disabled.status === 403, "выключенные hooks -> 403");
-await closeDashboardServer();
-
 // --- 9. BN-7: MCP- и RPC-инструменты полного бэкапа БД -----------------
 const { createToolSpecs } = await import("../../dist/index.js");
 const { TOOL_NAMES } = await import("../../dist/tool-specs.js");
-const { SchedulerRpc } = await import("../../dist/rpc.js");
 const allSpecs = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" });
 assert(
   allSpecs.some((spec) => spec.name === "backup_db") &&
@@ -581,11 +555,6 @@ assert(
     TOOL_NAMES.includes("backup_db") &&
     TOOL_NAMES.includes("restore_db"),
   "BN-7: backup_db/restore_db зарегистрированы как MCP-инструменты"
-);
-assert(
-  Object.keys(SchedulerRpc.methods).includes("backup_db") &&
-    Object.keys(SchedulerRpc.methods).includes("restore_db"),
-  "BN-7: backup_db/restore_db доступны и через RPC (GUI)"
 );
 const backupSource = fs.readFileSync(new URL("../../dist/db/backup.js", import.meta.url), "utf8");
 assert(

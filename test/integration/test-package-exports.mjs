@@ -125,22 +125,6 @@ checkPackage("root", root);
   }
 }
 
-// 3. RPC-контракт — публичный экспорт: другие плагины/клиенты импортируют
-//    `agent-steward/rpc`, не загружая реализацию плагина.
-const rootManifest = JSON.parse(
-  fs.readFileSync(path.join(root, "package.json"), "utf8"),
-);
-check(
-  "root: ./rpc экспортируется как публичный контракт",
-  Boolean(rootManifest.exports?.["./rpc"]),
-);
-check(
-  "root: ./rpc указывает на dist/rpc.js и dist/rpc.d.ts",
-  collectExportTargets(rootManifest.exports?.["./rpc"]).join(",") ===
-    "dist/rpc.d.ts,dist/rpc.js",
-  collectExportTargets(rootManifest.exports?.["./rpc"]).join(","),
-);
-
 // 4. ST-137: npx-shim на Windows (`npx -y agent-steward --version`).
 //    npm создаёт шимы только для bin-цели, присутствующей в тарболе, и только
 //    если у неё есть shebang; а сама команда `--version` обязана завершаться 0.

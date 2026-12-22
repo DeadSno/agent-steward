@@ -14,10 +14,10 @@ project: agent-steward
 
 - `locales/{ru,en,zh,tr}.json` — словари интерфейса и инструментов;
   попадание в npm-тарбол стережёт test-docs (package.json files).
-- `src/i18n.ts` — загрузка/выбор локали; `src/dashboard-i18n.ts` — строки дашборда.
+- `src/i18n.ts` — загрузка/выбор локали; src/dashboard-i18n.ts (удалён в SCOPE-3) — строки дашборда.
 - Документация: пары EN/RU/ZH/TR у ключевых доков (пример — CROSS_PLATFORM.*);
   неполная пара — находка, а не «переведём потом».
-- Скрипты: `scripts/test-locale.mjs`, проверка zh — `scripts/check-zh-locale.mjs`.
+- SCOPE-3: scripts/test-locale.mjs, scripts/check-zh-locale.mjs, locales/zh.json, locales/tr.json и test/unit/test-i18n.mjs удалены; zh/tr сняты с обязательного гейта, остаются EN/RU-каталоги.
 
 ## Правила
 

@@ -430,17 +430,9 @@ export function isQuietHours(now: Date, quiet?: { enabled?: boolean; from?: stri
   return minutes >= from || minutes < to;
 }
 
-/** URL дашборда: настройка, иначе фактический порт сервера, иначе null. */
+/** URL дашборда: SCOPE-3 — сервер удалён, остаётся только явный custom URL. */
 async function resolveDashboardUrl(config: NotificationSettings): Promise<string | null> {
-  const custom = (config.dashboardUrl ?? "").trim();
-  if (custom) return custom;
-  try {
-    const { getDashboardPort } = await import("./server.js");
-    const port = getDashboardPort();
-    return port ? `http://localhost:${port}` : null;
-  } catch {
-    return null;
-  }
+  return (config.dashboardUrl ?? "").trim() || null;
 }
 
 /** Токен и chat_id Telegram: настройки важнее переменных окружения. */

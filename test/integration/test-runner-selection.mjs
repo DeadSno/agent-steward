@@ -24,7 +24,6 @@ import {
   scheduleTaskSchema,
   updateTaskSchema,
 } from "../../dist/index.js";
-import { SchedulerRpc } from "../../dist/rpc.js";
 import {
   buildRunnerPayload,
   runnerFormIssue,
@@ -299,14 +298,10 @@ check("ST-118.3: подсказки и документация описываю
   assert.match(compat, /runner\.optOut: true/);
 });
 
-check("ST-50.1/50.3: контракт не расширен — runner в задаче и view, RPC-методы те же", () => {
-  const rpc = read("src/rpc.ts");
+check("ST-50.1/50.3: runner в задаче и view, 37 инструментов в профиле all", () => {
   const index = read("src/index.ts");
-  assert.equal((rpc.match(/runner: RunnerSchema/g) || []).length >= 4, true);
   assert.ok(index.includes("runner: def?.runner ?? null"));
-  // Поверхность расширена только PROD-6: 37 инструментов и 65 RPC-методов.
   assert.equal(createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" }).length, 37);
-  assert.equal(Object.keys(SchedulerRpc.methods).length, 65);
 });
 
 check("EX-1.1: docs больше не обещают «только программно»", () => {

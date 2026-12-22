@@ -54,7 +54,6 @@ function specsForDsh(env: NodeJS.ProcessEnv = process.env): ToolSpec[] {
   return createToolSpecs(null as unknown as SchedulerRuntime, {
     ...env,
     [CHILD_RUN_ENV]: "",
-    AGENT_STEWARD_TOOL_PROFILE: "all",
   });
 }
 

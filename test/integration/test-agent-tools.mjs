@@ -525,23 +525,27 @@ check(
 const defaultNames = defaultSpecs.map((spec) => spec.name);
 const adminNames = adminSpecs.map((spec) => spec.name);
 check(
-  `QA-PORT-4/T-1: дефолтный профиль core = 11 инструментов, включая emit_event и delete_task (${defaultSpecs.length})`,
-  defaultSpecs.length === 11 &&
-    defaultNames.includes("schedule_task") &&
-    defaultNames.includes("list_tasks") &&
-    defaultNames.includes("emit_event") &&
-    !defaultNames.some((name) => name.startsWith("manage_") || name.endsWith("_advanced"))
+  `SCOPE-2/T-1: дефолтный профиль core = 12 инструментов делегирования (${defaultSpecs.length})`,
+  defaultSpecs.length === 12 &&
+    defaultNames.includes("run_task_now") &&
+    defaultNames.includes("pipeline_validate") &&
+    defaultNames.includes("manage_routing") &&
+    !defaultNames.includes("schedule_task") &&
+    !defaultNames.includes("emit_event") &&
+    !defaultNames.includes("delete_task") &&
+    !defaultNames.includes("manage_settings") &&
+    !defaultNames.some((name) => name.endsWith("_advanced"))
 );
 check(
-  `QA-PORT-4/T-1/T-3: профиль admin = core + manage_* + advanced (${adminSpecs.length})`,
-  adminSpecs.length === 23 &&
+  `SCOPE-2/T-3: профиль admin = core + legacy + manage_* + advanced (${adminSpecs.length})`,
+  adminSpecs.length === 34 &&
     adminNames.filter((name) => name.startsWith("manage_")).length === 7 &&
     adminNames.includes("schedule_advanced") &&
     adminNames.includes("update_advanced")
 );
 check(
   "T-1: невалидное значение профиля безопасно падает в core",
-  createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "bogus" }).length === 11
+  createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "bogus" }).length === 12
 );
 
 // ST-65.8: без output-схемы Code Mode отвергает error-ответ уже созданной
@@ -1608,10 +1612,8 @@ check(
     coreUpdateTaskSchema.parse(st65NoServerUpdate).mcpEvent?.server === ""
 );
 check(
-  "ST-65.10: нормализация и RPC сохраняют обратную совместимость",
-  normalizeMcpEventTrigger({ event: "st65.probe.done" })?.server === "" &&
-    fs.readFileSync(new URL("../../dist/rpc.js", import.meta.url), "utf8").includes('required: ["event"]') &&
-    !fs.readFileSync(new URL("../../dist/rpc.js", import.meta.url), "utf8").includes('required: ["server", "event"]')
+  "ST-65.10/SCOPE-3: нормализация mcpEvent сохраняет обратную совместимость",
+  normalizeMcpEventTrigger({ event: "st65.probe.done" })?.server === ""
 );
 check(
   "PL-42: path schedule_task использует общую нормализацию",
@@ -1713,7 +1715,7 @@ check(
 // токенов к core-поверхности (5219 → 6027); потолок поднят 6000 → 6200.
 check(
   `T-1.2/T-1.4: дефолтный профиль ≤ 6.2k токенов (факт: ${coreSurface.estimatedTokens})`,
-  coreSurface.tools === 11 &&
+  coreSurface.tools === 12 &&
     coreSurface.estimatedTokens > 0 &&
     coreSurface.estimatedTokens <= 6200 &&
     coreSurface.estimatedTokens < surface.estimatedTokens / 3
@@ -1785,14 +1787,14 @@ check(
     "QA-D316-2: полная scheduleTaskSchema содержит обе цепочки",
     "nextTaskOnSuccess" in fullShape && "nextTaskOnError" in fullShape
   );
-  const localeHints = ["en", "ru", "zh", "tr"].map((locale) => {
+  const localeHints = ["en", "ru"].map((locale) => {
     const catalog = JSON.parse(
       fs.readFileSync(new URL(`../../locales/${locale}.json`, import.meta.url), "utf8")
     );
     return catalog["tool.error.mcpEventRequired"] ?? "";
   });
   check(
-    "QA-PORT-4: все 4 локали упоминают mcpEvent/emit_event, admin-профиль и nextTaskOnSuccess",
+    "QA-PORT-4/SCOPE-3: все 2 локали (en/ru) упоминают mcpEvent/emit_event, admin-профиль и nextTaskOnSuccess",
     localeHints.every(
       (hint) =>
         hint.includes("mcpEvent") &&
@@ -1847,13 +1849,6 @@ check(
     /const hasMore\s*=\s*offset \+ output\.length < total/.test(dist) &&
       /truncated:\s*hasMore/.test(dist) &&
       /total,[\s\S]{0,80}offset,[\s\S]{0,40}hasMore,[\s\S]{0,40}truncated/.test(dist)
-  );
-  const rpcSource = fs.readFileSync(new URL("../../dist/rpc.js", import.meta.url), "utf8");
-  check(
-    "QA-HIST-PAGE: RPC-контракт get_history описывает поля пагинации",
-    /offset:\s*\{ type: "number" \}/.test(rpcSource) &&
-      /hasMore:\s*\{ type: "boolean" \}/.test(rpcSource) &&
-      /truncated:\s*\{ type: "boolean" \}/.test(rpcSource)
   );
 }
 
@@ -2261,9 +2256,10 @@ check(
       !source.includes("collectTasksView({ includeArchived: true })")
   );
   check(
-    "QA-STALE: delete_task доступен в core-профиле",
-    defaultSpecs.filter((spec) => spec.name === "delete_task").length === 1 &&
-      coreSurface.tools === 11
+    "QA-STALE/SCOPE-2: delete_task в legacy admin-профиле, не в ядре делегирования",
+    defaultSpecs.filter((spec) => spec.name === "delete_task").length === 0 &&
+      adminSpecs.filter((spec) => spec.name === "delete_task").length === 1 &&
+      coreSurface.tools === 12
   );
 }
 

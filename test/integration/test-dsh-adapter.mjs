@@ -21,7 +21,8 @@ const ctx = {
   tools: { register: (name, spec) => registered.set(name, spec) },
   jobs: { submit: async (name, payload) => { submitted.push({ name, payload }); return { id: submitted.length }; } },
 };
-const names = defineDshTools(ctx);
+// SCOPE-2: полный реестр dsh-адаптера доказывается при явном профиле all.
+const names = defineDshTools(ctx, { AGENT_STEWARD_TOOL_PROFILE: "all" });
 
 check("P-4.1: через ctx.tools.register зарегистрировано 37 инструментов", () => {
   assert.equal(names.length, 37);

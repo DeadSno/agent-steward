@@ -15,8 +15,8 @@ project: agent-steward
 
 - История и метрики: `src/db/history-repo.ts`, `src/db/metrics-repo.ts`,
   `src/core/analytics.ts`; запись истории — `src/core/record-history.ts`.
-- Наблюдаемость: `src/core/structured-log.ts`, `src/core/otel.ts`,
-  `src/core/prometheus.ts` — включаются переменными окружения процесса,
+- Наблюдаемость: `src/core/structured-log.ts`, src/core/otel.ts (удалён в SCOPE-3),
+  src/core/prometheus.ts (удалён в SCOPE-3) — включаются переменными окружения процесса,
   отдельного MCP-инструмента под них нет.
 - Аудит как данные: `src/core/audit.ts`, журнал действий инструментов.
 - Обратная связь: `src/core/feedback.ts`, `report_bug`, `self_analysis`

@@ -31,7 +31,6 @@ const {
   CORE_TOOL_NAMES,
   ADMIN_EXTRA_TOOL_NAMES,
 } = await import("../../dist/core/tool-profile.js");
-const { SchedulerRpc } = await import("../../dist/rpc.js");
 const { SCHEMA_VERSION } = await import("../../dist/db/schema.js");
 const contract = await import("../../dist/core/external-contract.js");
 
@@ -75,14 +74,6 @@ check("ST-56.3: профиль `all` отдаёт все 37 спек, `core`/`ad
     admin.map((spec) => spec.name).sort(),
     [...CORE_TOOL_NAMES, ...ADMIN_EXTRA_TOOL_NAMES].sort(),
   );
-});
-
-check("ST-56.3: 65 RPC — id, счётчик и хэш имён совпадают с golden", () => {
-  assert.equal(SchedulerRpc.id, golden.rpc.id);
-  const methods = Object.keys(SchedulerRpc.methods);
-  assert.equal(methods.length, golden.rpc.count);
-  assert.equal(new Set(methods).size, golden.rpc.count, "дубли в RPC-методах");
-  assert.equal(namesHash(methods), golden.rpc.sha256);
 });
 
 check("ST-56.3: SCHEMA_VERSION и внешний контракт не разъехались", () => {

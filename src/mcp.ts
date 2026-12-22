@@ -39,12 +39,13 @@ const TERMINAL_RUN_STATUSES = new Set(["passed", "failed", "cancelled"]);
 
 export const MCP_SKILL_URI = "skill://agent-steward/scheduled-job-best-practices/SKILL.md";
 
-/** Спеки для MCP: всегда полные 34, независимо от профиля OpenCode. */
+/** SCOPE-2: спеки MCP уважают AGENT_STEWARD_TOOL_PROFILE из окружения
+ * (по умолчанию core — ядро делегирования); полный реестр из 37 —
+ * только при явном `all`, legacy-периферия — при `admin`. */
 export function mcpToolSpecs(env: NodeJS.ProcessEnv = process.env): ToolSpec[] {
   return createToolSpecs(null as unknown as SchedulerRuntime, {
     ...env,
     [CHILD_RUN_ENV]: "",
-    AGENT_STEWARD_TOOL_PROFILE: "all",
   });
 }
 

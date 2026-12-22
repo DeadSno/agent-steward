@@ -278,12 +278,14 @@ check(
 const bogusKey = await exec("decide_approval", { requestId: "x", decision: "approve", evil: 1 });
 check("physical decide: неизвестный ключ отклоняется", bogusKey.success === false);
 
-// профили: core НЕ содержит новые инструменты, admin — содержит
+// профили (SCOPE-2): core содержит маршрутизацию ядра, одобрения — admin-only
 const coreSpecs = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "core" }).map((s) => s.name);
 const adminSpecs = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "admin" }).map((s) => s.name);
 check(
-  "physical profile core: новых инструментов нет (core не расширен)",
-  !coreSpecs.includes("manage_routing") && !coreSpecs.includes("decide_approval"),
+  "SCOPE-2 profile core: manage_routing есть, одобрений нет",
+  coreSpecs.includes("manage_routing") &&
+    !coreSpecs.includes("decide_approval") &&
+    !coreSpecs.includes("list_approvals"),
 );
 check(
   "physical profile admin: все три инструмента есть",
@@ -291,7 +293,7 @@ check(
     adminSpecs.includes("list_approvals") &&
     adminSpecs.includes("decide_approval"),
 );
-check("physical profile core: размер ядра прежний (11)", coreSpecs.length === 11);
+check("SCOPE-2 profile core: размер ядра делегирования (12)", coreSpecs.length === 12);
 
 // RPC-контракт: методы маршрутизации присутствуют
 const { SchedulerRpc } = await import("../../dist/rpc.js");

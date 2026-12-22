@@ -170,7 +170,7 @@ project: agent-steward
 
 Проверять во всех четырёх локалях. Каждая проверка выполняется в каждой локали; находку помечать локалью `RU` / `EN` / `ZH` / `TR` / `RU+EN+ZH+TR`.
 
-- `locales/ru.json`, `locales/en.json`, `locales/zh.json`, `locales/tr.json` — паритет ключей через `test:i18n`
+- `locales/ru.json`, `locales/en.json` — EN/RU-паритет до удаления i18n; zh/tr сняты с гейта в SCOPE-3
 - В `en`/`zh`/`tr` не должно остаться кириллицы в интерфейсе
 
 ## См. также

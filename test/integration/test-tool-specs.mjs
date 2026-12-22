@@ -19,7 +19,6 @@ import { z } from "zod";
 // regex проверки QA-PORT-14 не зависел от локали раннера.
 process.env.OPENCODE_SCHEDULER_LOCALE = "en";
 const { coreScheduleTaskSchema, createToolSpecs } = await import("../../dist/index.js");
-const { SchedulerRpc } = await import("../../dist/rpc.js");
 const { resolveToolProfile, toolProfileHint } = await import("../../dist/core/tool-profile.js");
 
 // QA-HYB-10: подсказка профиля для get_dashboard_info — unknown tool для
@@ -275,7 +274,6 @@ const env = { AGENT_STEWARD_TOOL_PROFILE: "all" };
 const specs = createToolSpecs({}, env)
   .slice()
   .sort((a, b) => sortNames(a.name, b.name));
-const rpcMethods = Object.keys(SchedulerRpc.methods).slice().sort(sortNames);
 
 let passed = 0;
 let failed = 0;
@@ -339,23 +337,25 @@ check("QA-PORT-11: get_history отклоняет неизвестные арг�
   assert.match(parsed.error?.issues?.[0]?.message ?? "", /Unrecognized key/i);
 });
 
-// QA-PORT-4: event-driven задачи доступны без admin-профиля.
+// SCOPE-2: core-профиль = ядро верифицированного делегирования (12 инструментов);
+// legacy OS-планировщик (emit_event/delete_task/...) — только admin.
 const coreSpecs = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "core" });
-check("QA-PORT-4: emit_event зарегистрирован в core-профиле", () => {
-  assert.ok(coreSpecs.some((spec) => spec.name === "emit_event"));
+check("SCOPE-2: emit_event скрыт из core-профиля (legacy admin)", () => {
+  assert.equal(coreSpecs.some((spec) => spec.name === "emit_event"), false);
 });
-check("QA-PORT-4: core-профиль не тянет admin-инструменты", () => {
-  // 11 инструментов вместо исторических 10: `delete_task` переведён в core,
-  // чтобы пользователь core-профиля мог чистить stale/archived задачи.
-  assert.equal(coreSpecs.length, 11);
+check("SCOPE-2: core-профиль — 12 инструментов делегирования без admin/legacy", () => {
+  assert.equal(coreSpecs.length, 12);
   assert.equal(
     coreSpecs.some((spec) => spec.name === "delete_task"),
-    true,
+    false,
   );
   assert.equal(
     coreSpecs.some((spec) => spec.name === "schedule_advanced"),
     false,
   );
+  for (const name of ["run_task_now", "pipeline_validate", "matrix_control", "manage_routing"]) {
+    assert.equal(coreSpecs.some((spec) => spec.name === name), true, name);
+  }
 });
 check("QA-PORT-4: coreScheduleTaskSchema сохраняет mcpEvent", () => {
   const parsed = coreScheduleTaskSchema.parse({
@@ -378,29 +378,6 @@ check("QA-D316-2: coreScheduleTaskSchema.shape содержит обе цепо�
   });
   assert.equal(parsed.nextTaskOnSuccess, "on-success");
   assert.equal(parsed.nextTaskOnError, "on-error");
-});
-
-check("P-1.2: список RPC-методов совпадает со снимком (65 методов)", () => {
-  assert.deepEqual(rpcMethods, EXPECTED_RPC_METHODS);
-  assert.deepEqual([...EXPECTED_RPC_METHODS].sort(sortNames), EXPECTED_RPC_METHODS);
-  assert.equal(new Set(rpcMethods).size, rpcMethods.length);
-});
-check("P-1.2: у каждого инструмента есть хотя бы один RPC-метод", () => {
-  for (const name of EXPECTED_NAMES) {
-    const mapped = TOOL_TO_RPC[name];
-    assert.ok(Array.isArray(mapped) && mapped.length > 0, `${name}: нет соответствия RPC`);
-    for (const method of mapped) {
-      assert.ok(rpcMethods.includes(method), `${name} → ${method}: метод не найден в RPC`);
-    }
-  }
-  assert.deepEqual(Object.keys(TOOL_TO_RPC).sort(sortNames), EXPECTED_NAMES);
-});
-check("P-1.2: RPC-only-методы не изменились", () => {
-  const rpcCoveredByTools = new Set(Object.values(TOOL_TO_RPC).flat());
-  const actualOnly = rpcMethods.filter((method) => !rpcCoveredByTools.has(method)).sort(sortNames);
-  assert.deepEqual(actualOnly, [...RPC_ONLY].sort(sortNames));
-  assert.equal(rpcCoveredByTools.size + actualOnly.length, rpcMethods.length);
-  for (const method of RPC_ONLY) assert.ok(rpcMethods.includes(method), `${method}: нет в RPC`);
 });
 
 // QA-PORT-11: адаптеры (Code Mode/MCP/RPC) не всегда прогоняют input через

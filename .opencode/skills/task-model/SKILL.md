@@ -20,7 +20,7 @@ project: agent-steward
 - Matrix: `src/core/matrix.ts` — fan-out по workspace, жизненный цикл
   дочерних задач и уборка осиротевших результатов.
 - Триггеры: `src/core/file-watcher.ts`, `src/core/git-trigger.ts`,
-  `src/core/glob.ts`, webhook-хук в `src/server.ts`, `emit_event`.
+  `src/core/glob.ts`, webhook-хук в src/server.ts (удалён в SCOPE-3), `emit_event`.
 - Профили и workspace: `src/profiles.ts`, `src/workspaces.ts` —
   изоляция профилей друг от друга обязательна.
 - Шаблоны и перенос: `src/templates.ts`, `src/task-transfer.ts`.

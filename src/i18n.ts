@@ -22,10 +22,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type Locale = "ru" | "en" | "zh" | "tr";
+export type Locale = "ru" | "en";
 
 /** Порядок важен для UI: первым идёт локаль по умолчанию. */
-export const SUPPORTED_LOCALES: readonly Locale[] = ["ru", "en", "zh", "tr"];
+export const SUPPORTED_LOCALES: readonly Locale[] = ["ru", "en"];
 
 /** Русский остаётся локалью по умолчанию (см. ROADMAP, спринт 28). */
 export const DEFAULT_LOCALE: Locale = "ru";
@@ -41,7 +41,7 @@ export const LOCALE_AUTO = "auto" as const;
 
 /**
  * Режим по умолчанию: как в OpenCode — следовать за языком интерфейса.
- * Явный выбор пользователя (`ru`/`en`/`zh`/`tr`) сохраняется как есть.
+ * Явный выбор пользователя (`ru`/`en`) сохраняется как есть.
  */
 export const DEFAULT_LOCALE_MODE: LocaleMode = LOCALE_AUTO;
 
@@ -69,7 +69,7 @@ function candidateCatalogDirs(): string[] {
   }
   // QA-PORT-13: в свежем worktree `dist/` — junction на dev-установку, поэтому
   // realpath модуля указывает в её `locales/`, где может не быть новой локали
-  // (например, `tr.json`). Рабочая директория — исходный репозиторий, её
+  // (например, `en.json`). Рабочая директория — исходный репозиторий, её
   // `locales/` и есть актуальный источник. Кандидат из cwd идёт последним и
   // используется только если рядом с модулем нужного файла нет; в GUI-бандле
   // `process` отсутствует, поэтому обращение защищено.
@@ -82,8 +82,8 @@ function candidateCatalogDirs(): string[] {
         SUPPORTED_LOCALES.every((locale) => fs.existsSync(path.join(checkoutLocales, `${locale}.json`)));
       if (isDevCheckout) {
         // Исходный чек-аут — актуальный источник каталогов, даже если модуль
-        // загружен через junction из более старой dev-установки: иначе ru/en/zh
-        // берутся из старых файлов, а tr — из новых, и паритет ключей ломается.
+        // загружен через junction из более старой dev-установки: иначе ru/en
+        // берутся из старых файлов, и паритет ключей ломается.
         dirs.unshift(checkoutLocales);
       } else {
         dirs.push(checkoutLocales);

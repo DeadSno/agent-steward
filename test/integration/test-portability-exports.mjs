@@ -106,7 +106,7 @@ check("P-1.3: npm pack --dry-run включает все точки входа �
         : "dist/ — junction: npm pack локально не включает dist; проверка артефактов ниже в CI (QA-PORT-9)",
     );
   } else {
-    required.push("dist/index.js", "dist/core-entry.js", "dist/mcp.js", "dist/dsh.js", "dist/cli.js", "dist/serve.js");
+    required.push("dist/index.js", "dist/core-entry.js", "dist/mcp.js", "dist/dsh.js", "dist/cli.js");
   }
   for (const file of required) {
     assert(files.includes(file), `в tarball нет ${file}`);

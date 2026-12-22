@@ -58,13 +58,6 @@ jobs:
 
       # Локальные тесты отдельно: ловят сломанный перевод до публикации.
       # Достаточно одного прогона на ubuntu — строки локалей от ОС не зависят.
-      - name: Test in English locale
-        if: matrix.os == 'ubuntu-latest'
-        run: npm run test:parallel:en
-
-      - name: Test in Chinese locale
-        if: matrix.os == 'ubuntu-latest'
-        run: npm run test:parallel:zh
 
       # WAVE-3b pt0: pre-tag пакетная проверка в самом verify — состав
       # tarball (`files`, манифест) проверяется и на тег-пути, а не только

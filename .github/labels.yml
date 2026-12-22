@@ -8,7 +8,7 @@
 #
 # Apply:
 #   gh label create "area:dashboard" --color "1d76db" --description "Local dashboard / src/server.ts" --force
-#   gh label create "area:site"      --color "0e8a16" --description "Docs site / Pages (scripts/build-site.mjs)" --force
+#   gh label create "area:site"      --color "0e8a16" --description "Docs site / Pages (removed in SCOPE-3)" --force
 #   gh label create "area:install"   --color "fbca04" --description "Install path: npx shim, CLI install, engines floor" --force
 
 - name: "good first issue"
@@ -41,7 +41,7 @@
 
 - name: "area:site"
   color: "0e8a16"
-  description: "Docs site / Pages (scripts/build-site.mjs)"
+  description: "Docs site / Pages (removed in SCOPE-3)"
 
 - name: "area:install"
   color: "fbca04"

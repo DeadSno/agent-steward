@@ -16,7 +16,7 @@ project: agent-steward
 - Сборка: `npm run build` (`tsc` + declaration) в `dist/`; размер и
   состав поставки — `npm pack --dry-run`, гейты упаковки в
   `release-check`.
-- Стартап и состояние: `src/index.ts` (регистрация), `src/server.ts`
+- Стартап и состояние: `src/index.ts` (регистрация), src/server.ts (удалён в SCOPE-3)
   (дашборд, `distStale`), загрузка истории `src/db/history-repo.ts`.
 - Горячие пути: запись истории на каждом запуске, чтение логов
   сторожами, файловые вотчеры триггеров (`src/core/file-watcher.ts`),

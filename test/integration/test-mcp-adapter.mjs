@@ -26,7 +26,8 @@ const transport = new StdioClientTransport({
     "mcp",
   ],
   cwd: root,
-  env: { ...process.env, AGENT_STEWARD_CHILD_RUN: "" },
+  // SCOPE-2: этот сюит доказывает полный реестр MCP — профиль задаётся явно.
+  env: { ...process.env, AGENT_STEWARD_TOOL_PROFILE: "all", AGENT_STEWARD_CHILD_RUN: "" },
   stderr: "pipe",
 });
 const client = new Client({ name: "agent-steward-contract-test", version: "1.0.0" });

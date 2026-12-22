@@ -36,17 +36,16 @@
 - `npm run lint` — eslint по `src/` + `test/**/*.mjs` + `scripts/**/*.mjs` (TI-17; mjs-правила только семантические, предупреждения не блокируют CI) и `prettier --check src` (ST-86.1: ESLint за семантикой, Prettier за форматированием); `npm run format` — `prettier --write src`, `npm run format:check` — только проверка.
 - Дашборд 0.1.5 собирается обычным `npm run build` (`src/server.ts` → `dist/`); отдельного GUI-бандла нет — CUT-1 удалил GUI-сборку и Vite, не возвращать без правки этого файла, TEST-PLAN и `test/unit/test-docs.mjs`.
 - `npm test` — полный прогон (188 сюит из 200 файлов `test-*.mjs`, 188 npm-скриптов `test*`, тесты идут против `dist/`); `npm run test:parallel` — быстрее; точечно — `npm run test:<name>`.
-- `npm run test:en`, `npm run test:zh` — локали; `npm run test:i18n` — паритет ключей ru/en/zh/tr.
 - `node test/unit/test-docs.mjs` — мета-гейт: сверка счётчиков tools/RPC, версии схемы, ключей конфига и доков; `node test/integration/test-workflows.mjs` — структура CI-воркфлоу.
 - `npm run test:chaos` — nightly-проверки crash/kill-9; `npm pack --dry-run`, `node test/integration/test-package-exports.mjs` — целостность тарбола и `exports`.
 - Публикация **только** через `git tag vX.Y.Z` → `.github/workflows/release.yml` (OIDC + provenance). Локальный `npm publish` не делать; `workflow_dispatch` = dry-run `npm pack`.
 - Git: для этого репозитория каноничен shell `git` (`C:\agent-steward`). Глобальный git-MCP может быть запинен на чужой репозиторий (`brain-25-evidence`, CR-29) — не полагаться на него без проверки repository-адреса.
-- Планирование задач: в 0.1.5 каноническая поверхность — tools плагина `schedule_task`/`update_task`/`list_tasks`/`run_task_now`; по целевому пивоту OS-планировщик и триггеры удаляются в SCOPE-3/4, остаются ad-hoc запуски, DAG/матрица и `run_task_now`. `automation.*` харнесса использовать только для внешних напоминаний и no-OS-фолбэка. В Code Mode мост открывает 8 из 37 инструментов (ещё `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); профиль `core` скрывает `get_analytics`/`get_metrics`/`self_analysis` — перед диагностикой проверить `get_dashboard_info().toolProfile`; для полного реестра нужен перезапуск с `AGENT_STEWARD_TOOL_PROFILE=all` или MCP-адаптер (`src/mcp.ts` принудительно ставит `all`). `Unknown tool` в `core` — ожидаемое поведение профиля, не поломка (TI-14).
+- Планирование задач: в 0.1.5 каноническая поверхность — tools плагина `schedule_task`/`update_task`/`list_tasks`/`run_task_now`; по целевому пивоту OS-планировщик и триггеры удаляются в SCOPE-3/4, остаются ad-hoc запуски, DAG/матрица и `run_task_now`. `automation.*` харнесса использовать только для внешних напоминаний и no-OS-фолбэка. В Code Mode мост открывает 8 из 37 инструментов (ещё `get_history`, `get_task_logs`, `dry_run`, `get_dashboard_info`); профиль `core` скрывает `get_analytics`/`get_metrics`/`self_analysis` — перед диагностикой проверить `get_dashboard_info().toolProfile`; для полного реестра нужен перезапуск с `AGENT_STEWARD_TOOL_PROFILE=all`. MCP-адаптер (`src/mcp.ts`) с SCOPE-2 больше не форсит `all`: уважает env, по умолчанию — core (12 инструментов делегирования; admin — 34, all — 37 только явно). `Unknown tool` в `core` — ожидаемое поведение профиля, не поломка (TI-14).
 
 ## Карта кода
 
 - `src/index.ts` — `Plugin.define`, 37 agent tools, регистрация RPC (65 методов) и встроенного скилла. В цели остаётся MCP/CLI-ядро с 13–15 инструментами.
-- `src/mcp.ts` — MCP-адаптер (принудительный профиль `all`); целевая основная поверхность.
+- `src/mcp.ts` — MCP-адаптер (уважает `AGENT_STEWARD_TOOL_PROFILE`, по умолчанию core; целевая основная поверхность).
 - `src/core/*` — сохраняемое ядро: worktree, guard, matrix, execution, recovery, durable-слой, router/hybrid/local-lab, инвокеры; legacy 0.1.5 — `scheduler` (schtasks/cron/launchd/at), триггеры и прочая периферия под удаление в SCOPE-3/4.
 - `src/db/*` — схема и миграции, durable runs, DLQ, journal; `SCHEMA_VERSION=22`, миграции аддитивные и идемпотентные.
 - `src/rpc.ts` — контракт `Rpc.define` между сервером и GUI; `src/server.ts` — HTTP-сервер и рендер веб-дашборда (legacy 0.1.5, удаляется в SCOPE-3/4).
@@ -57,7 +56,7 @@
 
 - Правка `src/core/scheduler/*` (legacy 0.1.5) → тесты schtasks / cron / mac / at-fallback.
 - Правка `src/core/worktree*` → `npm run test:worktree`, `test:guards`, `test:w4`.
-- Правка i18n → `test:i18n`, `test:en`, `test:zh`, `test:tr` (пока действует обязательный 4-локальный гейт; zh/tr-документация заморожена до SCOPE-3).
+- Правка i18n → EN/RU-каталоги (`locales/{en,ru}.json`) остаются обязательными до удаления i18n-поверхности; zh/tr сняты с гейта в SCOPE-3.
 - Правка GUI/RPC (legacy 0.1.5) → `test:dlq-gui`, `test:pause-gui`, `test:dashboard`, `test:dashboard-dag`, `test:dashboard-json`, `test:dashboard-xss`, `test:dashboard-trust` + ручной smoke в браузере (CI-смоука нет, TI-18).
 - Новый модуль в `src/core` → новый `test-*.mjs` в корне.
 - Документация: целевые языки — EN (основной) и RU; zh/tr заморожены (не развивать, только гейт-фиксы). Целевые доки писать target-first с честной границей 0.1.5 legacy.
