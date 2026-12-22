@@ -310,6 +310,19 @@ await checkAsync("HYB-0.1: scripts/hybrid-bench.mjs corpus и report работ�
   assert.equal(badTask.status, 2, badTask.stderr);
   assert.match(badTask.stderr, /задач нет в корпусе/);
 
+  // HYB-0.6: per-class бюджет локальной ноги — флаг виден в справке, а битый
+  // формат/нечисловой ms/неизвестный класс дают exit 2 до запуска агентов.
+  assert.match(helpRun.stdout, /--local-timeout-by-class/);
+  const malformedTimeout = spawnSync(process.execPath, [script, "run", "--local-timeout-by-class", "build"], { encoding: "utf8", cwd: root });
+  assert.equal(malformedTimeout.status, 2, malformedTimeout.stderr);
+  assert.match(malformedTimeout.stderr, /формат class=ms/);
+  const badMsTimeout = spawnSync(process.execPath, [script, "run", "--local-timeout-by-class", "build=abc"], { encoding: "utf8", cwd: root });
+  assert.equal(badMsTimeout.status, 2, badMsTimeout.stderr);
+  assert.match(badMsTimeout.stderr, /положительный ms/);
+  const unknownClassTimeout = spawnSync(process.execPath, [script, "run", "--local-timeout-by-class", "no-such-class=1000"], { encoding: "utf8", cwd: root });
+  assert.equal(unknownClassTimeout.status, 2, unknownClassTimeout.stderr);
+  assert.match(unknownClassTimeout.stderr, /отсутствует в корпусе/);
+
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hybrid-bench-"));
   try {
     const input = path.join(tmp, "attempts.jsonl");

@@ -150,6 +150,7 @@ function usage() {
     "  --cloud-model <m>       провайдер/модель облачной руки (без неё облачные руки — честный error)",
     "  --cloud-harness <h>     харнесс облачной руки (по умолчанию claude-code)",
     "  --timeout <ms>          таймаут агента и gate (по умолчанию 600000)",
+    "  --local-timeout-by-class <class=ms,...>  HYB-0.6: таймаут локальной ноги по классам (напр. build=300000,patch=300000,docs=300000); облачная нога и preflight не затрагиваются; классы без записи — глобальный --timeout",
     "  --token-budget <n>      бюджет токенов попытки: abort при накопленных ≥ n (по умолчанию 2000000 — предохранитель от петель; успешная задача набирает 300-800k; 0 — выкл; TI-9)",
     "  --modeled-input-per-1k <n>  HYB-0.2 modeled: сценарная цена входа облачной руки, USD/1k (только парой с --modeled-output-per-1k)",
     "  --modeled-output-per-1k <n> HYB-0.2 modeled: сценарная цена выхода облачной руки, USD/1k",
@@ -167,8 +168,30 @@ function usage() {
   ].join("\n");
 }
 
+// HYB-0.6: per-class бюджет локальной ноги (эксперимент по атласу отказов
+// docs/hybrid-0.5-failure-atlas-2026-12-20.md): flip-классам ранняя эскалация
+// вместо сжигания глобальных 600 s. Только локальные ноги (always-local и
+// router-local); облако/preflight — глобальный --timeout без изменений.
+function parseLocalTimeoutByClass(value) {
+  const map = {};
+  for (const part of value.split(",").map((v) => v.trim()).filter(Boolean)) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) throw new Error(`--local-timeout-by-class: нужен формат class=ms (получено «${part}»)`);
+    const cls = part.slice(0, eq).trim();
+    const ms = Number(part.slice(eq + 1).trim());
+    if (!Number.isFinite(ms) || ms <= 0) throw new Error(`--local-timeout-by-class: для класса «${cls}» нужен положительный ms`);
+    map[cls] = ms;
+  }
+  if (Object.keys(map).length === 0) throw new Error("--local-timeout-by-class: нужен хотя бы один класс=ms");
+  return map;
+}
+
+function localTimeoutForClass(options, taskClass) {
+  return options.localTimeoutByClass?.[taskClass] ?? options.timeoutMs;
+}
+
 function parseArgs(argv) {
-  const options = { ...DEFAULTS, keep: false };
+  const options = { ...DEFAULTS, keep: false, localTimeoutByClass: {} };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     const next = () => {
@@ -189,6 +212,7 @@ function parseArgs(argv) {
       case "--cloud-model": options.cloudModel = next(); break;
       case "--cloud-harness": options.cloudHarness = next(); break;
       case "--timeout": options.timeoutMs = Number(next()); break;
+      case "--local-timeout-by-class": options.localTimeoutByClass = parseLocalTimeoutByClass(next()); break;
       case "--token-budget": options.tokenBudget = Number(next()); break;
       case "--agent-steps": options.agentSteps = Number(next()); break;
       case "--modeled-input-per-1k": options.modeledInputPer1kUsd = Number(next()); break;
@@ -712,6 +736,14 @@ async function runBench(options) {
     console.error("hybrid-bench: --timeout должен быть положительным числом");
     return 2;
   }
+  // HYB-0.6: класс в --local-timeout-by-class обязан существовать в корпусе —
+  // опечатка не должна тихо превращаться в глобальный таймаут на всём прогоне.
+  const corpusClasses = new Set(HYBRID_CORPUS.map((t) => t.taskClass));
+  const unknownTimeoutClass = Object.keys(options.localTimeoutByClass ?? {}).find((c) => !corpusClasses.has(c));
+  if (unknownTimeoutClass) {
+    console.error(`hybrid-bench: --local-timeout-by-class: класс «${unknownTimeoutClass}» отсутствует в корпусе (${[...corpusClasses].join(", ")})`);
+    return 2;
+  }
   const { book: modeledBook, error: modeledError } = buildModeledPriceBook(options);
   if (modeledError) {
     console.error(`hybrid-bench: ${modeledError}`);
@@ -819,21 +851,24 @@ async function runBench(options) {
             escalationReason: "infra", worktreePath: null, worktreeIsolated: false,
             error: `worktree: ${created.error}`,
             stdoutTail: null, stderrTail: null,
-            features: buildAttemptFeatures({ task, harness: options.localHarness, model: null, timeoutMs: options.timeoutMs, isCloud: arm === "always-cloud", repoIdentity: gitRoot }),
+            features: buildAttemptFeatures({ task, harness: options.localHarness, model: null, timeoutMs: arm === "always-cloud" ? options.timeoutMs : localTimeoutForClass(options, task.taskClass), isCloud: arm === "always-cloud", repoIdentity: gitRoot }),
             bundleMode: bundleModeOf(options.localHarness),
           });
           continue;
         }
         worktrees.push(created.worktree);
         const worktreePath = created.worktree.path;
+        // HYB-0.6: эффективный бюджет локальной ноги этого класса; features
+        // попытки получают его же через timeoutMs (deadlineMs в записи).
+        const localTimeoutMs = localTimeoutForClass(options, task.taskClass);
         if (arm === "always-local") {
-          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook }));
+          records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: localTimeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook }));
         } else if (arm === "always-cloud") {
           records.push(await runAttempt({ task, arm, attemptIndex: 1, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot, modeledBook }));
         } else {
           // router: локальная попытка в worktree, при gate-fail — облачная
           // ступень по тому же артефакту (fix-not-redo — HYB-2.2, здесь только замер).
-          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook });
+          const local = await runAttempt({ task, arm, attemptIndex: 1, harness: options.localHarness, model: options.localModel, worktreePath, timeoutMs: localTimeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: false, repoIdentity: gitRoot, modeledBook });
           records.push(local);
           if (!local.gatePassed) {
             records.push(await runAttempt({ task, arm, attemptIndex: 2, harness: options.cloudHarness, model: options.cloudModel, worktreePath, timeoutMs: options.timeoutMs, tokenBudget: options.tokenBudget, agentSteps: options.agentSteps, isCloud: true, repoIdentity: gitRoot, modeledBook }));
