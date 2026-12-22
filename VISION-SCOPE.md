@@ -6,13 +6,14 @@
 > [docs/CONCEPT.md](./docs/CONCEPT.md) (§13 — стадии развития), [ROADMAP-STRATEGY.md](./ROADMAP-STRATEGY.md)
 > (позиционирование), [ROADMAP.md](./ROADMAP.md) (очередь §1 и реестр §3),
 > факт против скоупа — по [CHANGELOG.md](./CHANGELOG.md).
+>
+> **Актуализация 22.12.2026 (пивот):** целевой фокус — **verified subagent delegation** на базе Hybrid Gate Router. §1, §3 и §4 отражают целевой скоуп; детальный keep/freeze/remove, этапы SCOPE-2…SCOPE-5 и KPI — в **§11**. §6–§10 — историческая фиксация релиза 0.1.0/0.1.1 и процесса dogfooding (не отменяет §11).
 
 ## 1. Назначение и принципы
 
-agent-steward — локально-первый супервизор для OpenCode и других харнессов: расписание,
-DAG-зависимости, матрицы fan-out, политики качества и наблюдаемость вокруг объективного
-Quality Gate. Принципы (CONCEPT §13–14, ROADMAP-STRATEGY):
+agent-steward — локально-первый слой **верифицированного делегирования сабагентам** для OpenCode и других харнессов: bounded task → выбор исполнителя/модели → изолированная попытка → объективный Quality Gate → эскалация по артефакту (fix-not-redo) → вердикт и полная стоимость в леджер → обучение карты способностей. DAG, матрицы, worktree-изоляция и durable-слой — механика этого контура, а не отдельные продукты. Принципы (CONCEPT §13–14, ROADMAP-STRATEGY):
 
+- **Фокус после 22.12.2026.** Всё, что не усиливает контур «делегировать → проверить → эскалировать по артефакту → записать цену → научиться», выводится из продукции (порядок — §11).
 - **Бесплатно и open source навсегда.** MIT, без SaaS, аккаунтов и облачной телеметрии.
 - **Данные локально.** Control plane, история, логи и аудит — на машине пользователя.
 - **Честные метрики.** Каждая цифра публикуется со знаменателем, датой и источником;
@@ -29,25 +30,64 @@ Quality Gate. Принципы (CONCEPT §13–14, ROADMAP-STRATEGY):
 | **0.x — стабилизация** | Закрытие R1–R6 по [ROADMAP.md](./ROADMAP.md) §1; доказательная база §3.4; кросс-харнес adapter #1 и capability feed (ST-131.x, ST-132.1 — WAVE-2f) | §1 = 0 правдиво; CI 3 ОС зелёный; doc-gate зелёный; облачный живой смоук adapter #1 с реальными credentials |
 | **1.0.0 — универсальность** | CONCEPT §13.4 Stage 2–3: mission runtime независимо от OS-scheduler, Agent Executor Interface, любой агент через MCP или стандартные API | Стабильные публичные контракты pipeline/ledger; адаптеры харнессов по запросу (ST-122.4) |
 
-## 3. Скоуп включён
+## 3. Скоуп включён (целевой, после пивота 22.12.2026)
 
-- **Ядро:** OS scheduler (schtasks/cron/launchd/at), durable DAG с leases и DLQ,
-  recovery, Quality Gates, approvals, savings ledger, capability routing (слой 2).
-- **Харнессы (`AgentInvoker`):** `opencode`, `dsh-headless`, `acp`, `cursor-cli` — есть;
-  adapter #1 Claude Code (`claude-code`) — WAVE-2f (ST-131.1–131.3). Остальные адаптеры
-  (Codex, Gemini — ST-122.4) — по запросу после триггера §3.5.
-- **Доказательность:** объективные гейты, еженедельная компаундинг-аналитика,
-  per-model таблицы гейтов как артефакты в репозитории, демо связано из README.
-- **Локали:** ru/en/zh/tr — равноправны (AGENTS.md).
+- **Контур верифицированного делегирования:** mission/ad-hoc run как основной вход,
+  pipeline-as-code и DAG (`dependsOn`, `nextTaskOnSuccess`/`nextTaskOnError`), матрицы
+  fan-out, worktree/guard/write-scope, durable-слой (journal, leases, идемпотентность,
+  DLQ, recovery), `dry-run`.
+- **Исполнители и контракт:** `src/invokers/` (`agent-invoker.ts`, `generic-http-invoker.ts`,
+  `tool-policy.ts`, `usage-parser.ts`); адаптеры OpenCode (тонкий), Claude Code, Codex,
+  generic HTTP (DeepSeek/GigaChat/любой OpenAI-совместимый endpoint), локальные
+  Ollama/LM Studio; контракт делегирования (`delegation-contract.ts`, `delegation-gate.ts`,
+  `delegation-report.ts`), роли worker→reviewer (`crew.ts`, базовый `agents.ts`).
+- **Приёмка и эскалация:** `gate-spec.ts`, `gate-integrity.ts` (снапшоты, маски,
+  suspicious-pass, карантин), таксономия pass/fail/flake/infra_fail; эскалация по
+  артефакту fix-not-redo (`escalation.ts`, `escalation-context.ts`, `hybrid-bundle.ts`,
+  `degradation-ladder.ts`); `context-cache.ts`, `prompt-budget.ts`; бюджет/леджер полной
+  стоимости (`budget.ts`, `cloud-spend-cap.ts`, `provider-budgets.ts`, `savings*.ts`).
+- **Роутинг:** `src/core/router/` (L1 статические правила, L2 capability-математика,
+  L3 planner только декомпозиция), `hybrid-policy.ts`, `hybrid-presets.ts`,
+  `hybrid-failover.ts`, `hybrid-providers.ts`, `hybrid-usage.ts`, `routing-config.ts`,
+  `routing-spend.ts`, `routing-tools.ts`, `model-profile.ts`; `hybrid-router-v2.ts` —
+  только shadow (enforce выключен до shadow-win на различных задачах, HYB-1.6).
+- **Local Lab (в части роутинга):** `local-model-probe.ts`, `local-model-setup.ts`,
+  `local-vram.ts`, `local-model-recommend.ts`, `local-models-status.ts`,
+  `local-models-economics.ts`, `local-ctx.ts`, `doctor.ts` в части маршрутизации.
+- **Доказательность:** корпус/бенч/недельные отчёты (`hybrid-bench.ts`,
+  `hybrid-weekly.ts`, `weekly-compounding.ts`, `eval-shadow-win.ts`, `eval-suite.ts`),
+  честная экономика с датой и знаменателем.
+- **Поверхности:** `core-entry.ts` (`./core`), `mcp.ts` как основной универсальный вход,
+  тонкий CLI, тонкий OpenCode-адаптер (`index.ts`, `runtime.ts`), SQLite с аддитивными
+  миграциями, лёгкий CLI-отчёт по использованию/стоимости.
+- **Документация и CI:** целевые языки — EN + RU (zh/tr сохраняются до SCOPE-3, но не
+  развиваются и снимаются с обязательного locale-гейта вместе с SCOPE-3); 3-OS CI и
+  chaos/nightly для durable-слоя (Windows — первый класс и ров).
+- **Текущая поверхность 0.1.5:** пока несёт scheduler/UI/RPC/i18n/уведомления/аналитику и
+  37 инструментов / 65 RPC-методов; это объект SCOPE-2…SCOPE-4, а не целевой скоуп.
 
 ## 4. Скоуп НЕ включён
 
 - SaaS, аккаунты, платные функции, облачная телеметрия.
-- TUI/GUI-рендерер удалён решением CUT-1 (v0.0.13); остаётся HTTP-дашборд на `src/server.ts`.
+- **Периферия (выводится пивотом, SCOPE-2…SCOPE-4):** OS scheduler и триггеры
+  (cron/one-shot/file/git/webhook/MCP-events/automations), HTTP-дашборд и RPC/`serve`,
+  i18n и locale-файлы, уведомления/Telegram/нативные тосты, одобрения и их API,
+  триаж/`local-ai`, шаблоны/перенос задач/профили/интеграции/обратная связь, побочные
+  продукты (`recipes.ts`, `verified-chat.ts`, `scaffold.ts`), аналитика/Prometheus/OTEL/
+  self-analysis/daygate (кроме одного лёгкого CLI-отчёта), сайт/листинги/посты.
+- **Заморожено (не развивать, вне default-профиля):** Router v2 enforce и flywheel/LoRA
+  (`dataset-export.ts`, `lora-capability.ts`, `ab-local.ts`, `agents-advanced.ts`,
+  `calibration-apply.ts`); `runner-docker.ts`, `runner-ssh.ts`; адаптеры `cursor-cli`,
+  `acp`, `dsh-headless`, `dsh.ts`; cross-run memory (`cross-run-memory.ts`,
+  `cross-run-memory-store.ts`, `memory-browser.ts`); `run-replay.ts`/`run-inspector.ts` —
+  только опциональный CLI-lite.
+- TUI/GUI-рендерер удалён решением CUT-1 (v0.0.13); HTTP-дашборд `src/server.ts` теперь
+  тоже выводится (SCOPE-3).
 - Локальный `npm publish` с рабочей машины — запрещён: публикация только тегом через
   `.github/workflows/release.yml` (OIDC + provenance).
 - Изменение гранулярности `capability_map` (task_type, model, trigger_kind, executor) —
-  отдельная задача со сменой `SCHEMA_VERSION`; в WAVE-2f не делается (ST-132.1 сохраняет ключ).
+  отдельная задача со сменой `SCHEMA_VERSION`; миграции только аддитивные и идемпотентные
+  (текущая `SCHEMA_VERSION=22`, следующая — по отдельному решению; см. §11).
 
 ## 5. Решения, зафиксированные этим документом
 
@@ -57,6 +97,11 @@ Quality Gate. Принципы (CONCEPT §13–14, ROADMAP-STRATEGY):
 - **Коррекция счёта очереди:** всего было 18 строк = 14 P2 + 4 P1. Прежние «19/5» —
   ошибка спецификации мейнтейнера-ассистента; верное число — 18/4. Запись — в
   [ROADMAP.md](./ROADMAP.md) §1 и CHANGELOG (WAVE-2f).
+- **Пивот 22.12.2026 (решение владельца):** целевой фокус — verified subagent delegation
+  на базе Hybrid Gate Router; периферия скрывается (SCOPE-2) и механически выводится
+  (SCOPE-3/SCOPE-4), ядро доказывается (SCOPE-5). Детали, keep/freeze/remove и KPI — §11.
+  Это решение уточняет вариант B от 10.12.2026 и не отменяет запреты §4; до выполнения
+  SCOPE-2/3 код 0.1.5 и действующие locale-гейты остаются как есть.
 
 ## 6. DoD релиза v0.1.0 (волна 2g)
 
@@ -210,3 +255,172 @@ repeat-proof (см. строку 15). Финал WAVE-3d2 (2026-12-11): стро
 - **Push-handoff (WAVE-3g):** CI per-SHA без cancel; push `dev` → зелёный CI на SHA →
   fast-forward `main` → зелёный CI `main` на том же SHA; отменённые прогоны — не
   доказательство, rerun запрещён (полная редакция — ROADMAP §4 п. 21).
+
+## 11. Пивот 22.12.2026 — verified subagent delegation
+
+Решение владельца 22.12.2026: agent-steward уходит от конкуренции за расписание,
+дашборд, уведомления и аналитику и становится **ядром верифицированного делегирования
+сабагентам** с Hybrid Gate Router в качестве механизма выбора исполнителя/модели.
+Тактическая очередь — [ROADMAP.md](./ROADMAP.md) §1.5 и §3.7; позиционирование и
+горизонты — [ROADMAP-STRATEGY.md](./ROADMAP-STRATEGY.md); концепция — [docs/CONCEPT.md](./docs/CONCEPT.md)
+§13.6.
+
+### 11.1 Продуктовая формула и цикл
+
+**Формула:** главный агент делегирует ограниченную задачу → оркестратор выбирает
+исполнителя и модель (local/cloud/CLI-харнесс/generic HTTP) → изолированная попытка →
+объективный Quality Gate → при stable fail эскалация с артефактом (diff + gate-лог +
+падающие тесты; fix-not-redo, а не пере-решение с нуля) → повторный gate → вердикт и
+полная стоимость в леджер → карта способностей учится на исходе.
+
+1. **Делегирование:** ограниченная задача с явным критерием приёмки (bounded task +
+   acceptance gate), а не «сделай что-нибудь».
+2. **Маршрут:** L1-правила и L2 capability-карта выбирают исполнителя/модель; Router v2
+   остаётся в shadow до win на различных задачах (HYB-1.6).
+3. **Попытка:** изоляция worktree/guard/write-scope, durable-запись, lease, идемпотентность;
+   внешние эффекты — через intents до вердикта.
+4. **Приёмка:** `pass | fail | flake | infra_fail`; модель не выносит вердикт и не
+   подавляет gate; gate-integrity защищает определение gate и файлы проверок.
+5. **Эскалация по артефакту:** следующая ступень получает diff, gate-лог и падающие тесты
+   и **правит артефакт**; тот же gate перепроверяет результат.
+6. **Учёт и обучение:** вердикт, маршрут, токены, цена gate, retry и double-pay
+   записываются в леджер; карта способностей обновляется по исходам.
+
+**Единица ценности** — верифицированное делегирование (bounded task × executor/model ×
+verdict × full cost), а не расписание, не панель и не «умный чат».
+
+### 11.2 Оставить (ядро)
+
+- **Оркестрация и исполнение:** mission/task-модель, ad-hoc run как основной вход,
+  pipeline-as-code + DAG (`pipeline-spec.ts`, `pipeline-map.ts`, `pipeline-apply.ts`,
+  `pipeline-io.ts`, `dependsOn`, `nextTaskOnSuccess`/`nextTaskOnError`), матрицы
+  (`matrix.ts`), минимальные workspace-механизмы (`workspaces.ts`), изоляция (`worktree.ts`,
+  `worktree-run.ts`, `guard.ts`, `write-scope-masks.ts`), durable-слой (run journal,
+  leases, идемпотентность, DLQ, recovery), `dry-run.ts`.
+- **Сабагенты и исполнители:** `src/invokers/` (`agent-invoker.ts`, `generic-http-invoker.ts`,
+  `tool-policy.ts`, `usage-parser.ts`); адаптеры OpenCode (тонкий), Claude Code, Codex,
+  generic HTTP (DeepSeek/GigaChat/OpenAI-совместимые), локальные Ollama/LM Studio;
+  контракт делегирования (`delegation-contract.ts`, `delegation-gate.ts`,
+  `delegation-report.ts`), роли `crew.ts` (worker→reviewer), базовый `agents.ts`
+  (`agents-advanced.ts` заморожен).
+- **Приёмка и эскалация:** `gate-spec.ts`, `gate-integrity.ts` (снапшоты, маски,
+  suspicious-pass, карантин), вердикты pass/fail/flake/infra_fail; `escalation.ts`,
+  `escalation-context.ts`, `hybrid-bundle.ts`, `degradation-ladder.ts`; минимальные
+  `context-cache.ts` и `prompt-budget.ts`.
+- **Роутинг и экономика:** `src/core/router/` (`capability-math.ts`, `dispatch.ts`,
+  `escalation.ts`, `planner.ts` — только декомпозиция, `rules.ts`); `hybrid-router-v2.ts`
+  (shadow only), `hybrid-policy.ts`, `hybrid-presets.ts`, `hybrid-failover.ts`,
+  `hybrid-providers.ts`, `hybrid-usage.ts`, `routing-config.ts`, `routing-spend.ts`,
+  `routing-tools.ts`, `model-profile.ts`; `budget.ts`, `cloud-spend-cap.ts`,
+  `provider-budgets.ts`, `savings.ts`, `savings-ledger.ts`.
+- **Local Lab без триажа:** `local-model-probe.ts`, `local-model-setup.ts`,
+  `local-vram.ts`, `local-model-recommend.ts`, `local-models-status.ts`,
+  `local-models-economics.ts`, `local-ctx.ts`, `doctor.ts` (routing-часть).
+- **Доказательство:** `hybrid-bench.ts`, `hybrid-weekly.ts`, `weekly-compounding.ts`,
+  `eval-shadow-win.ts`, `eval-suite.ts`; отчёты с датой, знаменателем и методикой.
+- **Данные и платформа:** SQLite-таблицы tasks/runs/run_steps/journal/leases/gate_outcomes/
+  capability_map/usage/budgets; hash-chain `gate_outcomes`; аддитивные идемпотентные
+  миграции (`SCHEMA_VERSION=22`); `secrets.ts` в минимальном объёме; `permissions.ts`/
+  tool-policy в урезанном виде; аудит только gate/ledger/delegation.
+- **Интерфейсы и документация:** `core-entry.ts` (`./core`), `mcp.ts` (основной
+  универсальный вход), тонкий `cli.ts`, тонкий OpenCode-адаптер (`index.ts`, `runtime.ts`);
+  `docs/CONCEPT.md`, `docs/ROUTER.md`, `docs/ARCHITECTURE.md` в урезанном виде, quickstart,
+  demo-транскрипт; целевые языки документации — EN + RU; 3-OS CI (Windows — ров) и
+  chaos/nightly для durable-слоя.
+
+### 11.3 Заморозить
+
+Не развивать, не включать в default-профиль и сборку по умолчанию; изменение статуса —
+только отдельным решением владельца, записанным в ROADMAP/CHANGELOG:
+
+- **Router v2 enforce и flywheel/LoRA:** `dataset-export.ts`, `lora-capability.ts`,
+  `ab-local.ts`, `agents-advanced.ts`, `calibration-apply.ts`. HYB-1.6 остаётся
+  измерительной строкой, HYB-4.2 — условной и заблокированной до доказанного Pareto
+  (HYB-0.2) и shadow-win на различных задачах.
+- **Runner-расширения:** `runner-docker.ts`, `runner-ssh.ts`.
+- **Адаптеры:** `cursor-cli`, `acp`, `dsh-headless`, `dsh.ts`.
+- **Cross-run memory:** `cross-run-memory.ts`, `cross-run-memory-store.ts`,
+  `memory-browser.ts`.
+- **Replay/inspector:** `run-replay.ts`, `run-inspector.ts` — только опциональный CLI-lite,
+  не продуктовая поверхность.
+
+### 11.4 Вывести из продукта (SCOPE-2…SCOPE-4)
+
+Сначала скрыть за legacy-флагом/профилем без удаления (SCOPE-2), затем механически удалить
+код, тесты, документацию и счётчики doc-gate (SCOPE-3/4); БД-миграции остаются
+аддитивными.
+
+- **Scheduler и триггеры:** `src/core/scheduler/*` (ad-hoc run переносится в mission/runner),
+  `native-scheduler.ts`, `cron-to-schtasks.ts`, `schedule-v2.ts`, `schedule-gate.ts`,
+  `one-shot.ts`, `task-next-run.ts`, `task-pause.ts`, `catch-up.ts`, `file-watcher.ts`,
+  `git-trigger.ts`, `github-loop.ts`, `github-sink.ts`, `automations-overlay.ts`,
+  `host-automation-interop.ts`, `event-correlation.ts`, `dead-man-watchdog.ts`.
+- **UI, RPC, i18n, сайт:** `server.ts`, `rpc.ts`, `serve.ts`, `dashboard-i18n*.ts`,
+  `i18n.ts`, `locales/*.json`, `mission-board.ts`, `run-panel-api.ts`; `site/`,
+  `scripts/build-site.mjs`, `docs/LISTINGS.md`, `docs/POSTS.md`, Pages/SEO-скрипты и тесты
+  `test-dashboard*`, `test-i18n*`, `test-locale*`, `test-rpc*`.
+- **Уведомления, одобрения, триаж, побочные продукты:** `notifications.ts`,
+  `native-notify.ts`, `telegram.ts`, `telegram-digest.ts`, `triage*.ts`, `local-ai.ts`,
+  `approval-api.ts`, `feedback.ts`, `templates.ts`, `task-transfer.ts`, `integrations.ts`,
+  `profiles.ts`, `recipes.ts`, `verified-chat.ts`, `scaffold.ts`; `settings.ts` сжимается
+  до core-конфига; `analytics.ts`, `analytics-snapshot.ts`, `self-analysis.ts`,
+  `prometheus.ts`, `otel.ts`, `daygate.ts` — оставить один лёгкий CLI-отчёт.
+- **Инструменты агента (37 → 13–15):**
+  - **Оставить:** `run_task_now` (семантика «запустить миссию/делегирование»),
+    `get_history`/`get_task_logs` (свести в `get_run`/`list_runs`), `dry_run`,
+    `pipeline_validate`, `pipeline_apply`, `matrix_control`, `manage_workspaces`,
+    `manage_routing`, `manage_local_ai` (probe/setup/status), `manage_secrets`, `get_usage`
+    (заменяет `get_metrics` и `get_analytics`), опционально `list_executors`.
+  - **Удалить:** `schedule_task`, `schedule_advanced`, `update_task`, `update_advanced`,
+    `delete_task`, `pause_task`, `resume_task`, `emit_event`, `send_notification`,
+    `list_approvals`, `decide_approval`, `manage_templates`, `transfer_tasks`, `report_bug`,
+    `get_dashboard_info`, `manage_profiles`, `manage_settings`, `get_audit_log`,
+    `backup_db`, `restore_db`, `cleanup_history`, `self_analysis`. `get_metrics`/`get_analytics`
+    заменяются `get_usage`.
+  - Переименования и удаления инструментов сопровождаются таблицей миграции в
+    CHANGELOG/README; старые имена не обещаются как вечные алиасы.
+
+### 11.5 Этапы и гейты
+
+| Этап | Приоритет | Содержание | Критерий приёмки |
+|---|---|---|---|
+| **SCOPE-1** | — | Решение записано в документацию (этот коммит): ROADMAP-STRATEGY, VISION-SCOPE §11, ROADMAP §1.5/§3.7, CONCEPT §13.6, READMEs | doc-gate зелёный; код не изменён |
+| **SCOPE-2** | P1 | Скрыть периферию за legacy-флагом/отдельным entry; core-only tool profile; default-путь ядра через MCP/CLI/`./core` | default-профиль работает без scheduler/UI/notification-обвязки; тесты доказывают; ничего не удалено |
+| **SCOPE-3** | P1 | Механически удалить периферию из §11.4 (код, тесты, доки, счётчики doc-gate); снять zh/tr с обязательного locale-гейта (AGENTS/CI/тесты — отдельным изменением); целевые доки EN+RU | `npm test` зелёный после чистки; DB-миграции аддитивны; в пакете нет мёртвых exports/скриптов |
+| **SCOPE-4** | P1 | Сократить инструменты 37 → 13–15 по §11.4; обновить MCP-схемы, CLI, README/TOOLS/FEATURES/COMPATIBILITY и doc-gate-счётчики; миграционная таблица имён | счётчики в доках совпадают с кодом; MCP — основной вход; старые вызовы дают понятную ошибку/указание миграции |
+| **SCOPE-5** | P1 | Доказательная петля: расширенный корпус HYB-0.1/0.2, HYB-1.6 на различных задачах, семантические гейты ST-119, усиление контракта делегирования (артефакт провала → fix-not-redo), первый verified delegation <10 мин по MCP/CLI + demo-транскрипт | датированные артефакты с знаменателями; quickstart воспроизводим; retention/full cost и KPI §11.6 измерены |
+
+**Совместимость:** удаление периферии не требует разрушительных миграций БД — таблицы
+прошлых запусков остаются читаемыми; `SCHEMA_VERSION=22` не поднимается без отдельной
+задачи. До выполнения SCOPE-2/3 релиз 0.1.5 и его поверхность остаются как есть; freeze
+касается нового развития, а не немедленного сноса.
+
+### 11.6 KPI пивота (все цифры — с датой, знаменателем и источником)
+
+- **Pareto:** удержание gate-pass ≥95% от always-cloud при экономии полной стоимости ≥30%
+  на расширенном корпусе HYB-0.1/0.2; если кривая не сходится — сужение до классов или
+  пауза (kill-гейт HYB-0.2).
+- **Доля прогонов с gate + routing-трассой:** ≥90% корпуса и новых делегирований, цель
+  ≥95%.
+- **Доля пустых «успехов» сабагента** (gate-pass без содержательного изменения/проверки):
+  база — 1/2 принятых always-local в HYB-0.4 (пустой патч, 2026-12-22); цель — 0 на
+  семантическом корпусе ST-119.
+- **Time-to-first-verified-delegation (MCP/CLI):** <10 мин по quickstart; медиана <5 мин
+  в онбординге (база не измерена, 2026-12-22).
+- **Активные харнессы/провайдеры в корпусе:** база — 7 CLI-харнессов, generic HTTP нет
+  (2026-12-12); цель — ≥1 generic-http путь (DeepSeek или GigaChat) с probe в корпусе,
+  затем матрица HYB-3.7.
+- **Покрытие usage для честной цены:** ≥90% новых гибридных запусков (база 54/462 на
+  2026-12-11).
+
+### 11.7 Языки и совместимость
+
+- **Документация:** целевые языки после пивота — EN (основной) + RU. ZH/TR-переводы
+  замораживаются (не развиваются) и снимаются с обязательного паритета вместе с SCOPE-3,
+  когда будут обновлены AGENTS/CI/тесты; до этого действующие проверки четырёх локалей
+  остаются зелёными, а READMEs несут пометку о пивоте.
+- **Код и данные:** Windows остаётся первоклассной целью 3-OS CI и рвом продукта;
+  durable-слой сохраняет chaos/nightly; миграции БД — только аддитивные и идемпотентные.
+- **Что не делаем даже после пивота:** SaaS/аккаунты/телеметрию, свой редактор/UI,
+  каталог моделей, визуальный билдер, платные тарифы, онлайн-обучение, open-ended
+  AGI-swarm (CONCEPT §8).
