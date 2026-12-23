@@ -92,8 +92,8 @@ try {
     ...(distSchemas.match(/validateTaskInputRanges\(/g) ?? []),
   ];
   check(
-    "Q2.1 валидация вызвана в MCP create, update и RPC create (3 вызова + definition)",
-    calls.length >= 4,
+    "Q2.1 валидация вызвана в MCP create/update и definition (RPC create удалён в SCOPE-3)",
+calls.length >= 3
   );
 } finally {
   removeTestHomeSync(tempRoot);

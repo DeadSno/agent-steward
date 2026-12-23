@@ -6,11 +6,9 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_ERROR_STREAK_PAUSE,
   extractCreateIntentPaths,
-  runTaskNow,
   shouldPauseAfterConsecutiveErrors,
-} from "./scheduler/run-now.js";
-import { createSchedulerBackend } from "./scheduler/index.js";
-import { notifyTaskCompletion, notifyInflightBudgetExceeded } from "../notifications.js";
+} from "./scope-check.js";
+import { runTaskDirect } from "./direct-run.js";
 import {
   finishRun,
   getHistoryForBudget,
@@ -26,7 +24,7 @@ import { recordGateVerdict } from "../db/capability-repo.js";
 import { inferTaskClassFromTools, resolveModelProfile } from "./model-profile.js";
 import { markInterruptedRunWithPartialEdits } from "../db/run-journal.js";
 import { deleteSetting, decrementCounterSetting } from "../db/settings-repo.js";
-import { getTask, listTasks } from "../db/tasks-repo.js";
+import { getTask, listTasks, saveTask } from "../db/tasks-repo.js";
 import { getWorkspace } from "../workspaces.js";
 import { loadSettings } from "../settings.js";
 import {
@@ -1001,7 +999,7 @@ async function loadRetryConfig(taskName: string): Promise<{ count: number; delay
  */
 async function triggerTask(taskName: string): Promise<boolean> {
   try {
-    await runTaskNow(taskName);
+    await runTaskDirect(taskName);
     return true;
   } catch (err: unknown) {
     logRecorderEvent("chain.trigger_failed", taskName, {
@@ -1075,7 +1073,7 @@ async function runRetry(taskName: string, delaySec: number): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, delay * 1000));
 
   try {
-    await runTaskNow(taskName);
+    await runTaskDirect(taskName);
     logRecorderEvent("retry.started", taskName);
   } catch (err: unknown) {
     logRecorderEvent("retry.failed", taskName, {
@@ -1336,11 +1334,6 @@ async function main() {
       );
       if (decision.allowed) return;
       console.log(decision.message);
-      void notifyInflightBudgetExceeded(decision).catch((err: unknown) => {
-        console.error(
-          `[agent-steward] ST-121.1: алерт не отправлен: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
       process.exitCode = BUDGET_GATE_SKIP_EXIT_CODE;
       return;
     } catch (err) {
@@ -1748,7 +1741,7 @@ export async function cleanupWindowsOneShotTask(taskName: string, deps: OneShotC
   const definition = getDefinition(taskName);
   if (definition?.triggerType !== "once") return false;
 
-  const deleteTask = deps.deleteTask ?? ((name: string) => createSchedulerBackend().deleteTask(name));
+  const deleteTask = deps.deleteTask ?? (async (_name: string) => {});
   try {
     await deleteTask(taskName);
     logRecorderEvent("oneshot.cleaned", taskName);
@@ -1792,15 +1785,6 @@ async function handleCompletion(
   tokens?: number | null,
   costUsd?: number | null,
 ): Promise<void> {
-  // Уведомление о завершении (webhook). Ошибки отправки логируются внутри
-  // и не влияют на историю, цепочки и повторы. Пропуск guard не уведомляем:
-  // для него нет отдельного шаблона, а шум в уведомлениях не нужен.
-  if (st !== "skipped") {
-    await notifyTaskCompletion(taskName, st, durationMs, error, tokens, costUsd, {
-      asyncTriage: true,
-    });
-  }
-
   // P2-27: Windows не удаляет ONCE-задачи сам, а флаг schtasks `/z` на
   // практике ломает создание задачи («task XML ... EndBoundary»).
   // Поэтому снимаем отработавшую one-shot задачу из Планировщика здесь.
@@ -1892,7 +1876,8 @@ async function handleCompletion(
       const threshold = Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_ERROR_STREAK_PAUSE;
       const streak = countConsecutiveErrors(taskName);
       if (!retryScheduled && shouldPauseAfterConsecutiveErrors(streak, threshold)) {
-        await createSchedulerBackend().pauseTask(taskName);
+        const streakDef = getTask(taskName);
+        if (streakDef) saveTask({ ...streakDef, paused: true });
         logRecorderEvent("error.auto_pause", taskName, {
           status: st,
           reason: `QA-ERROR-STREAK: ${streak} подряд ошибок/таймаутов при пороге ${threshold}; нужен явный retry/resume`,

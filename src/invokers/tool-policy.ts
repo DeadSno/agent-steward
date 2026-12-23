@@ -13,15 +13,15 @@ export interface HarnessConfig {
 }
 
 const RESTRICTED: Record<Exclude<HarnessName, "opencode">, ToolName[]> = {
-  "dsh-headless": ["list_tasks", "get_history", "get_task_logs", "dry_run", "run_task_now", "emit_event"],
-  acp: ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_metrics"],
-  "cursor-cli": ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
+  "dsh-headless": ["get_run", "list_runs", "dry_run", "run_task_now", "list_executors"],
+  acp: ["get_run", "list_runs", "dry_run", "get_usage"],
+  "cursor-cli": ["get_run", "list_runs", "dry_run", "get_usage"],
   // ST-131.3: permissions-паритет с cursor-cli — только read/dry-run steward-тулы.
-  "claude-code": ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
+  "claude-code": ["get_run", "list_runs", "dry_run", "get_usage"],
   // ST-133.2 (WAVE-3b): permissions-паритет с claude-code/cursor-cli.
-  codex: ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
+  codex: ["get_run", "list_runs", "dry_run", "get_usage"],
   // ST-122.4: permissions-паритет с claude-code/codex/cursor-cli.
-  gemini: ["list_tasks", "get_task_logs", "get_history", "dry_run", "get_dashboard_info"],
+  gemini: ["get_run", "list_runs", "dry_run", "get_usage"],
 };
 
 export class ToolPolicy {

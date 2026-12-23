@@ -286,62 +286,6 @@ assert(
   "verifier demo: history >=2 и задача demo-gated-fix сохранена (карточка дашборда)",
 );
 
-// Dashboard physical: поднимаем реальный сервер на temp-БД и ищем карточку.
-const dashVerifierPath = path.join(tempRoot, "verify-dashboard.mjs");
-fs.writeFileSync(
-  dashVerifierPath,
-  [
-    `import { initDb, closeDb } from ${JSON.stringify(distUrl("db/index.js"))};`,
-    `import { listTasks } from ${JSON.stringify(distUrl("db/tasks-repo.js"))};`,
-    `import { startDashboardServer, closeDashboardServer } from ${JSON.stringify(distUrl("server.js"))};`,
-    "initDb();",
-    "const deps = {",
-    "  getTasks: async () => listTasks().map((t) => ({ name: t.name, schedule: t.schedule, status: t.paused ? 'paused' : 'enabled', nextRun: t.runAt ?? null, triggerType: t.triggerType, watchPath: t.watchPath ?? null, model: t.model ?? null, priority: t.priority ?? null, dependsOn: t.dependsOn ?? null, workspaceId: t.workspaceId ?? null, matrix: t.matrix ?? null, harness: t.harness })),",
-    "  runTask: async () => { throw new Error('test: run disabled'); },",
-    "  deleteTask: async () => { throw new Error('test: delete disabled'); },",
-    "};",
-    "const started = await startDashboardServer(deps, { preferred: 18923, fallback: 19923 });",
-    "if (!started) { console.log(JSON.stringify({ started: false })); process.exit(0); }",
-    `const page = await (await fetch("http://127.0.0.1:" + started.port + "/")).text();`,
-    `const api = await (await fetch("http://127.0.0.1:" + started.port + "/api/tasks")).text();`,
-    "console.log(JSON.stringify({",
-    "  started: true,",
-    "  port: started.port,",
-    `  pageHasTask: page.includes(${JSON.stringify(DEMO_TASK_NAME)}),`,
-    `  apiHasTask: api.includes(${JSON.stringify(DEMO_TASK_NAME)}),`,
-    "}));",
-    "await closeDashboardServer();",
-    "try { closeDb(); } catch {}",
-    "// Без process.exit: на Windows резкий выход ловит libuv-assertion",
-    "// (UV_HANDLE_CLOSING). После close цикл событий дренируется сам.",
-    "",
-    "",
-  ].join("\n"),
-  "utf8",
-);
-const dashRun = spawnSync(process.execPath, [dashVerifierPath], {
-  cwd: root,
-  encoding: "utf8",
-  env: { ...process.env, ...physEnv },
-  timeout: 60_000,
-});
-// Сервер пишет свой лог в stdout ДО нашего JSON — берём последнюю строку.
-// Страница рендерится клиентом из /api/tasks, поэтому карточка видна через API.
-const dashLastLine = (dashRun.stdout ?? "").trim().split("\n").pop() ?? "";
-let dashJson = null;
-try {
-  dashJson = JSON.parse(dashLastLine);
-} catch {
-  dashJson = null;
-}
-assert(
-  dashRun.status === 0 && dashJson?.started === true,
-  `dashboard physical: сервер поднялся на temp-БД (status=${dashRun.status}, stderr=${(dashRun.stderr ?? "").slice(0, 200)})`,
-);
-assert(
-  dashJson?.apiHasTask === true,
-  "dashboard physical: карточка demo-gated-fix видна через /api/tasks (страница рендерит из него)",
-);
 
 // Quickstart physical на той же чистой БД.
 const qsRun = runCli(["quickstart", "--json"], physEnv);

@@ -19,7 +19,7 @@ project: agent-steward
   src/core/prometheus.ts (удалён в SCOPE-3) — включаются переменными окружения процесса,
   отдельного MCP-инструмента под них нет.
 - Аудит как данные: `src/core/audit.ts`, журнал действий инструментов.
-- Обратная связь: `src/core/feedback.ts`, `report_bug`, `self_analysis`
+- Обратная связь: src/core/feedback.ts (удалён в SCOPE-3), `report_bug`, `self_analysis`
   в `src/index.ts` — диагностика с приложенными метриками к отчёту.
 
 ## Инварианты

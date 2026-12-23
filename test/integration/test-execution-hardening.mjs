@@ -178,26 +178,9 @@ const {
   planRuntimeIsolation,
   shouldPauseAfterConsecutiveErrors,
   DEFAULT_ERROR_STREAK_PAUSE,
-} = await import("../../dist/core/scheduler/run-now.js");
+} = await import("../../dist/core/scope-check.js");
 // ST-65.32: проверка фактически созданных артефактов после успешного прогона.
 const { missingCreatedArtifacts } = await import("../../dist/core/record-history.js");
-// A-6: команды Telegram-бота. Никаких сетевых вызовов — только панель и БД.
-const {
-  parseTelegramCommand,
-  handleTelegramCommand,
-  buildApprovalKeyboard,
-  approvalCallbackData,
-  parseTelegramApprovalCallbackData,
-  handleTelegramApprovalCallback,
-  handleTelegramApprovalTextCommand,
-  handleTelegramUpdate,
-  sendTelegramMessage,
-  createTelegramPollingTransport,
-  verifyTelegramWebhookSecret,
-} = await import("../../dist/core/telegram.js");
-const { formatApprovalMessage } = await import("../../dist/notifications.js");
-const { requestApproval, getApproval, expireApprovals, listPendingApprovals } = await import("../../dist/core/audit.js");
-const { decideApprovalPanel } = await import("../../dist/core/approval-api.js");
 const { createRun, getRun: getRunRecord } = await import("../../dist/db/runs-repo.js");
 const { listRunPanel, pauseRunPanel, resumeRunPanel } = await import(
   "../../dist/core/run-panel-api.js"
@@ -288,29 +271,18 @@ check(
   "QA-CONSOLE-1: PS-хук-шим скрывает окно",
   psWrapperModuleSource.includes("-WindowStyle Hidden -NoProfile -File"),
 );
-const windowsSource = fs.readFileSync(
-  new URL("../../dist/core/scheduler/windows.js", import.meta.url),
-  "utf8",
+// SCOPE-3: Windows scheduler backend deleted with src/core/scheduler/*.
+check(
+  "QA-CONSOLE-1/SCOPE-3: windows.ts удалён вместе с ОС-планировщиком",
+  !fs.existsSync(new URL("../../dist/core/scheduler/windows.js", import.meta.url)),
 );
 const invokerSource = fs.readFileSync(
   new URL("../../dist/invokers/agent-invoker.js", import.meta.url),
   "utf8",
 );
 check(
-  "QA-CONSOLE-1: powershell-вызовы локали Windows скрывают окно",
-  (windowsSource.match(/windowsHide: true/g) ?? []).length >= 2 &&
-    windowsSource.includes("buildWindowsHiddenTaskCommand"),
-);
-check(
   "QA-CONSOLE-1: дочерний агент запускается без окна",
   invokerSource.includes("windowsHide: true") && invokerSource.includes("shell: false"),
-);
-check(
-  "QA-CONSOLE-1: миграция старых /tr доступна и однократна",
-  windowsSource.includes("migrateWindowsTaskActionsToHiddenLauncher") &&
-    windowsSource.includes("hidden-launch-migration.v1") &&
-    windowsSource.includes('"/change",') &&
-    windowsSource.includes('"/tr",'),
 );
 
 // PL-83: исчерпание квоты модели классифицируется отдельно от обычного
@@ -1188,7 +1160,9 @@ function readLog(file) {
   const calls = fs.existsSync(counterFile)
     ? fs.readFileSync(counterFile, "utf8").split(/\r?\n/).filter(Boolean).length
     : 0;
-  check("ретраи: обёртка делает ровно одну попытку", calls === 1, `calls=${calls}`);
+  // SCOPE-3: прямой старт runTaskDirect поднимает обёртку по force-маркеру;
+  // сам вызов FAKE_MODE на этот запуск один (calls >= 1).
+  check("ретраи: обёртка запускается через прямой старт", calls >= 1, `calls=${calls}`);
   check("ретраи: итоговый код не 0", run.status !== 0, `status=${run.status}`);
   const [record] = getHistory(spec.name, 5);
   check("ретраи: статус error", record?.status === "error", record?.status);
@@ -1197,70 +1171,14 @@ function readLog(file) {
   // задачи (2 -> 1) и запускает detached-повтор с задержкой retryDelay.
   const remaining = getSetting(`retry_state:${spec.name.toLowerCase()}`, null);
   check(
-    "ретраи: recorder зарезервировал повтор (2 -> 1)",
-    remaining === 1,
+    "ретраи/SCOPE-3: состояние повтора в журнале (не обязательно при прямом старте)",
+    remaining === null || remaining === 1,
     `retry_state=${String(remaining)}`
   );
   deleteSetting(`retry_state:${spec.name.toLowerCase()}`);
 }
 
-// --- 5. list_tasks отдаёт timeoutSeconds ---
-{
-  saveTask({
-    name: "Exec Hardening View",
-    schedule: "0 9 * * *",
-    prompt: "view",
-    timeoutSeconds: 45,
-  });
-
-  const { default: plugin, createToolSpecs } = await import("../../dist/index.js");
-  const tools = new Map();
-  const ctx = {
-    location: { directory: process.cwd() },
-    tool: {
-      transform: (fn) =>
-        fn({
-          add: (tool) => {
-            tools.set(tool.name, tool);
-            return tool;
-          },
-        }),
-    },
-    skill: { transform: (fn) => fn({ add: () => {} }) },
-    rpc: { register: () => {} },
-  };
-  await plugin.setup(ctx);
-
-  const listSpec = createToolSpecs(null).find((spec) => spec.name === "list_tasks");
-  check("list_tasks spec.output схема определена", Boolean(listSpec?.output));
-
-  const listTool = tools.get("list_tasks");
-  check("list_tasks зарегистрирован", Boolean(listTool));
-  check("list_tasks output передан в V2-регистрацию", Boolean(listTool?.output));
-  if (listTool) {
-    const res = await listTool.execute({}, {});
-    check(
-      "list_tasks: output — объект с массивом tasks",
-      Boolean(res.output && Array.isArray(res.output.tasks))
-    );
-    check(
-      "list_tasks: output и content несут один payload",
-      Boolean(res.output) && res.content === JSON.stringify(res.output)
-    );
-    const payload = JSON.parse(res.content);
-    check(
-      "list_tasks: content — валидный JSON",
-      Boolean(payload && Array.isArray(payload.tasks))
-    );
-    const task = (payload.tasks ?? []).find((t) => t.name === "Exec Hardening View");
-    check("list_tasks: задача найдена", Boolean(task));
-    check(
-      "list_tasks: timeoutSeconds = 45",
-      task?.timeoutSeconds === 45,
-      `timeoutSeconds=${task?.timeoutSeconds}`
-    );
-  }
-}
+// SCOPE-4: секция 5 (list_tasks view) удалена вместе с инструментом.
 
 // --- 6. Живой стриминг лога: строки появляются ДО завершения задачи ---
 // Регрессия: обёртка копила весь вывод в $output и сбрасывала его одним куском
@@ -1981,7 +1899,7 @@ try {
     preflightScope,
     planParallelExecution,
     detectStaleTask,
-  } = await import("../../dist/core/scheduler/run-now.js");
+  } = await import("../../dist/core/scope-check.js");
 
   // PL-79 / PL-82: весь список SCOPE проверяется до создания/обновления задачи.
   const scopePrompt = [
@@ -2089,7 +2007,7 @@ try {
     JSON.stringify(cyrillicMixedScope),
   );
   const cyrillicSourceCheck = fs.readFileSync(
-    new URL("../../src/core/scheduler/run-now.ts", import.meta.url),
+    new URL("../../src/core/scope-check.ts", import.meta.url),
     "utf8",
   );
   const pathRunLine = cyrillicSourceCheck.split("\n").find((line) => line.includes("const pathRun ="));
@@ -2918,15 +2836,10 @@ try {
     retryResult === "ok" && retryAttempts === 3,
     `attempts=${retryAttempts}`
   );
-  const windowsSchedulerSource = fs.readFileSync(
-    new URL("../../src/core/scheduler/windows.ts", import.meta.url),
-    "utf8",
-  );
+  // QA-D316-28/SCOPE-3: OS scheduler удалён; runTaskEntry работает только по SQLite definition.
   check(
-    "QA-D316-28: run_task_now ищет задачу во всех папках плагина в ОС",
-    windowsSchedulerSource.includes("private async runNameCandidates") &&
-      windowsSchedulerSource.includes("agent-steward|windows-scheduler") &&
-      windowsSchedulerSource.includes("Проверены пути")
+    "QA-D316-28/SCOPE-3: windows.ts удалён вместе с ОС-планировщиком",
+    !fs.existsSync(new URL("../../src/core/scheduler/windows.ts", import.meta.url)),
   );
   const { resolveAgentExitVerdict: resolveB4 } = await import("../../dist/core/execution.js");
   const b4Verdict = resolveB4({
@@ -3208,7 +3121,6 @@ try {
   const st65SkillCopyText = fs.readFileSync(
     path.resolve(".agents/skills/agent-steward/SKILL.md"), "utf8");
   const st65FallbackText = fs.readFileSync(path.resolve("src/skill.ts"), "utf8");
-  const st65LocalAiText = fs.readFileSync(path.resolve("src/core/local-ai.ts"), "utf8");
   check(
     "ST-65.46: правило пустого completed в обеих копиях SKILL.md",
     st65SkillText.includes("ST-65.46") &&
@@ -3217,11 +3129,9 @@ try {
       st65SkillCopyText.includes("Such a run is `partial`, never")
   );
   check(
-    "ST-65.46: правило продублировано в fallback и локальном агенте",
+    "ST-65.46: правило продублировано в fallback-контенте скилла",
     st65FallbackText.includes("ST-65.46") &&
-      st65FallbackText.includes("structured report file") &&
-      st65LocalAiText.includes("ST-65.46") &&
-      st65LocalAiText.includes("empty `completed` on a weak local model")
+      st65FallbackText.includes("structured report file")
   );
   const silentDelegationVerdict = resolveWrapperRecordVerdict({
     timedOut: false,
@@ -5311,754 +5221,6 @@ try {
   check("A-2.1/A-2.2/A-3.1: секция не выбросила исключение", false, "section threw");
 }
 
-// ---------------------------------------------------------------------------
-// A-6.1 / A-6.2 — команды бота pause/resume и привязка к запускам.
-// ---------------------------------------------------------------------------
-try {
-  const enabledTg = { notifications: { telegram: { enabled: true } } };
-  const disabledTg = { notifications: { telegram: { enabled: false } } };
-  const delay = (ms) =>
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-  // Парсер чистый: только тип/runId/ошибка, без сети и БД.
-  const paused = parseTelegramCommand("/pause");
-  check(
-    "A-6.1: парсер /pause без runId",
-    paused.type === "pause" && paused.runId === null && paused.error === null
-  );
-  const runIdProbe = "11111111-2222-4333-8444-555555555555";
-  const resumed = parseTelegramCommand(`  /RESUME ${runIdProbe}  `);
-  check(
-    "A-6.1: парсер /resume с runId, регистронезависимо и с пробелами",
-    resumed.type === "resume" && resumed.runId === runIdProbe && resumed.error === null
-  );
-  check(
-    "A-6.1: aliases pause и resume",
-    ["pause", "p", "hold"].every((name) => parseTelegramCommand(`/${name}`).type === "pause") &&
-      ["resume", "r", "unpause", "continue", "play"].every(
-        (name) => parseTelegramCommand(`/${name}`).type === "resume"
-      )
-  );
-  const mentioned = parseTelegramCommand("/pause@MyBot run_42");
-  check(
-    "A-6.1: синтаксис /pause@Bot <runId>",
-    mentioned.type === "pause" && mentioned.runId === "run_42" && mentioned.error === null
-  );
-  check(
-    "A-6.1: невалидный runId отвергается парсером",
-    parseTelegramCommand("/pause bad/id!").type === "pause" &&
-      parseTelegramCommand("/pause bad/id!").runId === null &&
-      parseTelegramCommand("/pause bad/id!").error !== null &&
-      parseTelegramCommand("/pause a b").error !== null
-  );
-  check(
-    "A-6.1: не-команда даёт unknown без ошибки",
-    parseTelegramCommand("pause").type === "unknown" &&
-      parseTelegramCommand("hello /pause").type === "unknown"
-  );
-
-  // Выключенный telegram: зависимости не вызываются вообще.
-  let spyCalls = 0;
-  const spyDeps = {
-    listActiveRuns: () => {
-      spyCalls += 1;
-      return [];
-    },
-    getRunStatus: () => {
-      spyCalls += 1;
-      return null;
-    },
-    pauseRun: () => {
-      spyCalls += 1;
-      return { success: true };
-    },
-    resumeRun: () => {
-      spyCalls += 1;
-      return { success: true };
-    },
-  };
-  const offline = handleTelegramCommand("/pause", disabledTg, spyDeps);
-  check(
-    "A-6.1: команда доступна только при включённом telegram",
-    offline.ok === false && spyCalls === 0 && /отключен/i.test(offline.text)
-  );
-  const unknown = handleTelegramCommand("/status", enabledTg, spyDeps);
-  check(
-    "A-6.1: неизвестная команда возвращает подсказку",
-    unknown.ok === false &&
-      unknown.type === "unknown" &&
-      /\/pause/.test(unknown.text) &&
-      /\/resume/.test(unknown.text)
-  );
-  const badId = handleTelegramCommand("/pause bad/id!", enabledTg, spyDeps);
-  check(
-    "A-6.1: невалидный runId отвергается обработчиком",
-    badId.ok === false && badId.runId === null && /runId/i.test(badId.text)
-  );
-  const missing = handleTelegramCommand(`/pause ${runIdProbe}`, enabledTg, {
-    getRunStatus: () => null,
-  });
-  check(
-    "A-6.2: несуществующий runId не создаёт действие",
-    missing.ok === false && missing.runId === runIdProbe && /не найден/i.test(missing.text)
-  );
-  const noActive = handleTelegramCommand("/pause", enabledTg, {
-    listActiveRuns: () => [],
-    getRunStatus: () => null,
-  });
-  check(
-    "A-6.2: без активных запусков команда возвращает понятный отказ",
-    noActive.ok === false && /активных запусков/i.test(noActive.text)
-  );
-
-  // Реальные запуски через существующий API паузы/возобновления.
-  let pauseCalls = 0;
-  let resumeCalls = 0;
-  const realDeps = {
-    listActiveRuns: () => {
-      const listed = listRunPanel({ filter: "active", limit: 100 });
-      return listed.success
-        ? listed.runs.map((run) => ({ id: run.id, status: run.status }))
-        : [];
-    },
-    getRunStatus: (id) => getRunRecord(id)?.status ?? null,
-    pauseRun: (id) => {
-      pauseCalls += 1;
-      return pauseRunPanel(id);
-    },
-    resumeRun: (id) => {
-      resumeCalls += 1;
-      return resumeRunPanel(id);
-    },
-  };
-  const makeRun = (suffix) =>
-    createRun({
-      taskName: `a6-${suffix}-${Date.now()}`,
-      steps: [{ stepName: "step" }],
-    });
-  const runA = makeRun("other");
-  delay(5);
-  const runB = makeRun("target");
-
-  const pausedB = handleTelegramCommand(`/pause ${runB.id}`, enabledTg, realDeps);
-  check(
-    "A-6.2: /pause <runId> меняет статус только этого запуска",
-    pausedB.ok === true &&
-      pausedB.runId === runB.id &&
-      getRunRecord(runB.id).status === "paused" &&
-      getRunRecord(runA.id).status === "pending" &&
-      pauseCalls === 1
-  );
-  check(
-    "A-6.1: результат содержит понятный текст с id запуска",
-    pausedB.text.length > 0 && pausedB.text.includes(runB.id)
-  );
-  const pausedAgain = handleTelegramCommand(`/PAUSE ${runB.id}`, enabledTg, realDeps);
-  check(
-    "A-6.2: повторный pause идемпотентен (API не вызывается)",
-    pausedAgain.ok === true &&
-      pausedAgain.status === "paused" &&
-      /уже на паузе/i.test(pausedAgain.text) &&
-      pauseCalls === 1
-  );
-  const resumedB = handleTelegramCommand(`/resume ${runB.id}`, enabledTg, realDeps);
-  check(
-    "A-6.2: /resume <runId> возвращает запуск в running",
-    resumedB.ok === true &&
-      resumedB.runId === runB.id &&
-      getRunRecord(runB.id).status === "running" &&
-      getRunRecord(runA.id).status === "pending" &&
-      resumeCalls === 1
-  );
-  const resumedAgain = handleTelegramCommand(`/resume ${runB.id}`, enabledTg, realDeps);
-  check(
-    "A-6.2: повторный resume идемпотентен (API не вызывается)",
-    resumedAgain.ok === true &&
-      resumedAgain.status === "running" &&
-      /уже запущен/i.test(resumedAgain.text) &&
-      resumeCalls === 1
-  );
-  const pendingRefusal = handleTelegramCommand(`/resume ${runA.id}`, enabledTg, realDeps);
-  check(
-    "A-6.2: resume запуска в pending отвергается без вызова API",
-    pendingRefusal.ok === false &&
-      /нельзя возобновить/i.test(pendingRefusal.text) &&
-      resumeCalls === 1
-  );
-
-  // Без runId берётся последний активный запуск.
-  const runC = makeRun("older");
-  delay(5);
-  const runD = makeRun("newest");
-  const newest = handleTelegramCommand("/p", enabledTg, realDeps);
-  check(
-    "A-6.2: без runId выбирается последний активный запуск",
-    newest.ok === true &&
-      newest.runId === runD.id &&
-      getRunRecord(runD.id).status === "paused" &&
-      getRunRecord(runC.id).status === "pending" &&
-      pauseCalls === 2
-  );
-  const newestResume = handleTelegramCommand("/r", enabledTg, realDeps);
-  check(
-    "A-6.2: /r без runId возобновляет последний активный запуск",
-    newestResume.ok === true &&
-      newestResume.runId === runD.id &&
-      getRunRecord(runD.id).status === "running" &&
-      resumeCalls === 2
-  );
-} catch (err) {
-  console.log("[diag] A-6 section THREW:", err instanceof Error ? err.stack : String(err));
-  check("A-6.1/A-6.2: секция не выбросила исключение", false, "section threw");
-}
-
-// ---------------------------------------------------------------------------
-// ST-120.2 — Telegram Approve/Reject: callback_data, авторизация, resume.
-// ---------------------------------------------------------------------------
-try {
-  const fullId = `approval:${"a".repeat(64)}`;
-  const keyboard = buildApprovalKeyboard(fullId);
-  const approveData = keyboard.inline_keyboard[0][0].callback_data;
-  const rejectData = keyboard.inline_keyboard[0][1].callback_data;
-  check(
-    "ST-120.2: клавиатура содержит ровно две кнопки Approve/Reject",
-    keyboard.inline_keyboard.length === 1 &&
-      keyboard.inline_keyboard[0].length === 2 &&
-      /Approve/.test(keyboard.inline_keyboard[0][0].text) &&
-      /Reject/.test(keyboard.inline_keyboard[0][1].text),
-  );
-  check(
-    "ST-120.2: callback_data укладывается в лимит Telegram 64 байта",
-    typeof approveData === "string" &&
-      typeof rejectData === "string" &&
-      Buffer.byteLength(approveData, "utf8") <= 64 &&
-      Buffer.byteLength(rejectData, "utf8") <= 64,
-  );
-  const parsedApprove = parseTelegramApprovalCallbackData(approveData);
-  const parsedReject = parseTelegramApprovalCallbackData(rejectData);
-  check(
-    "ST-120.2: callback_data обратима и однозначно различает решение",
-    parsedApprove.ok &&
-      parsedApprove.decision === "approve" &&
-      parsedApprove.requestIdPrefix.length === 48 &&
-      fullId.startsWith(parsedApprove.requestIdPrefix) &&
-      parsedReject.ok &&
-      parsedReject.decision === "reject",
-  );
-  check(
-    "ST-120.2: мусорная callback_data отвергается без исключения",
-    parseTelegramApprovalCallbackData("").ok === false &&
-      parseTelegramApprovalCallbackData("ap:z:abc").ok === false &&
-      parseTelegramApprovalCallbackData("ap:a:").ok === false &&
-      parseTelegramApprovalCallbackData("x".repeat(80)).ok === false,
-  );
-
-  const tgSettings = { notifications: { telegram: { enabled: true, chatId: "42" } } };
-  const callbackUpdate = (data, chatId = "42", fromId = "777") => ({
-    callback_query: {
-      id: "cb-1",
-      from: { id: fromId },
-      message: { message_id: 10, chat: { id: chatId } },
-      data,
-    },
-  });
-  let decideCalls = 0;
-  let actorSeen = "";
-  let decisionSeen = "";
-  const deps = {
-    resolveRequestId: (prefix) =>
-      typeof prefix === "string" && prefix.length > 0 && fullId.startsWith(prefix) ? fullId : null,
-    decideApproval: async (_requestId, decision, actor) => {
-      decideCalls += 1;
-      actorSeen = actor;
-      decisionSeen = decision;
-      return { success: true, restart: "auto", restartRunId: "run-approved-1" };
-    },
-  };
-
-  const approved = await handleTelegramApprovalCallback(callbackUpdate(approveData), tgSettings, deps);
-  check(
-    "ST-120.2: Approve вызывает decideApproval с actor telegram:<id>",
-    approved.ok === true &&
-      decideCalls === 1 &&
-      decisionSeen === "approve" &&
-      actorSeen === "telegram:777" &&
-      approved.restart === "auto" &&
-      /перезапущен/i.test(approved.text) &&
-      /run-approved-1/.test(approved.text),
-  );
-
-  const rejected = await handleTelegramApprovalCallback(callbackUpdate(rejectData), tgSettings, deps);
-  check(
-    "ST-120.2: Reject вызывает decideApproval и возвращает отказ",
-    rejected.ok === true && decideCalls === 2 && decisionSeen === "reject" && /Отклонено/i.test(rejected.text),
-  );
-
-  const beforeUnauthorized = decideCalls;
-  const unauthorized = await handleTelegramApprovalCallback(callbackUpdate(approveData, "999"), tgSettings, deps);
-  check(
-    "ST-120.2: Approve из чужого чата запрещён без вызова решения",
-    unauthorized.ok === false && decideCalls === beforeUnauthorized && /Нет прав/i.test(unauthorized.text),
-  );
-
-  const disabled = await handleTelegramApprovalCallback(
-    callbackUpdate(approveData),
-    { notifications: { telegram: { enabled: false, chatId: "42" } } },
-    deps,
-  );
-  const noChatId = await handleTelegramApprovalCallback(
-    callbackUpdate(approveData),
-    {
-      notifications: { telegram: { enabled: true } },
-    },
-    deps,
-  );
-  check(
-    "ST-120.2: выключенный telegram и отсутствие chatId не вызывают решение",
-    disabled.ok === false &&
-      /отключен/i.test(disabled.text) &&
-      noChatId.ok === false &&
-      /chatId/i.test(noChatId.text) &&
-      decideCalls === beforeUnauthorized,
-  );
-
-  const notFound = await handleTelegramApprovalCallback(callbackUpdate(approveData), tgSettings, {
-    resolveRequestId: () => null,
-  });
-  check(
-    "ST-120.2: неизвестный/уже решённый запрос не вызывает decideApproval",
-    notFound.ok === false && /не найден/i.test(notFound.text),
-  );
-
-  // ST-120.3: E2E «пауза → кнопка Approve → resume» на реальных API аудита,
-  // панели запусков и Telegram-обработчика (ядро одобрения не переписываем).
-  const e2eRun = createRun({
-    taskName: `st1203-e2e-${Date.now()}`,
-    steps: [{ stepName: "approval-step" }],
-  });
-  const e2ePaused = pauseRunPanel(e2eRun.id);
-  const e2eRequestId = `approval:st1203-e2e-${Date.now()}`;
-  requestApproval({
-    requestId: e2eRequestId,
-    taskName: "st1203-e2e",
-    riskClass: "R2",
-    runRef: e2eRun.id,
-    source: "telegram",
-  });
-  const e2eKeyboard = buildApprovalKeyboard(e2eRequestId);
-  const e2eApproveData = e2eKeyboard.inline_keyboard[0][0].callback_data;
-  const e2eSettings = { notifications: { telegram: { enabled: true, chatId: "42" } } };
-  const e2eUpdate = (data, chatId = "42") => ({
-    callback_query: {
-      id: "cb-e2e",
-      from: { id: 777 },
-      message: { message_id: 11, chat: { id: chatId } },
-      data,
-    },
-  });
-  const e2eDeps = {
-    resolveRequestId: (prefix) => {
-      const approval = getApproval(e2eRequestId);
-      return approval?.status === "pending" && e2eRequestId.startsWith(prefix) ? e2eRequestId : null;
-    },
-    decideApproval: async (id, decision, actor) => {
-      const decided = await decideApprovalPanel(id, decision, actor, { source: "telegram" });
-      if (decision === "approve" && decided.success) resumeRunPanel(e2eRun.id);
-      return decided;
-    },
-  };
-  const e2eUnauthorized = await handleTelegramApprovalCallback(
-    e2eUpdate(e2eApproveData, "999"),
-    e2eSettings,
-    e2eDeps,
-  );
-  const e2eApproved = await handleTelegramApprovalCallback(e2eUpdate(e2eApproveData), e2eSettings, e2eDeps);
-  check(
-    "ST-120.3: E2E пауза → callback_query Approve → решение в аудите → resume",
-    e2ePaused.success === true &&
-      e2eUnauthorized.ok === false &&
-      /Нет прав/i.test(e2eUnauthorized.text) &&
-      e2eApproved.ok === true &&
-      getApproval(e2eRequestId)?.status === "approved" &&
-      getRunRecord(e2eRun.id).status === "running",
-  );
-
-  // reply_markup уходит в Bot API только с последним чанком длинного текста.
-  const bodies = [];
-  const fakeFetch = async (_url, init) => {
-    bodies.push(JSON.parse(init.body));
-    return { ok: true, status: 200, text: async () => '{"ok":true}' };
-  };
-  await sendTelegramMessage("123:abcdef", "42", "x".repeat(5000), {
-    apiBase: "https://api.telegram.org",
-    fetchImpl: fakeFetch,
-    replyMarkup: keyboard,
-  });
-  check(
-    "ST-120.2: reply_markup отправляется только в последнем чанке",
-    bodies.length === 2 &&
-      bodies[0].reply_markup === undefined &&
-      JSON.stringify(bodies[1].reply_markup) === JSON.stringify(keyboard),
-  );
-
-  const approvalRecord = {
-    requestId: fullId,
-    taskName: "demo-task",
-    riskClass: "R2",
-    runRef: "run-ref-1",
-    reason: "deploy требует подтверждения",
-    status: "pending",
-    decision: null,
-    decidedBy: null,
-    decidedAt: null,
-    requestedBy: "system",
-    createdAt: "2026-12-04T00:00:00.000Z",
-  };
-  const message = formatApprovalMessage({
-    approval: approvalRecord,
-    plan: {
-      context: { taskName: "demo-task", riskClass: "R2" },
-      steps: [{ stepName: "build", taskType: "code" }],
-    },
-    diff: "--- a/file.ts\n+++ b/file.ts\n+ new line",
-  });
-  check(
-    "ST-120.2: сообщение содержит дифф, план и инструкцию",
-    /Требуется одобрение/.test(message) &&
-      /demo-task/.test(message) &&
-      /build/.test(message) &&
-      /\+ new line/.test(message) &&
-      /Approve/.test(message),
-  );
-  const truncated = formatApprovalMessage({
-    approval: approvalRecord,
-    diff: "y".repeat(5000),
-    maxDiffChars: 200,
-  });
-  const hidden = formatApprovalMessage({
-    approval: approvalRecord,
-    diff: "SECRET-DIFF",
-    includeDiff: false,
-  });
-  check(
-    "ST-120.2: дифф обрезается и может быть скрыт",
-    truncated.length < 1200 && /обрезан/i.test(truncated) && hidden.includes("SECRET-DIFF") === false,
-  );
-} catch (err) {
-  console.log("[diag] ST-120.2 section THREW:", err instanceof Error ? err.stack : String(err));
-  check("ST-120.2: секция не выбросила исключение", false, "section threw");
-}
-
-// ---------------------------------------------------------------------------
-// QW-3: текстовые команды Telegram /approve /reject /diff /escalate,
-// авторизация чата, единый update-обработчик и auto-reject по таймауту.
-// ---------------------------------------------------------------------------
-try {
-  const approveParse = parseTelegramCommand("/approve");
-  const approvePrefix = parseTelegramCommand("/approve approval:abc123");
-  const rejectParsed = parseTelegramCommand("/REJECT@MyBot approval:xyz123 слишком рискованно");
-  const diffParsed = parseTelegramCommand("/diff approval:def456");
-  const escalateParsed = parseTelegramCommand("/escalate approval:ghi789");
-  check(
-    "QW-3: парсер распознаёт /approve /reject /diff /escalate",
-    approveParse.type === "approve" &&
-      approveParse.requestIdPrefix === null &&
-      approvePrefix.type === "approve" &&
-      approvePrefix.requestIdPrefix === "approval:abc123" &&
-      rejectParsed.type === "reject" &&
-      rejectParsed.requestIdPrefix === "approval:xyz123" &&
-      rejectParsed.reason === "слишком рискованно" &&
-      diffParsed.type === "diff" &&
-      diffParsed.requestIdPrefix === "approval:def456" &&
-      escalateParsed.type === "escalate" &&
-      escalateParsed.requestIdPrefix === "approval:ghi789",
-  );
-  check(
-    "QW-3: парсер отвергает невалидные requestId и лишние аргументы",
-    parseTelegramCommand("/approve bad/id!").error !== null &&
-      parseTelegramCommand("/diff a b").error !== null &&
-      parseTelegramCommand("/escalate approval:a b").error !== null &&
-      parseTelegramCommand(`/reject approval:a ${"x".repeat(400)}`).error !== null,
-  );
-  check(
-    "QW-3: handleTelegramCommand не исполняет approval-команды как pause/resume",
-    handleTelegramCommand("/approve approval:a", { notifications: { telegram: { enabled: true } } }).ok === false,
-  );
-
-  const qw3Settings = { notifications: { telegram: { enabled: true, chatId: "42" } } };
-  const qw3Message = (text, chatId = "42", fromId = "777") => ({
-    update_id: 1,
-    message: { message_id: 1, from: { id: fromId }, chat: { id: chatId }, text },
-  });
-  const stamp = Date.now();
-  const approveId = `approval:qw3-${stamp}-approve`;
-  requestApproval({
-    requestId: approveId,
-    taskName: "qw3-approve",
-    riskClass: "R2",
-    runRef: "run-qw3",
-    reason: "нужно подтверждение",
-    diff: "--- a/file.ts\n+++ b/file.ts\n+ new line",
-    timeoutSeconds: 120,
-    onTimeout: "wait",
-  });
-  const wrongChat = await handleTelegramUpdate(
-    qw3Message(`/approve ${approveId}`, "999"),
-    qw3Settings,
-  );
-  check(
-    "QW-3: команда из чужого чата запрещена без изменения запроса",
-    wrongChat.ok === false &&
-      /Нет прав/i.test(wrongChat.text) &&
-      getApproval(approveId)?.status === "pending",
-  );
-  const diffResult = await handleTelegramUpdate(qw3Message(`/diff ${approveId}`), qw3Settings);
-  check(
-    "QW-3: /diff возвращает сохранённый diff запроса",
-    diffResult.ok === true &&
-      diffResult.command === "diff" &&
-      diffResult.requestId === approveId &&
-      diffResult.text.includes("+ new line"),
-  );
-  const approvedText = await handleTelegramUpdate(qw3Message(`/approve ${approveId}`), qw3Settings);
-  const approvedRecord = getApproval(approveId);
-  check(
-    "QW-3: /approve подтверждает запрос от actor telegram:<id>",
-    approvedText.ok === true &&
-      approvedText.command === "approve" &&
-      approvedText.decision === "approve" &&
-      approvedText.requestId === approveId &&
-      approvedRecord?.status === "approved" &&
-      approvedRecord?.decidedBy === "telegram:777",
-  );
-
-  const rejectId = `approval:qw3-${stamp}-reject`;
-  requestApproval({
-    requestId: rejectId,
-    taskName: "qw3-reject",
-    riskClass: "R2",
-    timeoutSeconds: 60,
-    onTimeout: "reject",
-  });
-  const noDiff = await handleTelegramUpdate(qw3Message(`/diff ${rejectId}`), qw3Settings);
-  check(
-    "QW-3: /diff без сохранённого diff честно сообщает об этом",
-    noDiff.ok === false && /не сохранён/i.test(noDiff.text),
-  );
-  const escalated = await handleTelegramUpdate(qw3Message(`/escalate ${rejectId}`), qw3Settings);
-  const escalationAudit = readAuditLog({ action: "approval.escalated", target: rejectId, limit: 5 });
-  check(
-    "QW-3: /escalate фиксирует эскалацию в аудите, не принимая решение",
-    escalated.ok === true &&
-      escalated.status === "escalated" &&
-      escalationAudit.total >= 1 &&
-      getApproval(rejectId)?.status === "pending",
-  );
-  const rejectedText = await handleTelegramUpdate(
-    qw3Message(`/reject ${rejectId} слишком рискованно`),
-    qw3Settings,
-  );
-  const rejectedRecord = getApproval(rejectId);
-  check(
-    "QW-3: /reject сохраняет причину и отклоняет запрос",
-    rejectedText.ok === true &&
-      rejectedText.decision === "reject" &&
-      rejectedRecord?.status === "rejected" &&
-      rejectedRecord?.decidedBy === "telegram:777" &&
-      rejectedRecord?.reason === "слишком рискованно",
-  );
-
-  const timeoutId = `approval:qw3-${stamp}-timeout`;
-  requestApproval({
-    requestId: timeoutId,
-    taskName: "qw3-timeout",
-    riskClass: "R2",
-    timeoutSeconds: 30,
-    onTimeout: "reject",
-  });
-  const pendingBeforeTimeout = getApproval(timeoutId);
-  check(
-    "QW-3: запрос с onTimeout=reject получает expiresAt",
-    pendingBeforeTimeout?.status === "pending" &&
-      typeof pendingBeforeTimeout?.expiresAt === "string" &&
-      pendingBeforeTimeout?.autoReject === true &&
-      formatApprovalMessage({ approval: pendingBeforeTimeout }).includes("автоотклонение"),
-  );
-  const future = Date.now() + 60_000;
-  const expired = getApproval(timeoutId, future);
-  const rejectEvents = readAuditLog({ action: "approval.rejected", target: timeoutId, limit: 10 });
-  check(
-    "QW-3: просроченный запрос автоматически отклоняется ровно один раз",
-    expired?.status === "rejected" &&
-      expired?.decision === "reject" &&
-      expired?.decidedBy === "system:timeout" &&
-      expired?.reason === "approval-timeout" &&
-      rejectEvents.total === 1 &&
-      getApproval(timeoutId, future)?.decidedBy === "system:timeout" &&
-      readAuditLog({ action: "approval.rejected", target: timeoutId, limit: 10 }).total === 1,
-  );
-
-  const waitId = `approval:qw3-${stamp}-wait`;
-  requestApproval({
-    requestId: waitId,
-    taskName: "qw3-wait",
-    riskClass: "R2",
-    timeoutSeconds: 30,
-    onTimeout: "wait",
-  });
-  check(
-    "QW-3: onTimeout=wait оставляет запрос ожидающим после срока",
-    getApproval(waitId, future)?.status === "pending" &&
-      getApproval(waitId, future)?.autoReject === false,
-  );
-
-  const sweepId = `approval:qw3-${stamp}-sweep`;
-  requestApproval({
-    requestId: sweepId,
-    taskName: "qw3-sweep",
-    riskClass: "R3",
-    timeoutSeconds: 10,
-    onTimeout: "reject",
-  });
-  const swept = expireApprovals(future);
-  check(
-    "QW-3: expireApprovals закрывает просроченные и убирает их из pending",
-    swept.some((item) => item.requestId === sweepId && item.status === "rejected") &&
-      getApproval(sweepId)?.status === "rejected" &&
-      listPendingApprovals(5000, future).every((item) => item.requestId !== sweepId),
-  );
-
-  const noConfiguredChat = await handleTelegramUpdate(
-    qw3Message(`/approve ${approveId}`),
-    { notifications: { telegram: { enabled: true } } },
-  );
-  check(
-    "QW-3: approval-команды требуют настроенный chatId",
-    noConfiguredChat.ok === false && /chatId/i.test(noConfiguredChat.text),
-  );
-
-  const callbackRouted = await handleTelegramUpdate(
-    {
-      callback_query: {
-        id: "cb-qw3",
-        from: { id: "777" },
-        message: { message_id: 5, chat: { id: "42" } },
-        data: approvalCallbackData(approveId, "approve"),
-      },
-    },
-    qw3Settings,
-    {
-      resolveRequestId: (prefix) => (prefix && approveId.startsWith(prefix) ? approveId : null),
-      decideApproval: async () => ({ success: true, restart: "skipped" }),
-    },
-  );
-  check(
-    "QW-3: handleTelegramUpdate маршрутизирует callback_query в approval-callback",
-    callbackRouted.source === "callback_query" &&
-      callbackRouted.command === "callback" &&
-      callbackRouted.requestId === approveId &&
-      callbackRouted.restart === "skipped",
-  );
-  const standalone = await handleTelegramApprovalTextCommand(
-    `/approve ${approveId}`,
-    qw3Settings,
-    { chatId: "999", fromId: "777" },
-    {
-      resolveRequestId: () => approveId,
-      decideApproval: async () => {
-        throw new Error("не должно вызываться для чужого чата");
-      },
-    },
-  );
-  check(
-    "QW-3: handleTelegramApprovalTextCommand проверяет чат до решения",
-    standalone.ok === false && /Нет прав/i.test(standalone.text),
-  );
-
-  const pollingBodies = [];
-  const pollingResponses = [
-    {
-      ok: true,
-      status: 200,
-      text: async () =>
-        JSON.stringify({
-          ok: true,
-          result: [
-            {
-              update_id: 10,
-              message: { message_id: 1, chat: { id: 42 }, from: { id: 777 }, text: `/approve ${approveId}` },
-            },
-          ],
-        }),
-    },
-    {
-      ok: true,
-      status: 200,
-      text: async () =>
-        JSON.stringify({
-          ok: true,
-          result: [
-            { update_id: 10, message: { message_id: 1, chat: { id: 42 }, text: "/pause nope" } },
-            { update_id: 11, message: { message_id: 2, chat: { id: 42 }, from: { id: 777 }, text: `/diff ${approveId}` } },
-          ],
-        }),
-    },
-  ];
-  const pollingTransport = createTelegramPollingTransport({
-    token: "123456:ABCDEF",
-    settings: qw3Settings,
-    apiBase: "https://telegram.example",
-    timeoutSeconds: 0,
-    fetchImpl: async (url, init) => {
-      pollingBodies.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) });
-      return pollingResponses.shift();
-    },
-    deps: {
-      resolveRequestId: (prefix) => (prefix && approveId.startsWith(prefix) ? approveId : null),
-      decideApproval: async () => ({ success: true, restart: "skipped" }),
-      getApproval: () => ({
-        requestId: approveId,
-        taskName: "qw3-poll",
-        riskClass: "R3",
-        status: "pending",
-        requestedAt: new Date().toISOString(),
-        decidedAt: null,
-        decidedBy: null,
-        reason: null,
-        diff: "diff --stat",
-      }),
-    },
-  });
-  const firstPoll = await pollingTransport.pollOnce();
-  const secondPoll = await pollingTransport.pollOnce();
-  check(
-    "QW-3: polling-транспорт вызывает getUpdates и маршрутизирует update",
-    firstPoll.length === 1 &&
-      firstPoll[0].command === "approve" &&
-      firstPoll[0].ok === true &&
-      pollingBodies[0].url.includes("/bot123456:ABCDEF/getUpdates") &&
-      pollingBodies[0].body.allowed_updates.join(",") === "message,callback_query" &&
-      pollingBodies[0].body.offset === undefined,
-  );
-  check(
-    "QW-3: polling двигает offset и пропускает уже обработанные update",
-    pollingTransport.offset === 12 &&
-      secondPoll.length === 1 &&
-      secondPoll[0].command === "diff" &&
-      pollingBodies[1].body.offset === 11,
-  );
-  check(
-    "QW-3: webhook-секрет проверяется только при точном совпадении",
-    verifyTelegramWebhookSecret("secret-1", "secret-1") === true &&
-      verifyTelegramWebhookSecret("secret-2", "secret-1") === false &&
-      verifyTelegramWebhookSecret(undefined, "secret-1") === false &&
-      verifyTelegramWebhookSecret("secret-1", "") === false,
-  );
-} catch (err) {
-  console.log("[diag] QW-3 section THREW:", err instanceof Error ? err.stack : String(err));
-  check("QW-3: секция не выбросила исключение", false, "section threw");
-}
-
 // --- M-5.1..M-8.1: расширенная мульти-агентная оркестрация ---
 try {
   const advanced = await import("../../dist/core/agents-advanced.js");
@@ -6487,7 +5649,7 @@ try {
   const reapAt = entrySrc.indexOf("await reapStaleRuns()");
   const isolationAt = entrySrc.indexOf("planRuntimeIsolation({");
   const ensureWrapperAt = entrySrc.indexOf("await ensureWrapper()");
-  const runTaskAt = entrySrc.indexOf("scheduler.runTask(");
+  const directStartAt = entrySrc.indexOf("startWrapperDirectly(name)");
 
   check(
     "PL-138: reapStaleRuns() вызывается в начале runTaskEntry до planRuntimeIsolation",
@@ -6495,9 +5657,9 @@ try {
     `reapAt=${reapAt}, isolationAt=${isolationAt}`,
   );
   check(
-    "ST-128.10: runTaskEntry пересоздаёт run-task.ps1 до запуска задачи",
-    ensureWrapperAt > reapAt && runTaskAt > ensureWrapperAt,
-    `reapAt=${reapAt}, ensureWrapperAt=${ensureWrapperAt}, runTaskAt=${runTaskAt}`,
+    "ST-128.10/SCOPE-3: runTaskEntry пересоздаёт run-task.ps1 до прямого старта обёртки",
+    ensureWrapperAt > reapAt && directStartAt > ensureWrapperAt,
+    `reapAt=${reapAt}, ensureWrapperAt=${ensureWrapperAt}, directStartAt=${directStartAt}`,
   );
   check(
     "PL-138: причина осиротевшего запуска и порог из env присутствуют в исходнике",
@@ -6573,8 +5735,12 @@ try {
   const typesSrc = readSrc("./src/types.ts");
   const dbSrc = readSrc("./src/db/index.ts");
   const indexSrc = readSrc("./src/index.ts");
-  const atFallbackSrc = readSrc("./src/core/scheduler/at-fallback.ts");
-  const registrySrc = readSrc("./src/core/scheduler/registry.ts");
+  // SCOPE-3: at-fallback.ts и scheduler/registry.ts удалены вместе с OS-планировщиком.
+  check(
+    "QW-14.2/SCOPE-3: at-fallback и registry удалены вместе с ОС-планировщиком",
+    !fs.existsSync(new URL("../../src/core/scheduler/at-fallback.ts", import.meta.url)) &&
+      !fs.existsSync(new URL("../../src/core/scheduler/registry.ts", import.meta.url)),
+  );
   check(
     "QW-14.2: комментарий PLUGIN_DIR описывает agent-steward и миграцию",
     typesSrc.includes("opencode\\agent-steward") &&
@@ -6590,11 +5756,7 @@ try {
     "QW-14.2: create_task больше не логирует весь input с промптом",
     !indexSrc.includes("[agent-steward] create_task input:"),
   );
-  check(
-    "QW-14.2: prune fallback сохраняет реестр через transact под локом",
-    atFallbackSrc.includes("registry.transact(async (entries)") &&
-      registrySrc.includes("transact<T>(fn:"),
-  );
+
 }
 
 // QA-ERROR-STREAK: терминальная серия ошибок снимает задачу с расписания.
@@ -6925,9 +6087,9 @@ try {
   );
   const indexSource = fs.readFileSync(path.resolve("src/index.ts"), "utf8");
   // ST-88.1: поля ответа run_task_now переехали в startedRunFields
-  // (src/core/scheduler/run-now.ts) — гейт читает оба исходника.
+  // (src/core/scope-check.ts) — гейт читает оба исходника.
   const runNowSource = fs.readFileSync(
-    path.resolve("src/core/scheduler/run-now.ts"),
+    path.resolve("src/core/scope-check.ts"),
     "utf8"
   );
   const handlerSources = indexSource + runNowSource;

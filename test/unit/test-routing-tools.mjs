@@ -20,7 +20,6 @@ process.env.OPENCODE_SCHEDULER_LOCALE = "en";
 
 const tools = await import("../../dist/core/routing-tools.js");
 const { DEFAULT_ROUTING_CONFIG, getRoutingConfig } = await import("../../dist/core/routing-config.js");
-const audit = await import("../../dist/core/audit.js");
 const { initDb, closeDb } = await import("../../dist/db/index.js");
 const { createToolSpecs } = await import("../../dist/index.js");
 initDb();
@@ -44,24 +43,6 @@ function fakeDeps(overrides = {}) {
     exploreBudget: { ...DEFAULT_ROUTING_CONFIG.exploreBudget },
     providerCacheMark: "internal-mark",
   };
-  const approvals = [
-    {
-      requestId: "req-1",
-      taskName: "demo",
-      riskClass: "R2",
-      runRef: null,
-      reason: "ключ sk-live-abcdef123456 нужен",
-      status: "pending",
-      decision: null,
-      decidedBy: null,
-      decidedAt: null,
-      requestedBy: "mcp",
-      createdAt: "2026-12-21T00:00:00.000Z",
-      expiresAt: null,
-      autoReject: false,
-      diff: null,
-    },
-  ];
   return {
     getRoutingConfig: () => config,
     updateRoutingConfig: (patch) => {
@@ -113,12 +94,6 @@ function fakeDeps(overrides = {}) {
       reasons: [],
     }),
     listGateOutcomes: () => [],
-    listApprovalPanel: () => ({ success: true, approvals }),
-    decideApprovalPanel: async (requestId, decision) => ({
-      success: true,
-      approval: { ...approvals[0], requestId, decision, status: decision === "approve" ? "approved" : "rejected" },
-      restart: "manual",
-    }),
     now: () => new Date("2026-12-21T00:00:00.000Z"),
     ...overrides,
   };
@@ -166,21 +141,17 @@ check(
   clearOut.success === true && clearOut.config.providerCacheMarkConfigured === false,
 );
 
-// approvals (injected)
+// SCOPE-3: панель одобрений удалена; заглушки fail-closed.
 const listOut = tools.executeListApprovals(deps, {});
-check("unit list_approvals: запись найдена", listOut.success === true && listOut.approvals.length === 1);
-check("unit list_approvals: секрет в причине замаскирован", !JSON.stringify(listOut).includes("sk-live-abcdef123456"));
-
+check("SCOPE-3: list_approvals fail-closed", listOut.success === false && listOut.approvals.length === 0);
 const decideBad = await tools.executeDecideApproval(deps, { requestId: "req-1", decision: "maybe" });
-check("unit decide: плохое решение отклоняется до panel-api", decideBad.success === false);
+check("SCOPE-3: decide_approval fail-closed", decideBad.success === false && /SCOPE-3/.test(decideBad.error));
 
-const decideOk = await tools.executeDecideApproval(deps, { requestId: "req-1", decision: "reject" });
-check("unit decide: reject проходит", decideOk.success === true && decideOk.restart === "manual");
 
 // ---------- B) физическая проверка на temp-БД ----------
 const allSpecs = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" });
 const byName = new Map(allSpecs.map((s) => [s.name, s]));
-for (const name of ["manage_routing", "list_approvals", "decide_approval"]) {
+for (const name of ["manage_routing"]) {
   check(`physical: spec ${name} зарегистрирован`, byName.has(name));
 }
 async function exec(name, args) {
@@ -229,54 +200,9 @@ check(
   routingSpec.audit?.({ action: "update" })?.action === "routing.update",
 );
 check("physical audit: get → null (чтение не audited)", routingSpec.audit?.({ action: "get" }) === null);
-check(
-  "physical audit: decide → approval.decide с requestId",
-  byName.get("decide_approval").audit?.({ requestId: "r-9" })?.target === "r-9",
-);
 
-// approvals: реальная очередь в audit journal
-audit.requestApproval({
-  requestId: "prod6-reject-1",
-  taskName: "demo-task",
-  riskClass: "R2",
-  reason: "пропустить токен sk-live-1234567890 в задаче?",
-  actor: "mcp",
-  source: "test-routing-tools",
-});
-audit.requestApproval({
-  requestId: "prod6-approve-1",
-  taskName: "demo-task",
-  riskClass: "R2",
-  reason: "обычная причина",
-  actor: "mcp",
-  source: "test-routing-tools",
-});
+// SCOPE-4: list_approvals/decide_approval удалены из реестра; fail-closed поведение ядерных функций проверено выше.
 
-const listPhys = await exec("list_approvals", { limit: 10 });
-const listed = listPhys.approvals?.find((a) => a.requestId === "prod6-reject-1");
-check("physical list_approvals: pending-запись видна", listed?.status === "pending");
-check("physical list_approvals: секрет замаскирован", !JSON.stringify(listPhys).includes("sk-live-1234567890"));
-
-const rejected = await exec("decide_approval", { requestId: "prod6-reject-1", decision: "reject" });
-check("physical decide reject: success", rejected.success === true && rejected.approval?.status === "rejected");
-
-const rejectedAgain = await exec("decide_approval", { requestId: "prod6-reject-1", decision: "reject" });
-check(
-  "physical decide повторно: идемпотентно, статус не переписан (restart=skipped)",
-  rejectedAgain.success === true &&
-    rejectedAgain.approval?.status === "rejected" &&
-    rejectedAgain.restart === "skipped" &&
-    rejectedAgain.approval?.decidedAt === rejected.approval?.decidedAt,
-);
-
-const approved = await exec("decide_approval", { requestId: "prod6-approve-1", decision: "approve" });
-check(
-  "physical decide approve: success, restart=manual без плана",
-  approved.success === true && approved.restart === "manual",
-);
-
-const bogusKey = await exec("decide_approval", { requestId: "x", decision: "approve", evil: 1 });
-check("physical decide: неизвестный ключ отклоняется", bogusKey.success === false);
 
 // профили (SCOPE-2): core содержит маршрутизацию ядра, одобрения — admin-only
 const coreSpecs = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "core" }).map((s) => s.name);
@@ -288,12 +214,10 @@ check(
     !coreSpecs.includes("list_approvals"),
 );
 check(
-  "physical profile admin: все три инструмента есть",
-  adminSpecs.includes("manage_routing") &&
-    adminSpecs.includes("list_approvals") &&
-    adminSpecs.includes("decide_approval"),
+  "SCOPE-4 profile: профили едины — admin содержит manage_routing",
+  adminSpecs.length === 13 && adminSpecs.includes("manage_routing"),
 );
-check("SCOPE-2 profile core: размер ядра делегирования (12)", coreSpecs.length === 12);
+check("SCOPE-4 profile core: размер ядра делегирования (13)", coreSpecs.length === 13);
 
 
 closeDb();

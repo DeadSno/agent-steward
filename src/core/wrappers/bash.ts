@@ -2,8 +2,7 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { WRAPPER_DIR } from "../../types.js";
-import { shellQuote } from "../scheduler/posix.js";
-import type { ScheduleGateSpec } from "../schedule-v2.js";
+import type { ScheduleGateSpec } from "../cron.js";
 import type { TaskGuards } from "../guard.js";
 import type { SessionMode } from "../session.js";
 import { createGateSnapshot } from "../gate-integrity.js";
@@ -19,6 +18,12 @@ import {
   resolvePermissions,
   type PermissionPolicy,
 } from "../permissions.js";
+
+/** Экранирование значения для bash (бывший src/core/scheduler/posix.ts). */
+export function shellQuote(value: string): string {
+  if (value === "") return "''";
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
 
 /** Параметры генерации bash-обёртки. */
 export interface BashWrapperOptions {

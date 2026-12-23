@@ -85,48 +85,24 @@ export function buildToolSpecs<T extends ToolSpec>(
 }
 
 /**
- * P-1.2/P-2.4/P-4.1: контрактный снимок имён всех 37 инструментов.
+ * SCOPE-4: контрактный снимок имён всех 13 инструментов целевого реестра.
  * Используется MCP/dsh-адаптерами и тестами паритета; порядок — порядок
  * регистрации в адаптере `src/index.ts`.
  */
 export const TOOL_NAMES = [
-  "backup_db",
-  "restore_db",
-  "schedule_task",
-  "schedule_advanced",
-  "list_tasks",
-  "update_task",
-  "update_advanced",
-  "delete_task",
   "run_task_now",
-  "pause_task",
-  "resume_task",
-  "get_history",
-  "get_task_logs",
+  "get_run",
+  "list_runs",
   "dry_run",
   "pipeline_validate",
   "pipeline_apply",
-  "pipeline_export",
-  "manage_workspaces",
   "matrix_control",
-  "get_metrics",
-  "get_analytics",
-  "self_analysis",
-  "manage_settings",
+  "manage_workspaces",
   "manage_routing",
-  "list_approvals",
-  "decide_approval",
   "manage_local_ai",
-  "manage_templates",
-  "manage_profiles",
-  "transfer_tasks",
-  "send_notification",
-  "report_bug",
-  "get_dashboard_info",
-  "cleanup_history",
-  "emit_event",
   "manage_secrets",
-  "get_audit_log",
+  "get_usage",
+  "list_executors",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];

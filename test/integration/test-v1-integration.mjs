@@ -18,18 +18,6 @@ process.env.OPENCODE_SCHEDULER_HOME = mkdtempSync(
   join(tmpdir(), "scheduler-v1-integration-")
 );
 
-// Отдельный порт для дашборда: иначе тест переиспользует живой дашборд
-// пользователя и проверяет чужой процесс вместо своего.
-const freePort = await new Promise((resolve, reject) => {
-  const probe = createServer();
-  probe.unref();
-  probe.on("error", reject);
-  probe.listen(0, "127.0.0.1", () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(port));
-  });
-});
-process.env.OPENCODE_SCHEDULER_PORT = String(freePort);
 // V1-реестр проверяется на реальных инструментах; маркер дочернего прогона
 // (выставляется обёрткой планировщика) делает registration пустой.
 delete process.env.AGENT_STEWARD_CHILD_RUN;
@@ -59,25 +47,22 @@ const call = async (name, args = {}) => {
   return parsed;
 };
 
-// Три read-only инструмента: список задач, метрики и сведения о дашборде.
-const listed = await call("list_tasks");
-assert.ok(Array.isArray(listed.tasks), "list_tasks: tasks — массив");
+// SCOPE-4: read-only чтение — get_run (история), get_usage (метрики+аналитика).
+const listed = await call("get_run");
+assert.ok(Array.isArray(listed.records), "get_run: records — массив");
 
 // PL-43: V2-обработчик теперь возвращает { output, content }, но V1-адаптер
 // toV1ToolResult обязан по-прежнему отдавать JSON-строку в output.
-const rawListed = await hooks.tool.list_tasks.execute({}, context);
-assert.equal(typeof rawListed.output, "string", "list_tasks (V1): output — JSON-строка");
-assert.equal(rawListed.content, undefined, "list_tasks (V1): content не пробрасывается");
+const rawListed = await hooks.tool.get_run.execute({}, context);
+assert.equal(typeof rawListed.output, "string", "get_run (V1): output — JSON-строка");
+assert.equal(rawListed.content, undefined, "get_run (V1): content не пробрасывается");
 const rawParsed = JSON.parse(rawListed.output);
-assert.equal(rawParsed.success, true, "list_tasks (V1): success внутри JSON-строки");
-assert.ok(Array.isArray(rawParsed.tasks), "list_tasks (V1): tasks внутри JSON-строки");
+assert.equal(rawParsed.success, true, "get_run (V1): success внутри JSON-строки");
+assert.ok(Array.isArray(rawParsed.records), "get_run (V1): records внутри JSON-строки");
 
-const metrics = await call("get_metrics");
-assert.equal(typeof metrics, "object", "get_metrics: JSON-объект");
-
-const dashboard = await call("get_dashboard_info");
-assert.equal(typeof dashboard.platform, "string", "get_dashboard_info: platform");
-assert.equal(dashboard.port, freePort, "get_dashboard_info: порт тестового стенда");
+const usage = await call("get_usage");
+assert.equal(typeof usage, "object", "get_usage: JSON-объект");
+assert.ok(usage.metrics && typeof usage.metrics === "object", "get_usage: metrics внутри payload");
 
 await hooks.dispose();
 await hooks.dispose(); // повторная выгрузка не должна бросать

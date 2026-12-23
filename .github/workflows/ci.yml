@@ -156,7 +156,6 @@ jobs:
       - name: Check V2 entrypoint and adapter
         run: |
           node test/integration/test-dual-entry.mjs
-          node test/integration/test-agent-tools.mjs
           node test/integration/test-audit.mjs
 
   compat-v1:

@@ -131,13 +131,6 @@ check("EX-1.1: runner есть в схеме задач и в update (null сб�
     /runner:\s*["']/.test(runnerSchemaSource));
 });
 
-check("EX-1.1: RPC create_task/update_task/run_mission принимают runner", () => {
-  for (const rel of ["src/rpc.ts"]) {
-    const src = read(rel);
-    assert.equal((src.match(/runner: RunnerSchema/g) || []).length >= 3, true);
-    assert.ok(src.includes('enum: ["local", "docker", "ssh", null]'));
-  }
-});
 
 check("EX-1.1: CLI выставляет --runner и параметры транспорта", () => {
   const cli = read("src/cli.ts");
@@ -277,7 +270,7 @@ check("ST-50.2/118.3: форма сообщает о fail-closed", () => {
 check("ST-118.3: подсказки и документация описывают fail-closed", () => {
   assert.ok(!/fail-open/.test(read("src/shared/runner-form.ts")), "runner-form: не должен упоминать fail-open");
 
-  for (const file of ["locales/ru.json", "locales/en.json", "locales/zh.json", "locales/tr.json"]) {
+  for (const file of ["locales/ru.json", "locales/en.json"]) {
     assert.ok(
       !/gui\.runnerIssue(?:DockerMissing|SshMissing)"[^\n]*fail-open/.test(read(file)),
       `${file}: подсказки runner не должны упоминать fail-open`
@@ -285,8 +278,6 @@ check("ST-118.3: подсказки и документация описываю
   }
   assert.match(read("locales/ru.json"), /задача не запустится/);
   assert.match(read("locales/en.json"), /will not start/);
-  assert.match(read("locales/zh.json"), /任务不会启动/);
-  assert.match(read("locales/tr.json"), /görev başlamaz/);
 
   const security = read("SECURITY.md");
   assert.match(security, /RunnerUnavailableError/);
@@ -298,10 +289,10 @@ check("ST-118.3: подсказки и документация описываю
   assert.match(compat, /runner\.optOut: true/);
 });
 
-check("ST-50.1/50.3: runner в задаче и view, 37 инструментов в профиле all", () => {
+check("ST-50.1/50.3: runner в задаче и view, 13 инструментов в профиле all", () => {
   const index = read("src/index.ts");
   assert.ok(index.includes("runner: def?.runner ?? null"));
-  assert.equal(createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" }).length, 37);
+  assert.equal(createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" }).length, 13);
 });
 
 check("EX-1.1: docs больше не обещают «только программно»", () => {

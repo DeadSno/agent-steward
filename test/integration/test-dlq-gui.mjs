@@ -33,34 +33,18 @@ const assert = (cond, msg) => {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-// --- 1. Контракт: RPC, обработчики, GUI ------------------------------------
-const rpcSrc = fs.readFileSync(path.join(root, "src", "rpc.ts"), "utf8");
-const indexSrc = fs.readFileSync(path.join(root, "src", "index.ts"), "utf8");
+// --- 1. Контракт: SCOPE-3 — RPC-фасад удалён; DLQ проверяется через core/dlq-api.
 
-// CUT-1 (0.0.13): проверки вырезанного GUI-рендерера удалены; RPC-контракт и локали остаются.
-for (const method of ["list_dlq", "retry_dlq", "discard_dlq"]) {
-  assert(new RegExp(`\\b${method}:\\s*\\{\\s*input:`).test(rpcSrc), `rpc.ts объявляет ${method}`);
-  assert(new RegExp(`\\b${method}:\\s*async`).test(indexSrc), `index.ts обрабатывает ${method}`);
-}
-
-assert(
-  /import\s*\{[^}]*listDlq[^}]*\}\s*from\s*"\.\/core\/dlq-api\.js"/.test(indexSrc),
-  "index.ts использует RPC-фасад dlq-api",
-);
-assert(
-  indexSrc.includes("retryDlqExecution(source.id)"),
-  "PL-97: RPC retry_dlq вызывает исполняющий retryDlqExecution",
-);
 
 // --- 2. Локали: одинаковый набор ключей gui.dlq* ---------------------------
 const localesDir = path.join(root, "locales");
 const localeKeys = {};
-for (const locale of ["ru", "en", "zh"]) {
+for (const locale of ["ru", "en"]) {
   const catalog = JSON.parse(fs.readFileSync(path.join(localesDir, `${locale}.json`), "utf8"));
   localeKeys[locale] = new Set(Object.keys(catalog).filter((key) => key.startsWith("gui.dlq")));
 }
 assert(localeKeys.ru.size > 0, "в ru есть ключи gui.dlq*");
-for (const locale of ["en", "zh"]) {
+for (const locale of ["en"]) {
   const missing = [...localeKeys.ru].filter((key) => !localeKeys[locale].has(key));
   const extra = [...localeKeys[locale]].filter((key) => !localeKeys.ru.has(key));
   assert(missing.length === 0, `${locale}: нет пропущенных gui.dlq* (${missing.join(", ") || "нет"})`);

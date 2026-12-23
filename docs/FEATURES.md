@@ -54,11 +54,11 @@ OpenCode is one executor, not the home. MCP is the primary universal entry, with
 
 ## Current 0.1.5 surface (honesty boundary)
 
-Release 0.1.5 still registers **37 agent tools** and **65 RPC methods** on schema 22. The current tool registry is:
+SCOPE-4 reduces the registry to **13 agent tools** (from 37 in shipped 0.1.5; 65 Legacy-RPC methods remain documented for 0.1.5, `SCHEMA_VERSION=22` is unchanged). The current tool registry is:
 
-`schedule_task`, `list_tasks`, `update_task`, `schedule_advanced`, `update_advanced`, `delete_task`, `run_task_now`, `pause_task`, `resume_task`, `get_history`, `get_task_logs`, `backup_db`, `restore_db`, `dry_run`, `manage_workspaces`, `matrix_control`, `get_metrics`, `get_analytics`, `self_analysis`, `manage_settings`, `manage_routing`, `list_approvals`, `decide_approval`, `manage_local_ai`, `manage_templates`, `manage_profiles`, `transfer_tasks`, `send_notification`, `report_bug`, `get_dashboard_info`, `cleanup_history`, `manage_secrets`, `get_audit_log`, `pipeline_validate`, `pipeline_apply`, `pipeline_export`, `emit_event`.
+`run_task_now`, `get_run`, `list_runs`, `dry_run`, `pipeline_validate`, `pipeline_apply`, `matrix_control`, `manage_workspaces`, `manage_routing`, `manage_local_ai`, `manage_secrets`, `get_usage`, `list_executors`.
 
-Legacy surfaces still present until their stage: OS scheduler/triggers, dashboard and HTTP RPC, notifications/approvals/triage, side products (recipes UI, verified chat, scaffold) and analytics. See [TOOLS.md](TOOLS.md) for the per-tool keep/remove map. Local Lab routing and the verified delegation core are kept; legacy local triage is removed.
+Legacy 0.1.5 surfaces (OS scheduler/triggers, dashboard and HTTP RPC, notifications/approvals/triage, side products, analytics periphery) are removed by SCOPE-3/4. Old tool names return a migration hint via `migrationHint()`; see [TOOLS.md](TOOLS.md) for the per-tool keep/remove map and [CHANGELOG.md](../CHANGELOG.md) for the migration table. Local Lab routing and the verified delegation core are kept; legacy local triage is removed.
 
 ## Config matrix and limits
 

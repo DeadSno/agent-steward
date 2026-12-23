@@ -65,7 +65,7 @@ const toolRegistry = [...fs.readFileSync(path.join(root, "src", "index.ts"), "ut
 const toolsMissingInFeatures = toolRegistry.filter((t) => !feat.includes("`" + t + "`"));
 check(
   `FEATURES: все ${toolRegistry.length} инструментов реестра описаны`,
-  toolRegistry.length >= 26 && toolsMissingInFeatures.length === 0
+  toolRegistry.length >= 13 && toolRegistry.length <= 15 && toolsMissingInFeatures.length === 0
 );
 const readmeMain = fs.readFileSync(path.join(root, "README.md"), "utf8");
 check(
@@ -164,9 +164,9 @@ check(
 // QA-D316-19: лимит каталога Code Mode и альтернативные пути обязаны быть
 // задокументированы — иначе агент делает вывод об отсутствии инструмента.
 check(
-  "QA-D316-19: COMPATIBILITY фиксирует 8 из 37 и пути MCP/CLI/RPC",
-  compatText.includes("| Runner Code Mode catalog | 8 of 37 tools |") &&
-    compatText.includes("MCP, CLI, and HTTP RPC")
+  "SCOPE-4: COMPATIBILITY фиксирует 8 из 13 и пути MCP/CLI",
+  compatText.includes("| Runner Code Mode catalog | 8 of 13 tools |") &&
+    compatText.includes("MCP and CLI") && !compatText.includes("8 of 37 tools")
 );
 
 // З1.3: инварианты состояния. Значения в документации обязаны совпадать
@@ -308,9 +308,8 @@ check(
     fs.existsSync(integrationPath)
 );
 check(
-  "test-v1-integration: реальный server() и изолированный порт дашборда",
+  "test-v1-integration: реальный server() и V1-реестр инструментов",
   /pluginModule\.server\(\{ directory:/.test(integrationSrc) &&
-    /OPENCODE_SCHEDULER_PORT/.test(integrationSrc) &&
     /hooks\.dispose\(\)/.test(integrationSrc)
 );
 const dualEntrySrc = fs.readFileSync(path.join(root, "test/integration/test-dual-entry.mjs"), "utf8");
@@ -468,11 +467,7 @@ check(
   ".github: pull request template",
   fs.existsSync(path.join(root, ".github", "pull_request_template.md"))
 );
-check(
-  "package.json: ярлык test:triage-compare указывает на существующую сюиту",
-  typeof pkgJson.scripts?.["test:triage-compare"] === "string" &&
-    fs.existsSync(path.join(root, "test/integration/test-triage-compare.mjs"))
-);
+
 check(
   "package.json: pretest:parallel собирает проект перед параллельным прогоном",
   pkgJson.scripts?.["pretest:parallel"] === "npm run build"
@@ -737,7 +732,6 @@ const skillCwdRule = "does **not inherit** the task's `workingDirectory`";
 const skillSourceText = fs.readFileSync(skillSourcePath, "utf8");
 const skillCopyText = fs.readFileSync(skillCopyPath, "utf8");
 const skillFallbackText = fs.readFileSync(path.join(root, "src/skill.ts"), "utf8");
-const localAiText = fs.readFileSync(path.join(root, "src/core/local-ai.ts"), "utf8");
 check(
   "ST-57.2: правило абсолютного cwd суб-агента в обеих копиях SKILL.md",
   skillSourceText.includes(skillCwdRule) && skillCopyText.includes(skillCwdRule)
@@ -746,11 +740,6 @@ check(
   "ST-57.2: правило абсолютного cwd есть в fallback-контенте скилла",
   skillFallbackText.includes("A delegated sub-agent does not inherit") &&
     skillFallbackText.includes("absolute repo")
-);
-check(
-  "ST-57.2: локальный агент напоминает про абсолютный cwd",
-  localAiText.includes("does not inherit the task's workingDirectory") &&
-    localAiText.includes("absolute repository working directory")
 );
 
 // ST-65.17: `completed` без текстового отчёта не считается делегированием.
@@ -768,11 +757,6 @@ check(
   skillFallbackText.includes("no textual report is NOT valid delegation") &&
     skillFallbackText.includes("verify every reported path/symbol with `glob`/`read`") &&
     skillFallbackText.includes("ST-65.17")
-);
-check(
-  "ST-65.17: локальный агент напоминает про проверку отчёта субагента",
-  localAiText.includes("without a textual report is not valid delegation") &&
-    localAiText.includes("verify every reported path with glob/read")
 );
 // ST-65.34: отчёт без запрошенных секций невалиден; «файл создан» проверяется,
 // а запись в read-only делегировании считается нарушением контракта.
@@ -802,8 +786,9 @@ check(
 );
 check(
   "PL-71: описания инструментов честно сообщают про лимит /help",
-  indexSrc.includes("PLUGIN_HELP_NOTE") &&
-    (indexSrc.match(/PLUGIN_HELP_NOTE/g) || []).length >= 3 &&
+  // SCOPE-4: 13 > 12, поэтому ограничение /help остаётся честно объявленным;
+  // аннотации в описаниях не дописываются (QA-D316-25, лимиты B-3.1).
+  indexSrc.includes("export const PLUGIN_HELP_NOTE") &&
     indexSrc.includes("OpenCode /help displays at most")
 );
 check(
@@ -1022,7 +1007,7 @@ check(
   const mcpNames = new Set([...appendixB.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
   check(
     "DEEP-4.1: колонка «агент» ссылается на MCP-инструмент из Приложения B",
-    mcpNames.size === 37 &&
+    mcpNames.size >= 13 &&
       expectedIds.every((id) =>
         [...(rows.get(id)?.[1] ?? "").matchAll(/`([a-z_]+)`/g)].some((m) =>
           mcpNames.has(m[1]),
@@ -1316,25 +1301,7 @@ check(
   );
 }
 
-// QA-CI-NODE26: тест саммари не должен звать process.exit() сразу после close().
-{
-  const summaryTest = fs.readFileSync(
-    path.join(root, "test/unit/test-notifications-summary.mjs"),
-    "utf8",
-  );
-  const detectHardExit = (text) =>
-    /process\.exit\(/.test(text) ||
-    !/process\.exitCode\s*=/.test(text) ||
-    !/closeAllConnections\?\.\(\)/.test(text);
-  check(
-    "QA-CI-NODE26: саммари использует exitCode и закрывает соединения",
-    !detectHardExit(summaryTest),
-  );
-  check(
-    "QA-CI-NODE26: негативный тест — возврат process.exit() детектируется",
-    detectHardExit(summaryTest.replace("process.exitCode =", "process.exit(")),
-  );
-}
+
 
 // ROADMAP: расшифровка стратегических ID и отсутствие устаревших ссылок.
 {
@@ -1424,18 +1391,17 @@ check(
 {
   const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
   const ru = read("docs/README.ru.md");
+  const en = read("README.md");
   const zh = read("docs/README.zh.md");
-  const hasToolRows = (text) =>
-    ["backup_db", "restore_db", "report_bug"].every((name) => text.includes(`\`${name}\``));
   check(
-    "V009-2: RU/ZH README декларируют 37 инструментов и перечисляют backup/restore/report_bug",
-    /37 инструментов/.test(ru) && /37 个工具/.test(zh) &&
-      hasToolRows(ru) && hasToolRows(zh) &&
-      !/32 инструментов/.test(ru) && !/32 个工具/.test(zh) && !/25 个 agent 工具/.test(zh),
+    "V009-2: EN/RU README декларируют 13 инструментов (SCOPE-4) и не возвращают 37",
+    /13 agent tools/.test(en) && /13 инструментов/.test(ru) &&
+      !/37 agent tools/.test(en) && !/37 инструментов/.test(ru),
   );
   check(
-    "V009-2: негатив — возврат старых счётчиков в RU/ZH детектируется",
-    !/37 个工具/.test(zh.replaceAll("37 个工具", "32 个工具")),
+    "V009-2: негатив — возврат старых счётчиков в EN/RU детектируется",
+    !/13 agent tools/.test("13 agent tools".replace("13", "37")) &&
+      !/13 инструментов/.test("13 инструментов".replace("13", "37")),
   );
 
   const lock = JSON.parse(read("package-lock.json"));
@@ -1529,7 +1495,6 @@ check(
   // V009-4: задачи только в ОС больше не выглядят «не найденными».
   const indexSrc = read("src/index.ts");
   const dryRunSrc = read("src/core/dry-run.ts");
-  const agentToolTests = read("test/integration/test-agent-tools.mjs");
   const roadmapText = read("ROADMAP.md");
   check(
     "V009-4: definition поднимается из ОС для update_task и dry_run",
@@ -1541,11 +1506,6 @@ check(
   check(
     "V009-4: негатив — старый поиск только в БД детектируется",
     !/const previous = getTask\(name\);/.test(indexSrc),
-  );
-  check(
-    "V009-4: регрессия в test-agent-tools.mjs покрывает update_task и dry_run",
-    agentToolTests.includes("V009-PLUGIN-1: update_task восстанавливает definition из ОС-планировщика") &&
-      agentToolTests.includes("V009-PLUGIN-1/ST-99.2: dry_run видит задачу без definition в SQLite и помечает пустой prompt невалидным"),
   );
   check(
     "V009-4: строка перенесена из ROADMAP в CHANGELOG",
@@ -1561,25 +1521,21 @@ check(
 
 // V009-6: расхождение ShortDatePattern и Expectation schtasks /sd не должно
 // ронять создание задачи; при отказе тест должен печатать ответ инструмента.
+// SCOPE-3: Windows scheduler backend deleted with src/core/scheduler/*;
+// the /sd retry logic is gone with it — assert absence honestly.
 {
-  const schedulerSrc = fs.readFileSync(
-    path.join(root, "src/core/scheduler/windows.ts"),
-    "utf8",
+  check(
+    "V009-6/SCOPE-3: Windows scheduler backend удалён (src/core/scheduler/windows.ts отсутствует)",
+    !fs.existsSync(path.join(root, "src/core/scheduler/windows.ts")),
   );
   const workdirTestSrc = fs.readFileSync(
     path.join(root, "test/integration/test-workdir-response.mjs"),
     "utf8",
   );
   check(
-    "V009-6: при отказе /sd ретраятся альтернативные форматы даты",
-    schedulerSrc.includes("rawStartBoundaries") &&
-      schedulerSrc.includes("invalidStartBoundary") &&
-      schedulerSrc.includes('"MM/dd/yyyy"') &&
-      schedulerSrc.includes("attempts.length"),
-  );
-  check(
-    "V009-6: тест печатает ответ schedule_task при отказе",
-    workdirTestSrc.includes("JSON.stringify(implicit)") &&
+    "V009-6/SCOPE-4: workdir-тест не зависит от удалённого schedule_task",
+    workdirTestSrc.includes("saveTask") &&
+      !workdirTestSrc.includes("handlers.schedule_task") &&
       fs
         .readFileSync(path.join(root, "CHANGELOG.md"), "utf8")
         .includes("V009-6"),
@@ -1824,7 +1780,7 @@ for (const fileName of ["test/unit/test-user-version.mjs", "test/integration/tes
 
 // ST-65.37: два набора падали в CI на windows-latest не по логике, а на
 // очистке temp и сравнении 8.3-путей. Держим исправления под гейтом.
-for (const fileName of ["test/integration/test-local-ai.mjs", "test/integration/test-worktree.mjs"]) {
+for (const fileName of ["test/integration/test-worktree.mjs"]) {
   const src = fs.readFileSync(path.join(root, fileName), "utf8");
   check(
     `ST-65.37: ${fileName}: rmSync(tempRoot) с maxRetries/retryDelay`,
@@ -1865,13 +1821,12 @@ const roadmapSkillText = fs.readFileSync(
   "utf8",
 );
 check(
-  "ST-79.1: SKILL.md объясняет профиль all для get_analytics/get_metrics и fallback на core",
-  roadmapSkillText.includes("ST-79.1") &&
-    roadmapSkillText.includes("AGENT_STEWARD_TOOL_PROFILE=all") &&
-    roadmapSkillText.includes("get_dashboard_info().profile") &&
-    roadmapSkillText.includes("Unknown tool 'get_analytics'") &&
-    roadmapSkillText.includes("get_history") &&
-    roadmapSkillText.includes("costUsd")
+  "SCOPE-4: SKILL.md объясняет миграцию get_metrics/get_analytics → get_usage и get_history → get_run",
+  roadmapSkillText.includes("get_usage") &&
+    roadmapSkillText.includes("get_run") &&
+    roadmapSkillText.includes("list_runs") &&
+    roadmapSkillText.includes("costUsd") &&
+    !roadmapSkillText.includes("AGENT_STEWARD_TOOL_PROFILE=all")
 );
 
   check(

@@ -250,12 +250,8 @@ check(
 );
 
 // 7c. Сквозная проводка tokenBudget из определений задач в аналитику.
-// 5 точек в index.ts: get_analytics/self_analysis (MCP + RPC) и общий
-// buildBugReportText для report_bug (MCP и RPC после рефакторинга F-3.8
-// используют один helper вместо двух инлайновых вызовов).
 const analyticsCallers = [
-  ["./src/index.ts", "tokenBudget: definition.tokenBudget", 5],
-  ["./src/server.ts", "tokenBudget: task.tokenBudget", 1],
+  ["./src/index.ts", "tokenBudget: definition.tokenBudget", 4],
 ];
 for (const [file, needle, expected] of analyticsCallers) {
   const source = fs.readFileSync(file, "utf8");
@@ -265,12 +261,9 @@ for (const [file, needle, expected] of analyticsCallers) {
 
 // 7d. Аналитика/self_analysis не должны обрезаться окном в 20000 записей.
 check(
-  "аналитика: все 5 источников используют getHistoryForAnalytics, а не getHistory(null, 20000)",
-  !["src/index.ts", "src/server.ts"].some((file) =>
-    fs.readFileSync(file, "utf8").includes("getHistory(null, 20000)")
-  ) &&
-    fs.readFileSync("./src/index.ts", "utf8").split("getHistoryForAnalytics(windowDays)").length - 1 === 4 &&
-    fs.readFileSync("./src/server.ts", "utf8").includes("getHistoryForAnalytics(days)")
+  "аналитика: источники используют getHistoryForAnalytics, а не getHistory(null, 20000)",
+  !fs.readFileSync("./src/index.ts", "utf8").includes("getHistory(null, 20000)") &&
+    fs.readFileSync("./src/index.ts", "utf8").split("getHistoryForAnalytics(windowDays)").length - 1 >= 2
 );
 const analyticsRepoSource = fs.readFileSync("./src/db/history-repo.ts", "utf8");
 check(
@@ -414,17 +407,6 @@ check(
     analyticsWithVerification.savings.verificationCache.hits === 1 &&
     analyticsWithVerification.savings.verificationCache.unique === 2
 );
-// CR-3: verificationChecksForWindow вынесен в core/analytics-snapshot.ts —
-// текстовый пин читает объединённые источники (намерение проверки сохранено).
-const indexSource =
-  fs.readFileSync("./src/index.ts", "utf8") +
-  fs.readFileSync("./src/core/analytics-snapshot.ts", "utf8");
-check(
-  "SC-1.1: ANALYTICS (MCP + RPC) передаёт проверки в buildAnalytics",
-  indexSource.split("verificationChecks,").length - 1 >= 2 &&
-    indexSource.includes("function verificationChecksForWindow")
-);
-
 // 11c. DEEP-1.1: аудируемые чеки каждой проверки.
 const receiptBudget = computeVerificationBudget([verifyInput, verifySame, verifyDifferent], {
   costPerCheckUsd: 0.01,
@@ -809,9 +791,8 @@ check("B-1.1(c): fail-open при нулевых лимитах USD и токе�
 check("B-1.1: exit-код пропуска зафиксирован в контракте", BUDGET_GATE_SKIP_EXIT_CODE === 3);
 
 check(
-  "B-1.1(d): ручные/MCP/RPC-входы идут через тот же общий гейт",
-  pluginSource.includes("const budgetGate = await checkRunBudgetGate(name, definition?.tokenBudget)") &&
-    pluginSource.includes("const budgetGate = await checkRunBudgetGate(trimmed, definition?.tokenBudget)") &&
+  "B-1.1(d): ручные/MCP-входы идут через тот же общий гейт",
+  (pluginSource.match(/checkRunBudgetGate\(/g) ?? []).length >= 3 &&
     pluginSource.includes("async function checkBudgetGate") &&
     pluginSource.includes("formatBudgetSkipMessage"),
 );

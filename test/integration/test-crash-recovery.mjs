@@ -461,11 +461,6 @@ assert(
     recorderSrc.includes("cliPath === modulePath"),
   "PL-161: CLI-гурд сравнивает реальные пути (junction/symlink)",
 );
-const workerSrc = fs.readFileSync(path.resolve("src/core/triage-worker.ts"), "utf8");
-assert(
-  workerSrc.includes("fs.realpathSync(p)") && workerSrc.includes("cliPath === modulePath"),
-  "PL-161: triage-worker использует тот же нормализованный гурд",
-);
 
 // --- 10. ST-128.10: recovery читает стадию из лога и снимает stale lock ---
 // Обёртка умирает после «Ожидание ответа модели», не оставляя run.finished.

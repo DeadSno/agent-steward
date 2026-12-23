@@ -19,7 +19,6 @@ process.env.OPENCODE_SCHEDULER_HOME = path.join(
 
 const settingsModule = await import("../../dist/settings.js");
 const { getPluginDir } = await import("../../dist/types.js");
-const { evaluateTriageRules } = await import("../../dist/core/triage-rules.js");
 
 let passed = 0;
 let failed = 0;
@@ -196,22 +195,6 @@ check(
     withRules.notifications.triage?.rules?.[0].priority === 50
 );
 
-// 8. Семантика rules: undefined = встроенные, [] = ни одного
-const timeoutInput = {
-  taskName: "deploy",
-  status: "error",
-  error: "Process timed out after 30s",
-};
-const builtIn = evaluateTriageRules(timeoutInput);
-check(
-  "evaluateTriageRules: undefined применяет встроенные правила",
-  builtIn.matched === true && builtIn.ruleId === "error-timeout"
-);
-const noRulesEvaluation = evaluateTriageRules(timeoutInput, []);
-check(
-  "evaluateTriageRules: пустой массив отключает встроенные правила",
-  noRulesEvaluation.matched === false
-);
 
 await settingsModule.saveSettings({
   notifications: { enabled: true, onlyOnError: true, triage: { rules: [] } },
@@ -244,8 +227,8 @@ check(
 await settingsModule.saveSettings({ locale: "zh-CN" });
 const bcpLocaleSettings = await settingsModule.loadSettings();
 check(
-  "saveSettings: BCP 47 zh-CN маппится в zh",
-  bcpLocaleSettings.locale === "zh"
+  "saveSettings: BCP 47 zh-CN (замороженная локаль) откатывается к auto",
+  bcpLocaleSettings.locale === "auto"
 );
 
 await settingsModule.saveSettings({ locale: "en" });
@@ -278,7 +261,7 @@ check(
 
 await settingsModule.saveSettings({ uiLocale: "zh" });
 const savedUiLocale = await settingsModule.loadSettings();
-check("saveSettings/loadSettings: uiLocale сохраняется", savedUiLocale.uiLocale === "zh");
+check("saveSettings/loadSettings: замороженная локаль uiLocale zh откатывается к ru", savedUiLocale.uiLocale === "ru");
 
 fs.writeFileSync(settingsFile, JSON.stringify({ locale: "auto", uiLocale: "en-GB" }), "utf8");
 const autoUiLocale = await settingsModule.loadSettings();

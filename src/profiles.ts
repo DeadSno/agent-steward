@@ -363,19 +363,7 @@ export async function deleteProfile(name: string): Promise<boolean> {
   const dir = getProfileDir(normalized);
   if (!fs.existsSync(dir)) return false;
 
-  // T-05: перед удалением директории профиля снимаем ЕГО задачи ОС,
-  // иначе после удаления профиля остаются «сироты» в schtasks/crontab/launchd.
-  // Бэкенд создаётся в пространстве имён удаляемого профиля (не активного!),
-  // и удаление задач дожидается завершения до fs.rmSync.
-  // Динамический import — чтобы не создавать циклическую зависимость
-  // profiles.ts → scheduler/index.ts → types.ts (TASK_FOLDER_NAME IIFE).
-  // Ошибки снятия не фатальны — директорию всё равно чистим.
-  try {
-    const { removeScheduledTasksForProfile } = await import("./core/scheduler/index.js");
-    await removeScheduledTasksForProfile(normalized);
-  } catch {
-    // Планировщик недоступен (нет schtasks/launchd/crontab) — не прерываем удаление.
-  }
+  // SCOPE-3: OS scheduler removed — scheduled tasks no longer exist to clean up.
 
   fs.rmSync(dir, { recursive: true, force: true });
 

@@ -6,7 +6,7 @@
 import { getTask, listMatrixClones, saveTask } from "../db/tasks-repo.js";
 import { t } from "../i18n.js";
 import type { TaskDefinition } from "../task-transfer.js";
-import { computeTaskNextRun } from "./task-next-run.js";
+import { computeTaskNextRun } from "./cron.js";
 
 /** Минимальный контракт планировщика для паузы/возобновления (структурный). */
 export interface PauseResumeScheduler {

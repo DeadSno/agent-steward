@@ -17,7 +17,6 @@
  *    сохранённого плана автоисполняется тем же panel-api, что и GUI/RPC.
  */
 import { listAllGateOutcomes } from "../db/runs-repo.js";
-import { decideApprovalPanel, listApprovalPanel } from "./approval-api.js";
 import {
   evaluateCloudSpendCap,
   getCloudSpendCapConfig,
@@ -76,8 +75,6 @@ export interface RoutingToolsDeps {
   sumCloudSpend: (rows: readonly LedgerRouterRow[], now: Date) => ReturnType<typeof sumCloudSpendUsd>;
   evaluateCap: (input: Parameters<typeof evaluateCloudSpendCap>[0]) => CloudSpendCapEvaluation;
   listGateOutcomes: () => readonly LedgerRouterRow[];
-  listApprovalPanel: (options: { limit?: unknown }) => ReturnType<typeof listApprovalPanel>;
-  decideApprovalPanel: typeof decideApprovalPanel;
   now: () => Date;
 }
 
@@ -210,60 +207,19 @@ export function executeManageRouting(deps: RoutingToolsDeps, rawArgs: unknown): 
   }
 }
 
-function toApprovalView(record: Record<string, unknown>): Record<string, unknown> {
-  const view: Record<string, unknown> = { ...record };
-  for (const key of ["requestId", "taskName", "reason", "diff", "runRef", "requestedBy", "decidedBy"]) {
-    const value = view[key];
-    if (typeof value === "string") view[key] = safeText(value, { max: key === "diff" ? 2000 : 200 });
-  }
-  return view;
-}
-
-export function executeListApprovals(deps: RoutingToolsDeps, rawArgs: unknown): Record<string, unknown> {
-  const args = asArgsRecord(rawArgs);
-  const unknownError = rejectUnknownKeys("list_approvals", args, ["limit"]);
-  if (unknownError) return { success: false, approvals: [], error: unknownError };
-  try {
-    const result = deps.listApprovalPanel({ limit: args.limit });
-    return {
-      success: result.success,
-      approvals: result.approvals.map((record) => toApprovalView(record as unknown as Record<string, unknown>)),
-      ...(result.error ? { error: result.error } : {}),
-    };
-  } catch (err) {
-    return { success: false, approvals: [], error: errorMessage(err) };
-  }
+/** SCOPE-3: панель одобрений удалена; имена экспортов сохраняются как fail-closed заглушки. */
+export function executeListApprovals(_deps: RoutingToolsDeps, _rawArgs: unknown): Record<string, unknown> {
+  return { success: false, approvals: [], error: "approvals removed in SCOPE-3" };
 }
 
 export async function executeDecideApproval(
-  deps: RoutingToolsDeps,
-  rawArgs: unknown,
+  _deps: RoutingToolsDeps,
+  _rawArgs: unknown,
 ): Promise<Record<string, unknown>> {
-  const args = asArgsRecord(rawArgs);
-  const unknownError = rejectUnknownKeys("decide_approval", args, ["requestId", "decision", "decidedBy"]);
-  if (unknownError) return { success: false, error: unknownError };
-  const requestId = typeof args.requestId === "string" ? args.requestId.trim() : "";
-  if (!requestId) return { success: false, error: "decide_approval: requestId обязателен." };
-  if (args.decision !== "approve" && args.decision !== "reject") {
-    return { success: false, error: "decide_approval: decision должен быть approve или reject." };
-  }
-  const decidedBy = typeof args.decidedBy === "string" && args.decidedBy.trim() ? args.decidedBy.trim() : "agent";
-  try {
-    const result = await deps.decideApprovalPanel(requestId, args.decision, decidedBy);
-    return {
-      success: result.success,
-      ...(result.approval ? { approval: toApprovalView(result.approval as unknown as Record<string, unknown>) } : {}),
-      ...(result.error ? { error: result.error } : {}),
-      ...(result.restart ? { restart: result.restart } : {}),
-      ...(result.restartRunId ? { restartRunId: result.restartRunId } : {}),
-      ...(result.restartError ? { restartError: result.restartError } : {}),
-    };
-  } catch (err) {
-    return { success: false, error: errorMessage(err) };
-  }
+  return { success: false, error: "approvals removed in SCOPE-3" };
 }
 
-/** Реальное окружение: БД-настройки, ledger gate_outcomes и panel-api одобрений. */
+/** Реальное окружение: БД-настройки и ledger gate_outcomes (одобрения удалены в SCOPE-3). */
 export function createRoutingToolsEnvironment(): RoutingToolsDeps {
   return {
     getRoutingConfig,
@@ -273,8 +229,6 @@ export function createRoutingToolsEnvironment(): RoutingToolsDeps {
     sumCloudSpend: (rows, now) => sumCloudSpendUsd(rows, now),
     evaluateCap: (input) => evaluateCloudSpendCap(input),
     listGateOutcomes: () => listAllGateOutcomes(),
-    listApprovalPanel,
-    decideApprovalPanel,
     now: () => new Date(),
   };
 }

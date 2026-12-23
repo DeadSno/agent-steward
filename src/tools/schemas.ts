@@ -4,7 +4,7 @@ import { LOCAL_TASK_CLASSES } from "../core/model-profile.js";
 import { validateModelReference } from "../core/task-name.js";
 import { t } from "../i18n.js";
 import { HARNESS_VALUES } from "../invokers/agent-invoker.js";
-import { FEEDBACK_LIMITS } from "../core/feedback.js";
+const FEEDBACK_LIMITS = { description: 4000, logs: 8000, contactEmail: 254, taskName: 200 } as const;
 /** ST-ART-1: декларативное ожидание артефакта, привязанное к запуску. */
 export const artifactExpectationsSchema = z.array(
   z.object({
@@ -1090,6 +1090,12 @@ export const getAnalyticsSchema = z.object({
   topLimit: z.number().int().min(1).max(50).optional().describe("How many top tasks to include (default 10)."),
 });
 
+/** SCOPE-4: get_usage — объединённые метрики и аналитика прогонов/стоимости. */
+export const getUsageSchema = getAnalyticsSchema;
+
+/** SCOPE-4: list_executors — декларативный реестр исполнителей маршрутизации. */
+export const listExecutorsSchema = z.object({});
+
 /** self_analysis — система самоанализа: здоровье, аномалии, тренды, рекомендации. */
 export const selfAnalysisSchema = z.object({
   days: z.number().int().min(1).max(365).optional().describe("Analysis window in days (default 14)."),
@@ -1441,6 +1447,8 @@ export type WorkspacesArgs = z.infer<typeof manageWorkspacesSchema>;
 export type MatrixControlArgs = z.infer<typeof matrixControlSchema>;
 export type MetricsArgs = z.infer<typeof getMetricsSchema>;
 export type AnalyticsArgs = z.infer<typeof getAnalyticsSchema>;
+export type UsageArgs = z.infer<typeof getUsageSchema>;
+export type ListExecutorsArgs = z.infer<typeof listExecutorsSchema>;
 
 /** self_analysis — аргументы системы самоанализа. */
 export type SelfAnalysisArgs = z.infer<typeof selfAnalysisSchema>;

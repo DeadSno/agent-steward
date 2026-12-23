@@ -21,101 +21,47 @@ process.env.OPENCODE_SCHEDULER_LOCALE = "en";
 const { coreScheduleTaskSchema, createToolSpecs } = await import("../../dist/index.js");
 const { resolveToolProfile, toolProfileHint } = await import("../../dist/core/tool-profile.js");
 
-// QA-HYB-10: подсказка профиля для get_dashboard_info — unknown tool для
-// get_analytics/get_metrics в core/admin должен объясняться, а не выглядеть
-// как поломка плагина; в all объяснять нечего.
+const { migrationHint } = await import("../../dist/tools/migration.js");
+
+// SCOPE-4: профили legacy упразднены; старые имена дают указание миграции.
 assert.equal(resolveToolProfile({}), "core");
 assert.equal(resolveToolProfile({ AGENT_STEWARD_TOOL_PROFILE: "all" }), "all");
 assert.equal(toolProfileHint("all"), null);
-for (const profile of ["core", "admin"]) {
-  const hint = toolProfileHint(profile);
-  assert.ok(hint?.includes(profile), `QA-HYB-10: hint называет профиль ${profile}`);
-  assert.ok(
-    hint.includes("get_analytics") && hint.includes("get_metrics"),
-    "QA-HYB-10: hint называет отсутствующие инструменты",
-  );
-  assert.ok(hint.includes("get_history"), "QA-HYB-10: hint называет core-fallback get_history");
-  assert.ok(hint.includes("AGENT_STEWARD_TOOL_PROFILE=all"), "QA-HYB-10: hint говорит, как включить полный реестр");
-}
+assert.equal(toolProfileHint("core"), null);
+assert.ok(migrationHint("get_history")?.includes("get_run"));
+assert.ok(migrationHint("get_metrics")?.includes("get_usage"));
+assert.equal(migrationHint("run_task_now"), null);
 
 const EXPECTED_NAMES = [
-  "backup_db",
-  "cleanup_history",
-  "decide_approval",
-  "delete_task",
   "dry_run",
-  "emit_event",
-  "get_analytics",
-  "get_audit_log",
-  "get_dashboard_info",
-  "get_history",
-  "get_metrics",
-  "get_task_logs",
-  "list_approvals",
-  "list_tasks",
+  "get_run",
+  "get_usage",
+  "list_executors",
+  "list_runs",
   "manage_local_ai",
-  "manage_profiles",
   "manage_routing",
   "manage_secrets",
-  "manage_settings",
-  "manage_templates",
   "manage_workspaces",
   "matrix_control",
-  "pause_task",
   "pipeline_apply",
-  "pipeline_export",
   "pipeline_validate",
-  "report_bug",
-  "restore_db",
-  "resume_task",
   "run_task_now",
-  "schedule_advanced",
-  "schedule_task",
-  "self_analysis",
-  "send_notification",
-  "transfer_tasks",
-  "update_advanced",
-  "update_task",
 ];
 
 const EXPECTED_HASHES = {
-  backup_db: "73be63e5b6f4cad3f0506862685fe11272d43e86cae164e1d5ad44959f253b8b",
-  cleanup_history: "e0d8444307eee168d08818ceb0e36ce87b76be33e9594a346720a1b11cf5fac9",
-  decide_approval: "6d9dca01e35f0aef98e4edf01e35c5785d6eef9e16d31d6fbd634fa27c16a276",
-  delete_task: "77272ebbe2d4bca7ec82ce966d5f8ecd7a78f561c40c239569d225fdb53536a8",
   dry_run: "cb6c647106e4ace38bf5bcc1789e6ad655aa0ea2f0c96421f539a1faf3f3c59b",
-  emit_event: "704354c4a4d7519f23dc9548bdff695fbdfbf173e6b05a4f5bab88ad8c475c4d",
-  get_analytics: "670d13b7fa742830125f7858cadd7b2b0c5b5c891d430bca5503104f7fabfeaa",
-  get_audit_log: "941d5f39efa358bf77deb3e139650b2417de344c4322cc6cf98eae45f5cfaccf",
-  get_dashboard_info: "35585e2d07b4e1a4be6e4363578356e8f4c9f122b9b932d109bc0551e0adfe0b",
-  get_history: "2054b4aefc38f56a216d30410c7cc71a87d82289aeecc8cbb8a18239f7a0a35b",
-  get_metrics: "6cc97118655743a29c01757ab200ed3dc1152eddf6e77c314c88034dff1fdd71",
-  get_task_logs: "e283a97a52a0ceb44dae5a604411787b53fc34e327656d89cb3da6902f1e207d",
-  list_approvals: "2d8c8a6b269ac02154194f3e02962774369735364a3d476dca5410be9418476f",
-  list_tasks: "2165c5cde418227f0eb6eb6a6cf24f2bf8b19899c5f609cf1eaa30111e35424a",
+  get_run: "34cb16416b0613a2915cb3c160067b9502be0d954a352b5864a0a2a1f77d41d8",
+  get_usage: "8f34aee47eab544a7017b71388b043d155aaa57ed71ddaceb7653edc1e5d312e",
+  list_executors: "04a254e156dbbce16b4bcd2af69cd4e82dbc8d06a99f44d2fdefcdf93566845f",
+  list_runs: "56b554b740b3410617a77aba04aea511d8beb34071cbc12a10486bfbade9adc2",
   manage_local_ai: "6b8c022c60d6537d603b7e8f8d95373bc2e5dfa57cb3b9ff5177aae35833e76f",
-  manage_profiles: "ffe6782eed04c22f44b4a023511b302326cb8d076915b4af0112ca22a52f039f",
   manage_routing: "b0024875143cc29400f3964537132ac8365e6d998368c7b8b3b18302e16373d8",
   manage_secrets: "6e2f507bcc3183532b5b8df28e3162a540dbd0b2e400f7afe5ff2deda3638673",
-  manage_settings: "be5cba192d3938a24f6ab764ec5b352b81027552daaedafefb4c67e112ea7437",
-  manage_templates: "d087fb8336a100b4ea7f4c2ba70abaac01905f0b3f5b466c9111393a48f08ab1",
   manage_workspaces: "2a926ad681c50d609d5c2aeb647c4fe5a0bc54849f9399de4951004046749d78",
   matrix_control: "fd759c49ea39fd334fa036664e608a04469accae922dc2bf58c7f9463ccf074e",
-  pause_task: "922a6255827534146daa175289aeaa1e6ae2cc5db4b9517a2d5fc38de32ff107",
   pipeline_apply: "359f6926d430cf5ec92231138fa219ee8a838eaacde999131903d404920c24dd",
-  pipeline_export: "7bd07dba920d68b05def4137fbd17974fa84fb66a30ab80d348169763830d0cc",
   pipeline_validate: "1e5793f4446041b7403c5a89894f7f6a65e5dba685910b79f76e9cbe149e3568",
-  report_bug: "cbed52370760f1e9629b55d868b8dc7f746eb653e90f3e5d62c978797eda17ca",
-  resume_task: "37a8eb0da28e78a7c8bb58cc43b9c68a10a428cce0014fe94e13170fb1b17311",
-  restore_db: "831883a897c117984f283a976654f320a4a6724171fc2016b7077344351f058a",
   run_task_now: "adcfc004fce2d39ca95953df502b8f9587c475af4a377e7d7213b7ff83347e8a",
-  schedule_advanced: "bed6da4ed6153e043b81a43e86763bb8c969193ca4656860a2ea2e3d93898889",
-  schedule_task: "23ccb9d7224a5986c30f98761a728c89dcd66a2fe6eb47aefc2ced8cb6e1327f",
-  self_analysis: "1455ca31e66913748fbf3803567919e1a0c0781b46ddaa25015d11e6d27973ab",
-  send_notification: "c212dcbf36e38363577dc1afc60a32a3b780e18bdc55c93aed609b9f38033b1d",
-  transfer_tasks: "d6392ba65a6124d7e7213fa8b64f0732a92f080f5526067ed424a66e878b0662",
-  update_advanced: "3b9be79be9b63839323fe0626bbec17b787b5be114110cbc93da36a2a02eed93",
-  update_task: "e341961bbbf7423553ad8c7c552ceabf02a4d333b60e5104b8fab6dff68de5a9",
 };
 
 const EXPECTED_RPC_METHODS = [
@@ -288,8 +234,8 @@ function check(label, fn) {
   }
 }
 
-check("P-1.2: реестр содержит ровно 37 инструментов", () => {
-  assert.equal(specs.length, 37);
+check("P-1.2: реестр содержит ровно 13 инструментов", () => {
+  assert.equal(specs.length, 13);
 });
 check("P-1.2: имена и порядок (детерминированная сортировка) совпадают со снимком", () => {
   assert.deepEqual(
@@ -309,10 +255,10 @@ for (const spec of specs) {
 check("P-1.2: снимок не содержит лишних ключей", () => {
   assert.deepEqual(Object.keys(EXPECTED_HASHES).sort(sortNames), EXPECTED_NAMES);
 });
-check("P-1.2: output-схема есть у list_tasks и schedule_*", () => {
+check("P-1.2: SCOPE-4 — structured output не используется в целевом реестре", () => {
   assert.deepEqual(
     specs.filter((spec) => spec.output).map((spec) => spec.name),
-    ["list_tasks", "schedule_advanced", "schedule_task"],
+    [],
   );
 });
 check("P-1.2: все JSON-схемы инструментов валидны для draft-2020-12", () => {
@@ -323,37 +269,45 @@ check("P-1.2: все JSON-схемы инструментов валидны д�
   }
 });
 
-// QA-PORT-11:get_history раньше молча игнорировал name и любые опечатки,
+// QA-PORT-11:get_history (→ get_run в SCOPE-4) раньше молча игнорировал name и любые опечатки,
 // из-за чего фильтр казался сломанным — возвращалась вся история.
-const historySpec = specs.find((spec) => spec.name === "get_history");
-check("QA-PORT-11: get_history принимает name как псевдоним taskName", () => {
-  assert.ok(historySpec, "нет spec get_history");
+const historySpec = specs.find((spec) => spec.name === "get_run");
+check("QA-PORT-11: get_run принимает name как псевдоним taskName", () => {
+  assert.ok(historySpec, "нет spec get_run");
   assert.equal(historySpec.input.parse({ name: "X", limit: 3 }).name, "X");
   assert.equal(historySpec.input.parse({ taskName: "X", compact: true }).taskName, "X");
 });
-check("QA-PORT-11: get_history отклоняет неизвестные аргументы", () => {
+check("QA-PORT-11: get_run отклоняет неизвестные аргументы", () => {
   const parsed = historySpec.input.safeParse({ name: "X", bogus: 1 });
   assert.equal(parsed.success, false, "неизвестный ключ должен отклоняться, а не игнорироваться");
   assert.match(parsed.error?.issues?.[0]?.message ?? "", /Unrecognized key/i);
 });
 
-// SCOPE-2: core-профиль = ядро верифицированного делегирования (12 инструментов);
-// legacy OS-планировщик (emit_event/delete_task/...) — только admin.
+// SCOPE-4: единый профиль core = все 13 инструментов делегирования; legacy-профили упразднены.
 const coreSpecs = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "core" });
-check("SCOPE-2: emit_event скрыт из core-профиля (legacy admin)", () => {
+check("SCOPE-4: удалённые legacy-инструменты скрыты из реестра", () => {
   assert.equal(coreSpecs.some((spec) => spec.name === "emit_event"), false);
+  assert.equal(coreSpecs.some((spec) => spec.name === "delete_task"), false);
+  assert.equal(coreSpecs.some((spec) => spec.name === "schedule_advanced"), false);
 });
-check("SCOPE-2: core-профиль — 12 инструментов делегирования без admin/legacy", () => {
-  assert.equal(coreSpecs.length, 12);
-  assert.equal(
-    coreSpecs.some((spec) => spec.name === "delete_task"),
-    false,
-  );
-  assert.equal(
-    coreSpecs.some((spec) => spec.name === "schedule_advanced"),
-    false,
-  );
-  for (const name of ["run_task_now", "pipeline_validate", "matrix_control", "manage_routing"]) {
+check("SCOPE-4: core-профиль — 13 инструментов без admin/legacy", () => {
+  assert.equal(coreSpecs.length, 13);
+  assert.equal(createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" }).length, 13);
+  for (const name of [
+    "run_task_now",
+    "get_run",
+    "list_runs",
+    "dry_run",
+    "pipeline_validate",
+    "pipeline_apply",
+    "matrix_control",
+    "manage_workspaces",
+    "manage_routing",
+    "manage_local_ai",
+    "manage_secrets",
+    "get_usage",
+    "list_executors",
+  ]) {
     assert.equal(coreSpecs.some((spec) => spec.name === name), true, name);
   }
 });
@@ -405,7 +359,7 @@ check("QA-PORT-14: dry_run неизвестного имени возвраща�
   assert.match(payload.error ?? "", /не найден|not found/i);
 });
 // ST-88.1: схемы вынесены в доменный модуль src/tools/schemas.ts и
-// переэкспортируются из index.ts. Публичный контракт (37 spec + 65 RPC)
+// переэкспортируются из index.ts. Публичный контракт (13 spec + 65 Legacy-RPC в доках)
 // выше проверен снимками; здесь фиксируем именно факт декомпозиции.
 const schemaDomain = await import("../../dist/tools/schemas.js");
 const publicApi = await import("../../dist/index.js");

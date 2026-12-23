@@ -601,12 +601,6 @@ check(
   "D13: строковый runId из query-параметра работает так же",
   readStructuredLogs({ runId: "4242" }).total === 2,
 );
-const serverSourceIm12 = fs.readFileSync(new URL("../../src/server.ts", import.meta.url), "utf8");
-check(
-  "D13: /api/logs принимает и возвращает runId в filters",
-  serverSourceIm12.includes('runIdRaw = url.searchParams.get("runId")') &&
-    serverSourceIm12.includes("runId: runIdRaw"),
-);
 clearStructuredLogs();
 
 // --- 9. D10 (IM-9): экспорт аудита в CSV ---------------------------------------

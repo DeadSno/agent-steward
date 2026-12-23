@@ -19,7 +19,7 @@ const {
   buildLaunchdCalendar,
   buildLaunchdOneShotCleanup,
   buildOneShotGuardCommand,
-} = await import("../../dist/core/one-shot.js");
+} = await import("../../dist/core/cron.js");
 const {
   cleanupWindowsOneShotTask,
   shouldCleanupOneShotOnCompletion,
@@ -160,12 +160,6 @@ try {
     check("launchd Hour соответствует локальному часу", calendar.Hour === date.getHours());
     check("launchd Minute соответствует локальной минуте", calendar.Minute === date.getMinutes());
     check("QW-14.3: launchd Second сохраняет секунды runAt", calendar.Second === date.getSeconds());
-    check(
-      "QW-14.3: секунды не теряются в StartCalendarInterval",
-      /\["Second", cal\.Second\]/.test(
-        fs.readFileSync(new URL("../../dist/core/scheduler/mac.js", import.meta.url), "utf8"),
-      ),
-    );
 
     // QW-14.3: MMM/MMMM берутся из имени культуры ОС, а не из локали Node.
     const deShort = new Intl.DateTimeFormat("de-DE", { month: "short" }).format(p226);

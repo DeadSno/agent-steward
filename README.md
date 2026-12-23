@@ -21,11 +21,11 @@ OpenCode is one executor, not the home. MCP is the universal primary entry; the 
 
 - **Keep:** delegation contract and orchestration, DAG/matrix and pipeline-as-code, worktree + guard + durable layer (journal, leases, idempotency, DLQ, recovery), invokers/adapters (thin OpenCode, Claude Code, Codex, generic HTTP for DeepSeek/GigaChat/OpenAI-compatible APIs, local Ollama/LM Studio), objective gates and integrity, artifact escalation, L1/L2/L3 router (Router v2 shadow only), budgets/economics/savings ledger, Local Lab routing, proof scripts, MCP/CLI/`./core`, additive SQLite migrations, EN+RU docs, three-OS CI and durable chaos.
 - **Frozen:** Router v2 enforce/flywheel/LoRA (`dataset-export.ts`, `lora-capability.ts`, `ab-local.ts`, `agents-advanced.ts`, `calibration-apply.ts`), docker/ssh runners (`runner-docker.ts`, `runner-ssh.ts`), `cursor-cli`/`acp`/`dsh-headless` adapters, cross-run memory; replay/inspector only as optional CLI-lite.
-- **Remove in stages (SCOPE-2…SCOPE-4):** OS scheduler and triggers, dashboard/RPC server/i18n/site/listings/posts, notifications/approvals/triage/recipes/verified-chat/scaffold/feedback/profiles/templates, analytics periphery (one lightweight CLI report remains). Tools go from **37 agent tools** to **13–15**.
+- **Remove in stages (SCOPE-2…SCOPE-4):** OS scheduler and triggers, dashboard/RPC server/i18n/site/listings/posts, notifications/approvals/triage/recipes/verified-chat/scaffold/feedback/profiles/templates, analytics periphery (one lightweight CLI report remains). Tools went from **37 legacy agent tools** to **13** in SCOPE-4.
 
 ## Current state (0.1.5)
 
-Release **0.1.5** is broad and stable, not yet slim. The current package registers **37 agent tools** and **65 RPC methods** on database schema `SCHEMA_VERSION=22`; its legacy surface includes scheduling, dashboard, notifications, analytics and side products. Documentation describes both the target and the shipped surface honestly. The target documentation is **English + Russian**; Chinese and Turkish docs are frozen and are scheduled to leave the mandatory locale gate only at SCOPE-3. Runtime message catalogs still live in `locales/en.json`, `locales/ru.json`, `locales/zh.json` and `locales/tr.json` until then.
+Shipped **0.1.5** registered **37 legacy agent tools** and **65 RPC methods** on database schema `SCHEMA_VERSION=22`. After SCOPE-3/4 the code registers **13 agent tools** (MCP, CLI and `./core`), while 65 Legacy-RPC methods remain documented as the 0.1.5 boundary; `SCHEMA_VERSION=22` stays additive. Documentation describes both the target and the shipped surface honestly. Target documentation is **English + Russian**; Chinese and Turkish docs are frozen and are out of the mandatory locale gate since SCOPE-3. Runtime message catalogs live in `locales/en.json` and `locales/ru.json`.
 
 ## One command (recommended)
 
@@ -82,7 +82,7 @@ Start with the documents that define the pivot and the core:
 ```bash
 npm ci
 npm run build
-npm test                 # 175 test suites (includes test-docs gate)
+npm test                 # 133 test suites (includes test-docs gate)
 npm run lint
 ```
 

@@ -14,7 +14,7 @@ TypeScript strict/ESM, Node ≥22.22 (`engines.node`; `node:sqlite`/WAL and chok
 
 ## Что где лежит
 
-- `src/index.ts` — `Plugin.define`, ~37 agent tools, регистрация RPC и встроенного скилла.
+- `src/index.ts` — `Plugin.define`, ~13 agent tools и встроенного скилла (RPC удалён в SCOPE-3).
 - `src/core/*` — scheduler (Windows/POSIX/mac, cron↔schtasks, at-fallback), guard, matrix,
   worktree, execution, recovery, router/capability, notifications, triage, secrets.
 - `src/core/router/*`, `src/core/model-profile.ts` — гибридный роутинг и локальные модели

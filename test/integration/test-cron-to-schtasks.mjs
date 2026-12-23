@@ -11,12 +11,9 @@ import {
   convertCronToSchTasks,
   buildScheduleFlags,
   nextMonthlyStartBoundary,
-} from "../../dist/core/cron-to-schtasks.js";
-import { isNativeSchtasksExpr, needsPollMode } from "../../dist/core/schedule-v2.js";
-import {
-  cronStartBoundary,
-  shouldDeferCronTriggerRecreation,
-} from "../../dist/core/scheduler/windows.js";
+  isNativeSchtasksExpr,
+  needsPollMode,
+} from "../../dist/core/cron.js";
 
 const results = [];
 let passed = 0;
@@ -191,10 +188,6 @@ check(
   nextMonthlyStartBoundary(15, null, new Date(2026, 10, 15, 23, 0, 0, 0), 23, 0) === "15.12.2026",
 );
 check(
-  "QW-8: cronStartBoundary передаёт час и минуту тика",
-  cronStartBoundary("0 23 15 * *", new Date(2026, 10, 15, 10, 0, 0, 0)) === "15.11.2026",
-);
-check(
   "QW-8: годовое выражение с тиком остаётся в будущем",
   nextMonthlyStartBoundary(1, 1, new Date(2026, 11, 1, 3, 0, 0, 0), 4, 0) === "01.01.2027",
 );
@@ -222,54 +215,12 @@ check(
   !buildScheduleFlags(convertCronToSchTasks("0 9 * * *")).includes("/sd"),
 );
 
-// --- PL-75: update_task cron не должен пересоздавать OS-триггер с прошедшей границей ---
-// update_task = delete + create. Без явной будущей /sd schtasks берёт дату
-// создания и догоняет пропущенный старт (корень PL-57). Граница считается
-// заново при каждом пересоздании и всегда строго в будущем.
-check(
-  "PL-75: MONTHLY-граница совпадает с PL-57",
-  cronStartBoundary("0 5 1 * *", pl57Now) === nextMonthlyStartBoundary(1, null, pl57Now),
-);
-check(
-  "PL-75: годовая MONTHLY-граница — 01.01.2027",
-  cronStartBoundary("0 4 1 1 *", pl57Now) === "01.01.2027",
-);
-check(
-  "PL-75: DAILY-граница — завтра (24.11.2026)",
-  cronStartBoundary("0 9 * * *", pl57Now) === "24.11.2026",
-);
-{
-  const boundary = cronStartBoundary("*/15 * * * *", pl57Now);
-  const match = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(boundary);
-  const future = match
-    ? new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1])).getTime() >
-      new Date(pl57Now.getFullYear(), pl57Now.getMonth(), pl57Now.getDate()).getTime()
-    : false;
-  check("PL-75: /sd для MINUTE — DD.MM.YYYY строго в будущем", future);
-}
-check(
-  "PL-75: прошедший previousNextRun требует отложить пересоздание триггера",
-  shouldDeferCronTriggerRecreation("2026-11-22T09:00:00", pl57Now) === true,
-);
-check(
-  "PL-75: будущий previousNextRun не блокирует пересоздание",
-  shouldDeferCronTriggerRecreation("2026-11-24T09:00:00", pl57Now) === false,
-);
-check(
-  "PL-75: неизвестный previousNextRun не блокирует пересоздание",
-  shouldDeferCronTriggerRecreation(undefined, pl57Now) === false,
-);
+// SCOPE-3: PL-75 checks (cronStartBoundary/shouldDeferCronTriggerRecreation
+// жили в scheduler/windows.ts) удалены вместе с OS-бэкендом.
 
 // --- BN-1 / BP-D01-1: */N, недостижимый для schtasks -------------------------
 check("BN-1: '*/7 * * * *' уходит в poll-режим", needsPollMode("*/7 * * * *") === true);
 check("BN-1: '*/15 * * * *' остаётся нативным", needsPollMode("*/15 * * * *") === false);
-check(
-  "BN-1: poll-режим ОС регистрируется как MINUTE /mo 1",
-  (() => {
-    const src = fs.readFileSync("src/core/scheduler/windows.ts", "utf8");
-    return /needsPollMode\(schedule, tz\)/.test(src) && /"\/sc", "MINUTE", "\/mo", "1"/.test(src);
-  })(),
-);
 // Буферизация пропущенных тиков должна быть запечена в ОБЕ обёртки и в gate.
 check(
   "BN-1: ps-обёртка передаёт --catchup-file",

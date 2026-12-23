@@ -282,7 +282,7 @@ initDb(dbPath);
     "лог: без маркера возвращается весь текст (обратная совместимость)",
     extractLastRunLog("\uFEFFстарый лог без маркеров\n") === "старый лог без маркеров\n",
   );
-  const logsSource = fs.readFileSync("src/core/scheduler/logs.ts", "utf8");
+  const logsSource = fs.readFileSync("src/core/task-logs.ts", "utf8");
   const recorderSource = fs.readFileSync("src/core/record-history.ts", "utf8");
   check(
     "лог: getTaskLogs и парсер токенов используют extractLastRunLog",

@@ -46,7 +46,6 @@ project: agent-steward
 ## Проверка изменений
 
 - `node test/integration/test-tool-specs.mjs` — реестр и схемы.
-- `node test/integration/test-agent-tools.mjs` — поведение инструментов.
 - `node test/unit/test-skill.mjs` — загрузщик скилла продукта.
 - `node test/unit/test-env.mjs` — env и профили.
 - `node test/integration/test-mcp-adapter.mjs` — stdio-адаптер.

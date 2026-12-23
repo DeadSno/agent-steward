@@ -1,8 +1,8 @@
 {
   "schemaVersion": 22,
   "tools": {
-    "count": 37,
-    "sha256": "eed434f66d1c75f90df200c2f142479f00e8fb71a79c5330e004cf7fef46137b"
+    "count": 13,
+    "sha256": "ad34a0fd12193455e32ee9ebc506ccedec6203fd90d596339247767e720adbed"
   },
   "rpc": {
     "id": "opencode-windows-scheduler",

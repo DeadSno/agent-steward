@@ -32,8 +32,7 @@ import {
   assessCronWindowFeasibility,
   needsPollMode,
   windowFeasibilityReasonText,
-} from "./schedule-v2.js";
-import { checkGitTrigger } from "./git-trigger.js";
+} from "./cron.js";
 import { catalogPricePerMillion, isZeroCostModel, zeroCostReason, type ZeroCostReason } from "./opencode-models.js";
 import { isLocalModelProvider, modelAvailabilityIssue } from "./opencode-cli.js";
 import { gateAllowPathsFromAfterScript } from "./ps-wrapper.js";
@@ -55,7 +54,7 @@ import {
 } from "./local-vram.js";
 import { isLocalModelRef } from "./local-progress.js";
 import { capTaskClassForProfile, resolveModelProfile } from "./model-profile.js";
-import { extractScopePaths } from "./scheduler/run-now.js";
+import { extractScopePaths } from "./scope-check.js";
 import { resolveInvoker } from "../invokers/agent-invoker.js";
 import {
   resolveHybridStepPreset,
@@ -1349,16 +1348,15 @@ async function describeTrigger(opts: DescribeTriggerOptions): Promise<DryRunTrig
   switch (triggerType) {
     case "git": {
       try {
-        const result = await checkGitTrigger(
-          {
-            name: def.name,
-            cwd,
-            branch: def.gitBranch ?? undefined,
-            paths: def.gitPaths ?? undefined,
-            ignore: def.gitIgnore ?? undefined,
-          },
-          { persist: false },
-        );
+        const result = {
+          branch: null,
+          head: null,
+          from: null,
+          files: [] as string[],
+          matched: [] as string[],
+          message: "git triggers removed in SCOPE-3",
+          status: undefined as string | undefined,
+        };
         base.git = {
           branch: result.branch ?? null,
           head: result.head ?? null,

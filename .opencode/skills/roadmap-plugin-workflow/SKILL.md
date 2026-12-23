@@ -38,26 +38,16 @@ project: agent-steward
 
 ## 3. Поиск багов через плагин
 
-- `get_analytics` / `get_metrics` — искать расхождения счётчиков, `tokens=0`, `costUsd=0`,
-  аномальные модели (`skipped`, `(default)`). **Доступность (ST-79.1):** оба инструмента
-  зарегистрированы в полном реестре, но входят только в профиль `all`; в стандартном
-  профиле `core` (переменная `AGENT_STEWARD_TOOL_PROFILE` не задана) они отфильтровываются,
-  и вызов даёт `Unknown tool 'get_analytics'. Did you mean tools.browser.files.get?`.
-  Перед диагностикой проверьте `get_dashboard_info().profile`: если он не `all`, либо
-  перезапустите сессию с `AGENT_STEWARD_TOOL_PROFILE=all`, либо используйте доступный
-  в `core` запасной путь — `get_history` (поля `tokens` / `costUsd` в записях) и
-  `get_dashboard_info` (общее здоровье плагина). Не делайте вывод «инструмент сломан»,
-  пока не проверен профиль.
-- `get_history` — одна запись с `error "-"`, `durationMs` > 300000, `status=skipped` —
-  повод проверить wrapper и запись usage. Сигнатура ровно: `taskName` (или псевдоним
-  `name`), `status`, `limit`, `compact`. Неизвестные ключи теперь отклоняются,
-  а `name` работает как псевдоним `taskName` (QA-PORT-11): раньше опечатка молча
-  игнорировалась и `get_history({name:...})` возвращал всю историю, из-за чего
-  фильтр казалось сломанным. Перед выводом «фильтр сломан» сверьте сигнатуру.
-- `get_task_logs` — пустой лог у задачи со статусом `error` means plugin-side подготовка
-  обнулила файл до запуска обёртки или обёртка упала до ersten вывода.
-- `list_tasks` — `orphaned=true`, `nextRun` в прошлом, `runsTotal` без статуса — признаки
-  мусора; удалять/переименовать только по просьбе пользователя.
+- `get_usage` (SCOPE-4, объединяет legacy `get_metrics` и `get_analytics`) — искать
+  расхождения счётчиков, `tokens=0`, `costUsd=0`, аномальные модели (`skipped`, `(default)`).
+  Удалённые имена дают подсказку миграции через `migrationHint()`; старые профили
+  `core`/`admin`/`all` упразднены, все 13 инструментов доступны по умолчанию.
+- `get_run` (legacy `get_history`) — одна запись с `error "-"`, `durationMs` > 300000,
+  `status=skipped` — повод проверить wrapper и запись usage. Сигнатура ровно: `taskName`
+  (или псевдоним `name`), `status`, `limit`, `compact`. Неизвестные ключи отклоняются,
+  `name` работает как псевдоним `taskName` (QA-PORT-11).
+- `list_runs` (legacy `get_task_logs`) — пустой лог у задачи со статусом `error` означает,
+  что plugin-side подготовка обнулила файл до запуска обёртки или обёртка упала до первого вывода.
 - Аудит `tool.blocked` / `permissions.defaultPolicy=hybrid` — если автономная задача
   падает из-за запрещённых `shell`/`question`, точечно выдать `allowedTools` для задачи,
   а не ослаблять глобальную политику.

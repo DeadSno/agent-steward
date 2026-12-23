@@ -409,40 +409,40 @@ check("QA-HYB-14: UsageParser разбирает opencode session export (info-�
 check("P-3.1: ToolPolicy.toHarnessConfig() сериализуем и полон", () => {
   const policy = ToolPolicy.forHarness("opencode");
   const config = policy.toHarnessConfig();
-  assert.equal(config.allowedTools.length, 37);
+  assert.equal(config.allowedTools.length, 13);
   assert.equal(config.deniedTools.length, 0);
   assert.equal(JSON.parse(JSON.stringify(config)).harness, "opencode");
   const cursor = ToolPolicy.forHarness("cursor-cli").toHarnessConfig();
-  assert.ok(cursor.allowedTools.includes("list_tasks"));
-  assert.ok(cursor.deniedTools.includes("delete_task"));
-  assert.equal(cursor.allowedTools.length + cursor.deniedTools.length, 37);
+  assert.ok(cursor.allowedTools.includes("get_run"));
+  assert.ok(cursor.deniedTools.includes("run_task_now"));
+  assert.equal(cursor.allowedTools.length + cursor.deniedTools.length, 13);
   // ST-131.3: permissions-паритет claude-code с cursor-cli (restricted-профиль).
   const claude = ToolPolicy.forHarness("claude-code").toHarnessConfig();
   assert.equal(claude.harness, "claude-code");
   assert.equal(claude.profile, "restricted");
   assert.deepEqual(claude.allowedTools, [...cursor.allowedTools].sort());
-  assert.equal(claude.allowedTools.length + claude.deniedTools.length, 37);
-  assert.ok(claude.deniedTools.includes("delete_task"));
+  assert.equal(claude.allowedTools.length + claude.deniedTools.length, 13);
+  assert.ok(claude.deniedTools.includes("run_task_now"));
   assert.ok(ToolPolicy.forHarness("claude-code").isAllowed("dry_run"));
-  assert.ok(!ToolPolicy.forHarness("claude-code").isAllowed("delete_task"));
+  assert.ok(!ToolPolicy.forHarness("claude-code").isAllowed("run_task_now"));
   // ST-133.2: permissions-паритет codex с cursor-cli (restricted-профиль).
   const codex = ToolPolicy.forHarness("codex").toHarnessConfig();
   assert.equal(codex.harness, "codex");
   assert.equal(codex.profile, "restricted");
   assert.deepEqual(codex.allowedTools, [...cursor.allowedTools].sort());
-  assert.equal(codex.allowedTools.length + codex.deniedTools.length, 37);
-  assert.ok(codex.deniedTools.includes("delete_task"));
+  assert.equal(codex.allowedTools.length + codex.deniedTools.length, 13);
+  assert.ok(codex.deniedTools.includes("run_task_now"));
   assert.ok(ToolPolicy.forHarness("codex").isAllowed("dry_run"));
-  assert.ok(!ToolPolicy.forHarness("codex").isAllowed("delete_task"));
+  assert.ok(!ToolPolicy.forHarness("codex").isAllowed("run_task_now"));
   // ST-122.4: permissions-паритет gemini с cursor-cli (restricted-профиль).
   const gemini = ToolPolicy.forHarness("gemini").toHarnessConfig();
   assert.equal(gemini.harness, "gemini");
   assert.equal(gemini.profile, "restricted");
   assert.deepEqual(gemini.allowedTools, [...cursor.allowedTools].sort());
-  assert.equal(gemini.allowedTools.length + gemini.deniedTools.length, 37);
-  assert.ok(gemini.deniedTools.includes("delete_task"));
+  assert.equal(gemini.allowedTools.length + gemini.deniedTools.length, 13);
+  assert.ok(gemini.deniedTools.includes("run_task_now"));
   assert.ok(ToolPolicy.forHarness("gemini").isAllowed("dry_run"));
-  assert.ok(!ToolPolicy.forHarness("gemini").isAllowed("delete_task"));
+  assert.ok(!ToolPolicy.forHarness("gemini").isAllowed("run_task_now"));
 });
 
 check("P-3.4: поле harness принимается схемами и обратно совместимо", () => {

@@ -197,7 +197,7 @@ check(
 // --- 4. Локали -------------------------------------------------------------
 // CUT-1 (0.0.13): проверки исходника GUI удалены — рендерер вырезан.
 // Ключи skipped остаются в локалях (RPC/общий слой), поэтому проверяем их.
-for (const locale of ["en", "ru", "zh"]) {
+for (const locale of ["en", "ru"]) {
   const data = JSON.parse(fs.readFileSync(`locales/${locale}.json`, "utf8"));
   check(
     `locales/${locale}: ключи skipped`,

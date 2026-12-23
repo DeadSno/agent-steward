@@ -176,13 +176,13 @@ database name and compatibility paths remain valid until the staged removal comp
 
 Honesty boundary for this release:
 
-- **37 agent tools** are registered (`37 tools registered` at runtime), and the package
-  exposes **65 RPC methods** through `src/rpc.ts`.
-- `server.ts` serves the legacy local dashboard and HTTP API described above.
-- The OS scheduler backends, trigger watchers, notifications, approvals, analytics
-  periphery and side-product docs are still present in code until SCOPE-3/4.
-- The target reduction is **37 → 13–15 tools**; see [TOOLS.md](TOOLS.md) for the current
-  table and the keep/remove mapping.
+- **13 agent tools** are registered (`13 tools registered` at runtime); shipped 0.1.5
+  registered 37 tools and documented **65 Legacy-RPC methods** (`src/rpc.ts` and
+  `server.ts` were removed in SCOPE-3).
+- The OS scheduler backends, trigger watchers, dashboard/RPC, notifications, approvals,
+  analytics periphery and side-product docs were removed in SCOPE-3/4.
+- The target reduction **37 → 13–15 tools** is complete (13); see [TOOLS.md](TOOLS.md)
+  for the tool table and the keep/remove mapping.
 
 ## Extension points
 
@@ -201,4 +201,4 @@ Honesty boundary for this release:
 - [ROUTER.md](ROUTER.md) — Hybrid Gate Router and frozen v2 areas.
 - [SAFETY.md](SAFETY.md) — safety contract, worktree, gates and skip reasons.
 - [COMPATIBILITY.md](COMPATIBILITY.md) — V1/V2 surface, pins and harness matrix.
-- [TOOLS.md](TOOLS.md) — current 37 tools and target 13–15 tool surface.
+- [TOOLS.md](TOOLS.md) — current 13 tools and migration map from 37 legacy tools.

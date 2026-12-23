@@ -9,10 +9,6 @@
  *   agent-steward pipeline export --pipeline <name> [--out <file>]
  *   agent-steward apply -f <file> [--dry-run] [--json]   # алиас pipeline apply
  *   agent-steward scorecard <file.json> [--json]          # S-3 метрика надёжности
- *   agent-steward recipes list [--task-type <type>] [--tag <tag>] [--json]  # S-4 библиотека рецептов
- *   agent-steward recipes verify [id] [--json]            # S-4 проверка доказательств гейтов
- *   agent-steward chat verify <file.json> [--json]        # S-5 ответ только с проверкой
- *   agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]  # S-6 scaffolding из рецепта
  *   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]  # ST-52 установка одной командой
  *   agent-steward ab report --input <file.jsonl> [--doc <file>] [--json]  # ST-129.6 A/B-матрица
  *   agent-steward --version|-v|version [--json]                            # ST-137 версия пакета (npx-smoke)
@@ -29,9 +25,6 @@ import { getTask, listTasks } from "./db/tasks-repo.js";
 import { loadPipelineFile } from "./core/pipeline-io.js";
 import { toOpenPipelineSpec } from "./core/pipeline-open-spec.js";
 import { buildReliabilityScorecard } from "./core/reliability-scorecard.js";
-import { getRecipe, getRecipeLibrary, verifyAllRecipes, verifyRecipe } from "./core/recipes.js";
-import { verifyChatAnswer } from "./core/verified-chat.js";
-import { scaffoldFromRecipeId } from "./core/scaffold.js";
 import { executePipelineApply, planPipelineApply } from "./core/pipeline-apply.js";
 import { tasksToPipelineSpec } from "./core/pipeline-map.js";
 import { saveTaskDefinition, type TaskDefinition } from "./task-transfer.js";
@@ -88,7 +81,6 @@ import {
   formatRunRestoreHuman,
   planOrExecuteRunRestore,
 } from "./core/run-replay.js";
-import { createInitEnvironment, initProject } from "./core/init-command.js";
 import { listColdCapabilityClasses, listDisputedCapabilityClasses } from "./db/capability-repo.js";
 import {
   clearHybridPolicy,
@@ -120,29 +112,10 @@ import {
   type ScopedBudgetScope,
 } from "./core/provider-budgets.js";
 import {
-  buildWatchdogReport,
-  createWatchdogEnvironment,
-  clearWatchdogConfig,
-  clearWatchdogHeartbeats,
-  getWatchdogConfig,
-  getWatchdogHeartbeats,
-  setWatchdogHeartbeats,
-  recordWatchdogHeartbeat,
-  setWatchdogConfig,
-  WATCHDOG_SCHEMA_VERSION,
-} from "./core/dead-man-watchdog.js";
-import {
-  adoptHostAutomations,
-  buildHostAutomationInteropReport,
-  HOST_AUTOMATION_INTEROP_SCHEMA_VERSION,
-} from "./core/host-automation-interop.js";
-import { listOverlayBindings, upsertOverlayBinding } from "./db/automations-overlay-repo.js";
-import {
   buildMemoryBrowserReport,
   compileVisibleMemoryContext,
   createMemoryBrowserEnvironment,
 } from "./core/memory-browser.js";
-import type { OverlayBinding } from "./core/automations-overlay.js";
 import { clearRoutingConfig, getRoutingConfig, updateRoutingConfig } from "./core/routing-config.js";
 import { buildWeeklyCompounding, formatWeeklyCompounding } from "./core/weekly-compounding.js";
 import {
@@ -151,18 +124,6 @@ import {
   formatCalibrationDiffHuman,
   parseWeeklyCalibrationInput,
 } from "./core/calibration-apply.js";
-import { fetchGithubIssue, parseGithubRef } from "./core/github-sink.js";
-import {
-  buildGithubLoopDraftPrPlan,
-  buildGithubLoopGateComment,
-  deriveGithubLoopReportKey,
-  evaluateGithubLoopTrigger,
-  maskGithubLoopText,
-  publishGithubLoopReport,
-  type GithubLoopConfig,
-  type GithubLoopEvent,
-  type GithubLoopTriggerKind,
-} from "./core/github-loop.js";
 import {
   createDoctorEnvironment,
   formatDoctorReport as formatEnvironmentReport,
@@ -224,11 +185,6 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward pipeline export --pipeline <name> [--out <file>]
   agent-steward apply -f <file> [--dry-run] [--json]
   agent-steward scorecard <file.json> [--json]
-  agent-steward init [--dir <path>] [--force] [--json]        # PROD-17: детект стека + рецепт, scaffold без перезаписи
-  agent-steward recipes list [--task-type <type>] [--tag <tag>] [--json]
-  agent-steward recipes verify [id] [--json]
-  agent-steward chat verify <file.json> [--json]
-  agent-steward scaffold <recipe-id> --out <dir> [--force] [--json]
   agent-steward run <prompt> [--cwd <dir>] [--runner local|docker|ssh] [--runner-sandbox] [--json]
   agent-steward run show <runId> [--json]
   agent-steward run receipt <runId> [--verify] [--anchor <path>] [--json|--markdown]
@@ -271,17 +227,6 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward provider-budget estimate [--task <name>] [--step <name>] [--task-class <cls>] [--workspace <id>] [--repo-hash <hash>] [--provider <id>] [--window-days <n>] [--json]
   agent-steward provider-budget health [--json]
 
-  agent-steward watchdog status [--json]
-  agent-steward watchdog beat --key <name> [--json]
-  agent-steward watchdog set --key <name> [--task <name>] [--workspace <id>] [--enabled on|off] [--heartbeat-timeout <min>] [--window <min>] [--min-items <n>] [--json]
-  agent-steward watchdog remove --key <name> [--json]
-  agent-steward watchdog clear [--json]
-  agent-steward watchdog check [--notify] [--json]
-
-  agent-steward host-automation detect --from <automation-list.json> [--json]
-  agent-steward host-automation plan --from <automation-list.json> [--gate-shell <cmd>] [--json]
-  agent-steward host-automation adopt --from <automation-list.json> --gate-shell <cmd> [--json]
-  agent-steward host-automation evidence --from <automation-list.json> [--json]
   agent-steward memory-browser list [--scope <s>] [--key <k>] [--json]
   agent-steward memory-browser search --query <text> [--scope <s>] [--key <k>] [--top-k <n>] [--threshold <0..1>] [--json]
   agent-steward memory-browser inspect [--scope <s>] [--key <k>] [--json]
@@ -295,17 +240,9 @@ const USAGE = `agent-steward — планировщик agent jobs
   agent-steward secret audit [--limit <n>] [--json]
   agent-steward secret resolve --name <NAME> [--backend auto|local|env|vault|aws|gcp] [--json]
   agent-steward ledger anchor-write|anchor-verify --path <file.json> [--json]
-  agent-steward github-issue <owner/repo#123|URL> [--task-name <name>] [--cwd <dir>]
-  agent-steward github-loop plan|create --kind <issue-label|pr-review-comment|ci-failure> --ref <owner/repo#123|URL>
-                        [--label <l>] [--author <login>] [--body <text>|--body-file <f>|--event <event.json>]
-                        [--comment-id <id>] [--check-name <n>] [--check-run-id <id>] [--conclusion <c>]
-                        [--quality-gate <cmd>] [--fetch] [--cwd <dir>] [--json]
-  agent-steward github-loop report --ref <owner/repo#123|URL> (--outcome-key <k>|--run-id <id>|--latest-for-task <type>)
-                        [--publish] [--publish-pr] [--cwd <dir>] [--json]
   agent-steward install [--dry-run] [--json] [--line 1|2] [--config <path>]
   agent-steward --version|-v|version [--json]
   agent-steward mcp
-  agent-steward serve [--port <number>]
 
 Команды:
   validate  проверить opencode.pipeline.yaml, не меняя задачи
@@ -313,9 +250,6 @@ const USAGE = `agent-steward — планировщик agent jobs
   apply     создать/обновить задачи из файла (идемпотентно)
   export    выгрузить задачи pipeline из БД обратно в YAML
   scorecard публичная метрика объективных гейтов и сэкономленных токенов (S-3)
-  recipes   библиотека gate-passed рецептов и проверка их доказательств (S-4)
-  chat      верифицированный ответ только с гейтом/источником (S-5)
-  scaffold  развернуть проект из gate-passed рецепта одной командой (S-6)
   run       ad-hoc миссия без регистрации в ОС; единственный CLI-путь к --runner (AB-8.2)
             show: инспектор «почему выбран этот маршрут» по durable runId (PROD-5)
   route     explain: пороги, capability, cap и 최근ние решения по типу задачи (PROD-5)
@@ -337,19 +271,15 @@ const USAGE = `agent-steward — планировщик agent jobs
   ab        A/B-матрица локальных моделей: сводка JSONL и таблица (ST-129.6)
   dataset   JSONL (prompt, diff, verdict gate) из gate-passed прогонов (ST-121.3)
   report    weekly: временные ряды local success rate, эскалаций и экономии (ST-121.4)
-  github-issue создать one-shot задачу из GitHub issue через gh (ST-143.6)
-  github-loop план/создание задачи из GH-триггера (label/PR comment/CI) с worktree и gate;
-              report: gate-report из ledger в комментарий и draft PR, без auto-merge (PROD-10)
   install   установить одной командой: npm --engine-strict + ключ в opencode.jsonc (ST-52)
   mcp       поднять 35 инструментов (34 агентских + batch_call) как MCP-сервер на stdio
-  serve     поднять локальный дашборд без OpenCode
 
 Опции:
   --json        машинный вывод
   --dry-run     показать план apply без изменений
   -f, --file    файл pipeline для алиаса apply
   --pipeline    имя pipeline для export
-  --out         файл для export или каталог проекта для scaffold
+  --out         файл для export
   --input       JSONL-файл A/B для команды ab report (ST-129.6)
   --days        окно в днях для dataset export (по умолчанию 30)
   --task        фильтр dataset export по имени шага/задачи
@@ -357,10 +287,7 @@ const USAGE = `agent-steward — планировщик agent jobs
   --limit       оставить последние N сэмплов dataset export
   --strict      dataset export: пропускать строки без промпта или diff
   --weeks       число недель для report weekly (по умолчанию 8)
-  --task-name   имя создаваемой задачи для github-issue
-  --cwd         рабочая директория задачи для github-issue (по умолчанию текущий каталог)
-  --force       перезаписать существующие файлы при scaffold
-  --task-type   фильтр рецептов по типу задачи (recipes list) и тип для route explain (PROD-5)
+  --task-type   тип задачи для route explain (PROD-5)
   --runner      транспорт local|docker|ssh для команды run (ST-65.33)
   --line        1 (V1, ключ plugin) или 2 (V2, ключ plugins) для install
   --config      путь к opencode.jsonc для install/doctor (по умолчанию ./opencode.jsonc)
@@ -616,218 +543,6 @@ async function runScorecard(args: string[]): Promise<number> {
       `проверки $${card.verificationCostUsd.toFixed(4)}, net $${card.netEconomyUsd.toFixed(4)}`,
   );
   console.log(`Методика: ${card.methodologyUrl}`);
-  return 0;
-}
-
-/** S-4: список gate-passed рецептов и проверка их доказательств. */
-async function runRecipes(args: string[]): Promise<number> {
-  const [subcommand, ...rest] = args;
-  const json = rest.includes("--json");
-  if (!subcommand) {
-    console.error("Не указана подкоманда recipes.\n");
-    console.error(USAGE);
-    return 2;
-  }
-  if (subcommand === "--help" || subcommand === "-h" || subcommand === "help") {
-    console.log(USAGE);
-    return 0;
-  }
-
-  if (subcommand === "list") {
-    const taskType = flagValue(rest, "--task-type");
-    const tag = flagValue(rest, "--tag");
-    const library = getRecipeLibrary();
-    const recipes = library.recipes.filter(
-      (recipe) =>
-        (!taskType || recipe.taskType === taskType) &&
-        (!tag || recipe.tags.some((item) => item.toLowerCase() === tag.toLowerCase())),
-    );
-    if (json) {
-      console.log(JSON.stringify({ ...library, recipeCount: recipes.length, recipes }, null, 2));
-      return 0;
-    }
-    console.log(`${library.format} v${library.version}: ${recipes.length} рецептов`);
-    for (const recipe of recipes) {
-      const tags = recipe.tags.length > 0 ? ` теги: ${recipe.tags.join(", ")}` : "";
-      console.log(`  ${recipe.id} [${recipe.taskType}] — ${recipe.title} (гейтов: ${recipe.gates.length};${tags})`);
-    }
-    console.log(`Методика: ${library.methodologyUrl}`);
-    return 0;
-  }
-
-  if (subcommand === "verify") {
-    const id = rest.find((arg) => !arg.startsWith("--"));
-    if (id) {
-      const recipe = getRecipe(id);
-      if (!recipe) {
-        console.error(`Рецепт «${id}» не найден.`);
-        return 1;
-      }
-      const result = verifyRecipe(recipe);
-      if (json) {
-        console.log(JSON.stringify(result, null, 2));
-      } else {
-        console.log(
-          `${result.ok ? "OK" : "FAIL"} ${result.recipeId}: ` +
-            `${result.verifiedGates}/${result.gateCount} гейтов подтверждено`,
-        );
-        for (const reason of result.reasons) console.error(`  - ${reason}`);
-        console.log(`Методика: ${result.methodologyUrl}`);
-      }
-      return result.ok ? 0 : 1;
-    }
-
-    const results = verifyAllRecipes();
-    if (json) {
-      console.log(JSON.stringify(results, null, 2));
-    } else {
-      for (const result of results) {
-        console.log(
-          `${result.ok ? "OK" : "FAIL"} ${result.recipeId}: ` +
-            `${result.verifiedGates}/${result.gateCount} гейтов подтверждено`,
-        );
-        for (const reason of result.reasons) console.error(`  - ${reason}`);
-      }
-      console.log(`Всего: ${results.length}, подтверждено: ${results.filter((r) => r.ok).length}`);
-    }
-    return results.every((result) => result.ok) ? 0 : 1;
-  }
-
-  console.error(`Неизвестная подкоманда recipes «${subcommand}».\n`);
-  console.error(USAGE);
-  return 2;
-}
-
-/** PROD-17: `agent-steward init` — детект стека, подбор рецепта, запись pipeline без перезаписи. */
-async function runInit(args: string[]): Promise<number> {
-  const json = args.includes("--json");
-  const force = args.includes("--force");
-  const dir = flagValue(args, "--dir");
-
-  if (args.includes("--help") || args.includes("-h") || args.includes("help")) {
-    console.log(USAGE);
-    return 0;
-  }
-
-  const deps = createInitEnvironment();
-  const report = initProject(deps, { dir, force });
-
-  if (!report.available) {
-    if (json) {
-      console.log(JSON.stringify(report, null, 2));
-    } else {
-      console.error(`init: ${report.error ?? "неизвестная ошибка"}`);
-      console.error(`Стек: ${report.stack.stack} (${report.stack.confidence}); ${report.stack.reason}`);
-    }
-    return 1;
-  }
-
-  if (json) {
-    console.log(JSON.stringify(report, null, 2));
-  } else {
-    console.log(`init: стек ${report.stack.stack} (${report.stack.confidence}) — ${report.stack.reason}`);
-    console.log(`Тип задачи: ${report.task.taskType} (${report.task.taskName})`);
-    console.log(`Гейт: ${report.task.qualityGate}`);
-    if (report.recipe.recipe) {
-      console.log(
-        `Рецепт: ${report.recipe.recipe.id} [${report.recipe.recipe.taskType}] — ${report.recipe.recipe.title}`,
-      );
-      console.log(`  ${report.recipe.matchReason}`);
-      if (report.scaffold) {
-        console.log(`Записано файлов: ${report.scaffold.files.join(", ")}`);
-      } else if (report.skipped.length > 0) {
-        for (const s of report.skipped) console.error(`  - ${s}`);
-      }
-    } else {
-      console.error(`  - ${report.error}`);
-    }
-    for (const alt of report.recipe.alternativeRecipes) {
-      console.log(`  альтернатива: ${alt.id} [${alt.taskType}] — ${alt.title}`);
-    }
-    if (report.error) return 1;
-  }
-  return 0;
-}
-
-/** S-5: печатает ответ чата только если он подтверждён гейтом/источником. */
-async function runChat(args: string[]): Promise<number> {
-  const [subcommand, ...rest] = args;
-  if (!subcommand || subcommand === "--help" || subcommand === "-h" || subcommand === "help") {
-    console.log(USAGE);
-    return subcommand ? 0 : 2;
-  }
-  if (subcommand !== "verify") {
-    console.error(`Неизвестная подкоманда chat «${subcommand}».\n`);
-    console.error(USAGE);
-    return 2;
-  }
-  const file = requireFile(rest);
-  const json = rest.includes("--json");
-  let input: unknown;
-  try {
-    input = JSON.parse(readFileSync(file, "utf8"));
-  } catch (err) {
-    console.error(`Не удалось прочитать JSON «${file}»: ${err instanceof Error ? err.message : String(err)}`);
-    return 1;
-  }
-  if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    console.error("chat verify ожидает JSON-объект с полями answer и evidence.");
-    return 1;
-  }
-  let decision;
-  try {
-    decision = verifyChatAnswer(input as Parameters<typeof verifyChatAnswer>[0]);
-  } catch (err) {
-    console.error(`Некорректные данные чата: ${err instanceof Error ? err.message : String(err)}`);
-    return 1;
-  }
-  if (json) {
-    console.log(JSON.stringify(decision, null, 2));
-    return decision.delivered ? 0 : 1;
-  }
-  if (decision.delivered) {
-    console.log(
-      `OK ответ выдан (гейтов: ${decision.accepted.gates}, источников: ` +
-        `${decision.accepted.sources}, рецептов: ${decision.accepted.recipes})`,
-    );
-    console.log(decision.answer ?? "");
-  } else {
-    console.error(`ОТКАЗ: ${decision.refusal ?? "ответ не подтверждён"}`);
-    for (const reason of decision.reasons.slice(1)) console.error(`  - ${reason}`);
-  }
-  console.log(`Методика: ${decision.methodologyUrl}`);
-  return decision.delivered ? 0 : 1;
-}
-
-/** S-6: разворачивает проект из gate-passed рецепта одной командой. */
-async function runScaffold(args: string[]): Promise<number> {
-  const [recipeId, ...rest] = args;
-  if (!recipeId || recipeId === "--help" || recipeId === "-h" || recipeId === "help") {
-    console.log(USAGE);
-    return recipeId ? 0 : 2;
-  }
-  const out = flagValue(rest, "--out");
-  if (!out) {
-    console.error("Для scaffold укажите --out <dir>.\n");
-    console.error(USAGE);
-    return 2;
-  }
-  const json = rest.includes("--json");
-  const overwrite = rest.includes("--force");
-  let result;
-  try {
-    result = scaffoldFromRecipeId(recipeId, out, { overwrite });
-  } catch (err) {
-    console.error(`Scaffolding не выполнен: ${err instanceof Error ? err.message : String(err)}`);
-    return 1;
-  }
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return 0;
-  }
-  console.log(`OK рецепт «${result.recipeId}» развёрнут в ${result.targetDir}`);
-  for (const file of result.files) console.log(`  ${file}`);
-  console.log(`Гейты: ${result.verifiedGates}/${result.gateCount} подтверждено; методика: ${result.methodologyUrl}`);
   return 0;
 }
 
@@ -1830,222 +1545,6 @@ async function runMemoryBrowser(args: string[]): Promise<number> {
   return 0;
 }
 
-/** PROD-14: interop с automations хоста — расписание остаётся у хоста. */
-async function runHostAutomation(args: string[]): Promise<number> {
-  const command = args[0];
-  const rest = args.slice(1);
-  if (command === "--help" || command === "-h" || command === "help" || command === undefined) {
-    console.log(USAGE);
-    return command === undefined ? 2 : 0;
-  }
-  if (!["detect", "plan", "adopt", "evidence"].includes(command)) {
-    console.error(`host-automation: неизвестная подкоманда «${command}».`);
-    return 2;
-  }
-  const json = rest.includes("--json");
-  const from = flagValue(rest, "--from");
-  if (!from) {
-    console.error("host-automation: нужен --from <automation-list.json> (снимок automation.list хоста).");
-    return 2;
-  }
-  let snapshot: unknown;
-  try {
-    snapshot = JSON.parse(readFileSync(from, "utf8"));
-  } catch (err) {
-    console.error(`host-automation: не удалось прочитать ${from}: ${err instanceof Error ? err.message : String(err)}`);
-    return 2;
-  }
-  const gateShell = flagValue(rest, "--gate-shell") ?? null;
-  if ((command === "plan" || command === "adopt") && gateShell) {
-    const gate = normalizeGateSpec({ shell: gateShell });
-    if (!gate.ok || !gateShellHasBalancedQuotes(gateShell)) {
-      const details = "errors" in gate ? gate.errors.join("; ") : "";
-      console.error(`host-automation: неверный --gate-shell: ${details || "незакрытая кавычка"}`);
-      return 2;
-    }
-  }
-  if (command === "adopt" && !gateShell) {
-    console.error("host-automation adopt: нужен --gate-shell (иначе verified-статус невозможен).");
-    return 2;
-  }
-  let opened = false;
-  try {
-    initDb();
-    opened = true;
-    const deps = {
-      now: () => new Date(),
-      listTaskNames: () => listTasks().map((task) => task.name),
-      listGateOutcomes: () => listAllGateOutcomes(),
-      listOverlayBindings,
-      saveAdoptedTask: (definition: TaskDefinition): boolean => {
-        if (getTask(definition.name)) return false;
-        void saveTaskDefinition(definition);
-        return true;
-      },
-      saveOverlayBinding: (binding: OverlayBinding): void => upsertOverlayBinding(binding),
-    };
-    const report =
-      command === "adopt"
-        ? adoptHostAutomations(deps, snapshot, gateShell)
-        : buildHostAutomationInteropReport(deps, snapshot, from, gateShell);
-    if (json) {
-      console.log(JSON.stringify(report, null, 2));
-    } else {
-      console.log(
-        `host-automation ${command}: schemaVersion=${HOST_AUTOMATION_INTEROP_SCHEMA_VERSION} хостов=${report.hostAutomationCount} готово=${report.readyCount} дублей=${report.duplicateCount}${report.available ? "" : ` ошибка=${report.error ?? "неизвестно"}`}`,
-      );
-      for (const entry of report.entries) {
-        const a = entry.adoption;
-        const evidence = entry.evidence ? `${entry.evidence.verdict}/${entry.evidence.outcomeKey}` : "нет";
-        console.log(
-          `  ${entry.automation.id} ${entry.automation.name} → ${a.taskName} [расписание: хост, ${a.scheduleOwner}] [gate: ${a.gate ? "есть" : "нет"}] [adopt: ${a.alreadyAdopted ? "есть" : "нет"}] [ledger: ${evidence}]`,
-        );
-      }
-      console.log("Расписание принадлежит хосту: steward не создаёт scheduler-задачи и не дублирует триггеры.");
-    }
-    return report.available ? 0 : 1;
-  } catch (err) {
-    console.error(`host-automation ${command}: ${err instanceof Error ? err.message : String(err)}`);
-    return 1;
-  } finally {
-    if (opened) closeDb();
-  }
-}
-
-/** PROD-23: watchdog «dead man's switch» (heartbeat/ноль элементов). */
-async function runWatchdog(args: string[]): Promise<number> {
-  const command = args[0];
-  const rest = args.slice(1);
-  if (command === "--help" || command === "-h" || command === "help" || command === undefined) {
-    console.log(USAGE);
-    return command === undefined ? 2 : 0;
-  }
-  if (!["status", "beat", "set", "remove", "clear", "check"].includes(command)) {
-    console.error(`watchdog: неизвестная подкоманда «${command}».`);
-    console.error(USAGE);
-    return 2;
-  }
-  const json = rest.includes("--json");
-  let opened = false;
-  try {
-    initDb();
-    opened = true;
-    if (command === "beat") {
-      const key = flagValue(rest, "--key");
-      if (!key) {
-        console.error("watchdog beat: нужен --key.");
-        return 2;
-      }
-      const state = recordWatchdogHeartbeat(key);
-      if (json) console.log(JSON.stringify({ schemaVersion: WATCHDOG_SCHEMA_VERSION, key, state }, null, 2));
-      else console.log(`Heartbeat записан: ${key} (всего ${state.beats}).`);
-      return 0;
-    }
-    if (command === "set") {
-      const key = flagValue(rest, "--key");
-      if (!key) {
-        console.error("watchdog set: нужен --key.");
-        return 2;
-      }
-      const current = getWatchdogConfig();
-      const enabledRaw = flagValue(rest, "--enabled");
-      if (enabledRaw !== undefined && enabledRaw !== "on" && enabledRaw !== "off") {
-        console.error("watchdog set: --enabled должен быть on|off.");
-        return 2;
-      }
-      const watcher = {
-        key,
-        taskName: flagValue(rest, "--task") ?? null,
-        workspaceId: flagValue(rest, "--workspace") ?? null,
-      };
-      const existing = current.watchers.filter((w) => w.key !== key);
-      existing.push(watcher);
-      const config = setWatchdogConfig({
-        enabled: enabledRaw === undefined ? true : enabledRaw === "on",
-        heartbeatTimeoutMinutes: Number(flagValue(rest, "--heartbeat-timeout") ?? current.heartbeatTimeoutMinutes),
-        zeroItemsWindowMinutes: Number(flagValue(rest, "--window") ?? current.zeroItemsWindowMinutes),
-        minProcessedItems: Number(flagValue(rest, "--min-items") ?? current.minProcessedItems),
-        watchers: existing,
-      });
-      if (json) console.log(JSON.stringify({ schemaVersion: WATCHDOG_SCHEMA_VERSION, config }, null, 2));
-      else console.log(`Watchdog: задача «${key}» под наблюдением (включено: ${config.enabled}).`);
-      return 0;
-    }
-    if (command === "remove") {
-      const key = flagValue(rest, "--key");
-      if (!key) {
-        console.error("watchdog remove: нужен --key.");
-        return 2;
-      }
-      const current = getWatchdogConfig();
-      const config = setWatchdogConfig({ ...current, watchers: current.watchers.filter((w) => w.key !== key) });
-      const states = getWatchdogHeartbeats();
-      if (states[key]) {
-        delete states[key];
-        setWatchdogHeartbeats(states);
-      }
-      if (json) console.log(JSON.stringify({ schemaVersion: WATCHDOG_SCHEMA_VERSION, config }, null, 2));
-      else console.log(`Watchdog: задача «${key}» снята с наблюдения.`);
-      return 0;
-    }
-    if (command === "clear") {
-      const config = clearWatchdogConfig();
-      clearWatchdogHeartbeats();
-      if (json) console.log(JSON.stringify({ schemaVersion: WATCHDOG_SCHEMA_VERSION, config }, null, 2));
-      else console.log("Watchdog: конфиг и heartbeat очищены.");
-      return 0;
-    }
-    // status / check
-    const report = buildWatchdogReport(createWatchdogEnvironment());
-    if (json) console.log(JSON.stringify(report, null, 2));
-    else {
-      console.log(
-        `Watchdog: ${report.enabled ? (report.healthy ? "здорово" : "ТРЕВОГА") : "выключен"} · ` +
-          `heartbeat ${report.config.heartbeatTimeoutMinutes} мин · окно ${report.config.zeroItemsWindowMinutes} мин · ` +
-          `минимум ${report.config.minProcessedItems} элементов.`,
-      );
-      for (const w of report.watchers) {
-        console.log(
-          `  ${w.key}: ${w.healthy ? "жив" : "алерт"} · heartbeat ` +
-            `${w.secondsSinceBeat === null ? "никогда" : `${w.secondsSinceBeat} с назад`}` +
-            ` · обработано ${w.processedCount}/${w.minProcessedItems}` +
-            `${w.primaryReason ? ` · ${w.primaryReason}` : ""}`,
-        );
-      }
-      if (report.error) console.log(`Ошибка источника: ${report.error}`);
-    }
-    if (command === "check" && rest.includes("--notify") && report.alertNeeded) {
-      try {
-        const { notifyWatchdog } = await import("./notifications.js");
-        await Promise.all(
-          report.watchers
-            .filter((w) => w.alertNeeded)
-            .map((w) =>
-              notifyWatchdog({
-                primaryReason: w.primaryReason,
-                reasons: w.reasons,
-                key: w.key,
-                secondsSinceBeat: w.secondsSinceBeat,
-                processedCount: w.processedCount,
-                minProcessedItems: w.minProcessedItems,
-                zeroItemsWindowMinutes: w.zeroItemsWindowMinutes,
-              }),
-            ),
-        );
-      } catch (err) {
-        // fail-open: недоступность канала уведомлений не ломает проверку.
-        console.error(`watchdog check: алерт не доставлен: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-    return report.available && !report.alertNeeded ? 0 : 1;
-  } catch (err) {
-    console.error(`watchdog ${command}: ${err instanceof Error ? err.message : String(err)}`);
-    return 2;
-  } finally {
-    if (opened) closeDb();
-  }
-}
-
 /** HYB-4.2: persisted hybrid-политика (show/set/clear) в SQLite settings. */
 function runHybridPolicy(args: string[]): number {
   const command = args[0];
@@ -2343,314 +1842,6 @@ function runReport(args: string[]): number {
     console.log(text);
   }
   return 0;
-}
-
-/**
- * ST-143.6: явный триггер issue→задача ограниченного объёма. Читает issue через
- * `gh api` (fail-open с причиной) и создаёт one-shot задачу (once, runAt ≈ +60 с)
- * с промптом из тела issue. Поллинга и вебхук-сервера нет: периодический вызов —
- * существующие триггеры снаружи.
- */
-async function runGithubIssue(args: string[]): Promise<number> {
-  const refArg = args.find((value) => !value.startsWith("--"));
-  const parsed = refArg ? parseGithubRef(refArg) : null;
-  if (!parsed) {
-    console.error("github-issue: нужен ref вида owner/repo#123 или https://github.com/owner/repo/issues/123");
-    return 2;
-  }
-  const fetched = await fetchGithubIssue(parsed);
-  if (!fetched.issue) {
-    console.error(`GitHub issue недоступен: ${fetched.reason ?? "неизвестная ошибка"}`);
-    return 1;
-  }
-  const name = flagValue(args, "--task-name") ?? `gh-${parsed.owner}-${parsed.repo}-${parsed.number}`;
-  const def: TaskDefinition = {
-    name,
-    schedule: "",
-    triggerType: "once",
-    runAt: new Date(Date.now() + 60_000).toISOString(),
-    prompt: `GitHub issue ${fetched.issue.url}\n\n${fetched.issue.title}\n\n${fetched.issue.body}`,
-    workingDirectory: flagValue(args, "--cwd") ?? process.cwd(),
-  };
-  initDb();
-  try {
-    await persistDefinition(def);
-    console.log(`Создана задача ${name} из ${fetched.issue.url} — запуск once через ~1 мин`);
-    return 0;
-  } catch (err) {
-    console.error(`Не удалось создать задачу из issue: ${err instanceof Error ? err.message : String(err)}`);
-    return 1;
-  } finally {
-    closeDb();
-  }
-}
-
-/**
- * PROD-10: GitHub loop — план/создание задачи из триггера `gh` (issue label,
- * PR review comment, failed CI) → задача с worktree и gate; обратная запись —
- * gate-report из ledger в комментарий и draft PR. Сеть вызывается только при
- * явных --fetch/--publish; auto-merge запрещён (mergeBack не выставляется).
- */
-function parseGithubLoopEventArgs(
-  rest: string[],
-  flag: (name: string) => string | undefined,
-): { event: GithubLoopEvent; config: GithubLoopConfig } | null {
-  let fromFile: Record<string, unknown> = {};
-  const eventFile = flag("--event");
-  if (eventFile) {
-    try {
-      fromFile = JSON.parse(readFileSync(eventFile, "utf8")) as Record<string, unknown>;
-    } catch (err) {
-      console.error(
-        `github-loop: не удалось прочитать --event ${eventFile}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return null;
-    }
-  }
-  let bodyFromFile: string | undefined;
-  const bodyFile = flag("--body-file");
-  if (bodyFile) {
-    try {
-      bodyFromFile = readFileSync(bodyFile, "utf8");
-    } catch (err) {
-      console.error(
-        `github-loop: не удалось прочитать --body-file ${bodyFile}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return null;
-    }
-  }
-  const asText = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
-  const asId = (value: unknown): string | null =>
-    typeof value === "string" || typeof value === "number" ? String(value) : null;
-  const kindRaw = flag("--kind") ?? asText(fromFile.kind);
-  const kind = kindRaw as GithubLoopTriggerKind | undefined;
-  if (!kind || (kind !== "issue-label" && kind !== "pr-review-comment" && kind !== "ci-failure")) {
-    console.error("github-loop: нужен --kind issue-label|pr-review-comment|ci-failure");
-    return null;
-  }
-  const ref = flag("--ref") ?? asText(fromFile.ref);
-  if (!ref) {
-    console.error("github-loop: нужен --ref owner/repo#123 или https://github.com/owner/repo/issues/123");
-    return null;
-  }
-  const event: GithubLoopEvent = {
-    kind,
-    ref,
-    label: flag("--label") ?? asText(fromFile.label) ?? null,
-    authorLogin: flag("--author") ?? asText(fromFile.authorLogin) ?? null,
-    body: bodyFromFile ?? flag("--body") ?? asText(fromFile.body) ?? null,
-    commentId: flag("--comment-id") ?? asId(fromFile.commentId),
-    checkName: flag("--check-name") ?? asText(fromFile.checkName) ?? null,
-    checkRunId: flag("--check-run-id") ?? asId(fromFile.checkRunId),
-    conclusion: flag("--conclusion") ?? asText(fromFile.conclusion) ?? null,
-    url: flag("--url") ?? asText(fromFile.url) ?? null,
-  };
-  const config: GithubLoopConfig = {
-    label: flag("--label-config"),
-    command: flag("--command"),
-    botLogin: flag("--bot-login"),
-    qualityGate: flag("--quality-gate"),
-  };
-  return { event, config };
-}
-
-async function runGithubLoop(args: string[]): Promise<number> {
-  const [command, ...rest] = args;
-  const json = rest.includes("--json");
-  if (!command || command === "--help" || command === "-h" || command === "help") {
-    console.error(
-      "agent-steward github-loop plan|create|report --kind <issue-label|pr-review-comment|ci-failure> --ref <owner/repo#123|URL> [--json]",
-    );
-    return command ? 0 : 2;
-  }
-  const flag = (name: string): string | undefined => {
-    const index = rest.indexOf(name);
-    if (index === -1) return undefined;
-    const value = rest[index + 1];
-    return value && !value.startsWith("--") ? value : undefined;
-  };
-
-  if (command === "plan") {
-    const built = parseGithubLoopEventArgs(rest, flag);
-    if (!built) return 2;
-    const plan = evaluateGithubLoopTrigger(built.event, built.config);
-    if (json) {
-      console.log(JSON.stringify(plan, null, 2));
-    } else if (plan.action === "create") {
-      console.log(`github-loop: create задача ${plan.task?.name ?? "?"} (marker ${plan.marker ?? "?"})`);
-    } else {
-      console.log(`github-loop: skip (${plan.reason ?? "skip"}) kind=${plan.kind} ref=${plan.refText}`);
-    }
-    return 0;
-  }
-
-  if (command === "create") {
-    const built = parseGithubLoopEventArgs(rest, flag);
-    if (!built) return 2;
-    const plan = evaluateGithubLoopTrigger(built.event, built.config);
-    if (plan.action === "skip" || !plan.task || !plan.ref) {
-      if (json) {
-        console.log(JSON.stringify({ created: false, reason: plan.reason ?? "skip", plan }, null, 2));
-      } else {
-        console.log(`github-loop: skip (${plan.reason ?? "skip"}) — задача не создана`);
-      }
-      return 0;
-    }
-    const cwd = flag("--cwd") ?? process.cwd();
-    let prompt = plan.task.prompt;
-    initDb();
-    try {
-      if (getTask(plan.task.name)) {
-        if (json) {
-          console.log(JSON.stringify({ created: false, reason: "duplicate", taskName: plan.task.name }, null, 2));
-        } else {
-          console.log(`github-loop: задача ${plan.task.name} уже существует (duplicate), новая не создана`);
-        }
-        return 0;
-      }
-      if (rest.includes("--fetch")) {
-        const fetched = await fetchGithubIssue(plan.ref, undefined, cwd);
-        if (!fetched.issue) {
-          console.error(
-            `github-loop: GitHub недоступен для обогащения промпта: ${fetched.reason ?? "неизвестная ошибка"}`,
-          );
-          return 1;
-        }
-        prompt = `${prompt}\n\n---\nIssue/PR (${fetched.issue.url}):\n${maskGithubLoopText(fetched.issue.title)}\n\n${maskGithubLoopText(fetched.issue.body)}`;
-      }
-      const def: TaskDefinition = {
-        name: plan.task.name,
-        schedule: "",
-        triggerType: "once",
-        runAt: new Date(Date.now() + 60_000).toISOString(),
-        prompt,
-        workingDirectory: cwd,
-        worktree: true,
-        qualityGate: plan.task.qualityGate,
-      };
-      await persistDefinition(def);
-      if (json) {
-        console.log(
-          JSON.stringify(
-            { created: true, taskName: def.name, worktree: true, autoMerge: false, marker: plan.marker },
-            null,
-            2,
-          ),
-        );
-      } else {
-        console.log(
-          `Создана задача ${def.name} из триггера ${plan.kind} ${plan.refText} (worktree, запуск once через ~1 мин; auto-merge запрещён)`,
-        );
-      }
-      return 0;
-    } catch (err) {
-      console.error(`github-loop: не удалось создать задачу: ${err instanceof Error ? err.message : String(err)}`);
-      return 1;
-    } finally {
-      closeDb();
-    }
-  }
-
-  if (command === "report") {
-    const refText = flag("--ref");
-    const ref = refText ? parseGithubRef(refText) : null;
-    if (!ref) {
-      console.error("github-loop report: нужен --ref owner/repo#123|URL");
-      return 2;
-    }
-    const outcomeKey = flag("--outcome-key");
-    const runIdSelector = flag("--run-id");
-    const latestForTask = flag("--latest-for-task");
-    const selectors = [outcomeKey, runIdSelector, latestForTask].filter(Boolean);
-    if (selectors.length !== 1) {
-      console.error("github-loop report: укажите ровно один селектор --outcome-key|--run-id|--latest-for-task");
-      return 2;
-    }
-    let gate: ReturnType<typeof listAllGateOutcomes>[number] | undefined;
-    initDb();
-    try {
-      const rows = listAllGateOutcomes();
-      if (outcomeKey) {
-        gate = rows.find((row) => row.outcomeKey === outcomeKey);
-      } else if (runIdSelector) {
-        gate = rows.find((row) => row.runId === runIdSelector);
-      } else {
-        gate = rows
-          .filter((row) => row.taskType === latestForTask)
-          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
-      }
-    } catch (err) {
-      console.error(`github-loop report: ledger недоступен: ${err instanceof Error ? err.message : String(err)}`);
-      return 1;
-    } finally {
-      closeDb();
-    }
-    if (!gate) {
-      console.error("github-loop report: запись gate_outcomes не найдена по селектору");
-      return 1;
-    }
-    const dedupKey = deriveGithubLoopReportKey(ref, gate);
-    const cwd = flag("--cwd") ?? process.cwd();
-    if (!rest.includes("--publish")) {
-      const comment = buildGithubLoopGateComment({ dedupKey, gate });
-      const draftPr = buildGithubLoopDraftPrPlan({ ref, dedupKey, gateComment: comment });
-      if (json) {
-        console.log(
-          JSON.stringify(
-            { ref, dedupKey, marker: `<!-- agent-steward:loop:${dedupKey} -->`, comment, draftPr, published: false },
-            null,
-            2,
-          ),
-        );
-      } else {
-        console.log(comment);
-      }
-      return 0;
-    }
-    const result = await publishGithubLoopReport({
-      ref,
-      gate,
-      dedupKey,
-      cwd,
-      publishPr: rest.includes("--publish-pr"),
-    });
-    if (json) {
-      console.log(
-        JSON.stringify(
-          {
-            ref,
-            dedupKey,
-            posted: result.posted,
-            reason: result.reason ?? null,
-            prPublished: result.prPublished,
-            prReason: result.prReason ?? null,
-            prPlan: result.prPlan,
-            comment: result.comment,
-          },
-          null,
-          2,
-        ),
-      );
-    } else {
-      console.log(
-        result.posted
-          ? `github-loop: gate-report опубликован в ${ref.owner}/${ref.repo}#${ref.number}`
-          : `github-loop: комментарий не опубликован (${result.reason ?? "unknown"})`,
-      );
-    }
-    if (!result.posted && result.reason !== "duplicate") {
-      console.error(`github-loop: gh отказал в комментарии: ${result.reason ?? "unknown"}`);
-      return 1;
-    }
-    if (rest.includes("--publish-pr") && !result.prPublished) {
-      console.error(`github-loop: gh отказал в draft PR: ${result.prReason ?? "unknown"}`);
-      return 1;
-    }
-    return 0;
-  }
-
-  console.error(`Неизвестная подкоманда github-loop: ${command}`);
-  return 2;
 }
 
 /** SE-1.3: внешний якорь цепочки gate_outcomes в отдельном файле. */
@@ -3809,19 +3000,6 @@ async function main(rawArgv: string[]): Promise<number> {
     }
     return runScorecard([command, ...rest].filter((value): value is string => Boolean(value)));
   }
-  if (group === "chat") {
-    return runChat([command, ...rest].filter((value): value is string => Boolean(value)));
-  }
-  if (group === "scaffold") {
-    if (command === "--help" || command === "-h" || command === "help") {
-      console.log(USAGE);
-      return 0;
-    }
-    return runScaffold([command, ...rest].filter((value): value is string => Boolean(value)));
-  }
-  if (group === "recipes") {
-    return runRecipes([command, ...rest].filter((value): value is string => Boolean(value)));
-  }
   if (group === "local-model") {
     return runLocalModel([command, ...rest].filter((value): value is string => Boolean(value)));
   }
@@ -3865,9 +3043,6 @@ async function main(rawArgv: string[]): Promise<number> {
     }
     return runQuickstartCommand(args, group);
   }
-  if (group === "init") {
-    return await runInit([command, ...rest].filter((value): value is string => Boolean(value)));
-  }
   if (group === "ab") {
     return runAb([command, ...rest].filter((value): value is string => Boolean(value)));
   }
@@ -3883,12 +3058,6 @@ async function main(rawArgv: string[]): Promise<number> {
   if (group === "provider-budget") {
     return runProviderBudget([command, ...rest].filter((value): value is string => Boolean(value)));
   }
-  if (group === "watchdog") {
-    return await runWatchdog([command, ...rest].filter((value): value is string => Boolean(value)));
-  }
-  if (group === "host-automation") {
-    return await runHostAutomation([command, ...rest].filter((value): value is string => Boolean(value)));
-  }
   if (group === "memory-browser") {
     return await runMemoryBrowser([command, ...rest].filter((value): value is string => Boolean(value)));
   }
@@ -3897,20 +3066,6 @@ async function main(rawArgv: string[]): Promise<number> {
   }
   if (group === "ledger") {
     return runLedger([command, ...rest].filter((value): value is string => Boolean(value)));
-  }
-  if (group === "github-issue") {
-    if (command === "--help" || command === "-h" || command === "help") {
-      console.log(USAGE);
-      return 0;
-    }
-    return runGithubIssue([command, ...rest].filter((value): value is string => Boolean(value)));
-  }
-  if (group === "github-loop") {
-    if (command === "--help" || command === "-h" || command === "help") {
-      console.log(USAGE);
-      return 0;
-    }
-    return runGithubLoop([command, ...rest].filter((value): value is string => Boolean(value)));
   }
   if (group !== "pipeline") {
     console.error(`Неизвестная команда «${group}».\n`);

@@ -20,7 +20,6 @@ import { getDbFile } from "../db/index.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { getSettingsFilePath, loadSettings } from "../settings.js";
 import { buildInstallPlan, detectOpenCodeLine, isNodeSupported, MIN_NODE_VERSION } from "../install-one-command.js";
-import { createSchedulerBackend } from "./scheduler/index.js";
 import { runLocalModelDoctor, type LocalModelDoctorReport } from "./local-model-probe.js";
 import { DEFAULT_HYBRID_POLICY, isHybridRouterV2EnforceEnabled, loadHybridPolicy } from "./hybrid-policy.js";
 import { listSecrets } from "./secrets.js";
@@ -561,7 +560,7 @@ export async function createDoctorEnvironment(options: DoctorEnvironmentOptions)
         throw err;
       }
     },
-    countSchedulerTasks: async () => (await createSchedulerBackend().listTasks()).length,
+    countSchedulerTasks: async () => (await (await import("../task-transfer.js")).loadTaskDefinitions()).length,
     localDoctor: options.skipLocalModel ? null : async () => toLocalSummary(await runLocalModelDoctor({ load: false })),
     gateCommand: options.gateCommand ?? null,
     gateExists: (command: string) => {

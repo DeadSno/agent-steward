@@ -139,24 +139,6 @@ check(
   formatJobLog("первая\r\nвторая", undefined, 10) === "первая\nвторая"
 );
 
-// BN-6: дашборд обновляет только изменившиеся строки, а не весь tbody.
-const serverSource = fs.readFileSync(new URL("../../src/server.ts", import.meta.url), "utf8");
-check(
-  "BN-6: reconcileTaskRows заменяет полную перерисовку строк",
-  serverSource.includes("function reconcileTaskRows(") &&
-    serverSource.includes("data-row-key") &&
-    !serverSource.includes("rows.innerHTML = html;")
-);
-check(
-  "BN-6: неизменившиеся строки не трогаются",
-  serverSource.includes("node._bn6Html === item.html") &&
-    serverSource.includes("oldCells[c].innerHTML !== newCells[c].innerHTML") &&
-    serverSource.includes("rows.removeChild(rows.lastElementChild)")
-);
-check(
-  "BN-6: ключи строк стабильны для задач и клонов матрицы",
-  serverSource.includes("'task:' + key") && serverSource.includes("'clone:' + key")
-);
 
 // IM-13 / D14: клиентский фильтр задач без обращения к RPC.
 const filterRows = [

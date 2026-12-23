@@ -2210,19 +2210,6 @@ check(
 
   cloudCap.clearCloudSpendCapConfig();
   routing.clearRoutingConfig();
-  const notifications = await import("../../dist/notifications.js");
-  const notified = await notifications.notifyCloudSpendCap({
-    spentWeekUsd: 12,
-    spentMonthUsd: 12,
-    weeklyCap: 10,
-    monthlyCap: null,
-    alert80: true,
-    alert100: true,
-    holdCloud: true,
-    reasons: ["weekly-cap-reached"],
-  });
-  check("TI-29: notifyCloudSpendCap fail-open без включённых уведомлений", notified === false);
-
   // TI-24: денежный потолок explore читается из недельной книги.
   capability.addExploreCostUsage("explore_cost_probe", 0.02);
   const costCtx = ac1.createAdHocRunContext("cost probe", {

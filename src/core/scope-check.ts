@@ -1,27 +1,22 @@
+/**
+ * Scope/lock/deferred-run helpers, перенесены из scheduler/run-now.ts при удалении
+ * OS-бэкендов планировщика (SCOPE-3). Чистые проверки скоупа, checkout-lock'и и
+ * подтверждение отложенного старта; сам `runTaskNow` через бэкенд удалён —
+ * запуск идёт напрямую через direct-run.ts.
+ */
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
-import { execFileText } from "../async-shell.js";
 import { createHash } from "node:crypto";
-import { requestImmediateRun, FORCE_FILE_TTL_MS } from "../ps-wrapper.js";
-import { isProcessAlive, parseLockToken } from "../lock.js";
-import type { LockToken } from "../lock.js";
-import { LOCK_DIR, STALE_LOCK_MAX_AGE_MS, sanitizeName } from "../../types.js";
-import { getTask } from "../../db/tasks-repo.js";
-import { createSchedulerBackend } from "./index.js";
-import type { RunTaskResult, SchedulerBackend } from "./types.js";
-import { recordAudit } from "../audit.js";
-import { planDelegationFallback, readDelegationFailure, type DelegationFailure } from "../../delegation-contract.js";
-import type { StoredHistoryRecord } from "../../db/history-repo.js";
-import { parseStallFallbackModels, planStallModelRetry } from "../local-progress.js";
+import { FORCE_FILE_TTL_MS, requestImmediateRun } from "./ps-wrapper.js";
+import { isProcessAlive, parseLockToken, type LockToken } from "./lock.js";
+import { LOCK_DIR, STALE_LOCK_MAX_AGE_MS, sanitizeName } from "../types.js";
+import { recordAudit } from "./audit.js";
+import { planDelegationFallback, readDelegationFailure } from "../delegation-contract.js";
+import { parseStallFallbackModels, planStallModelRetry } from "./local-progress.js";
+import type { StoredHistoryRecord } from "../db/history-repo.js";
+import type { DelegationFailure } from "../delegation-contract.js";
 
-/**
- * PL-79 / PL-82: достаём ВЕСЬ список SCOPE-путей из промпта задачи.
- *
- * Проверка делается до создания/обновления задачи (pre-flight), чтобы
- * post-flight `git add` не падал после зелёного quality gate из-за несуществующего
- * пути, которого на самом деле никогда не было в репозитории.
- */
 export function extractScopePaths(text: string): string[] {
   const line = /(?:^|\n)[^\n]*\bSCOPE\s*:\s*([^\n]*)/i.exec(text);
   if (!line) return [];
@@ -320,35 +315,6 @@ export function detectStaleTask(input: {
   return { stale: false, reason: "находка всё ещё открыта", action: null };
 }
 
-/** PL-99: читает ROADMAP/CHANGELOG и git diff задачи перед запуском. */
-async function checkStaleTaskBeforeRun(taskName: string, checkoutRoot?: string): Promise<StaleVerdict | null> {
-  let definition: ReturnType<typeof getTask>;
-  try {
-    definition = getTask(taskName);
-  } catch {
-    return null;
-  }
-  if (!definition) return null;
-  const id = [definition.name, definition.prompt].map((text) => /\bPL-\d+\b/i.exec(text ?? "")?.[0]).find(Boolean);
-  if (!id) return null;
-  const root = checkoutRoot || definition.workingDirectory?.trim() || process.cwd();
-  const [roadmap, changelog] = await Promise.all([
-    fs.readFile(path.join(root, "ROADMAP.md"), "utf8").catch(() => ""),
-    fs.readFile(path.join(root, "CHANGELOG.md"), "utf8").catch(() => ""),
-  ]);
-  let gitDiff = "";
-  try {
-    // ST-85.1: асинхронный git diff не блокирует event loop сервера.
-    gitDiff = await execFileText("git", ["diff", "--", "ROADMAP.md", "CHANGELOG.md"], {
-      cwd: root,
-      timeout: 5000,
-    });
-  } catch {
-    // git может отсутствовать — достаточно самих файлов.
-  }
-  return detectStaleTask({ id, roadmap, changelog, gitDiff });
-}
-
 /**
  * QA-D316-18: путь checkout-lock'а, который PowerShell-обёртка создаёт перед
  * запуском агента. Ключ — первые 16 hex-символов SHA256 от корня чек-аута
@@ -489,77 +455,6 @@ export async function activeCheckoutLock(checkoutRoot: string): Promise<Checkout
   const fromToken = token.createdAt ? Date.parse(token.createdAt) : NaN;
   const age = Number.isFinite(fromToken) ? Date.now() - fromToken : Date.now() - stat.mtimeMs;
   return age <= STALE_LOCK_MAX_AGE_MS ? verdict : null;
-}
-
-/**
- * Немедленный запуск задачи в обход schedule-gate.
- *
- * Зачем: для poll-режима (расширенный cron / чужая IANA-таймзона / окно
- * запуска) обёртка всегда прогоняет schedule-gate, и запуск вне cron-окна
- * молча завершается с exit 3. Это касается не только `run_task_now`, но и
- * цепочек (nextTaskOnSuccess / nextTaskOnError), DAG-зависимостей и retry:
- * они тоже запускают задачу «сейчас», а не «по расписанию».
- *
- * Маркер `requestImmediateRun` снимает проверку расписания внутри обёртки.
- * Если планировщик не принял запуск, маркер удаляется, чтобы он не «разрешил»
- * следующий плановый тик в обход расписания.
- */
-export async function runTaskNow(
-  taskName: string,
-  backend: SchedulerBackend = createSchedulerBackend(),
-  /** ST-128.6: явный checkout-root делает тест герметичным под чужим lock'ом. */
-  options: { checkoutRoot?: string } = {},
-): Promise<RunTaskResult> {
-  // QA-D316-18: корень чек-аута совпадает с рабочим каталогом задачи — именно
-  // его хеширует обёртка. Для worktree-задач это тоже репозиторий (обёртка
-  // выставляет AGENT_STEWARD_WORKTREE_REPO = effectiveWorkdir).
-  // ST-128.6: явный checkoutRoot перекрывает и cwd, и workingDirectory задачи —
-  // иначе тест в qualityGate собственного прогона видит lock текущего чек-аута.
-  const explicitRoot = options.checkoutRoot?.trim();
-  let checkoutRoot = explicitRoot || process.cwd();
-  if (!explicitRoot) {
-    try {
-      checkoutRoot = getTask(taskName)?.workingDirectory?.trim() || checkoutRoot;
-    } catch {
-      // Диагностика не должна ломать сам запуск.
-    }
-  }
-
-  // PL-99: до запуска отсекаем задачи по уже закрытым находкам.
-  try {
-    const stale = await checkStaleTaskBeforeRun(taskName, checkoutRoot);
-    if (stale?.stale) {
-      return {
-        alreadyRunning: false,
-        skipped: true,
-        reason: `PL-99: ${stale.reason}. Задача отключена (перепланируйте её).`,
-      };
-    }
-  } catch {
-    // Диагностика не должна ломать сам запуск.
-  }
-
-  // QA-D316-18: обёртка могла пропустить запуск из-за чужого checkout-lock и
-  // вернуть exit 0 — бэкенд ОС при этом доложил об успехе. Проверяем lock в
-  // Node-слое ДО `/run`, чтобы skipped/reason дошли до run_task_now.
-  try {
-    const locked = await activeCheckoutLock(checkoutRoot);
-    if (locked) {
-      return { alreadyRunning: false, skipped: true, reason: locked.reason };
-    }
-  } catch {
-    // Fail-open: последняя защита остаётся в PowerShell-обёртке.
-  }
-
-  const forceFile = await requestImmediateRun(taskName);
-  try {
-    return await backend.runTask(taskName);
-  } catch (err) {
-    await fs.unlink(forceFile).catch(() => {
-      /* маркер мог быть уже поглощён gate'ом или удалён по TTL */
-    });
-    throw err;
-  }
 }
 
 /**

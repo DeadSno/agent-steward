@@ -7,7 +7,7 @@
  * здесь только типы и чистая валидация. Маппинг в TaskDefinition и
  * идемпотентный apply — задачи P2-33.T2.
  */
-import { isValidIanaTimeZone, normalizeCron, parseCron, validateLaunchWindow } from "./schedule-v2.js";
+import { isValidIanaTimeZone, normalizeCron, parseCron, validateLaunchWindow } from "./cron.js";
 import { safeStringify } from "../text.js";
 import { validateModelId, validateTaskName } from "../types.js";
 import { normalizeTaskGuards, type TaskGuards } from "./guard.js";

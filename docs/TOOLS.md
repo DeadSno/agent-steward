@@ -2,7 +2,7 @@
 
 Translations: [English](TOOLS.md) · [Русский](TOOLS.ru.md) · [中文](TOOLS.zh.md) · [Türkçe](TOOLS.tr.md)
 
-The current **0.1.5** package registers **37 tools covering** the broad legacy product: scheduling, operations, dashboard, notifications and the delegation core. The **2026-12-22 pivot** narrows the target surface to **13–15 focused tools**; the removal is staged in SCOPE-2…SCOPE-4 (see [VISION-SCOPE.md](../VISION-SCOPE.md) §11.4 and [ROADMAP.md](../ROADMAP.md) §1.5). This file is the migration map: nothing below is presented as already removed from 0.1.5.
+Shipped **0.1.5** registered **37 tools covering** the broad legacy product; SCOPE-4 reduces the live registry to **13 tools covering** the verified-delegation core (target 13–15 reached). See [VISION-SCOPE.md](../VISION-SCOPE.md) §11.4 and [ROADMAP.md](../ROADMAP.md) §1.5. This file is the migration map; the shipped-0.1.5 boundary is stated honestly.
 
 ## Target tool surface (13–15)
 
@@ -24,9 +24,9 @@ The current **0.1.5** package registers **37 tools covering** the broad legacy p
 
 Removed from the target: `schedule_task`, `list_tasks`, `update_task`, `schedule_advanced`, `update_advanced`, `delete_task`, `pause_task`, `resume_task`, `emit_event`, `list_approvals`, `decide_approval`, `manage_templates`, `manage_profiles`, `transfer_tasks`, `send_notification`, `report_bug`, `manage_settings`, `backup_db`, `restore_db`, `cleanup_history`, `get_dashboard_info`, `get_audit_log`, `self_analysis`, `pipeline_export`.
 
-## Current 0.1.5 tools (37 registered)
+## Legacy 0.1.5 tools (removed in SCOPE-3/4)
 
-Lifecycle/removal status refers to the target plan, not to code that has already changed.
+Lifecycle/removal status below is historical: the 13 tools registered now are listed above.
 
 ### Scheduling and triggers (legacy; remove SCOPE-3/4)
 

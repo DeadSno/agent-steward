@@ -84,18 +84,18 @@ try {
   });
 
   // P-2.1: реестр должен не только объявлять инструменты, но и исполнять их.
-  const listed = await client.callTool({ name: "list_tasks", arguments: {} });
-  check("P-2.1: MCP исполняет list_tasks без OpenCode-контекста", () => {
+  const listed = await client.callTool({ name: "get_run", arguments: {} });
+  check("P-2.1: MCP исполняет get_run без OpenCode-контекста", () => {
     assert.notEqual(listed.isError, true, JSON.stringify(listed.content));
     assert.ok(Array.isArray(listed.content) && listed.content.length > 0);
   });
 
-  // ST-107.2/ST-116.3: get_history не должен молча игнорировать неизвестный
+  // ST-107.2/ST-116.3: get_run не должен молча игнорировать неизвестный
   // ключ (`task` вместо `taskName`) и возвращать историю всех задач.
   let historyUnknownError = "";
   try {
     const historyUnknown = await client.callTool({
-      name: "get_history",
+      name: "get_run",
       arguments: { task: "__qa_st1072__", limit: 3 },
     });
     if (historyUnknown.isError) historyUnknownError = historyUnknown.content[0].text;
@@ -103,15 +103,15 @@ try {
     // Строгая Zod-схема отклоняет аргументы на уровне SDK (InvalidParams).
     historyUnknownError = err.message;
   }
-  check("ST-107.2: MCP get_history отклоняет неизвестный ключ task", () => {
+  check("ST-107.2: MCP get_run отклоняет неизвестный ключ task", () => {
     assert.ok(historyUnknownError, "вызов с ключом task не должен проходить");
     assert.match(historyUnknownError, /task|Invalid arguments|Unrecognized key/i);
   });
   const historyAlias = await client.callTool({
-    name: "get_history",
+    name: "get_run",
     arguments: { taskName: "__qa_st1072_missing__", limit: 3 },
   });
-  check("ST-107.2: MCP get_history по-прежнему фильтрует по taskName", () => {
+  check("ST-107.2: MCP get_run по-прежнему фильтрует по taskName", () => {
     assert.notEqual(historyAlias.isError, true, JSON.stringify(historyAlias.content));
     // MCP-адаптер сериализует результат execute как {content: "<json>"}.
     const outer = JSON.parse(historyAlias.content[0].text);
@@ -125,9 +125,9 @@ try {
     name: helperName,
     arguments: {
       calls: [
-        { name: "list_tasks", args: {} },
+        { name: "get_run", args: {} },
         { name: "__qa_unknown_tool__", args: {} },
-        { name: "get_task_logs", args: { name: "__qa_probe__", lines: "not-a-number" } },
+        { name: "list_runs", args: { name: "__qa_probe__", lines: "not-a-number" } },
       ],
     },
   });
@@ -137,7 +137,7 @@ try {
     assert.equal(payload.results.length, 3);
     assert.deepEqual(payload.results.map((r) => r.index), [0, 1, 2]);
     assert.equal(payload.results[0].ok, true);
-    assert.equal(payload.results[0].name, "list_tasks");
+    assert.equal(payload.results[0].name, "get_run");
     assert.equal(payload.results[1].ok, false);
     assert.match(payload.results[1].error, /неизвестный инструмент/);
     assert.equal(payload.results[2].ok, false, "невалидные аргументы должны провалить только свой подвызов");

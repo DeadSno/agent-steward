@@ -99,7 +99,6 @@ const tasksRepo = await import("../../dist/db/tasks-repo.js");
 const historyRepo = await import("../../dist/db/history-repo.js");
 const { loadHistory } = await import("../../dist/history.js");
 const metricsRepo = await import("../../dist/db/metrics-repo.js");
-const templatesRepo = await import("../../dist/db/templates-repo.js");
 
 const dbPath = getDbFile();
 initDb();
@@ -117,7 +116,6 @@ assert(
   "tasks.json переименован в tasks.json.bak"
 );
 assert(fs.existsSync(path.join(pluginDir, "history.json.bak")), "history.json переименован в .bak");
-assert(fs.existsSync(path.join(pluginDir, "templates.json.bak")), "templates.json переименован в .bak");
 
 const again = await migrateJsonToDb();
 assert(!again.migrated && again.tasks === 0, "повторная миграция не выполняется (БД не пуста)");

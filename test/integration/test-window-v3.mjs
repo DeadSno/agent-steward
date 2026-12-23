@@ -13,7 +13,7 @@ import {
   isActiveDay,
   buildScheduleGate,
   assessCronWindowFeasibility,
-} from "../../dist/core/schedule-v2.js";
+} from "../../dist/core/cron.js";
 import { t } from "../../dist/i18n.js";
 
 const results = [];

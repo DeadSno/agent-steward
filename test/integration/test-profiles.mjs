@@ -256,25 +256,19 @@ const B31_BASELINE = {
   adminTokens: 24200,
   manageTokens: 4650,
   manageChars: 2859,
-  coreDigest: "9edbc94a7b3edf474924cfe7a20b926d479e84943695591fa05cb809a7e3639b",
+  coreDigest: "fa777b5e3b93f65cdc207e5e67cbfe35236af79964e2d91dcc8ae633a60e103e",
 };
 const MANAGE_NAMES = [
   "manage_workspaces",
-  "manage_settings",
   "manage_routing",
   "manage_local_ai",
-  "manage_templates",
-  "manage_profiles",
   "manage_secrets",
 ];
 // PL-70: имена, обязательные параметры и набор полей — неизменны.
 const MANAGE_SCHEMA_GOLDEN = {
   manage_workspaces: ["action", "id", "name", "path", "color", "env", "envFile"],
-  manage_settings: ["action", "maxConcurrent", "locale", "winterMode", "notifications", "history", "integrations", "audit", "permissions", "budgets", "feedback"],
   manage_routing: ["action", "exploreBudget", "deadlineAware", "uncertaintyAbstain", "betaCiWidthMax", "providerCacheMark", "vramProbe"],
   manage_local_ai: ["action", "mode", "baseUrl", "model", "timeoutMs", "fallback", "confidenceThreshold", "shadow"],
-  manage_templates: ["action", "id", "name", "prompt", "schedule", "timeoutSeconds", "model", "priority", "retryCount", "retryDelay", "qualityGate", "beforeScript", "afterScript", "nextTaskOnSuccess", "nextTaskOnError", "dependsOn", "triggerType", "mcpEvent", "watchPath", "workingDirectory", "allowedTools", "deniedTools"],
-  manage_profiles: ["action", "name", "port"],
   manage_secrets: ["action", "name", "value"],
 };
 
@@ -324,13 +318,13 @@ check(
   adminSurface.estimatedTokens < B31_BASELINE.adminTokens
 );
 check(
-  "B-3.1/SCOPE-2: core-профиль (12 инструментов делегирования) зафиксирован дайджестом описаний/имён",
-  coreSpecs.length === 12 && digestSpecs(coreSpecs) === B31_BASELINE.coreDigest
+  "B-3.1/SCOPE-4: core-профиль (13 инструментов) зафиксирован дайджестом описаний/имён",
+  coreSpecs.length === 13 && digestSpecs(coreSpecs) === B31_BASELINE.coreDigest
 );
 check(
-  "B-3.1: остальные профили не_changed — состав admin/all прежний",
-  adminSpecs.length === 34 &&
-    allSpecs.length === 37 &&
+  "SCOPE-4: профили едины — admin/all = core = 13",
+  adminSpecs.length === 13 &&
+    allSpecs.length === 13 &&
     MANAGE_NAMES.every((name) =>
       adminSpecs.some((s) => s.name === name) && allSpecs.some((s) => s.name === name)
     )

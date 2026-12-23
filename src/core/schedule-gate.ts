@@ -38,7 +38,7 @@ import {
   normalizeActiveDays,
   parseCron,
   validateLaunchWindow,
-} from "./schedule-v2.js";
+} from "./cron.js";
 
 // QW-9: чистые defer-хелперы вынесены в отдельный модуль, чтобы их можно
 // было тестировать без запуска CLI-гейта (schedule-gate вызывает main() на import).

@@ -44,7 +44,7 @@ const hooks = await createV1Hooks(
 assert.equal(typeof hooks.tool, "object", "V1 Hooks содержат tool");
 assert.ok(Object.keys(hooks.tool).length > 0, "V1 tool не пустой");
 assert.equal(typeof hooks.dispose, "function", "V1 Hooks содержат dispose");
-const sample = hooks.tool.schedule_task;
+const sample = hooks.tool.run_task_now;
 assert.equal(typeof sample.description, "string", "у инструмента есть описание");
 assert.equal(typeof sample.args, "object", "у инструмента есть args-shape");
 assert.equal(typeof sample.execute, "function", "у инструмента есть execute");
@@ -67,8 +67,8 @@ for (const name of toolNames) {
   assert.ok(!("_def" in item.args), `${name}: args — raw shape, не ZodObject`);
   assert.ok(!("parse" in item.args), `${name}: args без метода parse`);
 }
-assert.ok("name" in sample.args, "schedule_task: args содержит name");
-assert.ok("schedule" in sample.args, "schedule_task: args содержит schedule");
+assert.ok("name" in sample.args, "run_task_now: args содержит name");
+assert.ok(!("prompt" in sample.args), "run_task_now: prompt не входит в args");
 
 // 2.2. Схемы из корневого zod (4.6.7) читаются zod-копией V1 SDK (4.1.8).
 // Путь к zod не хардкодим: он зависит от того, как npm разложил зависимо-
@@ -83,7 +83,7 @@ assert.ok(existsSync(v1ZodPath), "найдена zod-копия V1 SDK");
 const v1Zod = createRequire(import.meta.url)(v1ZodPath);
 const v1ScheduleArgs = v1Zod.object(sample.args);
 assert.equal(
-  v1ScheduleArgs.safeParse({ name: "demo", prompt: "ping" }).success,
+  v1ScheduleArgs.safeParse({ name: "demo" }).success,
   true,
   "V1 zod принимает валидные args"
 );

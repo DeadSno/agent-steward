@@ -53,59 +53,6 @@ export {
   type GateTaskRow,
   type TokenScorecard,
 } from "./core/reliability-scorecard.js";
-// S-4: библиотека gate-passed рецептов с проверкой объективных доказательств.
-export {
-  RECIPE_LIBRARY_FORMAT,
-  RECIPE_LIBRARY_VERSION,
-  RECIPES_METHODOLOGY_URL,
-  getRecipe,
-  getRecipeLibrary,
-  listRecipes,
-  verifyAllRecipes,
-  verifyRecipe,
-  verifyRecipeById,
-  buildPipelineFromRecipe,
-  generateSmartRecipePipeline,
-  recipeSelectionCriteria,
-  selectSmartRecipe,
-  smartRecipeConfig,
-  type RecipeSelectionCriteria,
-  type SmartPipelineBuild,
-  type SmartPipelinePlan,
-  type SmartRecipeOptions,
-  type SmartRecipeSelection,
-  type GatePassedRecipe,
-  type RecipeGate,
-  type RecipeGateEvidence,
-  type RecipeLibrary,
-  type RecipeVerification,
-} from "./core/recipes.js";
-// S-5: верифицированный чат — ответ только при объективном гейте/источнике.
-export {
-  VERIFIED_CHAT_FORMAT,
-  VERIFIED_CHAT_METHODOLOGY_URL,
-  VERIFIED_CHAT_VERSION,
-  verifyChatAnswer,
-  type ChatGateEvidence,
-  type ChatSourceEvidence,
-  type VerifiedChatDecision,
-  type VerifiedChatEvidence,
-  type VerifiedChatInput,
-  type VerifiedChatOptions,
-} from "./core/verified-chat.js";
-// S-6: scaffolding проекта из gate-passed рецептов одной командой.
-export {
-  SCAFFOLD_FORMAT,
-  SCAFFOLD_GATE_SCRIPT,
-  SCAFFOLD_METHODOLOGY_URL,
-  SCAFFOLD_PIPELINE_FILE,
-  SCAFFOLD_README_FILE,
-  SCAFFOLD_VERSION,
-  scaffoldFromRecipe,
-  scaffoldFromRecipeId,
-  type ScaffoldOptions,
-  type ScaffoldResult,
-} from "./core/scaffold.js";
 // ST-40: контракт артефакта прогона и компиляция сквозного контекста.
 export {
   ARTIFACT_CHARS_PER_TOKEN,
@@ -202,22 +149,6 @@ export {
   readMemoryEntries,
   writeMemoryEntries,
 } from "./core/cross-run-memory-store.js";
-// AD-1.1: режим планировщика и capability хоста (без OpenCode-контекста).
-export {
-  DEFAULT_NATIVE_SCHEDULER_SETTINGS,
-  NATIVE_SCHEDULER_HOST_ENV,
-  NATIVE_SCHEDULER_INVARIANTS,
-  NativeSchedulerUnavailableError,
-  assertNativeSchedulerHost,
-  detectNativeSchedulerHost,
-  nativeSchedulerContract,
-  normalizeNativeSchedulerSettings,
-  resolveSchedulerMode,
-  type NativeSchedulerHostInfo,
-  type NativeSchedulerInvariant,
-  type NativeSchedulerSettings,
-  type SchedulerMode,
-} from "./core/native-scheduler.js";
 // AD-1.2: версионируемый внешний контракт Этапа 3 (pipeline YAML + SQLite
 // ledger + MCP/API-вход через общий execution loop), без нового движка.
 export {

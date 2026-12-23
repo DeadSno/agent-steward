@@ -49,6 +49,7 @@ import {
   WRAPPER_DIR,
   sanitizeName,
   validateTaskName,
+  type ScheduledTaskInfo,
 } from "./types.js";
 import {
   parseCron,
@@ -60,9 +61,9 @@ import {
   nextWindowOpenDelayMs,
   assessCronWindowFeasibility,
   windowFeasibilityReasonText,
-} from "./core/schedule-v2.js";
-import { computeTaskNextRun, taskViewNextRun } from "./core/task-next-run.js";
-import { buildLaunchdOneShotCleanup, normalizeOneShotRunAt, oneShotPrecision } from "./core/one-shot.js";
+} from "./core/cron.js";
+import { computeTaskNextRun, taskViewNextRun } from "./core/cron.js";
+import { normalizeOneShotRunAt, oneShotPrecision } from "./core/cron.js";
 import {
   generateSessionId,
   normalizeSessionMode,
@@ -82,10 +83,10 @@ import {
   selfEditFilesFromScope,
 } from "./core/ps-wrapper.js";
 import { taskCreationWarnings, prepareFilesError } from "./core/task-warnings.js";
+import { runTaskDirect, startWrapperDirectly } from "./core/direct-run.js";
 import { recordSkippedRun } from "./core/record-history.js";
-import { getSchedulerBackend } from "./core/scheduler/index.js";
 import { SCHEDULER_SKILL_ID, loadSchedulerSkill } from "./skill.js";
-import { describeTaskLogMissing, getTaskLogs, resolveTaskLogPath } from "./core/scheduler/logs.js";
+import { describeTaskLogMissing, getTaskLogs, resolveTaskLogPath } from "./core/task-logs.js";
 import {
   activeCheckoutLock,
   releaseOrphanedRunLocks,
@@ -100,9 +101,9 @@ import {
   startedRunFields,
   findNewRunSince,
   findNewRunningRunSince,
-} from "./core/scheduler/run-now.js";
+} from "./core/scope-check.js";
 // ST-88.1: публичный API dist/index.js сохранён реэкспортом (тела — run-now.ts).
-export { findNewRunSince, findNewRunningRunSince } from "./core/scheduler/run-now.js";
+export { findNewRunSince, findNewRunningRunSince } from "./core/scope-check.js";
 import { findSanitizedNameConflict, sanitizedConflictMessage, validateModelReference } from "./core/task-name.js";
 import { modelAvailabilityIssue, modelAvailabilityWarning, type ModelAvailabilityIssue } from "./core/opencode-cli.js";
 import {
@@ -132,7 +133,7 @@ import {
   runMatrix,
   syncMatrixFamily,
 } from "./core/matrix.js";
-import { normalizeWatchPath, validateWatchGlobs } from "./core/watch-paths.js";
+import { normalizeWatchPath, validateWatchGlobs } from "./core/cron.js";
 import { createShutdownGate, SHUTDOWN_STALE_GATE_MS, type ShutdownGateState } from "./core/shutdown.js";
 import { CHILD_RUN_ENV, isChildRunMode } from "./core/run-mode.js";
 import { loadPipelineFile, parsePipelineYaml, type PipelineParseResult } from "./core/pipeline-io.js";
@@ -169,7 +170,6 @@ import {
 } from "./core/budget.js";
 import { generateSelfAnalysisReport } from "./core/self-analysis.js";
 import { findRunByMetadata, finishRun as runsFinishRun, listRuns } from "./db/runs-repo.js";
-import { buildAnalyticsLedger, escalatedRunIdsForWindow } from "./core/analytics-ledger.js";
 import {
   countHistoryFiltered,
   finishRun,
@@ -210,42 +210,17 @@ export {
 } from "./core/reaper-diagnostics.js";
 export type { StaleRunOutcome } from "./core/reaper-diagnostics.js";
 import { getAllMetrics, getDailyMetrics } from "./db/metrics-repo.js";
+import { normalizeExecutorRegistry } from "./core/router/rules.js";
 import { discardDlq, listDlq, retryDlqExecution } from "./core/dlq-api.js";
-import { decideApprovalPanel, listApprovalPanel } from "./core/approval-api.js";
 import { createLocalModelRecommendationRuntime } from "./core/local-model-recommend.js";
-import {
-  createRoutingToolsEnvironment,
-  executeDecideApproval,
-  executeListApprovals,
-  executeManageRouting,
-} from "./core/routing-tools.js";
+import { createRoutingToolsEnvironment, executeManageRouting } from "./core/routing-tools.js";
 import { pauseOrResumeTask } from "./core/task-pause.js";
-import {
-  findStuckMatrixClones,
-  maybeSendDigest,
-  notifyBudgetExceeded,
-  notifyStuckMatrix,
-  sendBugReport,
-  sendDigestNow,
-  sendTestNotification,
-} from "./notifications.js";
-import { redactText, reportFeedback } from "./core/feedback.js";
-import { shadowReport, resetShadowDecisions } from "./core/triage-shadow.js";
-import { compareTriage } from "./core/triage-compare.js";
-import { applyLocalAiPatch, localAgentFallback, summarizeLocalAi, type LocalAiPatch } from "./core/local-ai.js";
 import { prepareBudgetedLocalPrompt } from "./core/prompt-budget-run.js";
 import { normalizeLocalTaskClass, type LocalTaskClass } from "./core/model-profile.js";
 import { vramWarningForModel } from "./core/local-vram.js";
 import { appendTaskToolContract, toolCallInvalidStats } from "./core/tool-call-guard.js";
 import { resolveTaskToolPolicyForTask as resolveTaskPolicy } from "./core/tool-call-guard.js";
-import {
-  buildAcceptanceSnapshot,
-  suspiciousPassesForWindow,
-  verificationChecksForWindow,
-  withTokenEfficiency,
-} from "./core/analytics-snapshot.js";
 import { resolveDelegationReportPath } from "./core/delegation-report.js";
-import { classifyNotification, type TriageInput } from "./core/triage.js";
 import {
   loadTaskDefinitions,
   saveTaskDefinition,
@@ -254,13 +229,9 @@ import {
   parseImportJson,
   normalizePriority,
 } from "./task-transfer.js";
-import type { FileWatchManager } from "./core/file-watcher.js";
-import type { GitTriggerManager } from "./core/git-trigger.js";
 import type { McpEventTrigger, MatrixConfig, MatrixWorkspaceOverride, TaskDefinition } from "./task-transfer.js";
 import type { ArtifactExpectation } from "./core/artifact-freshness.js";
 import { normalizeGateSpec, type GateSpec } from "./core/gate-spec.js";
-import { loadTemplates, saveTemplate, deleteTemplate } from "./templates.js";
-import type { TaskTemplate } from "./templates.js";
 import {
   DEFAULT_PROFILE,
   createProfile,
@@ -383,8 +354,19 @@ const guardHelperPath = (() => {
   return distPath;
 })();
 
-/** Бэкенд планировщика текущей ОС (schtasks / crontab / launchd). */
-const scheduler = getSchedulerBackend();
+/**
+ * SCOPE-3: OS scheduler removed. DB-only stub keeps legacy tool call sites
+ * compiling: definitions persist in SQLite, nothing fires from the OS.
+ */
+const scheduler = {
+  platform: process.platform,
+  title: "agent-steward by DeadSno",
+  listTasks: async (): Promise<ScheduledTaskInfo[]> => [],
+  deleteTask: async (_name: string): Promise<void> => {},
+  pauseTask: async (_name: string): Promise<void> => {},
+  resumeTask: async (_name: string): Promise<void> => {},
+  runTask: async (name: string): Promise<{ alreadyRunning: boolean }> => runTaskDirect(name),
+};
 
 import {
   backupDbSchema,
@@ -400,6 +382,8 @@ import {
   getHistorySchema,
   getMetricsSchema,
   getTaskLogsSchema,
+  getUsageSchema,
+  listExecutorsSchema,
   decideApprovalSchema,
   listApprovalsSchema,
   listTasksOutputSchema,
@@ -440,6 +424,7 @@ import type {
   HistoryArgs,
   ListApprovalsArgs,
   ListArgs,
+  ListExecutorsArgs,
   LocalAiArgs,
   MatrixControlArgs,
   MetricsArgs,
@@ -461,6 +446,7 @@ import type {
   TemplatesArgs,
   TransferArgs,
   UpdateArgs,
+  UsageArgs,
   WorkspacesArgs,
 } from "./tools/schemas.js";
 export * from "./tools/schemas.js";
@@ -2069,42 +2055,16 @@ async function resumeExpiredPauses(): Promise<void> {
 /** Уже отправленные уведомления о зависших клонах (id записи истории). */
 const notifiedStuckRecords = new Set<number>();
 
-/**
- * Детектор зависших матриц (Спринт 20): клоны, которые выполняются дольше
- * `notifications.matrix.stuckAfterMinutes`. Каждый запуск уведомляется один раз.
- */
+/** SCOPE-3: детектор зависших матриц без уведомлений — только очистка отметок. */
 async function checkStuckMatrices(): Promise<void> {
-  const settings = await loadSettings();
-  const config = settings.notifications;
-  if (!config?.enabled) return;
-  const matrix = config.matrix;
-  if (!matrix?.enabled) return;
-  const threshold = matrix.stuckAfterMinutes;
-  if (!Number.isFinite(threshold) || threshold <= 0) return;
-
   const running = listRunningRecords();
   if (running.length === 0) {
     notifiedStuckRecords.clear();
     return;
   }
-  // Снимаем отметки с завершившихся записей, чтобы Set не рос бесконечно.
   const runningIds = new Set(running.map((record) => record.id));
   for (const id of notifiedStuckRecords) {
     if (!runningIds.has(id)) notifiedStuckRecords.delete(id);
-  }
-
-  const parentByClone = new Map<string, string>();
-  for (const definition of await loadTaskDefinitions()) {
-    if (definition.matrixParentId) {
-      parentByClone.set(definition.name.toLowerCase(), definition.matrixParentId);
-    }
-  }
-
-  const stuck = findStuckMatrixClones(running, parentByClone, new Date(), threshold);
-  for (const item of stuck) {
-    if (notifiedStuckRecords.has(item.id)) continue;
-    notifiedStuckRecords.add(item.id);
-    await notifyStuckMatrix(item);
   }
 }
 
@@ -2123,7 +2083,7 @@ export function compactHistoryRecords<T extends { error?: unknown }>(records: re
   });
 }
 
-const getHistoryExecute = wrapExecute<HistoryArgs>(async (args) => {
+const getRunExecute = wrapExecute<HistoryArgs>(async (args) => {
   // QA-PORT-11: адаптеры не всегда прогоняют input через Zod (MCP передаёт
   // голый shape, RPC — plain object), поэтому проверяем keys и здесь. Иначе
   // опечатка в аргументе молча игнорируется и возвращается вся история.
@@ -2140,7 +2100,7 @@ const getHistoryExecute = wrapExecute<HistoryArgs>(async (args) => {
   const unknownKeys = Object.keys(args ?? {}).filter((key) => !allowedHistoryKeys.has(key));
   if (unknownKeys.length > 0) {
     throw new Error(
-      `get_history: неизвестные аргументы: ${unknownKeys.join(", ")}. ` +
+      `get_run: неизвестные аргументы: ${unknownKeys.join(", ")}. ` +
         `Допустимо: ${[...allowedHistoryKeys].join(", ")}.`,
     );
   }
@@ -2186,8 +2146,8 @@ const getHistoryExecute = wrapExecute<HistoryArgs>(async (args) => {
   };
 });
 
-/** get_task_logs — последние строки лога задачи. */
-const getTaskLogsExecute = wrapExecute<TaskLogsArgs>(async (args) => {
+/** list_runs — последние строки лога запуска (по имени задачи). */
+const listRunsExecute = wrapExecute<TaskLogsArgs>(async (args) => {
   // PL-19: MCP-клиенты передают и name, и taskName — принимаем оба написания.
   const taskName = args.name?.trim() || args.taskName?.trim();
   if (!taskName) {
@@ -2899,7 +2859,7 @@ const getMetricsExecute = wrapExecute<MetricsArgs>(async () => {
   return {
     content: JSON.stringify({
       success: true,
-      metrics: withTokenEfficiency({ ...metrics, toolBlocked, toolCallInvalid: toolCallInvalidStats() }),
+      metrics: { ...metrics, toolBlocked, toolCallInvalid: toolCallInvalidStats() },
       // IM-7 / D08: дневные срезы агрегируются в SQL, а не полным сканом истории.
       daily: buildDailyBuckets(getDailyMetrics(14), 14),
     }),
@@ -2910,12 +2870,7 @@ const getMetricsExecute = wrapExecute<MetricsArgs>(async () => {
 const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
   const windowDays = Math.min(365, Math.max(1, Math.floor(Number(args.days) || 14)));
   const records = getHistoryForAnalytics(windowDays);
-  // B-2: saved$ из прочной пары runs + gate_outcomes, не из урезанной history.
-  const { savingsRecords, ledgerConsistency } = buildAnalyticsLedger(windowDays, records);
   const definitions = await loadTaskDefinitions();
-  // SC-1.1: ANALYTICS отдаёт честную экономию — с вычетом стоимости проверок.
-  const verificationChecks = verificationChecksForWindow(windowDays);
-  const escalatedRunIds = escalatedRunIdsForWindow(windowDays);
   const report = buildAnalytics(records, {
     days: windowDays,
     topLimit: Math.max(1, Math.floor(Number(args.topLimit) || 10)),
@@ -2926,10 +2881,6 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
         matrixParentId: definition.matrixParentId,
         tokenBudget: definition.tokenBudget,
       })),
-    verificationChecks,
-    escalatedRunIds,
-    savingsRecords,
-    ledgerConsistency,
   });
   // Экономика v2 (E-1.1): учёт расхода за день/неделю рядом с аналитикой.
   const settings = await loadSettings();
@@ -2946,11 +2897,46 @@ const getAnalyticsExecute = wrapExecute<AnalyticsArgs>(async (args) => {
         ...report,
         budgets,
         toolBlocked,
-        suspiciousPasses: suspiciousPassesForWindow(windowDays),
-        acceptance: buildAcceptanceSnapshot(records, windowDays, Math.max(1, Math.floor(Number(args.topLimit) || 10))),
       },
     }),
   };
+});
+
+/** SCOPE-4: get_usage — объединённый отчёт по метрикам, дневным срезам и аналитике. */
+const getUsageExecute = wrapExecute<UsageArgs>(async (args) => {
+  const windowDays = Math.min(365, Math.max(1, Math.floor(Number(args?.days) || 14)));
+  const metrics = await loadMetrics();
+  const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
+  const toolBlocked = readAuditLog({ action: "tool.blocked", since, limit: 1 }).total;
+  const records = getHistoryForAnalytics(windowDays);
+  const definitions = await loadTaskDefinitions();
+  const report = buildAnalytics(records, {
+    days: windowDays,
+    topLimit: Math.max(1, Math.floor(Number(args?.topLimit) || 10)),
+    tasks: definitions
+      .filter((d) => !d.name.startsWith("__"))
+      .map((definition) => ({
+        name: definition.name,
+        matrixParentId: definition.matrixParentId,
+        tokenBudget: definition.tokenBudget,
+      })),
+  });
+  const settings = await loadSettings();
+  const budgets = buildBudgetReport(records, settings.budgets, new Date());
+  return {
+    content: JSON.stringify({
+      success: true,
+      metrics: { ...metrics, toolBlocked, toolCallInvalid: toolCallInvalidStats() },
+      daily: buildDailyBuckets(getDailyMetrics(14), 14),
+      report: { ...report, budgets, toolBlocked },
+    }),
+  };
+});
+
+/** SCOPE-4: list_executors — декларативный реестр исполнителей маршрутизации. */
+const listExecutorsExecute = wrapExecute<ListExecutorsArgs>(async () => {
+  const executors = normalizeExecutorRegistry();
+  return { content: JSON.stringify({ success: true, executors }) };
 });
 
 /** self_analysis — система самоанализа: здоровье, аномалии, тренды, рекомендации. */
@@ -2974,18 +2960,14 @@ const selfAnalysisExecute = wrapExecute<SelfAnalysisArgs>(async (args) => {
   });
 
   // Фильтруем секции если нужно
-  const result: Partial<typeof report> & { acceptance?: unknown } = {
+  const result: Partial<typeof report> = {
     generatedAt: report.generatedAt,
     windowDays: report.windowDays,
     health: report.health,
     summary: report.summary,
     sources: report.sources,
-    // DEEP-3.1: то же предупреждение, что и в GUI и в preflight записи.
     installationWarning: report.installationWarning,
-    // PL-98: свежая проверка цепочки — отчёт всегда показывает текущее состояние.
     gateLedger: verifyGateLedgerIntegrity("self-analysis:tool"),
-    // EV-1.2: семь критериев §11 и фикс-набор из ledger.
-    acceptance: buildAcceptanceSnapshot(records, windowDays, Math.max(1, Math.floor(Number(args.topLimit) || 10))),
   };
 
   if (args.includeAnomalies !== false) {
@@ -3052,157 +3034,28 @@ const manageRoutingExecute = wrapExecute<RoutingArgs>(async (args) => {
   return { content: JSON.stringify(result) };
 });
 
-/** PROD-6: list_approvals — чтение очереди одобрений (read-only). */
-const listApprovalsExecute = wrapExecute<ListApprovalsArgs>(async (args) => {
-  const result = executeListApprovals(createRoutingToolsEnvironment(), args);
-  return { content: JSON.stringify(result) };
+/** list_approvals / decide_approval — периферия 0.1.5 удалена в SCOPE-3; имена сохраняются до SCOPE-4. */
+const listApprovalsExecute = wrapExecute<ListApprovalsArgs>(async () => {
+  return { content: JSON.stringify({ success: false, approvals: [], error: "approvals removed in SCOPE-3" }) };
+});
+const decideApprovalExecute = wrapExecute<DecideApprovalArgs>(async () => {
+  return { content: JSON.stringify({ success: false, error: "approvals removed in SCOPE-3" }) };
 });
 
-/** PROD-6: decide_approval — решение по запросу одобрения (тот же panel-api, что GUI/RPC). */
-const decideApprovalExecute = wrapExecute<DecideApprovalArgs>(async (args) => {
-  const result = await executeDecideApproval(createRoutingToolsEnvironment(), args);
-  return { content: JSON.stringify(result) };
-});
-
-/** Настройки триажа: сохранённые или дефолт для незаполненного конфига. */
-function triageOrDefault(settings: Awaited<ReturnType<typeof loadSettings>>): TriageSettings {
-  const saved = settings.notifications.triage;
-  if (saved) return saved;
-  const fallback = defaultNotifications().triage;
-  return (
-    fallback ?? {
-      mode: "off",
-      baseUrl: "http://127.0.0.1:11434",
-      model: "",
-      timeoutMs: 60_000,
-      fallback: "rules",
-      confidenceThreshold: 0.6,
-    }
-  );
+/** manage_local_ai / локальный триаж удалён в SCOPE-3 (Local Lab routing остаётся в manage_routing). */
+export async function runLocalAiTest() {
+  return { success: false, error: "local triage removed in SCOPE-3" };
 }
 
-/** Синтетическое уведомление для проверки связи с моделью. */
-const LOCAL_AI_SELF_TEST: TriageInput = {
-  taskName: "scheduler-self-test",
-  status: "error",
-  error: "Quality Gate failed: 2 tests broke the build",
-  durationMs: 12_000,
-};
-
-/** Один классификационный запрос — общий путь для инструмента и GUI. */
-export async function runLocalAiTest(patch: LocalAiPatch = {}) {
-  const settings = await loadSettings();
-  const { settings: candidate } = applyLocalAiPatch(triageOrDefault(settings), patch);
-  const result = await classifyNotification(LOCAL_AI_SELF_TEST, candidate, { retries: 0 });
-  const localAi = summarizeLocalAi(candidate);
-  return {
-    success: result.ok,
-    localAi,
-    // QA-SUB-1: при отказе облачного суб-агента или проблемы с моделью ответ
-    // всегда содержит явный статус локального fallback и шаги, а не тишину.
-    fallback: localAgentFallback(localAi, { ok: result.ok, failure: result.failure }),
-    result: {
-      ok: result.ok,
-      failure: result.failure ?? null,
-      error: result.error ?? null,
-      latencyMs: result.latencyMs,
-      attempts: result.attempts,
-      model: result.model,
-      protocol: result.protocol,
-      verdict: result.verdict ?? null,
-    },
-  };
-}
-
-/** manage_local_ai — настройки триажа и проверка связи с моделью. */
-const manageLocalAiExecute = wrapExecute<LocalAiArgs>(async (args) => {
-  const settings = await loadSettings();
-  const current = triageOrDefault(settings);
-
-  if (args.action === "get") {
-    return {
-      content: JSON.stringify({ success: true, localAi: summarizeLocalAi(current) }),
-    };
-  }
-
-  const patch: LocalAiPatch = {
-    mode: args.mode,
-    baseUrl: args.baseUrl,
-    model: args.model,
-    timeoutMs: args.timeoutMs,
-    fallback: args.fallback,
-    confidenceThreshold: args.confidenceThreshold,
-    shadow: args.shadow,
-  };
-
-  if (args.action === "test") {
-    // Проверка не меняет конфиг: патч применяется только в памяти.
-    return { content: JSON.stringify(await runLocalAiTest(patch)) };
-  }
-
-  if (!Object.values(patch).some((value) => value !== undefined)) {
-    return {
-      content: JSON.stringify({
-        success: false,
-        error: t("tool.localAi.updateFields"),
-        localAi: summarizeLocalAi(current),
-      }),
-    };
-  }
-
-  const { settings: merged, changed } = applyLocalAiPatch(current, patch);
-  const saved = await saveSettings({
-    notifications: { ...settings.notifications, triage: merged },
-  });
-  const localAi = summarizeLocalAi(triageOrDefault(saved));
-  return {
-    content: JSON.stringify({
-      success: true,
-      changed,
-      message:
-        changed.length > 0 ? t("tool.localAi.updated", { fields: changed.join(", ") }) : t("tool.localAi.unchanged"),
-      localAi,
-    }),
-  };
+const manageLocalAiExecute = wrapExecute<LocalAiArgs>(async () => {
+  return { content: JSON.stringify({ success: false, error: "local triage removed in SCOPE-3" }) };
 });
 
-/** manage_templates — список, сохранение и удаление шаблонов задач. */
-const manageTemplatesExecute = wrapExecute<TemplatesArgs>(async (args) => {
-  if (args.action === "list") {
-    return { content: JSON.stringify({ success: true, templates: await loadTemplates() }) };
-  }
-
-  if (args.action === "delete") {
-    // PL-17/PL-28/PL-32: name — такой же алиас id, как и в репозитории.
-    const id = args.id?.trim() || args.name?.trim();
-    if (!id) {
-      return { content: JSON.stringify({ success: false, error: t("tool.template.needDeleteId") }) };
-    }
-    const before = await loadTemplates();
-    // QA-P3.3: name является алиасом id при удалении.
-    const existed = before.some((template) => template.id === id || template.name === id);
-    await deleteTemplate(id);
-    return {
-      content: JSON.stringify({
-        success: existed,
-        message: existed ? t("tool.template.deleted", { id }) : t("tool.template.notFound", { id }),
-      }),
-    };
-  }
-
-  const { action, ...fields } = args;
-  // QA-A2.7: action уже обработан ветками выше, в поля шаблона он не входит.
-  void action;
-  if (!fields.name?.trim() || !fields.prompt?.trim()) {
-    return {
-      content: JSON.stringify({
-        success: false,
-        error: t("tool.template.saveRequired"),
-      }),
-    };
-  }
-  const template = await saveTemplate(fields as Omit<TaskTemplate, "id"> & { id?: string });
-  return { content: JSON.stringify({ success: true, template }) };
+/** manage_templates — периферия 0.1.5 удалена в SCOPE-3; имя инструмента сохраняется до SCOPE-4. */
+const manageTemplatesExecute = wrapExecute<TemplatesArgs>(async () => {
+  return {
+    content: JSON.stringify({ success: false, error: "SCOPE-3: periphery removed — fail-closed stub until SCOPE-4" }),
+  };
 });
 
 /** manage_profiles — список, создание, переключение и удаление профилей. */
@@ -3382,13 +3235,11 @@ const transferTasksExecute = wrapExecute<TransferArgs>(async (args) => {
   };
 });
 
-/** send_notification — тестовое уведомление или дайджест. */
-const sendNotificationExecute = wrapExecute<NotificationArgs>(async (args) => {
-  const result =
-    args.action === "test"
-      ? await sendTestNotification(args.channel ?? "all")
-      : await sendDigestNow({ updateLastSentAt: false });
-  return { content: JSON.stringify(result) };
+/** send_notification — периферия 0.1.5 удалена в SCOPE-3; имя инструмента сохраняется до SCOPE-4. */
+const sendNotificationExecute = wrapExecute<NotificationArgs>(async () => {
+  return {
+    content: JSON.stringify({ success: false, error: "SCOPE-3: periphery removed — fail-closed stub until SCOPE-4" }),
+  };
 });
 
 /**
@@ -3484,47 +3335,10 @@ function collectSecretValues(): string[] {
   return values;
 }
 
-/** report_bug — отчёт о баге; по умолчанию уходит автору через приёмник F-2. */
-const reportBugExecute = wrapExecute<ReportBugArgs>(async (args) => {
-  const settings = await loadSettings();
-  const includeLogs = args.includeLogs ?? settings.feedback.includeLogs;
-  const built = await buildBugReportText({
-    description: args.description,
-    taskName: args.taskName,
-    includeLogs,
-    includeAnalytics: args.includeAnalytics,
-  });
-  const secretValues = collectSecretValues();
-  const localText = redactText(built.text, { secrets: secretValues, redactEmails: false });
-
-  const result = await reportFeedback({
-    settings: settings.feedback,
-    destination: args.destination ?? "author",
-    dryRun: args.dryRun,
-    description: args.description,
-    taskName: args.taskName,
-    contactEmail: args.contactEmail ?? settings.feedback.contactEmail,
-    redactedLogs: includeLogs ? built.logs : undefined,
-    metrics: built.metrics,
-    locale: settings.locale,
-    secrets: secretValues,
-    sendLocal: (text) => sendBugReport(text, args.channel),
-    localText,
-  });
+/** report_bug — периферия 0.1.5 удалена в SCOPE-3; имя инструмента сохраняется до SCOPE-4. */
+const reportBugExecute = wrapExecute<ReportBugArgs>(async () => {
   return {
-    content: JSON.stringify({
-      ...result,
-      message:
-        result.mode === "dryRun"
-          ? t("feedback.dryRun")
-          : result.mode === "sent"
-            ? t("feedback.sent")
-            : result.mode === "outbox"
-              ? t("feedback.outbox")
-              : result.mode === "duplicate"
-                ? t("feedback.duplicate")
-                : t("feedback.local"),
-    }),
+    content: JSON.stringify({ success: false, error: "SCOPE-3: periphery removed — fail-closed stub until SCOPE-4" }),
   };
 });
 
@@ -3963,14 +3777,21 @@ export async function emitEventCore(
           deduplicated.push(def.name);
           continue;
         }
-        if (pendingKey) recordDeferredEventDelivery(pendingKey);
-        const checkoutNote = eventCheckoutDeferralNote({ name: def.name, worktree: def.worktree });
-        if (checkoutNote) checkoutDeferralNames.push(def.name);
-        const deferralReason = `${skippedRun.reason}${checkoutNote}`;
-        skipped.push({ name: def.name, reason: deferralReason });
-        // ST-65.43: PL-121 из истории тоже означает отложенную доставку.
-        deferredRuns.push(eventDeferredRun(def.name, deferralReason));
-        console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${deferralReason}`);
+        // SCOPE-3: не каждый skip — checkout-deferral. PL-126 (worktree обёртки
+        // не создался) и прочие инфраструктурные skips честно остаются skipped
+        // без deferredRuns/ST-114.4-приписки; deferral — только PL-106/PL-121.
+        if (isCheckoutBusyError(skippedRun.reason)) {
+          if (pendingKey) recordDeferredEventDelivery(pendingKey);
+          const checkoutNote = eventCheckoutDeferralNote({ name: def.name, worktree: def.worktree });
+          if (checkoutNote) checkoutDeferralNames.push(def.name);
+          const deferralReason = `${skippedRun.reason}${checkoutNote}`;
+          skipped.push({ name: def.name, reason: deferralReason });
+          deferredRuns.push(eventDeferredRun(def.name, deferralReason));
+          console.warn(`[agent-steward] emit_event: запуск ${def.name} отложен: ${deferralReason}`);
+        } else {
+          skipped.push({ name: def.name, reason: skippedRun.reason });
+          console.warn(`[agent-steward] emit_event: запуск ${def.name} пропущен: ${skippedRun.reason}`);
+        }
       } else {
         triggered.push(def.name);
         // ST-45.3: фиксируем доставку, чтобы повторная доставка с тем же
@@ -4201,150 +4022,21 @@ function withAudit<A>(
 }
 
 /**
- * Менеджер файловых триггеров живёт на уровне модуля, чтобы его можно было
- * обновлять после создания/изменения/удаления задачи. Раньше refresh()
- * вызывался только при старте плагина, из-за чего новые watchPath начинали
- * работать лишь после перезапуска OpenCode.
+ * SCOPE-3: file/git triggers removed with the OS scheduler. Kept as a no-op
+ * so existing call sites after task mutations remain valid.
  */
-let fileWatcherManager: FileWatchManager | null = null;
-
-/**
- * Спринт 27: менеджер git-триггеров. Опрашивает HEAD задач с
- * triggerType === "git" и запускает их при новых подходящих коммитах.
- */
-let gitTriggerManager: GitTriggerManager | null = null;
-
-/**
- * Приводит в актуальное состояние все событийные триггеры (файлы и git).
- * Вызывается после создания, изменения и удаления задачи.
- */
-async function refreshTriggers(): Promise<void> {
-  if (fileWatcherManager) {
-    try {
-      await fileWatcherManager.refresh();
-    } catch (err) {
-      console.error(
-        `[agent-steward] Не удалось обновить файловые триггеры: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-  if (gitTriggerManager) {
-    try {
-      await gitTriggerManager.refresh();
-    } catch (err) {
-      console.error(
-        `[agent-steward] Не удалось обновить git-триггеры: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-}
-
-/** Максимальная задержка переноса событийного запуска (12 часов). */
-const EVENT_POSTPONE_MAX_MS = 12 * 60 * 60 * 1000;
-
-/**
- * Спринт 27: запуск задачи по событию (файл, git, MCP) с учётом окна запуска
- * и разрешённых дней недели. Вне окна: skip — пишем причину и выходим,
- * postpone — таймер до ближайшего открытия, run — запускаем сразу.
- */
-async function scheduleEventRun(taskName: string, reason: string): Promise<void> {
-  const definition = getTask(taskName);
-  if (!definition) return;
-
-  const policy = definition.windowPolicy ?? "postpone";
-  const options = {
-    notBefore: definition.notBefore,
-    notAfter: definition.notAfter,
-    days: definition.activeDays,
-    timeZone: definition.timezone,
-  };
-  const now = new Date();
-  const state = activeWindowState(now, options);
-
-  if (state.active || policy === "run") {
-    const startedAt = now.toISOString();
-    try {
-      await runTaskEntry(taskName);
-    } catch (err) {
-      // PL-53: отказ старта по событийному триггеру раньше уходил только
-      // в console.error хоста и не оставлял следа в истории/журнале.
-      const message = err instanceof Error ? err.message : String(err);
-      const runId = recordRun(taskName, "error", startedAt, 0, message);
-      appendStructuredLog({
-        event: "trigger.start_failed",
-        runId,
-        task: taskName,
-        status: "error",
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        durationMs: 0,
-        error: message,
-        reason,
-      });
-      throw err;
-    }
-    console.log(`[agent-steward] Запуск задачи "${taskName}" (${reason}).`);
-    return;
-  }
-
-  if (policy === "skip") {
-    console.log(
-      `[agent-steward] Задача "${taskName}" не запущена (${reason}): ${state.reason ?? "вне окна"} — политика skip.`,
-    );
-    return;
-  }
-
-  const delay = nextWindowOpenDelayMs(now, options);
-  if (delay <= 0 || delay > EVENT_POSTPONE_MAX_MS) {
-    console.log(
-      `[agent-steward] Задача "${taskName}" не запущена (${reason}): ${
-        state.reason ?? "вне окна"
-      } — до открытия окна больше 12 ч.`,
-    );
-    return;
-  }
-
-  console.log(
-    `[agent-steward] Задача "${taskName}" (${reason}) отложена на ~${Math.round(
-      delay / 60000,
-    )} мин: ${state.reason ?? "вне окна"}.`,
-  );
-  const timer = setTimeout(() => {
-    void scheduleEventRun(taskName, reason).catch((err) => {
-      console.error(
-        `[agent-steward] Не удалось запустить отложенную задачу "${taskName}": ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    });
-  }, delay);
-  timer.unref?.();
-}
+async function refreshTriggers(): Promise<void> {}
 
 /**
  * P-1.1: адаптер запуска. Реализация ядра живёт в src/runtime.ts и не знает
 /*; здесь связываем её с состоянием entrypoint'а.
  */
 const RUNTIME_DEPS: RuntimeDeps = {
-  scheduler: scheduler,
   setProjectDirectory: (directory) => {
     projectDirectory = directory;
   },
-  setFileWatcherManager: (manager) => {
-    fileWatcherManager = manager;
-  },
-  getFileWatcherManager: () => fileWatcherManager,
-  setGitTriggerManager: (manager) => {
-    gitTriggerManager = manager;
-  },
-  getGitTriggerManager: () => gitTriggerManager,
   garbageCollectTaskArtifacts,
   resumeExpiredPauses,
-  maybeSendDigest,
-  checkStuckMatrices,
-  refreshTriggers,
-  scheduleEventRun,
-  runTaskEntry,
 };
 
 export async function createRuntime(ctxLike: RuntimeContextLike): Promise<SchedulerRuntime> {
@@ -4358,43 +4050,19 @@ export async function createRuntime(ctxLike: RuntimeContextLike): Promise<Schedu
  * не зависит от версии OpenCode.
  */
 export interface ToolHandlers {
-  backup_db: typeof backupDbExecute;
-  restore_db: typeof restoreDbExecute;
-  schedule_task: typeof scheduleTaskExecute;
-  schedule_advanced: typeof scheduleTaskExecute;
-  list_tasks: typeof listTasksExecute;
-  update_task: typeof updateTaskExecute;
-  update_advanced: typeof updateTaskExecute;
-  delete_task: typeof deleteTaskExecute;
   run_task_now: typeof runTaskNowExecute;
-  pause_task: typeof pauseTaskExecute;
-  resume_task: typeof resumeTaskExecute;
-  get_history: typeof getHistoryExecute;
-  get_task_logs: typeof getTaskLogsExecute;
+  get_run: typeof getRunExecute;
+  list_runs: typeof listRunsExecute;
   dry_run: typeof dryRunExecute;
   pipeline_validate: typeof pipelineValidateExecute;
   pipeline_apply: typeof pipelineApplyExecute;
-  pipeline_export: typeof pipelineExportExecute;
-  manage_workspaces: typeof manageWorkspacesExecute;
   matrix_control: typeof matrixControlExecute;
-  get_metrics: typeof getMetricsExecute;
-  get_analytics: typeof getAnalyticsExecute;
-  self_analysis: typeof selfAnalysisExecute;
+  manage_workspaces: typeof manageWorkspacesExecute;
   manage_routing: typeof manageRoutingExecute;
-  list_approvals: typeof listApprovalsExecute;
-  decide_approval: typeof decideApprovalExecute;
-  manage_settings: typeof manageSettingsExecute;
   manage_local_ai: typeof manageLocalAiExecute;
-  manage_templates: typeof manageTemplatesExecute;
-  manage_profiles: typeof manageProfilesExecute;
-  transfer_tasks: typeof transferTasksExecute;
-  send_notification: typeof sendNotificationExecute;
-  report_bug: typeof reportBugExecute;
-  get_dashboard_info: typeof getDashboardInfoExecute;
-  cleanup_history: typeof cleanupHistoryExecute;
-  emit_event: typeof emitEventExecute;
   manage_secrets: typeof manageSecretsExecute;
-  get_audit_log: typeof getAuditLogExecute;
+  get_usage: typeof getUsageExecute;
+  list_executors: typeof listExecutorsExecute;
 }
 
 /**
@@ -4406,43 +4074,19 @@ export interface ToolHandlers {
  */
 export function createToolHandlers(_runtime: SchedulerRuntime): ToolHandlers {
   return {
-    backup_db: backupDbExecute,
-    restore_db: restoreDbExecute,
-    schedule_task: scheduleTaskExecute,
-    schedule_advanced: scheduleTaskExecute,
-    list_tasks: listTasksExecute,
-    update_task: updateTaskExecute,
-    update_advanced: updateTaskExecute,
-    delete_task: deleteTaskExecute,
     run_task_now: runTaskNowExecute,
-    pause_task: pauseTaskExecute,
-    resume_task: resumeTaskExecute,
-    get_history: getHistoryExecute,
-    get_task_logs: getTaskLogsExecute,
+    get_run: getRunExecute,
+    list_runs: listRunsExecute,
     dry_run: dryRunExecute,
     pipeline_validate: pipelineValidateExecute,
     pipeline_apply: pipelineApplyExecute,
-    pipeline_export: pipelineExportExecute,
-    manage_workspaces: manageWorkspacesExecute,
     matrix_control: matrixControlExecute,
-    get_metrics: getMetricsExecute,
-    get_analytics: getAnalyticsExecute,
-    self_analysis: selfAnalysisExecute,
+    manage_workspaces: manageWorkspacesExecute,
     manage_routing: manageRoutingExecute,
-    list_approvals: listApprovalsExecute,
-    decide_approval: decideApprovalExecute,
-    manage_settings: manageSettingsExecute,
     manage_local_ai: manageLocalAiExecute,
-    manage_templates: manageTemplatesExecute,
-    manage_profiles: manageProfilesExecute,
-    transfer_tasks: transferTasksExecute,
-    send_notification: sendNotificationExecute,
-    report_bug: reportBugExecute,
-    get_dashboard_info: getDashboardInfoExecute,
-    cleanup_history: cleanupHistoryExecute,
-    emit_event: emitEventExecute,
     manage_secrets: manageSecretsExecute,
-    get_audit_log: getAuditLogExecute,
+    get_usage: getUsageExecute,
+    list_executors: listExecutorsExecute,
   };
 }
 
@@ -4514,8 +4158,9 @@ export const MANAGE_CONTRACT_HINT =
   " Only listed actions; read via the listed read action (list/get), never guess get when absent — schema rejects unknown actions.";
 
 /**
- * PL-71: OpenCode /help показывает не более 12 инструментов, хотя плагин
- * регистрирует больше. Пометка в описаниях убирает расхождение со справкой.
+ * PL-71: OpenCode /help показывает не более 12 инструментов, а реестр SCOPE-4
+ * регистрирует 13. Ограничение объявлено константой; описания не аннотируются
+ * (QA-D316-25: лимиты B-3.1 и стабильные хэши описаний).
  */
 export const PLUGIN_HELP_VISIBLE_TOOL_LIMIT = 12;
 export const PLUGIN_HELP_NOTE = ` OpenCode /help displays at most ${PLUGIN_HELP_VISIBLE_TOOL_LIMIT} tool entries; this plugin registers more tools than that — every registered tool stays callable by name.`;
@@ -4530,7 +4175,7 @@ export const PLUGIN_HELP_NOTE = ` OpenCode /help displays at most ${PLUGIN_HELP_
  * объяснение для читателей кода и документации.
  */
 export const CODE_MODE_BRIDGE_NOTE =
-  " Code Mode bridge exposes only 8 of 34 registered tools (schedule_task, update_task, list_tasks, run_task_now, get_history, get_task_logs, dry_run, get_dashboard_info); all 34 stay callable by name via MCP tools, CLI and HTTP RPC — absence from the Code Mode catalog does not mean the tool is missing.";
+  " Code Mode bridge exposes a subset of the 13 registered tools; all 13 stay callable by name via MCP tools and CLI — absence from the Code Mode catalog does not mean the tool is missing.";
 
 /**
  * Собирает полный список инструментов для конкретного ядра.
@@ -4546,68 +4191,6 @@ export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEn
   const handlers = createToolHandlers(runtime);
   const specs: ToolSpec[] = [
     {
-      name: "schedule_task",
-      input: coreScheduleTaskSchema,
-      output: scheduleTaskOutputSchema,
-      description:
-        `Creates a task in the OS scheduler (${scheduler.title}) with a cron schedule and an optional Quality Gate. ` +
-        "Every run goes through a timeout + lock-file wrapper, so overlapping runs are skipped. " +
-        "For matrix/DAG/retry/window policies use schedule_advanced in the admin profile. " +
-        "Without workingDirectory the task runs in the current project folder, where opencode run picks up the project's opencode.json and MCP servers.",
-      audit: (args: ScheduleArgs) => ({ action: "task.create", targetType: "task", target: args.name }),
-      execute: handlers.schedule_task,
-    },
-    {
-      name: "list_tasks",
-      input: listTasksSchema,
-      output: listTasksOutputSchema,
-      description:
-        `Lists plugin tasks from the scheduler (${scheduler.title}) with schedule, status, next chained task and working directory. ` +
-        "Matrix parents include a per-clone summary. Returns structured output in Code Mode; content remains a JSON string for V1 compatibility." +
-        PLUGIN_HELP_NOTE,
-      execute: handlers.list_tasks,
-    },
-    {
-      name: "update_task",
-      input: coreUpdateTaskSchema,
-      description:
-        "Partially updates an existing task: omitted fields keep their current values, empty strings/arrays clear them. " +
-        "For matrix/DAG/retry/window changes use update_advanced in the admin profile.",
-      audit: (args: UpdateArgs) => ({ action: "task.update", targetType: "task", target: args.name }),
-      execute: handlers.update_task,
-    },
-    {
-      name: "schedule_advanced",
-      input: scheduleTaskSchema,
-      output: scheduleTaskOutputSchema,
-      description:
-        "Full schedule_task schema for the admin profile: matrix fan-out, DAG dependencies, retry policy, chained tasks, launch windows and all trigger types. Same handler as schedule_task.",
-      audit: (args: ScheduleArgs) => ({ action: "task.create.advanced", targetType: "task", target: args.name }),
-      execute: handlers.schedule_advanced,
-    },
-    {
-      name: "update_advanced",
-      input: updateTaskSchema,
-      description:
-        "Full update_task schema for the admin profile: matrix, DAG, retry, chained tasks, launch windows and all trigger types. Same handler as update_task.",
-      audit: (args: UpdateArgs) => ({ action: "task.update.advanced", targetType: "task", target: args.name }),
-      execute: handlers.update_advanced,
-    },
-    {
-      name: "delete_task",
-      input: deleteTaskSchema,
-      description:
-        `Deletes a task from the scheduler (${scheduler.title}) by name. ` +
-        "Pass `names` to delete a batch with partial success. " +
-        "Deleting a matrix parent also deletes its clones and aggregator; deleting a single clone is refused (delete the whole matrix instead).",
-      audit: (args: DeleteArgs) => ({
-        action: "task.delete",
-        targetType: "task",
-        target: args.names?.join(", ") ?? args.name ?? "",
-      }),
-      execute: handlers.delete_task,
-    },
-    {
       name: "run_task_now",
       input: runTaskNowSchema,
       description:
@@ -4617,49 +4200,20 @@ export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEn
       execute: handlers.run_task_now,
     },
     {
-      name: "pause_task",
-      input: pauseTaskSchema,
-      description:
-        "Pauses a task in the OS scheduler. For a matrix parent every clone is paused (the parent itself never runs).",
-      audit: (args: PauseArgs) => ({ action: "task.pause", targetType: "task", target: args.name }),
-      execute: handlers.pause_task,
-    },
-    {
-      name: "resume_task",
-      input: resumeTaskSchema,
-      description: "Resumes a previously paused task. For a matrix parent every clone is resumed.",
-      audit: (args: ResumeArgs) => ({ action: "task.resume", targetType: "task", target: args.name }),
-      execute: handlers.resume_task,
-    },
-    {
-      name: "get_history",
+      name: "get_run",
       input: getHistorySchema,
       description:
         "Returns recent run history (status, duration, tokens, cost, model, Quality Gate and pre/post-flight results). " +
-        "Filter by taskName and/or status; newest first.",
-      execute: handlers.get_history,
+        "Filter by taskName and/or status; newest first. Replaces legacy get_history.",
+      execute: handlers.get_run,
     },
     {
-      name: "get_task_logs",
+      name: "list_runs",
       input: getTaskLogsSchema,
-      description: "Returns the tail of a task's log file written by the run wrapper. Use it to diagnose failed runs.",
-      execute: handlers.get_task_logs,
-    },
-    {
-      name: "backup_db",
-      input: backupDbSchema,
       description:
-        "Creates a full online backup of the scheduler SQLite database (all tasks, history, settings) as a single file with a SHA-256 checksum. The dashboard stays online; no task run is interrupted.",
-      audit: () => ({ action: "db.backup", targetType: "database", target: "scheduler" }),
-      execute: handlers.backup_db,
-    },
-    {
-      name: "restore_db",
-      input: restoreDbSchema,
-      description:
-        "Restores the scheduler database from a backup file. The SHA-256 checksum is verified first; a corrupt or mismatched file is rejected. The live connection is reused, so the dashboard does not go down.",
-      audit: () => ({ action: "db.restore", targetType: "database", target: "scheduler" }),
-      execute: handlers.restore_db,
+        "Returns the tail of a task's log file written by the run wrapper. Use it to diagnose failed runs. " +
+        "Replaces legacy get_task_logs.",
+      execute: handlers.list_runs,
     },
     {
       name: "dry_run",
@@ -4701,40 +4255,6 @@ export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEn
       execute: handlers.matrix_control,
     },
     {
-      name: "get_metrics",
-      input: getMetricsSchema,
-      description: "Returns aggregate run metrics: total runs, successes and failures across all tasks.",
-      execute: handlers.get_metrics,
-    },
-    {
-      name: "get_analytics",
-      input: getAnalyticsSchema,
-      description:
-        "Returns an analytics report for a period: run counts, success rate, duration, tokens and cost, plus top tasks.",
-      execute: handlers.get_analytics,
-    },
-    {
-      name: "self_analysis",
-      input: selfAnalysisSchema,
-      description:
-        "Generates a self-analysis report: system health score, anomaly detection, trend analysis and optimization recommendations. " +
-        "Helps identify performance issues, cost spikes and reliability problems. " +
-        "In health.components, successRate and errorRate are normalized 0..100 scores (higher is better): " +
-        "errorRate = 100 - 100 * error / total, so it is NOT the raw error percentage.",
-      execute: handlers.self_analysis,
-    },
-    {
-      name: "manage_settings",
-      input: manageSettingsSchema,
-      description:
-        "Global scheduler settings. Actions: get (read), list (alias of get), update; no delete. " +
-        "Fields: maxConcurrent, winterMode, notifications, history retention; updates merge into current settings." +
-        MANAGE_CONTRACT_HINT,
-      audit: (args: SettingsArgs) =>
-        args.action === "update" ? { action: "settings.update", targetType: "settings", target: "global" } : null,
-      execute: handlers.manage_settings,
-    },
-    {
       name: "manage_routing",
       input: manageRoutingSchema,
       description:
@@ -4750,26 +4270,6 @@ export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEn
       execute: handlers.manage_routing,
     },
     {
-      name: "list_approvals",
-      input: listApprovalsSchema,
-      description:
-        "Approval queue (audit journal). Read-only: lists pending and decided approval requests newest first. " +
-        "Decide with decide_approval. Secret-looking fragments in reasons/diffs are masked.",
-      execute: handlers.list_approvals,
-    },
-    {
-      name: "decide_approval",
-      input: decideApprovalSchema,
-      description:
-        "Approve or reject a pending approval request by requestId. Approving a saved plan auto-executes it (same panel-api as the dashboard); otherwise the restart step is reported honestly (manual/failed).",
-      audit: (args: DecideApprovalArgs) => ({
-        action: "approval.decide",
-        targetType: "approval",
-        target: args.requestId,
-      }),
-      execute: handlers.decide_approval,
-    },
-    {
       name: "manage_local_ai",
       input: manageLocalAiSchema,
       description:
@@ -4780,77 +4280,6 @@ export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEn
       audit: (args: LocalAiArgs) =>
         args.action === "update" ? { action: "localAi.update", targetType: "settings", target: "triage" } : null,
       execute: handlers.manage_local_ai,
-    },
-    {
-      name: "manage_templates",
-      input: manageTemplatesSchema,
-      description:
-        "Reusable task templates. Actions: list (read), save, delete; no get — use list. " +
-        "Templates store prompt, schedule and task options." +
-        MANAGE_CONTRACT_HINT,
-      audit: (args: TemplatesArgs) =>
-        args.action === "list"
-          ? null
-          : {
-              action: `template.${args.action}`,
-              targetType: "template",
-              target: args.id || args.name || "",
-            },
-      execute: handlers.manage_templates,
-    },
-    {
-      name: "manage_profiles",
-      input: manageProfilesSchema,
-      description:
-        "Isolated scheduler profiles. Actions: list (read), create, switch, delete; no get — use list. " +
-        "Each has its own DB, settings and port; switching needs an OpenCode restart." +
-        MANAGE_CONTRACT_HINT,
-      audit: (args: ProfilesArgs) =>
-        args.action === "list"
-          ? null
-          : {
-              action: `profile.${args.action}`,
-              targetType: "profile",
-              target: args.name || "",
-            },
-      execute: handlers.manage_profiles,
-    },
-    {
-      name: "transfer_tasks",
-      input: transferTasksSchema,
-      description:
-        "Exports all tasks as a portable JSON snapshot or imports tasks from such a snapshot, recreating them in the OS scheduler.",
-      audit: (args: TransferArgs) =>
-        args.action === "import" ? { action: "tasks.import", targetType: "tasks", target: "snapshot" } : null,
-      execute: handlers.transfer_tasks,
-    },
-    {
-      name: "send_notification",
-      input: sendNotificationSchema,
-      description: "Sends a test notification through the configured channel or sends the digest immediately.",
-      execute: handlers.send_notification,
-    },
-    {
-      name: "report_bug",
-      input: reportBugSchema,
-      description:
-        "Sends a bug report from the plugin user to the developer via configured notification channels (Telegram/webhook/native). Includes optional task logs and recent analytics.",
-      execute: handlers.report_bug,
-    },
-    {
-      name: "get_dashboard_info",
-      input: getDashboardInfoSchema,
-      description:
-        "Returns dashboard port and URL, OS platform, scheduler title and the active profile." + PLUGIN_HELP_NOTE,
-      execute: handlers.get_dashboard_info,
-    },
-    {
-      name: "cleanup_history",
-      input: cleanupHistorySchema,
-      description:
-        "Deletes old run history by age and/or record cap, using the stored retention policy unless overridden.",
-      audit: () => ({ action: "history.cleanup", targetType: "history", target: "runs" }),
-      execute: handlers.cleanup_history,
     },
     {
       name: "manage_secrets",
@@ -4871,12 +4300,18 @@ export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEn
       execute: handlers.manage_secrets,
     },
     {
-      name: "get_audit_log",
-      input: getAuditLogSchema,
+      name: "get_usage",
+      input: getUsageSchema,
       description:
-        "Returns the audit journal of task and settings mutations: who changed what, when and through which interface (mcp, gui, http). " +
-        "Filter by action, target, actor, time range and limit. Secret values are redacted.",
-      execute: handlers.get_audit_log,
+        "Returns usage and cost for a window: aggregate run metrics, daily buckets, budget report, top tasks and cost/token totals. Replaces legacy get_metrics and get_analytics.",
+      execute: handlers.get_usage,
+    },
+    {
+      name: "list_executors",
+      input: listExecutorsSchema,
+      description:
+        "Lists configured delegation executors (id, kind, tier, priority, task classes) for routing decisions.",
+      execute: handlers.list_executors,
     },
     {
       name: "pipeline_validate",
@@ -4896,20 +4331,6 @@ export function createToolSpecs(runtime: SchedulerRuntime, env: NodeJS.ProcessEn
         target: args.source ?? args.path ?? "",
       }),
       execute: handlers.pipeline_apply,
-    },
-    {
-      name: "pipeline_export",
-      input: pipelineExportSchema,
-      description:
-        "Выгружает задачи указанного конвейера (pipelineName) как opencode.pipeline.yaml: шаги, зависимости, matrix, кастомные настройки шага.",
-      execute: handlers.pipeline_export,
-    },
-    {
-      name: "emit_event",
-      input: emitEventSchema,
-      description:
-        "Emits an MCP event: every task with triggerType 'mcp-event' matching the event name (and filter) is started in priority order.",
-      execute: handlers.emit_event,
     },
   ];
   // QA-D316-25: пояснение про лимит каталога Code Mode живой документации
@@ -5368,19 +4789,8 @@ export async function schedulerCreateTask(
   }
   // Для отката файлов: при обновлении существующей задачи файлы переиспользуются,
   // удалять их при сбое нельзя — в БД остаётся прежнее определение.
-  let definitionExisted = Boolean(getTask(normalizedName));
-  // V009-PLUGIN-1: definition мог отсутствовать в SQLite, но задача жить в ОС
-  // (list_tasks её показывает). Такие файлы принадлежат той же задаче и не
-  // должны считаться осиротевшими при восстановлении через update_task.
-  if (!definitionExisted) {
-    try {
-      definitionExisted = (await scheduler.listTasks()).some(
-        (task) => (task.taskName || "").trim().toLowerCase() === normalizedName.toLowerCase(),
-      );
-    } catch {
-      // ОС-планировщик недоступен — сохраняем прежнюю проверку артефактов.
-    }
-  }
+  const definitionExisted = Boolean(getTask(normalizedName));
+
   // P1-10: при создании проверяем, что sanitized-имя не занято другой задачей
   // или её оставшимися файлами. Иначе «my task» и «my-task» делят
   // wrapper/prompt/lock/log, а вторая задача перезаписывает первую.
@@ -5874,7 +5284,7 @@ export async function schedulerCreateTask(
       : bakeOpencodeV2Defaults;
   let wrapperPath: string;
   try {
-    if (scheduler.platform === "win32") {
+    if (process.platform === "win32") {
       await ensureWrapper();
       wrapperPath = await writeWrapperCmd(
         sanitized,
@@ -5948,9 +5358,6 @@ export async function schedulerCreateTask(
         selfEditFiles: selfEditFilesFromScope(scopeCheck.paths, filesCreate, normalizedAfter),
         selfEditFilesExplicit: true,
         artifacts,
-        ...(effectiveTriggerType === "once" && scheduler.platform === "darwin"
-          ? { oneShotCleanupCommand: buildLaunchdOneShotCleanup(sanitized, getProfileName()) }
-          : {}),
       });
     }
   } catch (err) {
@@ -5971,68 +5378,6 @@ export async function schedulerCreateTask(
       ),
     );
   };
-
-  try {
-    // Бэкенд сам преобразует cron в родное расписание ОС.
-    await scheduler.createTask({
-      name,
-      command: wrapperPath,
-      schedule,
-      timeoutSeconds: timeoutSeconds ?? 3600,
-      triggerType: effectiveTriggerType,
-      ...(effectiveRunAt ? { runAt: effectiveRunAt } : {}),
-      workingDirectory: effectiveWorkingDirectory,
-      logFile,
-      model: normalizedModel,
-      priority: normalizedPriority,
-      timezone: normalizedTz,
-      notBefore: normalizedNotBefore,
-      notAfter: normalizedNotAfter,
-      runWhenLoggedOff: normalizedRunWhenLoggedOff,
-      avoidCatchUp,
-    });
-  } catch (err) {
-    await rollbackArtifacts();
-    throw new Error(err instanceof Error ? err.message : String(err));
-  }
-
-  // Проверяем фактическое наличие задачи в планировщике: до 3 попыток с паузой
-  // 200 мс. Это ловит случай, когда ОС/обёртка вернула код 0, но задачи нет.
-  const isListed = (tasks: Awaited<ReturnType<typeof scheduler.listTasks>>): boolean =>
-    tasks.some((task) => (task.taskName || "").trim().toLowerCase() === name.toLowerCase());
-  let listedTasks: Awaited<ReturnType<typeof scheduler.listTasks>> | undefined;
-  let verifyQueryError: unknown;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      listedTasks = await scheduler.listTasks();
-      if (isListed(listedTasks)) break;
-    } catch (err) {
-      verifyQueryError = err;
-    }
-    if (attempt < 2) {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
-  if (listedTasks && !isListed(listedTasks)) {
-    await rollbackArtifacts();
-    throw new Error(
-      t("tool.error.schedulerNotConfirmed", {
-        task: name,
-        scheduler: scheduler.title,
-      }) +
-        " " +
-        (definitionExisted ? t("tool.error.schedulerKeptFiles") : t("tool.error.schedulerRemovedFiles")),
-    );
-  }
-  if (!listedTasks && verifyQueryError) {
-    // Список получить не удалось — не удаляем возможно созданную задачу,
-    // но явно предупреждаем: проверка наличия не выполнена.
-    console.warn(
-      `[agent-steward] Задача "${name}" создана, но проверить её в планировщике не удалось: ${
-        verifyQueryError instanceof Error ? verifyQueryError.message : safeStringify(verifyQueryError)
-      }`,
-    );
-  }
 
   // Сохраняем определение задачи для последующего экспорта/импорта.
   // Определение до перезаписи: нужно и для очереди матрицы, и для счётчика сессии.
@@ -6446,12 +5791,6 @@ async function checkRunBudgetGate(
   // (см. getHistoryForBudget), чтобы не зависеть от окна в 20000 запусков.
   const records = getHistoryForBudget(startOfUtcWeek(now).toISOString());
   const decision = evaluateRunBudgetGate(records, settings.budgets, taskName, tokenBudget, now);
-  if (!decision.allowed) {
-    // E-1.3: алерт не должен задерживать или ломать запуск.
-    void notifyBudgetExceeded(decision.global).catch((err: unknown) => {
-      console.error(`[agent-steward] Ошибка бюджетного алерта: ${err instanceof Error ? err.message : String(err)}`);
-    });
-  }
   return decision;
 }
 
@@ -6782,52 +6121,6 @@ export function shouldDirectStartForTrigger(triggerType: TaskDefinition["trigger
   return triggerType === "mcp-event" || triggerType === "file" || triggerType === "git";
 }
 
-/** ST-65.9: ошибка `schtasks /run` означает «задания нет», а не отказ запуска. */
-function isTaskNotFoundSchtasksError(err: unknown): boolean {
-  const e = err as {
-    taskMissing?: boolean;
-    message?: string;
-    stderr?: string;
-  };
-  if (e?.taskMissing === true) return true;
-  const text = `${e?.message ?? ""} ${e?.stderr ?? ""}`.toLowerCase();
-  return (
-    text.includes("не удается найти указанный файл") ||
-    text.includes("task not found") ||
-    text.includes("does not exist") ||
-    text.includes("не найден") ||
-    text.includes("not found")
-  );
-}
-
-/** ST-65.9: прямой старт обёртки без ОС-планировчика (detached, как /run). */
-async function startWrapperDirectly(name: string): Promise<boolean> {
-  const command = path.join(WRAPPER_DIR, `run-${sanitizeName(name)}.${process.platform === "win32" ? "cmd" : "sh"}`);
-  if (!existsSync(command)) return false;
-  try {
-    if (process.platform === "win32") {
-      // WAVE-3d pt3: тот же F1-R2 паттерн, что в mission.ts — встроенные кавычки
-      // Node экранирует в \", а /s снимает закавычивание пути с пробелами.
-      // Сырой путь с /d /c работает в обоих случаях.
-      const child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", command], {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true,
-      });
-      child.unref?.();
-    } else {
-      const child = spawn(command, [], {
-        detached: true,
-        stdio: "ignore",
-      });
-      child.unref?.();
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function runTaskEntry(name: string): Promise<{
   alreadyRunning: boolean;
   skipped?: boolean;
@@ -6862,8 +6155,6 @@ async function runTaskEntry(name: string): Promise<{
   }
 
   const trimmed = name.trim();
-  // ST-63.9: сообщаем вызывающему, что ОС-запись once пришлось восстановить.
-  let recreatedOsTask = false;
   const definition = (await loadTaskDefinitions()).find((def) => def.name.toLowerCase() === trimmed.toLowerCase());
 
   // B-1.1/PL-125: тот же общий гейт, что и у ОС-планировщика: глобальный
@@ -6928,42 +6219,8 @@ async function runTaskEntry(name: string): Promise<{
     // для once без задания ОС и ошибку «задача не найдена». Иначе следующий
     // run_task_now без worktree получает PL-106 после пропущенного запуска.
     try {
-      // QA-P3.6: если задачи нет ни в определениях, ни в планировщике ОС,
-      // не дёргаем schtasks /run — он возвращает сырую ошибку ОС. Возвращаем
-      // структурированное «задача не найдена», как и остальные инструменты.
-      // Legacy-задачи, живущие только в ОС (без definition), остаются запускаемыми.
       if (!definition) {
-        const osTasks = await scheduler.listTasks().catch(() => []);
-        const osExists = osTasks.some((task) => (task.taskName ?? "").toLowerCase() === trimmed.toLowerCase());
-        if (!osExists) {
-          // ST-63.9: явно различаем «нет definition в БД» и «нет записи в ОС».
-          // Здесь отсутствуют оба источника — перезапуск невозможен.
-          throw new Error(t("tool.error.taskNotFound", { name: trimmed }) + " (нет в БД и в планировщике ОС)");
-        }
-      } else if (definition.triggerType === "once") {
-        // QA-D316-7 / ST-63.9: после срабатывания once обёртка удаляет задание
-        // из планировщика ОС, но definition остаётся в БД. Раньше повторный
-        // /run возвращал skipped и просил пересоздать задачу вручную — при этом
-        // пользователь видел success:false, хотя задача в БД жива. Теперь
-        // восстанавливаем ОС-запись из того же определения и запускаем обёртку.
-        const osState = await readOsTasksWithRetry(true);
-        if (osState.osAvailable) {
-          const osExists = osState.tasks.some((task) => (task.taskName ?? "").toLowerCase() === trimmed.toLowerCase());
-          if (!osExists) {
-            try {
-              await recreateTaskFromDefinition(definition);
-              recreatedOsTask = true;
-            } catch (err) {
-              return {
-                alreadyRunning: false,
-                skipped: true,
-                reason:
-                  `ST-63.9: задание ОС "${trimmed}" отсутствует и не восстановлено: ` +
-                  (err instanceof Error ? err.message : String(err)),
-              };
-            }
-          }
-        }
+        throw new Error(t("tool.error.taskNotFound", { name: trimmed }));
       }
 
       // Любой запуск через этот вход — «сейчас», а не «по расписанию»:
@@ -6972,26 +6229,18 @@ async function runTaskEntry(name: string): Promise<{
       // запуск молча отменялся бы schedule-gate с кодом 3.
       const forceFile = await requestImmediateRun(name);
       try {
-        const started = await scheduler.runTask(name);
+        // SCOPE-3: OS scheduler removed — start the generated wrapper directly
+        // (same mechanism as the former ST-65.9 fallback).
+        const startedDirect = await startWrapperDirectly(name);
+        if (!startedDirect) {
+          throw new Error(`Wrapper for task "${name}" not found or could not be started`);
+        }
         return {
-          ...started,
-          ...(recreatedOsTask ? { recreatedOsTask: true } : {}),
+          alreadyRunning: false,
           ...(vramWarning ? { warning: vramWarning } : {}),
         };
       } catch (err) {
-        // ST-65.9: у mcp-event/file/git нет настоящего ОС-расписания. Если
-        // заглушка ST-65.2 пропала (например, после update_task), schtasks /run
-        // отвечает «файл не найден», а история уже пишет running — запускаем
-        // ту же обёртку напрямую из Node, чтобы triggered/runId не расходились.
-        if (
-          definition &&
-          shouldDirectStartForTrigger(definition.triggerType) &&
-          isTaskNotFoundSchtasksError(err) &&
-          (await startWrapperDirectly(name))
-        ) {
-          return { alreadyRunning: false, recreatedOsTask };
-        }
-        // Планировщик не принял запуск — маркер не нужен, иначе он мог бы
+        // Запуск не состоялся — маркер не нужен, иначе он мог бы
         // «разрешить» следующий плановый тик в обход расписания.
         await fs.unlink(forceFile).catch(() => {
           /* не критично */
@@ -7015,31 +6264,16 @@ async function runTaskEntry(name: string): Promise<{
  * возвращаем `osAvailable: false`, и вызывающий код показывает состояние БД.
  */
 async function readOsTasksWithRetry(
-  expectNonEmpty: boolean,
-  delayMs = 300,
+  _expectNonEmpty: boolean,
+  _delayMs = 300,
 ): Promise<{
   tasks: Awaited<ReturnType<typeof scheduler.listTasks>>;
   osAvailable: boolean;
   osError?: string;
 }> {
-  let lastError: string | undefined;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (attempt > 0) {
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-    try {
-      const tasks = await scheduler.listTasks();
-      if (tasks.length > 0 || !expectNonEmpty) {
-        return { tasks, osAvailable: true };
-      }
-      lastError = "планировщик ОС вернул пустой список, хотя в БД есть задачи";
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
-    }
-  }
-  return { tasks: [], osAvailable: false, osError: lastError };
+  // SCOPE-3: OS scheduler removed — only DB definitions exist.
+  return { tasks: [], osAvailable: false, osError: "OS scheduler removed in SCOPE-3" };
 }
-
 /**
  * Собирает задачи плагина в формате, который отдают оба потребителя:
  * RPC get_tasks (GUI) и инструмент list_tasks (агент).

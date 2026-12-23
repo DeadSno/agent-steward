@@ -24,9 +24,9 @@ const ctx = {
 // SCOPE-2: полный реестр dsh-адаптера доказывается при явном профиле all.
 const names = defineDshTools(ctx, { AGENT_STEWARD_TOOL_PROFILE: "all" });
 
-check("P-4.1: через ctx.tools.register зарегистрировано 37 инструментов", () => {
-  assert.equal(names.length, 37);
-  assert.equal(registered.size, 37);
+check("P-4.1: через ctx.tools.register зарегистрировано 13 инструментов", () => {
+  assert.equal(names.length, 13);
+  assert.equal(registered.size, 13);
   for (const [name, spec] of registered) {
     assert.ok(spec.description, `нет description у ${name}`);
     assert.ok(spec.inputSchema && typeof spec.inputSchema === "object", `нет схемы у ${name}`);

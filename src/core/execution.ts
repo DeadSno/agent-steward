@@ -28,7 +28,11 @@ import {
   type GateVerdictValue,
 } from "../db/runs-repo.js";
 import { runStepStatefullyAsync } from "../db/run-journal.js";
-import { getWatchdogConfig, recordWatchdogHeartbeat } from "./dead-man-watchdog.js";
+/** SCOPE-3: dead-man watchdog removed with scheduler periphery; heartbeat is a no-op. */
+function getWatchdogConfig(): { enabled: boolean; watchers: { key: string; taskName?: string }[] } {
+  return { enabled: false, watchers: [] };
+}
+function recordWatchdogHeartbeat(_key: string): void {}
 import { verifyExampleReuse } from "../db/run-context.js";
 import type { CompiledContext, CompileContextOptions } from "../db/run-context.js";
 import {
@@ -2670,11 +2674,6 @@ async function executeStepWithEscalation(
                 nextExecutorId: nextExecutor.id,
               },
             });
-            // TI-29/PROD-20: уведомляем о 80%/100% или неизвестной стоимости
-            // (дедуп 24ч, fail-open).
-            void import("../notifications.js")
-              .then((mod) => mod.notifyCloudSpendCap(capEvaluation))
-              .catch(() => undefined);
           }
           if (capEvaluation.holdUnknown) {
             throw new Error(
@@ -2735,9 +2734,6 @@ async function executeStepWithEscalation(
                   nextExecutorId: nextExecutor.id,
                 },
               });
-              void import("../notifications.js")
-                .then((mod) => mod.notifyProviderBudget(scopedEvalEsc))
-                .catch(() => undefined);
             }
             if (scopedEvalEsc.holdCloud) {
               const first = scopedEvalEsc.checks.find((c) => c.hold || c.holdUnknown);
@@ -2790,21 +2786,6 @@ async function executeStepWithEscalation(
               nextExecutorId: nextExecutor.id,
             },
           });
-          if (record.status === "pending" && escApproval.channel === "telegram") {
-            void import("../notifications.js")
-              .then((mod) =>
-                mod.notifyApprovalRequested({
-                  approval: record,
-                  plan,
-                  diff: escApproval.diff ?? null,
-                  includeDiff: escApproval.includeDiff !== false,
-                }),
-              )
-              .catch((err: unknown) => {
-                const text = err instanceof Error ? err.message : String(err);
-                console.error(`[agent-steward] Не удалось отправить запрос одобрения: ${text}`);
-              });
-          }
           throw new Error(
             `GATE: ${gateResult.reason ?? "шаг отклонён гейтом"} ` +
               `(ST-143.3: эскалация на cloud заблокирована approval: ${record.status}, запрос ${requestId})`,
@@ -3060,23 +3041,6 @@ export async function executeExecutionPlan(plan: ExecutionPlan, options: Execute
         actor: options.approval?.actor ?? "system",
         source: "execution-loop",
       });
-      // ST-120.2: для telegram-канала отправляем дифф и кнопки Approve/Reject.
-      // Ленивый import разрывает цикл execution → notifications → telegram →
-      // run-panel-api → execution; ошибка доставки не ломает гейт.
-      if (approval.status === "pending" && options.approval?.channel === "telegram") {
-        const notifyInput = {
-          approval,
-          plan,
-          diff: options.approval.diff ?? null,
-          includeDiff: options.approval.includeDiff !== false,
-        };
-        void import("../notifications.js")
-          .then((mod) => mod.notifyApprovalRequested(notifyInput))
-          .catch((err: unknown) => {
-            const text = err instanceof Error ? err.message : String(err);
-            console.error(`[agent-steward] Не удалось отправить запрос одобрения: ${text}`);
-          });
-      }
       return {
         runId: null,
         status,

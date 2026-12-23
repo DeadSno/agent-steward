@@ -26,8 +26,8 @@ sync the rest.
 
 | Capability | V1 (`>=1.18.29`) | V2 (`>=2.2.7`) | Comment |
 |---|---|---|---|
-| 37 agent tools | yes, `tool()`; without `options.codemode` | yes, `ctx.tool.transform`; `options: { codemode: true }` | names, schemas, and handlers match |
-| Runner Code Mode catalog | 8 of 37 tools | 8 of 37 tools | a bridge/runner limitation, not a registry one: the other 29 are called by name via MCP, CLI, and HTTP RPC (QA-D316-19) |
+| 13 agent tools | yes, `tool()`; without `options.codemode` | yes, `ctx.tool.transform`; `options: { codemode: true }` | names, schemas, and handlers match |
+| Runner Code Mode catalog | 8 of 13 tools | 8 of 13 tools | a bridge/runner limitation, not a registry one: the other 5 are called by name via MCP and CLI (QA-D316-19, SCOPE-4) |
 | Hooks (tool / session / event / config) | yes, string keys in `Hooks` | yes, typed domains `ctx.*` | the API exists, but the plugin does **not** use it — see below |
 | Sidebar TUI/GUI | removed in 0.0.13 (CUT-1) | removed | removed |
 | GUI panel | removed in 0.0.13 (CUT-1) | removed | removed |

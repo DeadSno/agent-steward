@@ -13,10 +13,10 @@ project: agent-steward
 
 ## Где что лежит
 
-- Ядро уведомлений: `src/notifications.ts` — события, каналы, дайджесты.
-- Каналы: `src/core/telegram.ts`, `src/core/native-notify.ts`
+- Ядро уведомлений: src/notifications.ts (удалён в SCOPE-3) — события, каналы, дайджесты.
+- Каналы: src/core/telegram.ts (удалён в SCOPE-3), src/core/native-notify.ts (удалён в SCOPE-3)
   (нативные ОС-уведомления).
-- Локальный ассистент: `src/core/local-ai.ts` — классификация и
+- Локальный ассистент: src/core/local-ai.ts (удалён в SCOPE-3) — классификация и
   суммаризация событий локальной моделью, triage-блок дашборда.
 
 ## Инварианты

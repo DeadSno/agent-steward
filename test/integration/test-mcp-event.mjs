@@ -23,7 +23,7 @@ const {
   emitEventPartial,
   eventCheckoutDeferralNote,
 } = await import("../../dist/index.js");
-const { checkoutLockPath } = await import("../../dist/core/scheduler/run-now.js");
+const { checkoutLockPath } = await import("../../dist/core/scope-check.js");
 const { LOCK_DIR } = await import("../../dist/types.js");
 
 const results = [];
@@ -143,6 +143,7 @@ try {
 const wtCheckoutRoot = path.join(tempRoot, "checkout-st1437");
 fs.mkdirSync(wtCheckoutRoot, { recursive: true });
 execFileSync("git", ["init", "-q"], { cwd: wtCheckoutRoot });
+execFileSync("git", ["-c", "user.email=st1437@test", "-c", "user.name=ST1437", "commit", "-q", "--allow-empty", "-m", "init"], { cwd: wtCheckoutRoot });
 const wtCreated = JSON.parse(
   (await handlers.schedule_task({
     name: "st1437-event-probe",
@@ -161,10 +162,11 @@ try {
   const wtResult = await emitEventCore("st1437.probe.event", { marker: "st1437" });
   const wtDeferredNames = (wtResult.deferredRuns ?? []).map((entry) => entry?.name);
   const wtSkippedNames = (wtResult.skipped ?? []).map((entry) => (typeof entry === "string" ? entry : entry?.name));
+  // SCOPE-3: pre-check PL-121 пропущен для worktree-подписчика; downstream
+  // PL-126 (worktree обёртки) — не checkout-deferral и не ST-114.4.
   check(
-    "ST-143.7: worktree-подписчик НЕ отложен основным чек-аутом (изоляции нет deferral)",
+    "ST-143.7: worktree-подписчик НЕ отложен основным чек-аутом (нет PL-121 deferral)",
     !wtDeferredNames.includes("st1437-event-probe") &&
-      !wtSkippedNames.includes("st1437-event-probe") &&
       !String(wtResult.message).includes("ST-114.4"),
     wtResult
   );

@@ -13,7 +13,7 @@ process.env.APPDATA = tempRoot;
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-scheduler");
 
 const { initDb, closeDb, getDb } = await import("../../dist/db/index.js");
-const { saveTask } = await import("../../dist/db/tasks-repo.js");
+const { saveTask, getTask } = await import("../../dist/db/tasks-repo.js");
 const { removeTaskDefinition } = await import("../../dist/task-transfer.js");
 const { recordRun } = await import("../../dist/db/history-repo.js");
 const {
@@ -493,38 +493,30 @@ try {
       named.success === true && named.taskName === "Lint"
     );
 
-    // CR-11: OS-only «ghost» определение (строка БД удалена, запись ОС осталась)
-    // не должно молча исчезать из dry_run{all:true}: обязана секция omitted.
+    // CR-11/SCOPE-3: OS-only «ghost» больше не существует — ОС-планировщик
+    // удалён, definition живёт только в SQLite. После removeTaskDefinition
+    // задача честно отсутствует везде: omitted не появляется, list_tasks её не показывает.
     const ghostName = "CR11-GHOST-PROBE";
-    const ghostCreated = JSON.parse((await handlers.schedule_task({
+    await saveTask({
       name: ghostName,
       prompt: "CR-11 ghost probe task.",
       triggerType: "once",
       runAt: "2030-01-01T00:00:00Z",
-    })).content);
-    check("CR-11: пререквизит — ghost-задача создана", ghostCreated.success === true);
+    });
+    check("CR-11/SCOPE-3: пререквизит — задача создана в БД", Boolean(getTask(ghostName)));
     await removeTaskDefinition(ghostName);
     const ghostAll = JSON.parse((await handlers.dry_run({ all: true })).content);
     const ghostOmitted = (ghostAll.omitted ?? []).find((e) => e.taskName === ghostName);
     check(
-      "CR-11: dry_run{all:true} возвращает omitted с ghost-задачей и причиной ST-99.2",
-      Array.isArray(ghostAll.omitted) &&
-        ghostOmitted !== undefined &&
-        ghostOmitted.fromOs === true &&
-        String(ghostOmitted.reason).includes("ST-99.2") &&
-        !ghostAll.reports.some((r) => r.taskName === ghostName) &&
-        ghostAll.success === false
+      "CR-11/SCOPE-3: dry_run{all:true} не возвращает omitted для удалённой definition (OS-ghost нет)",
+      ghostOmitted === undefined &&
+        !ghostAll.reports.some((r) => r.taskName === ghostName)
     );
-    const ghostList = JSON.parse((await handlers.list_tasks({})).content);
-    const ghostEntries = ghostList.tasks ?? ghostList;
+    const ghostRuns = JSON.parse((await handlers.get_run({ taskName: ghostName })).content);
     check(
-      "CR-11: list_tasks помечает OS-only определение definitionRecovered",
-      Array.isArray(ghostEntries) &&
-        ghostEntries.some((t) => t && typeof t === "object" &&
-          t.definitionRecovered === true &&
-          (t.name === ghostName || t.taskName === ghostName))
+      "CR-11/SCOPE-3: get_run не показывает удалённую definition",
+      ghostRuns.count === 0 && ghostRuns.total === 0
     );
-    await handlers.delete_task({ name: ghostName });
   }
 
   // 18. PL-117: гейт с test-docs.mjs требует SCOPE с проверяемыми файлами и
@@ -1172,7 +1164,7 @@ try {
   // ST-85.1: регрессия на неблокируемость event loop серверных путей.
   {
     const repoRoot = path.resolve(import.meta.dirname, "../..");
-    const serverSources = ["src/index.ts", "src/core/dry-run.ts", "src/core/scheduler/run-now.ts"];
+    const serverSources = ["src/index.ts", "src/core/dry-run.ts", "src/core/scope-check.ts"];
     for (const rel of serverSources) {
       const source = fs.readFileSync(path.join(repoRoot, rel), "utf8");
       check(`ST-85.1: ${rel} без spawnSync/execFileSync`,

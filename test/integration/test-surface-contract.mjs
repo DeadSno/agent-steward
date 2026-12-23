@@ -1,7 +1,7 @@
 /**
  * ST-56.3: guard контракта поверхности агента.
  *
- * Задача требует удержать контракт 37 инструментов / 65 RPC при изменении
+ * Задача требует удержать контракт 13 инструментов / 65 Legacy-RPC в документации при изменении
  * OpenCode V2, MCP или dsh API. Отдельные тесты уже проверяют имена и схемы
  * (test-tool-specs.mjs), MCP-реестр (test-mcp-adapter.mjs), dsh-адаптер
  * (test-dsh-adapter.mjs) и golden внешнего контракта (test-external-contract.mjs).
@@ -51,13 +51,13 @@ const namesHash = (names) =>
     .update([...names].sort().join("\n"))
     .digest("hex");
 
-check("ST-56.3: 37 инструментов — счётчик и хэш имён совпадают с golden", () => {
+check("ST-56.3: 13 инструментов — счётчик и хэш имён совпадают с golden", () => {
   assert.equal(TOOL_NAMES.length, golden.tools.count);
   assert.equal(new Set(TOOL_NAMES).size, golden.tools.count, "дубли в TOOL_NAMES");
   assert.equal(namesHash(TOOL_NAMES), golden.tools.sha256);
 });
 
-check("ST-56.3: профиль `all` отдаёт все 37 спек, `core`/`admin` — свои", () => {
+check("ST-56.3: профиль `all` отдаёт все 13 спек, `core`/`admin` — свои", () => {
   const all = createToolSpecs({}, { AGENT_STEWARD_TOOL_PROFILE: "all" });
   assert.equal(all.length, golden.tools.count);
   assert.deepEqual(

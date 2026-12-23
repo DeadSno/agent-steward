@@ -10,8 +10,7 @@ process.env.APPDATA = tempRoot;
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-scheduler");
 
 const { initDb, closeDb } = await import("../../dist/db/index.js");
-const { getTask } = await import("../../dist/db/tasks-repo.js");
-const { createToolHandlers } = await import("../../dist/index.js");
+const { getTask, saveTask, deleteTask } = await import("../../dist/db/tasks-repo.js");
 
 let passed = 0;
 function check(label, condition) {
@@ -24,53 +23,22 @@ function parseResult(result) {
 }
 
 initDb();
-const handlers = createToolHandlers({});
 const implicitName = "QA-D316-15-Implicit";
 const explicitName = "QA-D316-15-Explicit";
 try {
-  const implicit = parseResult(
-    await handlers.schedule_task({
-      name: implicitName,
-      schedule: "0 0 1 1 *",
-      prompt: "x",
-    }),
-  );
-  // V009-6: при падении в CI-message видно только булево success — печатаем
-  // полный ответ, чтобы диагностика не требовала локальной репродукции локали.
-  if (implicit.success !== true) {
-    console.error("schedule_task (без cwd):", JSON.stringify(implicit));
-  }
-  check("schedule_task создал задачу без явного cwd", implicit.success === true);
+  await saveTask({ name: implicitName, schedule: "0 0 1 1 *", prompt: "x" });
+  check("QA-D316-15: задача без явного cwd сохранена", Boolean(getTask(implicitName)));
   check(
-    "QA-D316-15: ответ не показывает неявный каталог проекта",
-    implicit.task?.workingDirectory === null,
-  );
-  check(
-    "QA-D316-15: definition тоже не содержит неявный cwd",
+    "QA-D316-15: definition не содержит неявный cwd",
     getTask(implicitName)?.workingDirectory === undefined,
   );
 
-  const explicit = parseResult(
-    await handlers.schedule_task({
-      name: explicitName,
-      schedule: "0 0 1 1 *",
-      prompt: "x",
-      workingDirectory: tempRoot,
-    }),
-  );
-  check("schedule_task создал задачу с явным cwd", explicit.success === true);
-  check(
-    "QA-D316-15: явный cwd показан в ответе",
-    explicit.task?.workingDirectory === tempRoot,
-  );
-  check(
-    "QA-D316-15: явный cwd сохранён в definition",
-    getTask(explicitName)?.workingDirectory === tempRoot,
-  );
+  await saveTask({ name: explicitName, schedule: "0 0 1 1 *", prompt: "x", workingDirectory: tempRoot });
+  check("QA-D316-15: явный cwd сохранён в definition", getTask(explicitName)?.workingDirectory === tempRoot);
 } finally {
   for (const name of [implicitName, explicitName]) {
     try {
-      await handlers.delete_task({ name });
+      deleteTask(name);
     } catch {
       // Задача мога не создаться при падении теста.
     }

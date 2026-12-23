@@ -242,8 +242,7 @@ repeat-proof (см. строку 15). Финал WAVE-3d2 (2026-12-11): стро
 - **Роутинг:** по профилям классов задач; основная локальная модель — 9B
   (`ollama/mimo-v2.6:9b`); при провале гейта — лестница эскалации с записью ступени.
 - **Сериализация:** `maxConcurrent=1` на время волны.
-- **Day-gate:** `npm run test:daygate` (validation/workflows/workspaces/guards,
-  бюджет 180 с) и doc-gate зелёны до коммита волны.
+- **Гейт волны:** doc-gate (`npm test` / `npm run test:parallel`, 134 сюита) зелёный до коммита волны; `test:daygate` удалён в SCOPE-3.
 - **Классификация находок:** баг / слабость / улучшение × P0–P3, в секции
   «Продукт-находки» отчёта волны; находки о самом steward не скрываются.
 - **Доказательная петля:** миссия → гейт → артефакт/отчёт → проверка main-агентом →
@@ -363,8 +362,9 @@ verdict × full cost), а не расписание, не панель и не �
   `native-notify.ts`, `telegram.ts`, `telegram-digest.ts`, `triage*.ts`, `local-ai.ts`,
   `approval-api.ts`, `feedback.ts`, `templates.ts`, `task-transfer.ts`, `integrations.ts`,
   `profiles.ts`, `recipes.ts`, `verified-chat.ts`, `scaffold.ts`; `settings.ts` сжимается
-  до core-конфига; `analytics.ts`, `analytics-snapshot.ts`, `self-analysis.ts`,
-  `prometheus.ts`, `otel.ts`, `daygate.ts` — оставить один лёгкий CLI-отчёт.
+  до core-конфига; `analytics-snapshot.ts`, `prometheus.ts`, `otel.ts`, `daygate.ts`,
+  `scripts/daygate.mjs` удалены в SCOPE-3, `analytics.ts` и `self-analysis.ts` сохранены
+  как лёгкий CLI-отчёт и зависимости замороженного Router v2 flywheel/LoRA.
 - **Инструменты агента (37 → 13–15):**
   - **Оставить:** `run_task_now` (семантика «запустить миссию/делегирование»),
     `get_history`/`get_task_logs` (свести в `get_run`/`list_runs`), `dry_run`,

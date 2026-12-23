@@ -42,7 +42,6 @@ const {
 } = await import("../../dist/core/ps-wrapper.js");
 const { buildBashWrapperScript } = await import("../../dist/core/wrappers/bash.js");
 const { main: worktreeMain } = await import("../../dist/core/worktree-run.js");
-const { probeGit } = await import("../../dist/core/git-trigger.js");
 
 const results = [];
 function check(name, cond) {
@@ -832,11 +831,6 @@ let disposable;
     isolated.ok === true && !("error" in isolated && isolated.error.includes("BAD-HOOK-RAN")),
   );
 
-  const probe = await probeGit(hookRepo);
-  check(
-    "W-1: probeGit игнорирует пользовательский хук",
-    Boolean(probe) && probe.head === git(hookRepo, ["rev-parse", "HEAD"]),
-  );
 }
 
 // 16. ST-65.19: структурированный список всех git-worktree репозитория.

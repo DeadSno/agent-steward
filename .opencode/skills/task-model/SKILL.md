@@ -13,17 +13,18 @@ project: agent-steward
 
 ## Где что лежит
 
-- Ядро расписаний: `src/core/schedule-v2.ts`, `src/core/one-shot.ts`,
-  `src/core/cron-to-schtasks.ts`; репозиторий задач `src/db/tasks-repo.ts`.
+- Ядро расписаний: `src/core/cron.ts` (чистая cron-математика; перенесено из
+  schedule-v2.ts, one-shot.ts и cron-to-schtasks.ts, удалённых в SCOPE-3);
+  репозиторий задач `src/db/tasks-repo.ts`.
 - DAG: поля `dependsOn`/`nextTaskOnSuccess`/`nextTaskOnError`,
   `src/core/dry-run.ts` — предпроверка без запуска.
 - Matrix: `src/core/matrix.ts` — fan-out по workspace, жизненный цикл
   дочерних задач и уборка осиротевших результатов.
-- Триггеры: `src/core/file-watcher.ts`, `src/core/git-trigger.ts`,
+- Триггеры: src/core/file-watcher.ts, src/core/git-trigger.ts (удалены в SCOPE-3),
   `src/core/glob.ts`, webhook-хук в src/server.ts (удалён в SCOPE-3), `emit_event`.
 - Профили и workspace: `src/profiles.ts`, `src/workspaces.ts` —
   изоляция профилей друг от друга обязательна.
-- Шаблоны и перенос: `src/templates.ts`, `src/task-transfer.ts`.
+- Шаблоны и перенос: src/templates.ts (удалён в SCOPE-3), `src/task-transfer.ts`.
 - Pipeline-as-code: `src/core/pipeline-*.ts` — validate/apply/export,
   конфиг `opencode.pipeline.yaml`, сабпат `./router` для открытого spec.
 

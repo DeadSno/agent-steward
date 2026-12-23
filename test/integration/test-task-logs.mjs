@@ -16,7 +16,7 @@ const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ws-task-logs-"));
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "home");
 
 const { LOG_DIR, sanitizeName } = await import("../../dist/types.js");
-const { describeTaskLogMissing, getTaskLogs } = await import("../../dist/core/scheduler/logs.js");
+const { describeTaskLogMissing, getTaskLogs } = await import("../../dist/core/task-logs.js");
 const { readStructuredLogs } = await import("../../dist/core/structured-log.js");
 const {
   readTaskLogTail,
@@ -156,7 +156,7 @@ check(
     !tailLogs.logs.includes(BN3_HEAD),
 );
 
-const logsSource = fs.readFileSync(path.join(process.cwd(), "src/core/scheduler/logs.ts"), "utf8");
+const logsSource = fs.readFileSync(path.join(process.cwd(), "src/core/task-logs.ts"), "utf8");
 const recorderSource = fs.readFileSync(path.join(process.cwd(), "src/core/record-history.ts"), "utf8");
 const psSource = fs.readFileSync(path.join(process.cwd(), "src/core/ps-wrapper.ts"), "utf8");
 const bashSource = fs.readFileSync(path.join(process.cwd(), "src/core/wrappers/bash.ts"), "utf8");

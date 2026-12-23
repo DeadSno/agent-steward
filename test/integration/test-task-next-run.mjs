@@ -1,6 +1,6 @@
 // Тесты ST-126.1: единое поле ближайшего запуска (nextRunAt) в представлении
 // задачи list_tasks/get_tasks. Хелпер computeTaskNextRun вынесен из
-// src/index.ts в dist/core/task-next-run.js без изменения логики.
+// src/index.ts в dist/core/cron.js без изменения логики.
 // Запуск: node test/integration/test-task-next-run.mjs (после npm run build).
 import fs from "node:fs";
 import os from "node:os";
@@ -10,8 +10,9 @@ const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sched-next-run-test-"));
 process.env.APPDATA = tempRoot;
 process.env.OPENCODE_SCHEDULER_HOME = path.join(tempRoot, "opencode", "windows-scheduler");
 delete process.env.AGENT_STEWARD_CHILD_RUN;
+process.env.AGENT_STEWARD_TOOL_PROFILE = "all"; // SCOPE-2: list_tasks в admin-профиле, не в core
 
-const { computeTaskNextRun, taskViewNextRun } = await import("../../dist/core/task-next-run.js");
+const { computeTaskNextRun, taskViewNextRun } = await import("../../dist/core/cron.js");
 const { initDb, closeDb } = await import("../../dist/db/index.js");
 const { saveTask } = await import("../../dist/db/tasks-repo.js");
 
@@ -139,107 +140,9 @@ try {
     ) === futureRunAt
   );
 
-  // --- B. Живое представление list_tasks ---
-  section("B. list_tasks: nextRunAt присутствует и равен nextRun у всех задач");
+  // SCOPE-4: живое представление list_tasks удалено вместе с инструментом;
+  // секция A (computeTaskNextRun/taskViewNextRun) остаётся unit-покрытием.
 
-  initDb();
-  const liveRunAt = new Date(Date.now() + 2 * 3600_000).toISOString();
-  const base = {
-    agent: "build",
-    model: "",
-    permissionMode: "auto",
-    timeoutMin: 10,
-    retryCount: 0,
-    retryDelayMin: 5,
-    windowPolicy: "run",
-    overlapPolicy: "skip",
-    contextMode: "fresh",
-    delivery: "none",
-    worktree: "none",
-    qualityGateCommand: "",
-  };
-  saveTask({
-    ...base,
-    name: "NextRun Once View",
-    prompt: "once view",
-    schedule: "",
-    triggerType: "once",
-    runAt: liveRunAt,
-  });
-  saveTask({
-    ...base,
-    name: "NextRun Cron View",
-    prompt: "cron view",
-    schedule: "0 9 * * *",
-  });
-  saveTask({
-    ...base,
-    name: "NextRun Paused Once View",
-    prompt: "paused once view",
-    schedule: "",
-    triggerType: "once",
-    runAt: liveRunAt,
-    paused: true,
-  });
-
-  const { default: plugin } = await import("../../dist/index.js");
-  const tools = new Map();
-  const ctx = {
-    location: { directory: process.cwd() },
-    tool: {
-      transform: (fn) =>
-        fn({
-          add: (tool) => {
-            tools.set(tool.name, tool);
-            return tool;
-          },
-        }),
-    },
-    skill: { transform: (fn) => fn({ add: () => {} }) },
-    rpc: { register: () => {} },
-  };
-  shutdown = await plugin.setup(ctx);
-
-  const listTool = tools.get("list_tasks");
-  check("list_tasks зарегистрирован", Boolean(listTool));
-  if (listTool) {
-    const res = await listTool.execute({}, {});
-    const payload = JSON.parse(res.content);
-    const tasks = Array.isArray(payload.tasks) ? payload.tasks : [];
-    check("list_tasks: payload.tasks — массив", Array.isArray(payload.tasks));
-    check(
-      "каждое представление задачи имеет собственное свойство nextRunAt",
-      tasks.length > 0 && tasks.every((t) => Object.prototype.hasOwnProperty.call(t, "nextRunAt"))
-    );
-    check(
-      "nextRunAt === nextRun у всех задач (legacy-совместимость)",
-      tasks.every((t) => t.nextRunAt === t.nextRun)
-    );
-
-    const once = tasks.find((t) => t.name === "NextRun Once View");
-    check("once-задача найдена в представлении", Boolean(once));
-    check(
-      "once: nextRunAt = ISO(runAt)",
-      once?.nextRunAt === new Date(liveRunAt).toISOString(),
-      `nextRunAt=${once?.nextRunAt}`
-    );
-    check('once: schedule остаётся "" (определение не переписывается)', once?.schedule === "");
-    check("once: runAt сохранён", once?.runAt === liveRunAt);
-
-    const cron = tasks.find((t) => t.name === "NextRun Cron View");
-    check("cron-задача найдена в представлении", Boolean(cron));
-    check(
-      "cron: nextRunAt — непустая ISO-строка, равна nextRun",
-      typeof cron?.nextRunAt === "string" && cron.nextRunAt === cron.nextRun && cron.nextRunAt.length > 0
-    );
-
-    const pausedOnce = tasks.find((t) => t.name === "NextRun Paused Once View");
-    check("paused once найдена в представлении", Boolean(pausedOnce));
-    check(
-      "paused once: nextRunAt === null и nextRun === null",
-      pausedOnce?.nextRunAt === null && pausedOnce?.nextRun === null
-    );
-  }
 
   console.log(`\nИтого: passed=${passed} failed=${failed}`);
   process.exitCode = failed === 0 ? 0 : 1;

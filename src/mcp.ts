@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * P-2 — MCP-адаптер: полный реестр из 34 инструментов, но поверх stdio MCP.
+ * SCOPE-4 — MCP-адаптер: реестр из 13 инструментов поверх stdio MCP.
  *
  * Точка входа: `agent-steward mcp`. Адаптер не знает про OpenCode: он берёт
  * спеки из публичного facade `tool-specs.ts` и регистрирует их в McpServer.
@@ -23,8 +23,8 @@ import { getPluginVersion } from "./version.js";
 import { BATCH_CALL_LIMIT, executeBatchCalls } from "./shared/batch-call.js";
 import type { ToolSpec } from "./tool-specs.js";
 import type { SchedulerRuntime } from "./runtime.js";
-import { CHILD_RUN_ENV } from "./core/run-mode.js";
 import { decideApprovalPanel, listApprovalPanel } from "./core/approval-api.js";
+import { CHILD_RUN_ENV } from "./core/run-mode.js";
 import {
   MCP_TASK_TOOL_NAMES,
   createMissionTaskExecutor,
@@ -40,8 +40,7 @@ const TERMINAL_RUN_STATUSES = new Set(["passed", "failed", "cancelled"]);
 export const MCP_SKILL_URI = "skill://agent-steward/scheduled-job-best-practices/SKILL.md";
 
 /** SCOPE-2: спеки MCP уважают AGENT_STEWARD_TOOL_PROFILE из окружения
- * (по умолчанию core — ядро делегирования); полный реестр из 37 —
- * только при явном `all`, legacy-периферия — при `admin`. */
+ * (по умолчанию core — ядро делегирования); legacy-профили упразднены в SCOPE-4. */
 export function mcpToolSpecs(env: NodeJS.ProcessEnv = process.env): ToolSpec[] {
   return createToolSpecs(null as unknown as SchedulerRuntime, {
     ...env,
@@ -66,6 +65,9 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
       capabilities: {
         tasks: { list: {}, cancel: {}, requests: { tools: { call: {} } } },
       },
+      instructions:
+        "SCOPE-4 delegation core (13 tools). Legacy 0.1.5 tools were removed; see CHANGELOG.md migration table " +
+        "(get_history→get_run, get_task_logs→list_runs, get_metrics/get_analytics→get_usage).",
       taskStore: new InMemoryTaskStore(),
       taskMessageQueue: new InMemoryTaskMessageQueue(),
     },
@@ -93,11 +95,10 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
             const explicitTask = extra.taskRequestedTtl !== undefined;
             const executor = createMissionTaskExecutor({
               executeTool: async (a) => (spec.execute as (x: unknown) => unknown)(a),
+              // SCOPE-3: MCP elicitation сохраняет очередь аудита; панель и инструменты одобрений удалены.
               listApprovals: () => listApprovalPanel({ limit: 200 }).approvals,
-              decideApproval: async (requestId, decision, decidedBy, options) => {
-                const outcome = await decideApprovalPanel(requestId, decision, decidedBy, options ?? {});
-                return { success: outcome.success, error: outcome.error, restart: outcome.restart };
-              },
+              decideApproval: (requestId, decision, decidedBy, options) =>
+                decideApprovalPanel(requestId, decision, decidedBy, options),
               elicitInput: async (params: ElicitationFormParams) => server.server.elicitInput(params),
               elicitationSupported: () => {
                 const capabilities = server.server.getClientCapabilities();

@@ -12,9 +12,8 @@
 import type { MatrixConfig, TaskDefinition } from "../task-transfer.js";
 import { getTask, listMatrixClones, listTasks, saveTask } from "../db/tasks-repo.js";
 import { getHistory, getLatestHistoryByTask, recordRun } from "../db/history-repo.js";
-import { notifyMatrixCompletion } from "../notifications.js";
 import { getWorkspace } from "../workspaces.js";
-import { createSchedulerBackend } from "./scheduler/index.js";
+import { runTaskDirect } from "./direct-run.js";
 import { appendStructuredLog } from "./structured-log.js";
 import { t } from "../i18n.js";
 
@@ -359,7 +358,6 @@ export async function runMatrix(task: TaskDefinition): Promise<MatrixRunResult> 
 
   const strategy = matrix.strategy === "sequential" ? "sequential" : "parallel";
   const failureMode = matrix.failureMode === "stop" ? "stop" : "continue";
-  const backend = createSchedulerBackend();
 
   const started: string[] = [];
   const skipped: string[] = [];
@@ -376,7 +374,7 @@ export async function runMatrix(task: TaskDefinition): Promise<MatrixRunResult> 
 
   for (const clone of toStart) {
     try {
-      const result = await backend.runTask(clone.name);
+      const result = await runTaskDirect(clone.name);
       if (result.alreadyRunning) {
         skipped.push(clone.name);
       } else {
@@ -461,7 +459,7 @@ export async function advanceSequentialMatrix(cloneName: string): Promise<string
   if (!next) return undefined;
 
   try {
-    const result = await createSchedulerBackend().runTask(next.name);
+    const result = await runTaskDirect(next.name);
     if (result.alreadyRunning) return undefined;
     logMatrixEvent(parent.name, "advanced", {
       cloneName: next.name,
@@ -503,14 +501,13 @@ export async function advanceMatrixAfterClone(cloneName: string): Promise<string
   let slots = Math.max(0, concurrency - running);
   if (slots === 0) return [];
 
-  const backend = createSchedulerBackend();
   const started: string[] = [];
   const failureMode = parent.matrix.failureMode === "stop" ? "stop" : "continue";
 
   while (slots > 0 && queue.length > 0) {
     const nextName = queue.shift()!;
     try {
-      const result = await backend.runTask(nextName);
+      const result = await runTaskDirect(nextName);
       started.push(nextName);
       slots -= 1;
       if (result.alreadyRunning) slots += 0; // слот уже занят этим клоном
@@ -948,15 +945,6 @@ export async function finalizeMatrixIfComplete(cloneName: string): Promise<Matri
       "skipped",
       "skipped",
     );
-    // Спринт 20: уведомление о завершении матрицы (partial / все упали / успех).
-    void notifyMatrixCompletion({
-      parentName: parent.name,
-      status: finalStatus,
-      total: aggregate.totalCount,
-      success: aggregate.successCount,
-      error: aggregate.errorCount,
-      message: aggregate.message,
-    });
     const aggregateRunId = getHistory(parent.name, 1)[0]?.id;
     logMatrixEvent(parent.name, "aggregated", {
       status: finalStatus,
@@ -973,7 +961,7 @@ export async function finalizeMatrixIfComplete(cloneName: string): Promise<Matri
     const aggregator = getTask(matrixCompleteName(parent.name));
     if (aggregator) {
       try {
-        await createSchedulerBackend().runTask(aggregator.name);
+        await runTaskDirect(aggregator.name);
         logMatrixEvent(parent.name, "aggregator_started", {
           cloneName: aggregator.name,
           status: "running",

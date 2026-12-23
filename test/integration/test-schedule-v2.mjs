@@ -24,7 +24,7 @@ import {
   systemTimeZone,
   validateLaunchWindow,
   windowDelayMs,
-} from "../../dist/core/schedule-v2.js";
+} from "../../dist/core/cron.js";
 
 const results = [];
 function check(name, cond) {

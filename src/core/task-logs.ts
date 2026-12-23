@@ -1,8 +1,11 @@
+/**
+ * Чтение логов задач, перенесено из scheduler/logs.ts (SCOPE-3): get_task_logs остаётся ядром до SCOPE-4.
+ */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { LOG_DIR, sanitizeName } from "../../types.js";
-import { listTasks } from "../../db/tasks-repo.js";
-import { extractLastRunLog, extractPreFlightLogLines, readTaskLogTail } from "../mission.js";
+import { LOG_DIR, sanitizeName } from "../types.js";
+import { listTasks } from "../db/tasks-repo.js";
+import { extractLastRunLog, extractPreFlightLogLines, readTaskLogTail } from "./mission.js";
 
 /** Codes returned by Windows/PowerShell while a log file is still held by the writer. */
 export function isRetriableLogReadError(code: unknown): boolean {
